@@ -123,7 +123,7 @@ const PAGE_CSS = String.raw`
 
   html {
     min-height: 100%;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -146,7 +146,7 @@ const PAGE_CSS = String.raw`
     margin: 0;
     min-height: 100%;
     overflow-x: hidden;
-    overscroll-behavior-y: contain;
+    overscroll-behavior-y: auto;
     background: var(--pwb-bg);
     color: var(--pwb-text);
   }
@@ -400,15 +400,6 @@ const PAGE_CSS = String.raw`
     background: var(--pwb-primary-soft);
   }
 
-  .pwb-theme-click-catcher {
-    position: fixed;
-    inset: 0;
-    z-index: 79;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    cursor: default;
-  }
 
   .pwb-theme-wrap {
     position: relative;
@@ -1482,6 +1473,22 @@ function normalizeSearchText(value: unknown): string {
     .replace(/\s+/g, " ");
 }
 
+function backendSearchKey(query: string): string {
+  const normalized = normalizeSearchText(query);
+  if (!normalized) return "";
+
+  const tokens = normalized
+    .split(" ")
+    .filter(Boolean)
+    .filter((token) => token.length >= 2);
+
+  const meaningful = tokens
+    .filter((token) => !/^\d+$/.test(token))
+    .sort((a, b) => b.length - a.length);
+
+  return meaningful[0] || tokens[0] || normalized;
+}
+
 function batchSearchText(batch: Batch): string {
   return normalizeSearchText([
     batchNameOf(batch),
@@ -1651,6 +1658,8 @@ type SidebarItem = {
 };
 
 function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => void; logoUrl: string }) {
+  const router = useRouter();
+
   const items: SidebarItem[] = [
     { href: "/study", label: "Study", icon: Icons.book },
     { href: "/study/batches", label: "Batches", icon: Icons.batches },
@@ -1695,15 +1704,21 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
         <nav className="pwb-nav">
           {items.map((item) => {
             const IconComponent = item.icon;
-            const isActive = item.href === "/study/batches";
             return (
               <a
                 key={item.label}
                 href={item.href}
-                className={`pwb-nav-item ${isActive ? "active" : ""}`}
+                className={`pwb-nav-item ${item.href === "/study/batches" ? "active" : ""}`}
                 target={item.href.startsWith("http") ? "_blank" : undefined}
                 rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
-                onClick={onClose}
+                onClick={(event) => {
+                  onClose();
+
+                  if (!item.href.startsWith("http")) {
+                    event.preventDefault();
+                    router.push(item.href);
+                  }
+                }}
               >
                 <span className="pwb-nav-icon"><IconComponent size={18} /></span>
                 <span>{item.label}</span>
@@ -1894,107 +1909,165 @@ export default function BatchesPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [profile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
+  const [profile, setProfile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
 
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
   const loadedBatchIdsRef = useRef<Set<string>>(new Set());
-
-  // Close theme menu on outside click
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (themeMenuOpen) {
-        const target = event.target as HTMLElement;
-        const themeWrap = target.closest('.pwb-theme-wrap');
-        if (!themeWrap) {
-          setThemeMenuOpen(false);
-        }
-      }
-    };
-
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
-  }, [themeMenuOpen]);
+  const liveSearchReadyRef = useRef(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
+
     const controller = new AbortController();
     batchControllerRef.current = controller;
     const requestId = ++batchRequestIdRef.current;
 
-    if (append) setLoadingMore(true); else setLoading(true);
-    setError("");
-
-    if (!append) {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
       loadedBatchIdsRef.current = new Set();
     }
+
+    setError("");
 
     try {
       const normalizedQuery = query.trim().replace(/\s+/g, " ");
       const requestLimit = normalizedQuery ? SEARCH_PAGE_SIZE : PAGE_SIZE;
-      const params = new URLSearchParams({
-        page: String(targetPage),
-        limit: String(requestLimit),
-      });
-      if (normalizedQuery) params.set("q", normalizedQuery);
+      const serverSearchKey = normalizedQuery
+        ? backendSearchKey(normalizedQuery)
+        : "";
 
-      const response = await fetch(`/api/batches?${params.toString()}`, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-        signal: controller.signal,
-        headers: { accept: "application/json" },
-      });
-      const payload = (await response.json().catch(() => ({}))) as BatchResponse;
-      if (!response.ok || payload.success === false) {
-        throw new Error(payload.message || payload.error || `Unable to load batches (${response.status})`);
-      }
-      if (requestId !== batchRequestIdRef.current) return;
+      let scanPage = Math.max(1, targetPage);
+      let lastLoadedPage = scanPage;
+      let resolvedNextPage: number | null = null;
+      let reportedTotal = 0;
+      let collected: Batch[] = [];
 
-      const rawIncoming = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
-      
-      // For search, filter and rank client-side
-      let incoming = rawIncoming;
-      if (normalizedQuery) {
-        incoming = rawIncoming.filter((batch) => batchMatchesSearch(batch, normalizedQuery));
+      const maxPageScans = normalizedQuery ? 8 : 1;
+
+      for (let scanIndex = 0; scanIndex < maxPageScans; scanIndex += 1) {
+        const params = new URLSearchParams({
+          page: String(scanPage),
+          limit: String(requestLimit),
+        });
+
+        if (serverSearchKey) {
+          params.set("q", serverSearchKey);
+        }
+
+        const response = await fetch(`/api/batches?${params.toString()}`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { accept: "application/json" },
+        });
+
+        const payload = (await response.json().catch(() => ({}))) as BatchResponse;
+
+        if (!response.ok || payload.success === false) {
+          throw new Error(
+            payload.message ||
+              payload.error ||
+              `Unable to load batches (${response.status})`
+          );
+        }
+
+        if (requestId !== batchRequestIdRef.current) {
+          return;
+        }
+
+        const rawIncoming = Array.isArray(payload.items)
+          ? payload.items
+          : Array.isArray(payload.data)
+            ? payload.data
+            : [];
+
+        const currentPage = Number(
+          payload.page ?? payload.pagination?.page ?? scanPage
+        );
+
+        const payloadTotal = Number(
+          payload.total ?? payload.pagination?.total ?? rawIncoming.length
+        );
+
+        if (Number.isFinite(payloadTotal)) {
+          reportedTotal = payloadTotal;
+        }
+
+        const matchingIncoming = normalizedQuery
+          ? rawIncoming.filter((batch) =>
+              batchMatchesSearch(batch, normalizedQuery)
+            )
+          : rawIncoming;
+
+        collected = uniqueBatches([...collected, ...matchingIncoming]);
+        lastLoadedPage = currentPage;
+
+        const hasReportedTotal =
+          payload.total !== undefined ||
+          payload.pagination?.total !== undefined;
+
+        let candidateNextPage: number | null = null;
+
+        if (typeof payload.nextPage === "number") {
+          candidateNextPage = payload.nextPage;
+        } else if (hasReportedTotal && Number.isFinite(payloadTotal)) {
+          candidateNextPage =
+            currentPage * requestLimit < payloadTotal
+              ? currentPage + 1
+              : null;
+        } else if (payload.nextPage === null) {
+          candidateNextPage = null;
+        } else if (rawIncoming.length >= requestLimit) {
+          candidateNextPage = currentPage + 1;
+        }
+
+        resolvedNextPage = candidateNextPage;
+
+        if (!normalizedQuery) {
+          break;
+        }
+
+        const freshMatchCount = append
+          ? collected.filter(
+              (batch) =>
+                !loadedBatchIdsRef.current.has(batchIdOf(batch))
+            ).length
+          : collected.length;
+
+        if (
+          freshMatchCount >= SEARCH_PAGE_SIZE ||
+          candidateNextPage === null
+        ) {
+          break;
+        }
+
+        scanPage = candidateNextPage;
       }
-      
-      const currentPage = Number(payload.page ?? payload.pagination?.page ?? targetPage);
-      const reportedTotal = payload.total ?? payload.pagination?.total;
-      const hasReportedTotal = reportedTotal !== undefined && reportedTotal !== null;
-      const currentTotal = Number(hasReportedTotal ? reportedTotal : incoming.length);
-      
+
+      const incoming = normalizedQuery
+        ? rankBatchesForSearch(collected, normalizedQuery)
+        : sortLatestBatches(collected);
+
       const incomingIds = incoming.map(batchIdOf).filter(Boolean);
       const newIncomingCount = append
-        ? incomingIds.filter((id) => !loadedBatchIdsRef.current.has(id)).length
+        ? incomingIds.filter(
+            (id) => !loadedBatchIdsRef.current.has(id)
+          ).length
         : incomingIds.length;
 
-      let resolvedNextPage: number | null = null;
-
-      if (normalizedQuery) {
-        // For search: show more button if there are more results
-        const allResults = append ? [...batches, ...incoming] : incoming;
-        const uniqueResults = uniqueBatches(allResults);
-        resolvedNextPage = rawIncoming.length >= requestLimit ? currentPage + 1 : null;
-      } else if (typeof payload.nextPage === "number") {
-        resolvedNextPage = payload.nextPage;
-      } else if (payload.nextPage === null) {
+      if (normalizedQuery && append && newIncomingCount === 0) {
         resolvedNextPage = null;
-      } else if (hasReportedTotal) {
-        resolvedNextPage =
-          currentPage * requestLimit < currentTotal ? currentPage + 1 : null;
-      } else if (rawIncoming.length >= requestLimit) {
-        resolvedNextPage = currentPage + 1;
       }
 
       setBatches((current) => {
-        let merged = append ? [...current, ...incoming] : incoming;
-        
-        // Deduplicate
-        merged = uniqueBatches(merged);
-        
-        // Sort: for search, rank by relevance; otherwise by date
+        const merged = append ? [...current, ...incoming] : incoming;
+
         const nextBatches = normalizedQuery
           ? rankBatchesForSearch(merged, normalizedQuery)
           : sortLatestBatches(merged);
@@ -2006,21 +2079,37 @@ export default function BatchesPage() {
         return nextBatches;
       });
 
-      setPage(currentPage);
-      setTotal(Number.isFinite(currentTotal) ? currentTotal : incoming.length);
+      setPage(lastLoadedPage);
+      setTotal(reportedTotal || incoming.length);
       setNextPage(resolvedNextPage);
     } catch (caught) {
-      if (caught instanceof DOMException && caught.name === "AbortError") return;
-      if (requestId !== batchRequestIdRef.current) return;
-      setError(caught instanceof Error ? caught.message : "Unable to load batches.");
-      if (!append) setBatches([]);
+      if (
+        caught instanceof DOMException &&
+        caught.name === "AbortError"
+      ) {
+        return;
+      }
+
+      if (requestId !== batchRequestIdRef.current) {
+        return;
+      }
+
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to load batches."
+      );
+
+      if (!append) {
+        setBatches([]);
+      }
     } finally {
       if (requestId === batchRequestIdRef.current) {
         setLoading(false);
         setLoadingMore(false);
       }
     }
-  }, [batches]);
+  }, []);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -2062,6 +2151,35 @@ export default function BatchesPage() {
   }, []);
 
   useEffect(() => {
+    if (!themeMenuOpen) return;
+
+    const closeThemeMenu = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+
+      if (target && themeMenuRef.current?.contains(target)) {
+        return;
+      }
+
+      setThemeMenuOpen(false);
+    };
+
+    const closeThemeMenuOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setThemeMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", closeThemeMenu, true);
+    document.addEventListener("keydown", closeThemeMenuOnEscape);
+
+    return () => {
+      document.removeEventListener("pointerdown", closeThemeMenu, true);
+      document.removeEventListener("keydown", closeThemeMenuOnEscape);
+    };
+  }, [themeMenuOpen]);
+
+
+  useEffect(() => {
     void loadBatches({ targetPage: 1, query: "", append: false });
     return () => batchControllerRef.current?.abort();
   }, [loadBatches]);
@@ -2099,30 +2217,43 @@ export default function BatchesPage() {
     return () => window.removeEventListener("storage", refreshFromStorage);
   }, []);
 
-  // Live search with debounce
   useEffect(() => {
+    if (!liveSearchReadyRef.current) {
+      liveSearchReadyRef.current = true;
+      return;
+    }
+
+    const query = queryInput.trim().replace(/\s+/g, " ");
+
+    if (query === appliedQuery) {
+      return;
+    }
+
     const timer = window.setTimeout(() => {
-      const query = queryInput.trim();
-      if (query !== appliedQuery) {
-        setAppliedQuery(query);
-        void loadBatches({ targetPage: 1, query, append: false });
-      }
-    }, 400);
+      setAppliedQuery(query);
+      void loadBatches({
+        targetPage: 1,
+        query,
+        append: false,
+      });
+    }, 250);
 
     return () => window.clearTimeout(timer);
   }, [appliedQuery, loadBatches, queryInput]);
 
   const submitSearch = useCallback((event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    const query = queryInput.trim();
+    const query = queryInput.trim().replace(/\s+/g, " ");
     setAppliedQuery(query);
     void loadBatches({ targetPage: 1, query, append: false });
   }, [loadBatches, queryInput]);
+
 
   const loadMore = useCallback(() => {
     if (loading || loadingMore || nextPage === null) return;
     void loadBatches({ targetPage: nextPage, query: appliedQuery, append: true });
   }, [appliedQuery, loadBatches, loading, loadingMore, nextPage]);
+
 
   const toggleEnrollment = useCallback((batch: Batch) => {
     const id = batchIdOf(batch);
@@ -2179,8 +2310,9 @@ export default function BatchesPage() {
     router.push(`/study/batches/${encodeURIComponent(id)}`);
   }, [router]);
 
+
   return (
-    <div className="pwb-root pwb-page-enter">
+    <div className="pwb-root pwb-page-enter" data-pw-version="batches-v13-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -2197,7 +2329,8 @@ export default function BatchesPage() {
             </div>
 
             <div className="pwb-header-right">
-              <div className="pwb-theme-wrap">
+
+              <div className="pwb-theme-wrap" ref={themeMenuRef}>
                 <button
                   type="button"
                   aria-label="Open theme menu"
@@ -2249,7 +2382,9 @@ export default function BatchesPage() {
                   onChange={(event: any) => setQueryInput(event.target.value)}
                   placeholder="Search Your Batch"
                 />
-                <button type="submit" className="pwb-search-button" disabled={loading}>Search</button>
+                <button type="submit" className="pwb-search-button" disabled={loading}>
+                  {loading && appliedQuery ? "Searching…" : "Search"}
+                </button>
               </form>
 
               <BannerSlider items={banners} />
