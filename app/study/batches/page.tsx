@@ -1935,7 +1935,11 @@ export default function BatchesPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [profile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
+  const [profile, setProfile] = useState<Profile>({
+    name: "PW MAX User",
+    mobile: "",
+    avatarText: "PW",
+  });
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
 
   const batchControllerRef = useRef<AbortController | null>(null);
@@ -2083,6 +2087,46 @@ export default function BatchesPage() {
         setLoadingMore(false);
       }
     }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    void (async () => {
+      try {
+        const response = await fetch("/api/profile", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: { accept: "application/json" },
+        });
+
+        const payload = (await response.json().catch(() => ({}))) as {
+          success?: boolean;
+          profile?: Partial<Profile>;
+          data?: Partial<Profile>;
+        };
+
+        if (!response.ok || payload.success === false) return;
+
+        const source = payload.profile || payload.data;
+        if (!source) return;
+
+        const name = firstText(source.name) || "PW MAX User";
+        setProfile({
+          name,
+          mobile: firstText(source.mobile),
+          avatarText: firstText(source.avatarText) || initials(name),
+        });
+      } catch (caught) {
+        if (caught instanceof DOMException && caught.name === "AbortError") {
+          return;
+        }
+      }
+    })();
+
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -2248,7 +2292,7 @@ export default function BatchesPage() {
   }, [router]);
 
   return (
-    <div className="pwb-root pwb-page-enter" data-pw-version="batches-v14-final">
+    <div className="pwb-root pwb-page-enter" data-pw-version="batches-v15-current-subdomain">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -2293,7 +2337,11 @@ export default function BatchesPage() {
                 )}
               </div>
 
-              <div className="pwb-static-profile" aria-label="Current profile">
+              <div
+                className="pwb-static-profile"
+                aria-label={`Current profile: ${profile.name}`}
+                title={profile.mobile || profile.name}
+              >
                 <span className="pwb-greeting">{profile.name}</span>
                 <span className="pwb-avatar" aria-hidden="true">
                   {profile.avatarText || initials(profile.name)}
