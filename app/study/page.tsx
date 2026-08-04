@@ -1033,7 +1033,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-batches-style-token-fallback">
+    <div className="pw-page" data-pw-version="study-batches-style-token-fallback-fixed">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1235,8 +1235,13 @@ export default function StudyPage() {
       }
 
       try {
+        const tokenSourceBatch: Batch =
+          selectedBatch ||
+          enrolledBatches.find((batch) => batchIdOf(batch) === batchId) ||
+          ({ id: batchId } as Batch);
+
         const resolvedToken = await resolveBatchToken(
-          selectedBatch,
+          tokenSourceBatch,
           batchId,
           controller.signal
         );
