@@ -596,84 +596,23 @@ const PAGE_CSS = String.raw`
   }
 
   .pwm-empty {
-    min-height: 330px;
+    min-height: 250px;
     margin-top: 20px;
     display: grid;
     place-items: center;
     text-align: center;
-    border: 1px solid #d8e5f6;
-    border-radius: 18px;
-    background:
-      radial-gradient(circle at 50% 0%, rgba(37, 99, 235, .09), transparent 45%),
-      linear-gradient(180deg, #fbfdff 0%, #f5f9ff 100%);
-    padding: 28px;
-  }
-
-  .pwm-empty-card {
-    width: min(100%, 430px);
-    padding: 30px 24px;
-    border: 1px solid #dbe7f6;
-    border-radius: 20px;
-    background: rgba(255, 255, 255, .92);
-    box-shadow: 0 16px 42px rgba(37, 99, 235, .08);
-  }
-
-  .pwm-empty-icon {
-    width: 66px;
-    height: 66px;
-    margin: 0 auto 16px;
-    border-radius: 20px;
-    display: grid;
-    place-items: center;
-    background: linear-gradient(135deg, #eaf2ff, #dbeafe);
-    color: #1d4ed8;
-    box-shadow: 0 10px 25px rgba(37, 99, 235, .12);
-  }
-
-  .pwm-empty h2 {
-    margin: 0;
-    color: var(--pwm-text);
-    font-size: 21px;
-    font-weight: 950;
+    border: 1px solid var(--pwm-border);
+    border-radius: 12px;
+    background: var(--pwm-surface);
+    padding: 24px;
   }
 
   .pwm-empty p {
-    max-width: 350px;
-    margin: 9px auto 0;
+    margin: 0;
     color: var(--pwm-muted);
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  .pwm-empty button {
-    margin-top: 20px;
-    min-width: 140px;
-    height: 42px;
-    padding: 0 20px;
-    border: 0;
-    border-radius: 12px;
-    background: linear-gradient(100deg, #2563eb, #1d4ed8);
-    color: #ffffff;
-    font-size: 12px;
-    font-weight: 900;
-    box-shadow: 0 12px 28px rgba(37, 99, 235, .20);
-  }
-
-  .pwm-empty button:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 15px 32px rgba(37, 99, 235, .26);
-  }
-
-  html[data-pw-theme="dark"] .pwm-empty {
-    border-color: #2b3a52;
-    background:
-      radial-gradient(circle at 50% 0%, rgba(59, 130, 246, .14), transparent 45%),
-      linear-gradient(180deg, #101827 0%, #0f172a 100%);
-  }
-
-  html[data-pw-theme="dark"] .pwm-empty-card {
-    border-color: #2b3a52;
-    background: rgba(17, 24, 39, .92);
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 500;
   }
 
   .pwm-overlay {
@@ -1224,7 +1163,7 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-reference-final">
+    <div className="pwm-root" data-pw-version="mybatches-normal-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
 
       <button
@@ -1516,24 +1455,7 @@ export default function MyBatchesPage() {
                 </div>
               ) : (
                 <div className="pwm-empty">
-                  <div className="pwm-empty-card">
-                    <div className="pwm-empty-icon">
-                      {Icons.cap({ size: 30 })}
-                    </div>
-
-                    <h2>You are not enrolled in any batches yet.</h2>
-
-                    <p>
-                      Enroll from the Batches page and your selected batch will appear here.
-                    </p>
-
-                    <button
-                      type="button"
-                      onClick={() => router.push("/study/batches")}
-                    >
-                      View Batches
-                    </button>
-                  </div>
+                  <p>You are not enrolled in any batches yet.</p>
                 </div>
               )}
             </div>
