@@ -93,7 +93,10 @@ type Profile = {
 
 type IconProps = { size?: number; className?: string };
 
+type ThemeMode = "system" | "light" | "dark";
+
 const PAGE_SIZE = 10;
+const THEME_STORAGE_KEY = "pwmax:theme";
 const SELECTED_BATCH_SUMMARY_KEY = "pwmax:selected-batch-summary";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
 const ENROLLED_BATCH_IDS_KEY = "pwmax:enrolled-batch-ids";
@@ -592,6 +595,114 @@ const PAGE_CSS = String.raw`
   @keyframes pwb-shimmer { 100% { transform: translateX(100%); } }
   @keyframes pwb-spin { to { transform: rotate(360deg); } }
 
+
+  html,
+  body,
+  .pwb-root,
+  .pwb-sidebar,
+  .pwb-header,
+  .pwb-panel,
+  .pwb-card,
+  .pwb-search,
+  .pwb-profile-popover,
+  .pwb-open-button,
+  .pwb-enroll-button {
+    transition:
+      background-color .25s ease,
+      color .25s ease,
+      border-color .25s ease,
+      box-shadow .25s ease;
+  }
+
+  .pwb-banner-image {
+    transform: scale(1.001);
+    animation: pwb-banner-in .45s ease;
+  }
+
+  .pwb-theme-button {
+    font-size: 20px;
+    font-weight: 900;
+  }
+
+  @keyframes pwb-banner-in {
+    from { opacity: .35; transform: scale(1.025); }
+    to { opacity: 1; transform: scale(1.001); }
+  }
+
+  html[data-pw-theme="dark"] body {
+    background: #0b1220;
+    color: #e5edf8;
+  }
+
+  html[data-pw-theme="dark"] .pwb-root {
+    background:
+      radial-gradient(circle at 85% 5%, rgba(59,130,246,.16), transparent 25%),
+      linear-gradient(180deg,#0b1220 0%,#0f172a 100%);
+    color: #e5edf8;
+  }
+
+  html[data-pw-theme="dark"] .pwb-sidebar,
+  html[data-pw-theme="dark"] .pwb-header,
+  html[data-pw-theme="dark"] .pwb-panel,
+  html[data-pw-theme="dark"] .pwb-card,
+  html[data-pw-theme="dark"] .pwb-profile-popover {
+    background: #111c2f;
+    border-color: #263852;
+  }
+
+  html[data-pw-theme="dark"] .pwb-header {
+    background: rgba(17,28,47,.94);
+  }
+
+  html[data-pw-theme="dark"] .pwb-brand-name,
+  html[data-pw-theme="dark"] .pwb-title,
+  html[data-pw-theme="dark"] .pwb-card-title,
+  html[data-pw-theme="dark"] .pwb-profile-name {
+    color: #f8fbff;
+  }
+
+  html[data-pw-theme="dark"] .pwb-nav-item,
+  html[data-pw-theme="dark"] .pwb-greeting,
+  html[data-pw-theme="dark"] .pwb-back,
+  html[data-pw-theme="dark"] .pwb-detail-row,
+  html[data-pw-theme="dark"] .pwb-date-row b {
+    color: #cbd7e8;
+  }
+
+  html[data-pw-theme="dark"] .pwb-nav-item:hover,
+  html[data-pw-theme="dark"] .pwb-icon-button:hover,
+  html[data-pw-theme="dark"] .pwb-back:hover {
+    background: #182943;
+    color: #93c5fd;
+  }
+
+  html[data-pw-theme="dark"] .pwb-search,
+  html[data-pw-theme="dark"] .pwb-open-button {
+    background: #0d1728;
+    border-color: #2a405e;
+    color: #dbeafe;
+  }
+
+  html[data-pw-theme="dark"] .pwb-search-input {
+    color: #f8fbff;
+  }
+
+  html[data-pw-theme="dark"] .pwb-search-input::placeholder,
+  html[data-pw-theme="dark"] .pwb-profile-mobile,
+  html[data-pw-theme="dark"] .pwb-date-row,
+  html[data-pw-theme="dark"] .pwb-detail-copy {
+    color: #91a4be;
+  }
+
+  html[data-pw-theme="dark"] .pwb-image-fallback {
+    background: linear-gradient(135deg,#13233d,#192d4c,#10203a);
+  }
+
+  html[data-pw-theme="dark"] .pwb-empty {
+    background: rgba(17,28,47,.72);
+    border-color: #39506e;
+  }
+
   @media (max-width: 1050px) {
     .pwb-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .pwb-content { padding-left: 22px; padding-right: 22px; }
@@ -617,10 +728,17 @@ const PAGE_CSS = String.raw`
     .pwb-panel { padding: 18px 13px 22px; border-radius: 18px; }
     .pwb-title { font-size: 22px; }
     .pwb-grid { grid-template-columns: 1fr; gap: 15px; }
-    .pwb-banner { height: 155px; border-radius: 15px; }
+    .pwb-banner { height: 118px; border-radius: 14px; }
+    .pwb-banner-image { object-fit: cover; }
     .pwb-search { height: 47px; }
     .pwb-error { align-items: flex-start; flex-direction: column; }
     .pwb-card { border-radius: 18px; }
+  }
+
+  @media (max-width: 420px) {
+    .pwb-banner { height: 104px; }
+    .pwb-content { padding-left: 10px; padding-right: 10px; }
+    .pwb-card { padding: 12px; }
   }
 `;
 
@@ -1177,6 +1295,7 @@ export default function BatchesPage() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profile, setProfile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
+  const [themeMode, setThemeMode] = useState<ThemeMode>("system");
 
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
@@ -1238,6 +1357,46 @@ export default function BatchesPage() {
         setLoadingMore(false);
       }
     }
+  }, []);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const initial: ThemeMode =
+      saved === "light" || saved === "dark" || saved === "system"
+        ? saved
+        : "system";
+
+    setThemeMode(initial);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+
+    const applyTheme = () => {
+      const resolved =
+        themeMode === "system"
+          ? media.matches
+            ? "dark"
+            : "light"
+          : themeMode;
+
+      document.documentElement.dataset.pwTheme = resolved;
+      document.documentElement.style.colorScheme = resolved;
+    };
+
+    applyTheme();
+    window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+
+    if (themeMode !== "system") return;
+
+    media.addEventListener("change", applyTheme);
+    return () => media.removeEventListener("change", applyTheme);
+  }, [themeMode]);
+
+  const cycleTheme = useCallback(() => {
+    setThemeMode((current) =>
+      current === "system" ? "light" : current === "light" ? "dark" : "system"
+    );
   }, []);
 
   useEffect(() => {
@@ -1410,7 +1569,17 @@ export default function BatchesPage() {
             </div>
 
             <div className="pwb-header-right">
-              <button type="button" aria-label="Theme" className="pwb-icon-button">{Icons.moon({ size: 18 })}</button>
+              <button
+                type="button"
+                aria-label={`Theme: ${themeMode}. Click to change`}
+                title={`Theme: ${themeMode}`}
+                className="pwb-icon-button pwb-theme-button"
+                onClick={cycleTheme}
+              >
+                <span aria-hidden="true">
+                  {themeMode === "system" ? "◐" : themeMode === "light" ? "☀" : "☾"}
+                </span>
+              </button>
               <span className="pwb-greeting">Hi, {profile.name}</span>
               <button type="button" aria-label="Open profile" className="pwb-avatar" onClick={() => void toggleProfile()}>
                 {profile.avatarText || initials(profile.name)}
