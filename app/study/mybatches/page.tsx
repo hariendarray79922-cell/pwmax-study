@@ -225,19 +225,6 @@ const PAGE_CSS = String.raw`
     gap: 12px;
   }
 
-  .pwm-xp {
-    min-height: 30px;
-    padding: 0 12px;
-    border: 1px solid rgba(245, 158, 11, .28);
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: rgba(245, 158, 11, .10);
-    color: #d97706;
-    font-size: 11px;
-    font-weight: 900;
-  }
 
   .pwm-menu-button {
     display: none;
@@ -378,15 +365,13 @@ const PAGE_CSS = String.raw`
     padding: 22px 16px 38px;
   }
 
-  .pwm-panel {
-    min-height: 430px;
-    padding: 22px;
-    border: 1px solid var(--pwm-border);
-    border-radius: 20px;
-    background:
-      radial-gradient(circle at 100% 0%, rgba(96, 165, 250, .10), transparent 28%),
-      var(--pwm-surface);
-    box-shadow: 0 18px 50px rgba(37, 99, 235, .08);
+    .pwm-panel {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   .pwm-title-row {
@@ -643,15 +628,15 @@ const PAGE_CSS = String.raw`
     border-color: #dc2626;
   }
 
-  .pwm-empty {
-    min-height: 250px;
-    margin-top: 20px;
+    .pwm-empty {
+    min-height: 160px;
+    margin-top: 16px;
     display: grid;
     place-items: center;
     text-align: center;
-    border: 1px solid var(--pwm-border);
-    border-radius: 12px;
-    background: var(--pwm-surface);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     padding: 24px;
   }
 
@@ -1358,7 +1343,7 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-thor-style-final">
+    <div className="pwm-root" data-pw-version="mybatches-clean-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
 
       <button
