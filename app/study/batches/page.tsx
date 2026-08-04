@@ -123,7 +123,7 @@ const PAGE_CSS = String.raw`
 
   html {
     min-height: 100%;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -146,7 +146,7 @@ const PAGE_CSS = String.raw`
     margin: 0;
     min-height: 100%;
     overflow-x: hidden;
-    overscroll-behavior-y: contain;
+    overscroll-behavior-y: auto;
     background: var(--pwb-bg);
     color: var(--pwb-text);
   }
@@ -176,7 +176,7 @@ const PAGE_CSS = String.raw`
   }
 
   .pwb-page-enter {
-    animation: pwb-page-in .24s ease-out both;
+    animation: none;
   }
 
   .pwb-shell {
@@ -531,47 +531,47 @@ const PAGE_CSS = String.raw`
 
   .pwb-search {
     width: 100%;
-    height: 50px;
+    height: 54px;
     margin-top: 16px;
-    padding: 0 7px 0 14px;
-    border: 1px solid var(--pwb-border);
-    border-radius: 12px;
+    padding: 0 9px 0 14px;
+    border: 1px solid #d9dee7;
+    border-radius: 8px;
     display: flex;
     align-items: center;
     gap: 0;
-    background: var(--pwb-soft);
-    box-shadow: 0 7px 20px rgba(31, 59, 104, .065);
-    transition:
-      border-color 170ms ease,
-      box-shadow 170ms ease,
-      transform 170ms ease;
+    background: #eceeef;
+    box-shadow: 0 5px 14px rgba(15, 23, 42, .10);
+  }
+
+  html[data-pw-theme="dark"] .pwb-search {
+    border-color: var(--pwb-border);
+    background: #172235;
   }
 
   .pwb-search:focus-within {
-    border-color: rgba(37, 94, 234, .55);
+    border-color: #b9c3d1;
     box-shadow:
-      0 0 0 4px rgba(37, 94, 234, .09),
-      0 8px 24px rgba(31, 59, 104, .08);
-    transform: translateY(-1px);
+      0 0 0 3px rgba(49, 206, 120, .09),
+      0 6px 16px rgba(15, 23, 42, .11);
   }
 
   .pwb-search-icon {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
-    color: var(--pwb-primary);
+    color: var(--pwb-text);
   }
 
   .pwb-search-input {
     min-width: 0;
     height: 100%;
     flex: 1 1 auto;
-    padding: 0 12px;
+    padding: 0 13px;
     border: 0;
     outline: 0;
     color: var(--pwb-text);
     background: transparent;
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .pwb-search-input::placeholder {
@@ -585,30 +585,33 @@ const PAGE_CSS = String.raw`
 
   .pwb-search-button {
     height: 36px;
-    min-width: 82px;
+    min-width: 80px;
+    margin-left: auto;
     padding: 0 16px;
     flex: 0 0 auto;
     border: 0;
-    border-radius: 9px;
+    border-radius: 8px;
     color: #ffffff;
-    background: linear-gradient(100deg, #255eea, #1749c7);
-    box-shadow: 0 8px 18px rgba(37, 94, 234, .2);
-    font-size: 11px;
-    font-weight: 880;
+    background: #3ed47d;
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 800;
     transition:
-      transform 150ms ease,
-      box-shadow 150ms ease,
-      opacity 150ms ease;
+      background-color 140ms ease,
+      opacity 140ms ease;
   }
 
   .pwb-search-button:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 11px 22px rgba(37, 94, 234, .25);
+    background: #2fc66d;
+  }
+
+  .pwb-search-button:active:not(:disabled) {
+    background: #28b961;
   }
 
   .pwb-search-button:disabled {
     cursor: not-allowed;
-    opacity: .6;
+    opacity: .58;
   }
 
   .pwb-banner {
@@ -620,15 +623,12 @@ const PAGE_CSS = String.raw`
     border-radius: 12px;
     background: #e6edf7;
     box-shadow: 0 11px 28px rgba(31, 59, 104, .09);
-    transform: translateZ(0);
   }
 
   .pwb-banner-image {
     width: 100% !important;
     height: 100% !important;
     object-fit: cover;
-    backface-visibility: hidden;
-    animation: pwb-banner-in .36s ease-out both;
   }
 
   .pwb-banner-empty {
@@ -721,19 +721,16 @@ const PAGE_CSS = String.raw`
     border-radius: 13px;
     background: var(--pwb-surface);
     box-shadow: 0 3px 10px rgba(15, 23, 42, .045);
-    backface-visibility: hidden;
-    transform: translateZ(0);
     transition:
-      transform 180ms ease,
-      border-color 180ms ease,
-      box-shadow 180ms ease;
-    animation: pwb-card-in .24s ease-out both;
+      transform 160ms ease,
+      border-color 160ms ease,
+      box-shadow 160ms ease;
   }
 
   .pwb-card:hover {
     border-color: rgba(37, 94, 234, .32);
     box-shadow: 0 14px 32px rgba(15, 23, 42, .1);
-    transform: translateY(-3px);
+    transform: translateY(-2px);
   }
 
   .pwb-card-button {
@@ -1899,7 +1896,6 @@ export default function BatchesPage() {
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
   const loadedBatchIdsRef = useRef<Set<string>>(new Set());
-  const liveSearchReadyRef = useRef(false);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
@@ -2074,22 +2070,6 @@ export default function BatchesPage() {
     return () => window.removeEventListener("storage", refreshFromStorage);
   }, []);
 
-  useEffect(() => {
-    if (!liveSearchReadyRef.current) {
-      liveSearchReadyRef.current = true;
-      return;
-    }
-
-    const query = queryInput.trim();
-    if (query === appliedQuery) return;
-
-    const timer = window.setTimeout(() => {
-      setAppliedQuery(query);
-      void loadBatches({ targetPage: 1, query, append: false });
-    }, 350);
-
-    return () => window.clearTimeout(timer);
-  }, [appliedQuery, loadBatches, queryInput]);
 
   const submitSearch = useCallback((event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
@@ -2104,16 +2084,6 @@ export default function BatchesPage() {
     void loadBatches({ targetPage: nextPage, query: appliedQuery, append: true });
   }, [appliedQuery, loadBatches, loading, loadingMore, nextPage]);
 
-  useEffect(() => {
-    if (loading) return;
-
-    const timer = window.setTimeout(() => {
-      const panel = document.querySelector(".pwb-panel");
-      panel?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 80);
-
-    return () => window.clearTimeout(timer);
-  }, [appliedQuery, loading]);
 
   const toggleEnrollment = useCallback((batch: Batch) => {
     const id = batchIdOf(batch);
@@ -2172,7 +2142,7 @@ export default function BatchesPage() {
 
 
   return (
-    <div className="pwb-root pwb-page-enter">
+    <div className="pwb-root pwb-page-enter" data-pw-version="batches-v11-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
