@@ -179,8 +179,45 @@ const PAGE_CSS = String.raw`
     transition: background .16s ease, color .16s ease;
   }
   .pwb-nav-item:hover { background: #f1f5f9; }
-  .pwb-nav-item.active { background: #252a30; color: #ffffff; }
+  .pwb-nav-item.active { background: linear-gradient(100deg,#2563eb,#1d4ed8); color: #ffffff; }
   .pwb-nav-icon { display: grid; place-items: center; flex: 0 0 auto; }
+  .pwb-nav-icon {
+    cursor: default;
+  }
+
+  .pwb-nav-label-link {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    color: inherit;
+  }
+
+  .pwb-panel {
+    border-radius: 14px;
+    box-shadow: 0 14px 38px rgba(37,99,235,.07);
+  }
+
+  .pwb-card {
+    border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(37,99,235,.06);
+  }
+
+  .pwb-card:hover {
+    border-color: #b8cdf0;
+    box-shadow: 0 16px 34px rgba(37,99,235,.12);
+  }
+
+  .pwb-search {
+    border-radius: 12px;
+    background: #f3f7ff;
+  }
+
+  .pwb-search-button,
+  .pwb-load-more,
+  .pwb-enroll-button {
+    box-shadow: 0 8px 20px rgba(37,99,235,.18);
+  }
 
   .pwb-main-column { min-width: 0; flex: 1; }
   .pwb-header {
@@ -303,12 +340,12 @@ const PAGE_CSS = String.raw`
     padding: 0 14px;
     border: 0;
     border-radius: 6px;
-    background: #39d783;
+    background: linear-gradient(100deg,#2563eb,#1d4ed8);
     color: #ffffff;
     font-size: 11px;
     font-weight: 700;
   }
-  .pwb-search-button:hover { background: #26c976; }
+  .pwb-search-button:hover { background: #1d4ed8; }
   .pwb-search-button:disabled { cursor: not-allowed; opacity: .6; }
 
   .pwb-banner {
@@ -401,8 +438,8 @@ const PAGE_CSS = String.raw`
   }
   .pwb-open-button { border: 1px solid #dbe3ee; background: #ffffff; color: #111827; }
   .pwb-open-button:hover { background: #f8fafc; border-color: #cbd5e1; }
-  .pwb-enroll-button { padding: 0 10px; border: 1px solid #41db83; background: #41db83; color: #ffffff; }
-  .pwb-enroll-button:hover { border-color: #2dcc71; background: #2dcc71; }
+  .pwb-enroll-button { padding: 0 10px; border: 1px solid #2563eb; background: #2563eb; color: #ffffff; }
+  .pwb-enroll-button:hover { border-color: #1d4ed8; background: #1d4ed8; }
   .pwb-enroll-button.enrolled { border-color: #fecaca; background: #fff1f2; color: #be123c; }
   .pwb-enroll-button.enrolled:hover { background: #ffe4e6; }
   .pwb-enroll-button:disabled { cursor: not-allowed; opacity: .62; }
@@ -421,7 +458,7 @@ const PAGE_CSS = String.raw`
     padding: 0 20px;
     border: 0;
     border-radius: 7px;
-    background: #252a30;
+    background: linear-gradient(100deg,#2563eb,#1d4ed8);
     color: #ffffff;
     display: inline-flex;
     align-items: center;
@@ -432,7 +469,7 @@ const PAGE_CSS = String.raw`
     box-shadow: 0 3px 10px rgba(15,23,42,.14);
     transition: transform .15s ease, background .15s ease, opacity .15s ease;
   }
-  .pwb-load-more:hover:not(:disabled) { background: #111827; transform: translateY(-1px); }
+  .pwb-load-more:hover:not(:disabled) { background: #1d4ed8; transform: translateY(-1px); }
   .pwb-load-more:disabled { cursor: not-allowed; opacity: .65; }
   .pwb-end { padding-top: 22px; text-align: center; color: #94a3b8; font-size: 11px; font-weight: 650; }
 
@@ -993,19 +1030,11 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
 
   return (
     <>
-      <button aria-label="Close navigation" className={`pwb-overlay ${open ? "open" : ""}`} onClick={(event) => {
-                  onClose();
-
-                  if (item.href === "/study/batches") {
-                    event.preventDefault();
-                    return;
-                  }
-
-                  if (!item.href.startsWith("http")) {
-                    event.preventDefault();
-                    router.push(item.href);
-                  }
-                }} />
+      <button
+        aria-label="Close navigation"
+        className={`pwb-overlay ${open ? "open" : ""}`}
+        onClick={onClose}
+      />
       <aside className={`pwb-sidebar ${open ? "open" : ""}`}>
         <div className="pwb-brand">
           <span className="pwb-logo-wrap">
@@ -1037,18 +1066,44 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
         <nav className="pwb-nav">
           {items.map((item) => {
             const IconComponent = item.icon;
+            const isExternal = item.href.startsWith("http");
+            const isBatches = item.href === "/study/batches";
+            const isStudy = item.href === "/study";
+
             return (
-              <a
+              <div
                 key={item.label}
-                href={item.href}
-                className={`pwb-nav-item ${item.href === "/study/batches" ? "active" : ""}`}
-                target={item.href.startsWith("http") ? "_blank" : undefined}
-                rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
-                onClick={onClose}
+                className={`pwb-nav-item ${isBatches ? "active" : ""}`}
               >
-                <span className="pwb-nav-icon"><IconComponent size={18} /></span>
-                <span>{item.label}</span>
-              </a>
+                <span
+                  className="pwb-nav-icon"
+                  aria-hidden="true"
+                  onClick={(event) => event.preventDefault()}
+                >
+                  <IconComponent size={18} />
+                </span>
+
+                {isBatches ? (
+                  <span>{item.label}</span>
+                ) : (
+                  <a
+                    href={item.href}
+                    target={isExternal ? "_blank" : undefined}
+                    rel={isExternal ? "noopener noreferrer" : undefined}
+                    className="pwb-nav-label-link"
+                    onClick={(event) => {
+                      onClose();
+
+                      if (!isExternal) {
+                        event.preventDefault();
+                        router.push(item.href);
+                      }
+                    }}
+                  >
+                    {item.label}
+                  </a>
+                )}
+              </div>
             );
           })}
         </nav>
