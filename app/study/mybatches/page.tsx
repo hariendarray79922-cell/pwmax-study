@@ -5,7 +5,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -515,23 +514,33 @@ const PAGE_CSS = String.raw`
     display: grid;
     place-items: center;
     text-align: center;
-    border: 1px dashed #b9cae3;
+    border: 1px solid #d8e5f6;
     border-radius: 18px;
     background:
-      radial-gradient(circle at 50% 0%, rgba(37, 99, 235, .08), transparent 40%),
-      var(--pwm-surface-soft);
+      radial-gradient(circle at 50% 0%, rgba(37, 99, 235, .09), transparent 45%),
+      linear-gradient(180deg, #fbfdff 0%, #f5f9ff 100%);
     padding: 28px;
   }
 
+  .pwm-empty-card {
+    width: min(100%, 430px);
+    padding: 30px 24px;
+    border: 1px solid #dbe7f6;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, .92);
+    box-shadow: 0 16px 42px rgba(37, 99, 235, .08);
+  }
+
   .pwm-empty-icon {
-    width: 64px;
-    height: 64px;
+    width: 66px;
+    height: 66px;
     margin: 0 auto 16px;
-    border-radius: 18px;
+    border-radius: 20px;
     display: grid;
     place-items: center;
-    background: #eaf2ff;
-    color: var(--pwm-blue-strong);
+    background: linear-gradient(135deg, #eaf2ff, #dbeafe);
+    color: #1d4ed8;
+    box-shadow: 0 10px 25px rgba(37, 99, 235, .12);
   }
 
   .pwm-empty h2 {
@@ -542,7 +551,7 @@ const PAGE_CSS = String.raw`
   }
 
   .pwm-empty p {
-    max-width: 430px;
+    max-width: 350px;
     margin: 9px auto 0;
     color: var(--pwm-muted);
     font-size: 13px;
@@ -551,6 +560,7 @@ const PAGE_CSS = String.raw`
 
   .pwm-empty button {
     margin-top: 20px;
+    min-width: 140px;
     height: 42px;
     padding: 0 20px;
     border: 0;
@@ -560,6 +570,23 @@ const PAGE_CSS = String.raw`
     font-size: 12px;
     font-weight: 900;
     box-shadow: 0 12px 28px rgba(37, 99, 235, .20);
+  }
+
+  .pwm-empty button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 15px 32px rgba(37, 99, 235, .26);
+  }
+
+  html[data-pw-theme="dark"] .pwm-empty {
+    border-color: #2b3a52;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(59, 130, 246, .14), transparent 45%),
+      linear-gradient(180deg, #101827 0%, #0f172a 100%);
+  }
+
+  html[data-pw-theme="dark"] .pwm-empty-card {
+    border-color: #2b3a52;
+    background: rgba(17, 24, 39, .92);
   }
 
   .pwm-overlay {
@@ -1061,11 +1088,6 @@ export default function MyBatchesPage() {
     };
   }, [profileOpen]);
 
-  const countLabel = useMemo(
-    () => `${batches.length} enrolled`,
-    [batches.length]
-  );
-
   const chooseTheme = useCallback((mode: ThemeMode) => {
     setThemeMode(mode);
     setThemeMenuOpen(false);
@@ -1113,7 +1135,7 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-final">
+    <div className="pwm-root" data-pw-version="mybatches-simple-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
 
       <button
@@ -1331,9 +1353,6 @@ export default function MyBatchesPage() {
             <div className="pwm-panel">
               <div className="pwm-title-row">
                 <h1 className="pwm-title">My Batches</h1>
-                {ready && batches.length > 0 && (
-                  <span className="pwm-count">{countLabel}</span>
-                )}
               </div>
 
               {!ready ? null : batches.length > 0 ? (
@@ -1389,24 +1408,22 @@ export default function MyBatchesPage() {
                 </div>
               ) : (
                 <div className="pwm-empty">
-                  <div>
+                  <div className="pwm-empty-card">
                     <div className="pwm-empty-icon">
                       {Icons.cap({ size: 30 })}
                     </div>
 
-                    <h2>No Enrolled Batches</h2>
+                    <h2>No Batches Yet</h2>
 
                     <p>
-                      You have not enrolled in any batch yet. Go to Batches
-                      and click Enroll Now. Your enrolled batches will
-                      automatically appear here.
+                      Enroll in a batch and it will appear here automatically.
                     </p>
 
                     <button
                       type="button"
                       onClick={() => router.push("/study/batches")}
                     >
-                      Browse Batches
+                      View Batches
                     </button>
                   </div>
                 </div>
