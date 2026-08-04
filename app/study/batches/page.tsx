@@ -707,6 +707,115 @@ const PAGE_CSS = String.raw`
   @keyframes pwb-shimmer { 100% { transform: translateX(100%); } }
   @keyframes pwb-spin { to { transform: rotate(360deg); } }
 
+
+  body { overscroll-behavior-y: contain; }
+
+  .pwb-theme-wrap { position: relative; }
+
+  .pwb-theme-menu {
+    width: 200px;
+    padding: 6px;
+    position: absolute;
+    top: 46px;
+    right: 0;
+    z-index: 95;
+    border: 1px solid var(--pwb-border);
+    border-radius: 12px;
+    background: var(--pwb-surface);
+    box-shadow: 0 18px 42px rgba(15,23,42,.18);
+    animation: pwb-pop .14s ease both;
+  }
+
+  .pwb-theme-menu button {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    background: transparent;
+    color: var(--pwb-text);
+    text-align: left;
+  }
+
+  .pwb-theme-menu button:hover,
+  .pwb-theme-menu button.active {
+    background: color-mix(in srgb, var(--pwb-blue) 10%, transparent);
+    color: var(--pwb-blue-dark);
+  }
+
+  .pwb-theme-menu button span {
+    width: 22px;
+    display: grid;
+    place-items: center;
+    font-size: 17px;
+  }
+
+  .pwb-theme-menu button b {
+    font-size: 13px;
+    font-weight: 750;
+  }
+
+  .pwb-profile-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+
+  .pwb-profile-large-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--pwb-blue) 12%, var(--pwb-surface));
+    color: var(--pwb-blue-dark);
+    font-size: 12px;
+    font-weight: 900;
+  }
+
+  .pwb-profile-divider {
+    height: 1px;
+    margin: 12px 0 7px;
+    background: var(--pwb-border);
+  }
+
+  .pwb-profile-link {
+    min-height: 40px;
+    padding: 0 9px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--pwb-text);
+  }
+
+  .pwb-profile-link:hover {
+    background: color-mix(in srgb, var(--pwb-blue) 9%, transparent);
+    color: var(--pwb-blue-dark);
+  }
+
+  .pwb-profile-link span {
+    width: 20px;
+    display: grid;
+    place-items: center;
+  }
+
+  .pwb-profile-link b {
+    font-size: 12px;
+    font-weight: 750;
+  }
+
+  .pwb-main-column,
+  .pwb-content,
+  .pwb-grid {
+    scroll-behavior: smooth;
+  }
+
+  .pwb-card { will-change: transform; }
+
   @media (max-width: 1050px) {
     .pwb-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .pwb-content { padding-left: 20px; padding-right: 20px; }
@@ -734,14 +843,14 @@ const PAGE_CSS = String.raw`
     .pwb-panel { padding: 16px 12px 20px; border-radius: 13px; }
     .pwb-title { font-size: 22px; }
     .pwb-grid { grid-template-columns: 1fr; gap: 14px; }
-    .pwb-banner { height: 108px; border-radius: 10px; }
+    .pwb-banner { height: 92px; border-radius: 9px; }
     .pwb-search { height: 46px; }
     .pwb-error { align-items: flex-start; flex-direction: column; }
     .pwb-card { border-radius: 12px; }
   }
 
   @media (max-width: 420px) {
-    .pwb-banner { height: 96px; }
+    .pwb-banner { height: 82px; }
     .pwb-content { padding-left: 9px; padding-right: 9px; }
     .pwb-card { padding: 12px; }
   }
@@ -1340,6 +1449,7 @@ export default function BatchesPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profile, setProfile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
@@ -1448,10 +1558,9 @@ export default function BatchesPage() {
     return () => media.removeEventListener("change", applyTheme);
   }, [themeMode]);
 
-  const cycleTheme = useCallback(() => {
-    setThemeMode((current) =>
-      current === "system" ? "light" : current === "light" ? "dark" : "system"
-    );
+  const chooseTheme = useCallback((mode: ThemeMode) => {
+    setThemeMode(mode);
+    setThemeMenuOpen(false);
   }, []);
 
   useEffect(() => {
@@ -1635,21 +1744,51 @@ export default function BatchesPage() {
             </div>
 
             <div className="pwb-header-right">
+              <div className="pwb-theme-wrap">
+                <button
+                  type="button"
+                  aria-label="Open theme menu"
+                  title={`Theme: ${themeMode}`}
+                  className="pwb-icon-button pwb-theme-button"
+                  onClick={() => {
+                    setThemeMenuOpen((value) => !value);
+                    setProfileOpen(false);
+                  }}
+                >
+                  <span aria-hidden="true">
+                    {themeMode === "system" ? "◐" : themeMode === "light" ? "☀" : "☾"}
+                  </span>
+                </button>
+
+                {themeMenuOpen && (
+                  <div className="pwb-theme-menu">
+                    <button type="button" className={themeMode === "light" ? "active" : ""} onClick={() => chooseTheme("light")}>
+                      <span>☀</span><b>Light</b>
+                    </button>
+                    <button type="button" className={themeMode === "dark" ? "active" : ""} onClick={() => chooseTheme("dark")}>
+                      <span>☾</span><b>Dark</b>
+                    </button>
+                    <button type="button" className={themeMode === "system" ? "active" : ""} onClick={() => chooseTheme("system")}>
+                      <span>▣</span><b>System</b>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <span className="pwb-greeting">Hi, {profile.name}</span>
+
               <button
                 type="button"
-                aria-label={`Theme: ${themeMode}. Click to change`}
-                title={`Theme: ${themeMode}`}
-                className="pwb-icon-button pwb-theme-button"
-                onClick={cycleTheme}
+                aria-label="Open profile"
+                className="pwb-avatar"
+                onClick={() => {
+                  setThemeMenuOpen(false);
+                  void toggleProfile();
+                }}
               >
-                <span aria-hidden="true">
-                  {themeMode === "system" ? "◐" : themeMode === "light" ? "☀" : "☾"}
-                </span>
-              </button>
-              <span className="pwb-greeting">Hi, {profile.name}</span>
-              <button type="button" aria-label="Open profile" className="pwb-avatar" onClick={() => void toggleProfile()}>
                 {profile.avatarText || initials(profile.name)}
               </button>
+
               {profileOpen && (
                 <div className="pwb-profile-popover">
                   {profileLoading ? (
@@ -1657,7 +1796,26 @@ export default function BatchesPage() {
                       <span className="pwb-spin">{Icons.loader({ size: 16 })}</span> Loading profile…
                     </div>
                   ) : (
-                    <><div className="pwb-profile-name">{profile.name}</div><div className="pwb-profile-mobile">{profile.mobile || "PW MAX Student"}</div></>
+                    <>
+                      <div className="pwb-profile-head">
+                        <span className="pwb-profile-large-avatar">
+                          {profile.avatarText || initials(profile.name || "PW MAX")}
+                        </span>
+                        <div>
+                          <div className="pwb-profile-name">{profile.name}</div>
+                          <div className="pwb-profile-mobile">{profile.mobile || "PW MAX Student"}</div>
+                        </div>
+                      </div>
+
+                      <div className="pwb-profile-divider" />
+
+                      <a href="/study/mybatches" className="pwb-profile-link">
+                        <span>🎓</span><b>My Batches</b>
+                      </a>
+                      <a href="/study" className="pwb-profile-link">
+                        <span>⌂</span><b>Study Home</b>
+                      </a>
+                    </>
                   )}
                 </div>
               )}
