@@ -24,16 +24,32 @@ type BannerResponse = {
 
 const TELEGRAM_URL = "https://t.me/pwmax";
 
-const NAV_ITEMS = [
+type NavItem = {
+  href: string;
+  label: string;
+  icon: string;
+  active?: boolean;
+  external?: boolean;
+};
+
+const NAV_ITEMS: NavItem[] = [
   { href: "/study", label: "Study", icon: "⌂", active: true },
   { href: "/study/batches", label: "Batches", icon: "▦" },
   { href: "/study/mybatches", label: "My Batches", icon: "🎓" },
   { href: "/study/tests", label: "Test Series", icon: "✓" },
   { href: TELEGRAM_URL, label: "Join Telegram", icon: "➤", external: true },
   { href: "/contact", label: "Contact Us", icon: "☎" },
-] as const;
+];
 
-const QUICK_LINKS = [
+type QuickLink = {
+  href: string;
+  title: string;
+  text: string;
+  icon: string;
+  external?: boolean;
+};
+
+const QUICK_LINKS: QuickLink[] = [
   {
     href: "/study/batches",
     title: "Browse Batches",
@@ -201,9 +217,9 @@ export default function StudyPage() {
             <a
               key={item.label}
               href={item.href}
-              className={`pws-nav-item ${item.active ? "active" : ""}`}
-              target={item.external ? "_blank" : undefined}
-              rel={item.external ? "noopener noreferrer" : undefined}
+              className={`pws-nav-item ${item.href === "/study" ? "active" : ""}`}
+              target={item.href.startsWith("http") ? "_blank" : undefined}
+              rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
               onClick={() => setMenuOpen(false)}
             >
               <span className="pws-nav-icon">{item.icon}</span>
@@ -340,8 +356,8 @@ export default function StudyPage() {
                   key={item.title}
                   href={item.href}
                   className="pws-card"
-                  target={item.external ? "_blank" : undefined}
-                  rel={item.external ? "noopener noreferrer" : undefined}
+                  target={item.href.startsWith("http") ? "_blank" : undefined}
+                  rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
                 >
                   <span className="pws-card-icon">{item.icon}</span>
                   <h3>{item.title}</h3>
