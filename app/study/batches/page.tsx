@@ -95,7 +95,8 @@ type IconProps = { size?: number; className?: string };
 
 type ThemeMode = "system" | "light" | "dark";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 12;
+const SEARCH_PAGE_SIZE = 30;
 const THEME_STORAGE_KEY = "pwmax:theme";
 const SELECTED_BATCH_SUMMARY_KEY = "pwmax:selected-batch-summary";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
@@ -396,9 +397,17 @@ const PAGE_CSS = String.raw`
   .pwb-error-text { margin-top: 3px; color: #be123c; font-size: 12px; }
   .pwb-retry { border: 0; border-radius: 10px; background: #e11d48; color: #ffffff; padding: 9px 13px; font-size: 12px; font-weight: 800; }
 
-  .pwb-grid { margin-top: 22px; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 18px; }
+  .pwb-grid {
+    margin-top: 22px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0,1fr));
+    gap: 18px;
+    scroll-behavior: smooth;
+  }
 
   .pwb-card {
+    content-visibility: auto;
+    contain-intrinsic-size: 360px;
     min-width: 0;
     padding: 14px;
     border: 1px solid #d9e5f4;
@@ -899,6 +908,38 @@ function isNewBatch(batch: Batch): boolean {
   return Number.isFinite(createdAt) && Date.now() - createdAt <= 45 * 24 * 60 * 60 * 1000;
 }
 
+function batchNewestTime(batch: Batch): number {
+  const candidates = [
+    batch.createdAt,
+    batch.created_at,
+    batch.startDate,
+    batch.start_date,
+    batch.startsAt,
+  ];
+
+  for (const value of candidates) {
+    const raw = firstText(value);
+    if (!raw) continue;
+
+    const time = new Date(raw).getTime();
+    if (Number.isFinite(time)) return time;
+  }
+
+  return 0;
+}
+
+function sortLatestBatches(items: Batch[]): Batch[] {
+  return [...uniqueBatches(items)].sort((a, b) => {
+    const dateDiff = batchNewestTime(b) - batchNewestTime(a);
+    if (dateDiff !== 0) return dateDiff;
+
+    return batchNameOf(a).localeCompare(batchNameOf(b), "en", {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+}
+
 function uniqueBatches(items: Batch[]): Batch[] {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -961,8 +1002,18 @@ function rankBatchesForSearch(items: Batch[], query: string): Batch[] {
   if (!q) return clean;
 
   return clean
-    .map((batch, index) => ({ batch, index, score: batchSearchScore(batch, q) }))
-    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((batch, index) => ({
+      batch,
+      index,
+      score: batchSearchScore(batch, q),
+      newest: batchNewestTime(batch),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.newest - a.newest ||
+        a.index - b.index
+    )
     .map((entry) => entry.batch);
 }
 
@@ -1313,7 +1364,11 @@ export default function BatchesPage() {
 
     try {
       const normalizedQuery = query.trim().replace(/\s+/g, " ");
-      const params = new URLSearchParams({ page: String(targetPage), limit: String(PAGE_SIZE) });
+      const requestLimit = normalizedQuery ? SEARCH_PAGE_SIZE : PAGE_SIZE;
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(requestLimit),
+      });
       if (normalizedQuery) params.set("q", normalizedQuery);
 
       const response = await fetch(`/api/batches?${params.toString()}`, {
@@ -1337,12 +1392,16 @@ export default function BatchesPage() {
       let resolvedNextPage: number | null = null;
       if (typeof payload.nextPage === "number") resolvedNextPage = payload.nextPage;
       else if (payload.nextPage === null) resolvedNextPage = null;
-      else if (hasReportedTotal) resolvedNextPage = currentPage * PAGE_SIZE < currentTotal ? currentPage + 1 : null;
-      else if (incoming.length >= PAGE_SIZE) resolvedNextPage = currentPage + 1;
+      else if (hasReportedTotal) resolvedNextPage = currentPage * requestLimit < currentTotal ? currentPage + 1 : null;
+      else if (incoming.length >= requestLimit) resolvedNextPage = currentPage + 1;
 
-      setBatches((current) =>
-        rankBatchesForSearch(append ? [...current, ...incoming] : incoming, normalizedQuery)
-      );
+      setBatches((current) => {
+        const merged = append ? [...current, ...incoming] : incoming;
+
+        return normalizedQuery
+          ? rankBatchesForSearch(merged, normalizedQuery)
+          : sortLatestBatches(merged);
+      });
       setPage(currentPage);
       setTotal(Number.isFinite(currentTotal) ? currentTotal : incoming.length);
       setNextPage(resolvedNextPage);
