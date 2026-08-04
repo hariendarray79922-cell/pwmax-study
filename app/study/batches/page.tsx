@@ -301,6 +301,13 @@ const PAGE_CSS = String.raw`
   .pwb-back:hover { background: color-mix(in srgb, var(--pwb-blue) 9%, transparent); }
   .pwb-greeting { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: var(--pwb-text); }
 
+  .pwb-static-profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    user-select: none;
+  }
+
   .pwb-avatar {
     width: 38px;
     height: 38px;
@@ -314,28 +321,7 @@ const PAGE_CSS = String.raw`
     place-items: center;
   }
 
-  .pwb-profile-popover {
-    position: absolute;
-    top: 46px;
-    right: 0;
-    width: 220px;
-    padding: 12px;
-    border: 1px solid var(--pwb-border);
-    border-radius: 15px;
-    background: var(--pwb-surface);
-    box-shadow: var(--pwb-shadow);
-    animation: pwb-pop .16s ease both;
-  }
 
-  .pwb-profile-name { font-size: 14px; font-weight: 850; color: var(--pwb-text); }
-  .pwb-profile-mobile { margin-top: 5px; font-size: 12px; color: var(--pwb-muted); }
-
-  .pwb-content {
-    width: 100%;
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: 22px 16px 36px;
-  }
 
   .pwb-panel {
     width: 100%;
@@ -348,20 +334,6 @@ const PAGE_CSS = String.raw`
 
   .pwb-panel-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .pwb-title { margin: 0; color: var(--pwb-text); font-size: 25px; line-height: 1.25; font-weight: 900; letter-spacing: -.6px; }
-  .pwb-count { padding: 7px 10px; border-radius: 999px; background: color-mix(in srgb, var(--pwb-blue) 10%, transparent); color: var(--pwb-blue-dark); font-size: 11px; font-weight: 850; }
-
-  .pwb-search {
-    height: 50px;
-    margin-top: 16px;
-    display: flex;
-    align-items: center;
-    padding: 0 8px 0 14px;
-    border: 1px solid var(--pwb-border);
-    border-radius: 11px;
-    background: color-mix(in srgb, var(--pwb-surface-soft) 92%, transparent);
-    box-shadow: 0 8px 22px rgba(15,23,42,.07);
-    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
-  }
 
   .pwb-search:focus-within {
     border-color: color-mix(in srgb, var(--pwb-blue) 55%, var(--pwb-border));
@@ -386,14 +358,6 @@ const PAGE_CSS = String.raw`
   .pwb-search-input::placeholder { color: var(--pwb-muted); }
   .pwb-search-input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
 
-  .pwb-clear {
-    margin-right: 6px;
-    border: 0;
-    background: transparent;
-    color: var(--pwb-muted);
-    font-size: 11px;
-    font-weight: 800;
-  }
 
   .pwb-search-button {
     height: 36px;
@@ -723,7 +687,7 @@ const PAGE_CSS = String.raw`
     border-radius: 12px;
     background: var(--pwb-surface);
     box-shadow: 0 18px 42px rgba(15,23,42,.18);
-    animation: pwb-pop .14s ease both;
+    animation: pwb-pop .12s ease both;
   }
 
   .pwb-theme-menu button {
@@ -758,23 +722,7 @@ const PAGE_CSS = String.raw`
     font-weight: 750;
   }
 
-  .pwb-profile-head {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-  }
 
-  .pwb-profile-large-avatar {
-    width: 44px;
-    height: 44px;
-    border-radius: 999px;
-    display: grid;
-    place-items: center;
-    background: color-mix(in srgb, var(--pwb-blue) 12%, var(--pwb-surface));
-    color: var(--pwb-blue-dark);
-    font-size: 12px;
-    font-weight: 900;
-  }
 
   .pwb-main-column,
   .pwb-content,
@@ -789,10 +737,6 @@ const PAGE_CSS = String.raw`
   .pwb-banner,
   .pwb-search,
   .pwb-theme-menu,
-  .pwb-profile-popover {
-    backface-visibility: hidden;
-    transform: translateZ(0);
-  }
 
   @media (hover: none) {
     .pwb-card:hover,
@@ -844,14 +788,14 @@ const PAGE_CSS = String.raw`
     .pwb-panel { padding: 16px 12px 20px; border-radius: 13px; }
     .pwb-title { font-size: 22px; }
     .pwb-grid { grid-template-columns: 1fr; gap: 14px; }
-    .pwb-banner { height: 92px; border-radius: 9px; }
+    .pwb-banner { height: 84px; border-radius: 9px; }
     .pwb-search { height: 46px; }
     .pwb-error { align-items: flex-start; flex-direction: column; }
     .pwb-card { border-radius: 12px; }
   }
 
   @media (max-width: 420px) {
-    .pwb-banner { height: 82px; }
+    .pwb-banner { height: 74px; }
     .pwb-content { padding-left: 9px; padding-right: 9px; }
     .pwb-card { padding: 12px; }
   }
@@ -1459,9 +1403,7 @@ export default function BatchesPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
-  const [profileOpen, setProfileOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [profileLoading, setProfileLoading] = useState(false);
   const [profile, setProfile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
 
@@ -1576,6 +1518,26 @@ export default function BatchesPage() {
     setThemeMode(mode);
     setThemeMenuOpen(false);
   }, []);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+
+    const closeThemeMenu = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      const menu = document.querySelector(".pwb-theme-wrap");
+
+      if (target && menu?.contains(target)) return;
+      setThemeMenuOpen(false);
+    };
+
+    document.addEventListener("mousedown", closeThemeMenu);
+    document.addEventListener("touchstart", closeThemeMenu, { passive: true });
+
+    return () => {
+      document.removeEventListener("mousedown", closeThemeMenu);
+      document.removeEventListener("touchstart", closeThemeMenu);
+    };
+  }, [themeMenuOpen]);
 
   useEffect(() => {
     void loadBatches({ targetPage: 1, query: "", append: false });
@@ -1764,10 +1726,7 @@ export default function BatchesPage() {
                   aria-label="Open theme menu"
                   title={`Theme: ${themeMode}`}
                   className="pwb-icon-button pwb-theme-button"
-                  onClick={() => {
-                    setThemeMenuOpen((value) => !value);
-                    setProfileOpen(false);
-                  }}
+                  onClick={() => setThemeMenuOpen((value) => !value)}
                 >
                   <span aria-hidden="true">
                     {themeMode === "system" ? "◐" : themeMode === "light" ? "☀" : "☾"}
@@ -1789,39 +1748,12 @@ export default function BatchesPage() {
                 )}
               </div>
 
-              <span className="pwb-greeting">Hi, {profile.name}</span>
-
-              <button
-                type="button"
-                aria-label="Open profile"
-                className="pwb-avatar"
-                onClick={() => {
-                  setThemeMenuOpen(false);
-                  void toggleProfile();
-                }}
-              >
-                {profile.avatarText || initials(profile.name)}
-              </button>
-
-              {profileOpen && (
-                <div className="pwb-profile-popover">
-                  {profileLoading ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#64748b", fontSize: 13 }}>
-                      <span className="pwb-spin">{Icons.loader({ size: 16 })}</span> Loading profile…
-                    </div>
-                  ) : (
-                    <div className="pwb-profile-head">
-                      <span className="pwb-profile-large-avatar">
-                        {profile.avatarText || initials(profile.name || "PW MAX")}
-                      </span>
-                      <div>
-                        <div className="pwb-profile-name">{profile.name}</div>
-                        <div className="pwb-profile-mobile">{profile.mobile || "PW MAX Student"}</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="pwb-static-profile" aria-label="Current profile">
+                <span className="pwb-greeting">Hi, {profile.name}</span>
+                <span className="pwb-avatar">
+                  {profile.avatarText || initials(profile.name)}
+                </span>
+              </div>
             </div>
           </header>
 
