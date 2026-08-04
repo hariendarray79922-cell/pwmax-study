@@ -123,7 +123,7 @@ const PAGE_CSS = String.raw`
 
   html {
     min-height: 100%;
-    scroll-behavior: auto;
+    scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -146,7 +146,7 @@ const PAGE_CSS = String.raw`
     margin: 0;
     min-height: 100%;
     overflow-x: hidden;
-    overscroll-behavior-y: auto;
+    overscroll-behavior-y: contain;
     background: var(--pwb-bg);
     color: var(--pwb-text);
   }
@@ -176,7 +176,7 @@ const PAGE_CSS = String.raw`
   }
 
   .pwb-page-enter {
-    animation: none;
+    animation: pwb-page-in .24s ease-out both;
   }
 
   .pwb-shell {
@@ -400,6 +400,15 @@ const PAGE_CSS = String.raw`
     background: var(--pwb-primary-soft);
   }
 
+  .pwb-theme-click-catcher {
+    position: fixed;
+    inset: 0;
+    z-index: 79;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: default;
+  }
 
   .pwb-theme-wrap {
     position: relative;
@@ -522,47 +531,47 @@ const PAGE_CSS = String.raw`
 
   .pwb-search {
     width: 100%;
-    height: 54px;
+    height: 50px;
     margin-top: 16px;
-    padding: 0 9px 0 14px;
-    border: 1px solid #d9dee7;
-    border-radius: 8px;
+    padding: 0 7px 0 14px;
+    border: 1px solid var(--pwb-border);
+    border-radius: 12px;
     display: flex;
     align-items: center;
     gap: 0;
-    background: #eceeef;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, .08);
-  }
-
-  html[data-pw-theme="dark"] .pwb-search {
-    border-color: var(--pwb-border);
-    background: #172235;
+    background: var(--pwb-soft);
+    box-shadow: 0 7px 20px rgba(31, 59, 104, .065);
+    transition:
+      border-color 170ms ease,
+      box-shadow 170ms ease,
+      transform 170ms ease;
   }
 
   .pwb-search:focus-within {
-    border-color: #b9c3d1;
+    border-color: rgba(37, 94, 234, .55);
     box-shadow:
-      0 0 0 3px rgba(49, 206, 120, .09),
-      0 6px 16px rgba(15, 23, 42, .11);
+      0 0 0 4px rgba(37, 94, 234, .09),
+      0 8px 24px rgba(31, 59, 104, .08);
+    transform: translateY(-1px);
   }
 
   .pwb-search-icon {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
-    color: var(--pwb-text);
+    color: var(--pwb-primary);
   }
 
   .pwb-search-input {
     min-width: 0;
     height: 100%;
     flex: 1 1 auto;
-    padding: 0 13px;
+    padding: 0 12px;
     border: 0;
     outline: 0;
     color: var(--pwb-text);
     background: transparent;
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .pwb-search-input::placeholder {
@@ -576,33 +585,30 @@ const PAGE_CSS = String.raw`
 
   .pwb-search-button {
     height: 36px;
-    min-width: 80px;
-    margin-left: auto;
+    min-width: 82px;
     padding: 0 16px;
     flex: 0 0 auto;
     border: 0;
-    border-radius: 8px;
+    border-radius: 9px;
     color: #ffffff;
-    background: #3ed47d;
-    box-shadow: none;
-    font-size: 12px;
-    font-weight: 800;
+    background: linear-gradient(100deg, #255eea, #1749c7);
+    box-shadow: 0 8px 18px rgba(37, 94, 234, .2);
+    font-size: 11px;
+    font-weight: 880;
     transition:
-      background-color 120ms ease,
-      opacity 120ms ease;
+      transform 150ms ease,
+      box-shadow 150ms ease,
+      opacity 150ms ease;
   }
 
   .pwb-search-button:hover:not(:disabled) {
-    background: #2fc66d;
-  }
-
-  .pwb-search-button:active:not(:disabled) {
-    background: #28b961;
+    transform: translateY(-1px);
+    box-shadow: 0 11px 22px rgba(37, 94, 234, .25);
   }
 
   .pwb-search-button:disabled {
     cursor: not-allowed;
-    opacity: .58;
+    opacity: .6;
   }
 
   .pwb-banner {
@@ -614,12 +620,15 @@ const PAGE_CSS = String.raw`
     border-radius: 12px;
     background: #e6edf7;
     box-shadow: 0 11px 28px rgba(31, 59, 104, .09);
+    transform: translateZ(0);
   }
 
   .pwb-banner-image {
     width: 100% !important;
     height: 100% !important;
     object-fit: cover;
+    backface-visibility: hidden;
+    animation: pwb-banner-in .36s ease-out both;
   }
 
   .pwb-banner-empty {
@@ -712,16 +721,19 @@ const PAGE_CSS = String.raw`
     border-radius: 13px;
     background: var(--pwb-surface);
     box-shadow: 0 3px 10px rgba(15, 23, 42, .045);
+    backface-visibility: hidden;
+    transform: translateZ(0);
     transition:
-      transform 160ms ease,
-      border-color 160ms ease,
-      box-shadow 160ms ease;
+      transform 180ms ease,
+      border-color 180ms ease,
+      box-shadow 180ms ease;
+    animation: pwb-card-in .24s ease-out both;
   }
 
   .pwb-card:hover {
     border-color: rgba(37, 94, 234, .32);
     box-shadow: 0 14px 32px rgba(15, 23, 42, .1);
-    transform: translateY(-2px);
+    transform: translateY(-3px);
   }
 
   .pwb-card-button {
@@ -1470,22 +1482,6 @@ function normalizeSearchText(value: unknown): string {
     .replace(/\s+/g, " ");
 }
 
-function backendSearchKey(query: string): string {
-  const normalized = normalizeSearchText(query);
-  if (!normalized) return "";
-
-  const tokens = normalized
-    .split(" ")
-    .filter(Boolean)
-    .filter((token) => token.length >= 2);
-
-  const meaningful = tokens
-    .filter((token) => !/^\d+$/.test(token))
-    .sort((a, b) => b.length - a.length);
-
-  return meaningful[0] || tokens[0] || normalized;
-}
-
 function batchSearchText(batch: Batch): string {
   return normalizeSearchText([
     batchNameOf(batch),
@@ -1655,8 +1651,6 @@ type SidebarItem = {
 };
 
 function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => void; logoUrl: string }) {
-  const router = useRouter();
-
   const items: SidebarItem[] = [
     { href: "/study", label: "Study", icon: Icons.book },
     { href: "/study/batches", label: "Batches", icon: Icons.batches },
@@ -1701,21 +1695,15 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
         <nav className="pwb-nav">
           {items.map((item) => {
             const IconComponent = item.icon;
+            const isActive = item.href === "/study/batches";
             return (
               <a
                 key={item.label}
                 href={item.href}
-                className={`pwb-nav-item ${item.href === "/study/batches" ? "active" : ""}`}
+                className={`pwb-nav-item ${isActive ? "active" : ""}`}
                 target={item.href.startsWith("http") ? "_blank" : undefined}
                 rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
-                onClick={(event) => {
-                  onClose();
-
-                  if (!item.href.startsWith("http")) {
-                    event.preventDefault();
-                    router.push(item.href);
-                  }
-                }}
+                onClick={onClose}
               >
                 <span className="pwb-nav-icon"><IconComponent size={18} /></span>
                 <span>{item.label}</span>
@@ -1906,14 +1894,28 @@ export default function BatchesPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [profile, setProfile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
+  const [profile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
 
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
   const loadedBatchIdsRef = useRef<Set<string>>(new Set());
-  const liveSearchReadyRef = useRef(false);
-  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Close theme menu on outside click
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (themeMenuOpen) {
+        const target = event.target as HTMLElement;
+        const themeWrap = target.closest('.pwb-theme-wrap');
+        if (!themeWrap) {
+          setThemeMenuOpen(false);
+        }
+      }
+    };
+
+    document.addEventListener('click', handleClickOutside);
+    return () => document.removeEventListener('click', handleClickOutside);
+  }, [themeMenuOpen]);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
@@ -1931,18 +1933,11 @@ export default function BatchesPage() {
     try {
       const normalizedQuery = query.trim().replace(/\s+/g, " ");
       const requestLimit = normalizedQuery ? SEARCH_PAGE_SIZE : PAGE_SIZE;
-      const serverSearchKey = normalizedQuery
-        ? backendSearchKey(normalizedQuery)
-        : "";
-
       const params = new URLSearchParams({
         page: String(targetPage),
         limit: String(requestLimit),
       });
-
-      if (serverSearchKey) {
-        params.set("q", serverSearchKey);
-      }
+      if (normalizedQuery) params.set("q", normalizedQuery);
 
       const response = await fetch(`/api/batches?${params.toString()}`, {
         method: "GET",
@@ -1958,13 +1953,18 @@ export default function BatchesPage() {
       if (requestId !== batchRequestIdRef.current) return;
 
       const rawIncoming = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
-      const incoming = normalizedQuery
-        ? rawIncoming.filter((batch) => batchMatchesSearch(batch, normalizedQuery))
-        : rawIncoming;
+      
+      // For search, filter and rank client-side
+      let incoming = rawIncoming;
+      if (normalizedQuery) {
+        incoming = rawIncoming.filter((batch) => batchMatchesSearch(batch, normalizedQuery));
+      }
+      
       const currentPage = Number(payload.page ?? payload.pagination?.page ?? targetPage);
       const reportedTotal = payload.total ?? payload.pagination?.total;
       const hasReportedTotal = reportedTotal !== undefined && reportedTotal !== null;
       const currentTotal = Number(hasReportedTotal ? reportedTotal : incoming.length);
+      
       const incomingIds = incoming.map(batchIdOf).filter(Boolean);
       const newIncomingCount = append
         ? incomingIds.filter((id) => !loadedBatchIdsRef.current.has(id)).length
@@ -1972,25 +1972,29 @@ export default function BatchesPage() {
 
       let resolvedNextPage: number | null = null;
 
-      if (typeof payload.nextPage === "number") {
+      if (normalizedQuery) {
+        // For search: show more button if there are more results
+        const allResults = append ? [...batches, ...incoming] : incoming;
+        const uniqueResults = uniqueBatches(allResults);
+        resolvedNextPage = rawIncoming.length >= requestLimit ? currentPage + 1 : null;
+      } else if (typeof payload.nextPage === "number") {
         resolvedNextPage = payload.nextPage;
-      } else if (hasReportedTotal) {
-        resolvedNextPage =
-          currentPage * requestLimit < currentTotal
-            ? currentPage + 1
-            : null;
       } else if (payload.nextPage === null) {
         resolvedNextPage = null;
+      } else if (hasReportedTotal) {
+        resolvedNextPage =
+          currentPage * requestLimit < currentTotal ? currentPage + 1 : null;
       } else if (rawIncoming.length >= requestLimit) {
         resolvedNextPage = currentPage + 1;
       }
 
-      if (normalizedQuery && append && newIncomingCount === 0) {
-        resolvedNextPage = null;
-      }
-
       setBatches((current) => {
-        const merged = append ? [...current, ...incoming] : incoming;
+        let merged = append ? [...current, ...incoming] : incoming;
+        
+        // Deduplicate
+        merged = uniqueBatches(merged);
+        
+        // Sort: for search, rank by relevance; otherwise by date
         const nextBatches = normalizedQuery
           ? rankBatchesForSearch(merged, normalizedQuery)
           : sortLatestBatches(merged);
@@ -2016,7 +2020,7 @@ export default function BatchesPage() {
         setLoadingMore(false);
       }
     }
-  }, []);
+  }, [batches]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -2058,62 +2062,9 @@ export default function BatchesPage() {
   }, []);
 
   useEffect(() => {
-    if (!themeMenuOpen) return;
-
-    const closeOnOutside = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-
-      if (target && themeMenuRef.current?.contains(target)) {
-        return;
-      }
-
-      setThemeMenuOpen(false);
-    };
-
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setThemeMenuOpen(false);
-      }
-    };
-
-    document.addEventListener("pointerdown", closeOnOutside, true);
-    document.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutside, true);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [themeMenuOpen]);
-
-
-  useEffect(() => {
     void loadBatches({ targetPage: 1, query: "", append: false });
     return () => batchControllerRef.current?.abort();
   }, [loadBatches]);
-
-  useEffect(() => {
-    if (!liveSearchReadyRef.current) {
-      liveSearchReadyRef.current = true;
-      return;
-    }
-
-    const query = queryInput.trim().replace(/\s+/g, " ");
-
-    if (query === appliedQuery) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      setAppliedQuery(query);
-      void loadBatches({
-        targetPage: 1,
-        query,
-        append: false,
-      });
-    }, 280);
-
-    return () => window.clearTimeout(timer);
-  }, [appliedQuery, loadBatches, queryInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2148,6 +2099,18 @@ export default function BatchesPage() {
     return () => window.removeEventListener("storage", refreshFromStorage);
   }, []);
 
+  // Live search with debounce
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const query = queryInput.trim();
+      if (query !== appliedQuery) {
+        setAppliedQuery(query);
+        void loadBatches({ targetPage: 1, query, append: false });
+      }
+    }, 400);
+
+    return () => window.clearTimeout(timer);
+  }, [appliedQuery, loadBatches, queryInput]);
 
   const submitSearch = useCallback((event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
@@ -2156,12 +2119,10 @@ export default function BatchesPage() {
     void loadBatches({ targetPage: 1, query, append: false });
   }, [loadBatches, queryInput]);
 
-
   const loadMore = useCallback(() => {
     if (loading || loadingMore || nextPage === null) return;
     void loadBatches({ targetPage: nextPage, query: appliedQuery, append: true });
   }, [appliedQuery, loadBatches, loading, loadingMore, nextPage]);
-
 
   const toggleEnrollment = useCallback((batch: Batch) => {
     const id = batchIdOf(batch);
@@ -2218,9 +2179,8 @@ export default function BatchesPage() {
     router.push(`/study/batches/${encodeURIComponent(id)}`);
   }, [router]);
 
-
   return (
-    <div className="pwb-root pwb-page-enter" data-pw-version="batches-v12-final">
+    <div className="pwb-root pwb-page-enter">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -2237,8 +2197,7 @@ export default function BatchesPage() {
             </div>
 
             <div className="pwb-header-right">
-
-              <div className="pwb-theme-wrap" ref={themeMenuRef}>
+              <div className="pwb-theme-wrap">
                 <button
                   type="button"
                   aria-label="Open theme menu"
@@ -2290,9 +2249,7 @@ export default function BatchesPage() {
                   onChange={(event: any) => setQueryInput(event.target.value)}
                   placeholder="Search Your Batch"
                 />
-                <button type="submit" className="pwb-search-button" disabled={loading}>
-                  {loading && appliedQuery ? "Searching…" : "Search"}
-                </button>
+                <button type="submit" className="pwb-search-button" disabled={loading}>Search</button>
               </form>
 
               <BannerSlider items={banners} />
