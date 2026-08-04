@@ -212,6 +212,20 @@ const PAGE_CSS = String.raw`
     gap: 12px;
   }
 
+  .pwm-xp {
+    min-height: 30px;
+    padding: 0 12px;
+    border: 1px solid rgba(245, 158, 11, .28);
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(245, 158, 11, .10);
+    color: #d97706;
+    font-size: 11px;
+    font-weight: 900;
+  }
+
   .pwm-menu-button {
     display: none;
     width: 38px;
@@ -508,6 +522,79 @@ const PAGE_CSS = String.raw`
     background: #ffe4e6;
   }
 
+  .pwm-skeleton-grid {
+    margin-top: 22px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .pwm-skeleton-card {
+    padding: 14px;
+    border: 1px solid var(--pwm-border);
+    border-radius: 20px;
+    background: var(--pwm-surface);
+    box-shadow: 0 12px 32px rgba(37, 99, 235, .06);
+  }
+
+  .pwm-skeleton-line,
+  .pwm-skeleton-image,
+  .pwm-skeleton-button {
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--pwm-muted) 17%, transparent);
+  }
+
+  .pwm-skeleton-line::after,
+  .pwm-skeleton-image::after,
+  .pwm-skeleton-button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--pwm-surface) 65%, transparent),
+      transparent
+    );
+    animation: pwm-shimmer 1.1s infinite;
+  }
+
+  @keyframes pwm-shimmer {
+    100% { transform: translateX(100%); }
+  }
+
+  .pwm-skeleton-line.title {
+    width: 76%;
+    height: 20px;
+  }
+
+  .pwm-skeleton-image {
+    width: 100%;
+    aspect-ratio: 16 / 8.8;
+    margin-top: 14px;
+    border-radius: 14px;
+  }
+
+  .pwm-skeleton-line.small {
+    width: 58%;
+    height: 12px;
+    margin-top: 14px;
+  }
+
+  .pwm-skeleton-actions {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+
+  .pwm-skeleton-button {
+    height: 39px;
+  }
+
   .pwm-empty {
     min-height: 330px;
     margin-top: 20px;
@@ -594,7 +681,8 @@ const PAGE_CSS = String.raw`
   }
 
   @media (max-width: 1000px) {
-    .pwm-grid {
+    .pwm-grid,
+    .pwm-skeleton-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
@@ -647,7 +735,8 @@ const PAGE_CSS = String.raw`
       border-radius: 16px;
     }
 
-    .pwm-grid {
+    .pwm-grid,
+    .pwm-skeleton-grid {
       grid-template-columns: 1fr;
       gap: 15px;
     }
@@ -1135,7 +1224,7 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-simple-final">
+    <div className="pwm-root" data-pw-version="mybatches-reference-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
 
       <button
@@ -1266,6 +1355,11 @@ export default function MyBatchesPage() {
             </div>
 
             <div className="pwm-header-right">
+              <div className="pwm-xp" aria-label="Experience points">
+                <span aria-hidden="true">★</span>
+                <span>0 XP</span>
+              </div>
+
               <div className="pwm-theme-wrap" ref={themeMenuRef}>
                 <button
                   type="button"
@@ -1355,7 +1449,21 @@ export default function MyBatchesPage() {
                 <h1 className="pwm-title">My Batches</h1>
               </div>
 
-              {!ready ? null : batches.length > 0 ? (
+              {!ready ? (
+                <div className="pwm-skeleton-grid" aria-label="Loading batches">
+                  {[0, 1, 2].map((item) => (
+                    <div className="pwm-skeleton-card" key={item}>
+                      <div className="pwm-skeleton-line title" />
+                      <div className="pwm-skeleton-image" />
+                      <div className="pwm-skeleton-line small" />
+                      <div className="pwm-skeleton-actions">
+                        <div className="pwm-skeleton-button" />
+                        <div className="pwm-skeleton-button" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : batches.length > 0 ? (
                 <div className="pwm-grid">
                   {batches.map((batch) => {
                     const id = batchIdOf(batch);
@@ -1413,10 +1521,10 @@ export default function MyBatchesPage() {
                       {Icons.cap({ size: 30 })}
                     </div>
 
-                    <h2>No Batches Yet</h2>
+                    <h2>You are not enrolled in any batches yet.</h2>
 
                     <p>
-                      Enroll in a batch and it will appear here automatically.
+                      Enroll from the Batches page and your selected batch will appear here.
                     </p>
 
                     <button
