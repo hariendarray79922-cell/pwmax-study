@@ -626,6 +626,244 @@ const PAGE_CSS = String.raw`
     box-shadow: 0 0 0 3px rgba(37,99,235,.09);
   }
 
+
+  /* Final landing-inspired PW MAX card design */
+  .pwb-root {
+    background:
+      radial-gradient(circle at 88% 4%, rgba(37, 99, 235, .09), transparent 25%),
+      linear-gradient(180deg, #f8fbff 0%, #f4f7fc 100%);
+  }
+
+  .pwb-content {
+    max-width: 1160px;
+  }
+
+  .pwb-panel {
+    padding: 22px;
+    border: 1px solid #d9e5f5;
+    border-radius: 20px;
+    background:
+      radial-gradient(circle at 100% 0%, rgba(96, 165, 250, .10), transparent 28%),
+      #ffffff;
+    box-shadow: 0 18px 50px rgba(37, 99, 235, .08);
+  }
+
+  .pwb-title {
+    font-size: 23px;
+    font-weight: 900;
+    letter-spacing: -.45px;
+  }
+
+  .pwb-search {
+    height: 50px;
+    border: 1px solid #d7e3f4;
+    border-radius: 14px;
+    background: rgba(248, 251, 255, .96);
+    box-shadow: 0 9px 25px rgba(37, 99, 235, .07);
+  }
+
+  .pwb-search:focus-within {
+    border-color: #8fb3ef;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, .09);
+  }
+
+  .pwb-search-button {
+    height: 34px;
+    min-width: 76px;
+    border-radius: 10px;
+    background: linear-gradient(100deg, #2563eb, #1d4ed8);
+    box-shadow: 0 9px 20px rgba(37, 99, 235, .22);
+  }
+
+  .pwb-grid {
+    gap: 18px;
+    margin-top: 22px;
+  }
+
+  .pwb-card {
+    position: relative;
+    overflow: hidden;
+    padding: 14px;
+    border: 1px solid #d9e5f4;
+    border-radius: 20px;
+    background: #ffffff;
+    box-shadow: 0 12px 32px rgba(37, 99, 235, .075);
+    transition:
+      transform .18s ease,
+      box-shadow .18s ease,
+      border-color .18s ease;
+  }
+
+  .pwb-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: linear-gradient(90deg, #2563eb, #60a5fa, #93c5fd);
+    opacity: .9;
+  }
+
+  .pwb-card:hover {
+    transform: translateY(-4px);
+    border-color: #b8cdf0;
+    box-shadow: 0 22px 48px rgba(37, 99, 235, .14);
+  }
+
+  .pwb-card-button {
+    cursor: default;
+  }
+
+  .pwb-card-heading {
+    min-height: 48px;
+    padding-top: 3px;
+  }
+
+  .pwb-card-title {
+    font-size: 16px;
+    line-height: 21px;
+    font-weight: 900;
+    color: #0f172a;
+  }
+
+  .pwb-new {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #eaf2ff;
+    color: #1d4ed8;
+    font-size: 9px;
+    line-height: 15px;
+  }
+
+  .pwb-card-image-wrap {
+    aspect-ratio: 16 / 8.8;
+    margin-top: 10px;
+    border-radius: 14px;
+    border: 1px solid #e5edf8;
+    background: #eff5ff;
+  }
+
+  .pwb-card-image {
+    transition: transform .28s ease;
+  }
+
+  .pwb-card:hover .pwb-card-image {
+    transform: scale(1.025);
+  }
+
+  .pwb-language {
+    left: 9px;
+    bottom: 8px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: rgba(29, 78, 216, .90);
+    box-shadow: 0 6px 16px rgba(15, 23, 42, .18);
+  }
+
+  .pwb-card-details {
+    margin-top: 13px;
+    gap: 10px;
+  }
+
+  .pwb-detail-icon {
+    color: #2563eb;
+  }
+
+  .pwb-detail-row {
+    color: #334155;
+    font-size: 11px;
+  }
+
+  .pwb-price-free {
+    color: #139447;
+    font-size: 15px;
+  }
+
+  .pwb-free-pill {
+    border-radius: 999px;
+    background: #ecfdf3;
+    color: #16803b;
+  }
+
+  .pwb-card-actions {
+    margin-top: 13px;
+    gap: 9px;
+  }
+
+  .pwb-open-button,
+  .pwb-enroll-button {
+    height: 39px;
+    border-radius: 11px;
+    font-size: 11px;
+  }
+
+  .pwb-open-button {
+    border: 1px solid #cfe0f6;
+    background: #f8fbff;
+    color: #1d4ed8;
+  }
+
+  .pwb-open-button:hover {
+    border-color: #9ebbea;
+    background: #eaf2ff;
+  }
+
+  .pwb-enroll-button {
+    border-color: #2563eb;
+    background: linear-gradient(100deg, #2563eb, #1d4ed8);
+    box-shadow: 0 9px 20px rgba(37, 99, 235, .20);
+  }
+
+  .pwb-enroll-button:hover {
+    border-color: #1d4ed8;
+    background: #1d4ed8;
+  }
+
+  .pwb-load-more {
+    min-width: 150px;
+    height: 42px;
+    border-radius: 12px;
+    background: linear-gradient(100deg, #2563eb, #1d4ed8);
+    box-shadow: 0 12px 28px rgba(37, 99, 235, .22);
+  }
+
+  /* Keep theme fully available and polished */
+  .pwb-theme-wrap {
+    position: relative;
+    z-index: 90;
+  }
+
+  .pwb-theme-menu {
+    z-index: 110;
+    border-radius: 14px;
+    border-color: #d8e4f4;
+    box-shadow: 0 20px 48px rgba(15, 23, 42, .20);
+  }
+
+  html[data-pw-theme="dark"] .pwb-root {
+    background:
+      radial-gradient(circle at 88% 4%, rgba(59, 130, 246, .15), transparent 25%),
+      linear-gradient(180deg, #0b1220 0%, #0f172a 100%);
+  }
+
+  html[data-pw-theme="dark"] .pwb-card::before {
+    background: linear-gradient(90deg, #3b82f6, #60a5fa, #93c5fd);
+  }
+
+  html[data-pw-theme="dark"] .pwb-card-title,
+  html[data-pw-theme="dark"] .pwb-detail-row {
+    color: var(--pwb-text);
+  }
+
+  html[data-pw-theme="dark"] .pwb-card-image-wrap,
+  html[data-pw-theme="dark"] .pwb-open-button {
+    border-color: #2b405f;
+    background: #132238;
+  }
+
+  html[data-pw-theme="dark"] .pwb-open-button {
+    color: #93c5fd;
+  }
+
   @media (max-width: 1050px) {
     .pwb-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .pwb-content { padding-left: 22px; padding-right: 22px; }
@@ -648,10 +886,11 @@ const PAGE_CSS = String.raw`
   }
 
   @media (max-width: 650px) {
-    .pwb-panel { padding: 16px 12px 20px; }
-    .pwb-grid { grid-template-columns: 1fr; }
-    .pwb-banner { height: 112px; }
-    .pwb-search { height: 44px; }
+    .pwb-panel { padding: 16px 12px 20px; border-radius: 16px; }
+    .pwb-grid { grid-template-columns: 1fr; gap: 15px; }
+    .pwb-card { border-radius: 18px; padding: 13px; }
+    .pwb-banner { height: 108px; border-radius: 12px; }
+    .pwb-search { height: 46px; }
     .pwb-error { align-items: flex-start; flex-direction: column; }
   }
 `;
@@ -1199,7 +1438,7 @@ function BatchCard({
 
   return (
     <article className="pwb-card">
-      <button type="button" className="pwb-card-button" onClick={onOpen}>
+      <div className="pwb-card-button">
         <div className="pwb-card-heading">
           <h2 className="pwb-card-title">{title}</h2>
           {showNew && <span className="pwb-new">New</span>}
@@ -1240,7 +1479,7 @@ function BatchCard({
             {isFree && <span className="pwb-free-pill">100% Free For Students</span>}
           </div>
         </div>
-      </button>
+      </div>
 
       <div className="pwb-card-actions">
         <button type="button" className="pwb-open-button" onClick={onOpen}>
@@ -1564,7 +1803,7 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root">
+    <div className="pwb-root" data-pw-version="batches-card-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
