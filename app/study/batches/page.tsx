@@ -318,8 +318,8 @@ const PAGE_CSS = String.raw`
     position: absolute;
     top: 46px;
     right: 0;
-    width: 238px;
-    padding: 14px;
+    width: 220px;
+    padding: 12px;
     border: 1px solid var(--pwb-border);
     border-radius: 15px;
     background: var(--pwb-surface);
@@ -776,38 +776,6 @@ const PAGE_CSS = String.raw`
     font-weight: 900;
   }
 
-  .pwb-profile-divider {
-    height: 1px;
-    margin: 12px 0 7px;
-    background: var(--pwb-border);
-  }
-
-  .pwb-profile-link {
-    min-height: 40px;
-    padding: 0 9px;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--pwb-text);
-  }
-
-  .pwb-profile-link:hover {
-    background: color-mix(in srgb, var(--pwb-blue) 9%, transparent);
-    color: var(--pwb-blue-dark);
-  }
-
-  .pwb-profile-link span {
-    width: 20px;
-    display: grid;
-    place-items: center;
-  }
-
-  .pwb-profile-link b {
-    font-size: 12px;
-    font-weight: 750;
-  }
-
   .pwb-main-column,
   .pwb-content,
   .pwb-grid {
@@ -815,6 +783,39 @@ const PAGE_CSS = String.raw`
   }
 
   .pwb-card { will-change: transform; }
+
+
+  .pwb-card,
+  .pwb-banner,
+  .pwb-search,
+  .pwb-theme-menu,
+  .pwb-profile-popover {
+    backface-visibility: hidden;
+    transform: translateZ(0);
+  }
+
+  @media (hover: none) {
+    .pwb-card:hover,
+    .pwb-search-button:hover,
+    .pwb-load-more:hover:not(:disabled),
+    .pwb-enroll-button:hover,
+    .pwb-open-button:hover {
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 
   @media (max-width: 1050px) {
     .pwb-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -1073,6 +1074,16 @@ function batchSearchText(batch: Batch): string {
     batch.description,
     batchLanguageOf(batch),
   ].filter(Boolean).join(" "));
+}
+
+function batchMatchesSearch(batch: Batch, query: string): boolean {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return true;
+
+  const tokens = normalizedQuery.split(" ").filter(Boolean);
+  const haystack = batchSearchText(batch);
+
+  return tokens.every((token) => haystack.includes(token));
 }
 
 function batchSearchScore(batch: Batch, query: string): number {
@@ -1490,7 +1501,10 @@ export default function BatchesPage() {
       }
       if (requestId !== batchRequestIdRef.current) return;
 
-      const incoming = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
+      const rawIncoming = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
+      const incoming = normalizedQuery
+        ? rawIncoming.filter((batch) => batchMatchesSearch(batch, normalizedQuery))
+        : rawIncoming;
       const currentPage = Number(payload.page ?? payload.pagination?.page ?? targetPage);
       const reportedTotal = payload.total ?? payload.pagination?.total;
       const hasReportedTotal = reportedTotal !== undefined && reportedTotal !== null;
@@ -1499,7 +1513,7 @@ export default function BatchesPage() {
       if (typeof payload.nextPage === "number") resolvedNextPage = payload.nextPage;
       else if (payload.nextPage === null) resolvedNextPage = null;
       else if (hasReportedTotal) resolvedNextPage = currentPage * requestLimit < currentTotal ? currentPage + 1 : null;
-      else if (incoming.length >= requestLimit) resolvedNextPage = currentPage + 1;
+      else if (rawIncoming.length >= requestLimit) resolvedNextPage = currentPage + 1;
 
       setBatches((current) => {
         const merged = append ? [...current, ...incoming] : incoming;
@@ -1796,26 +1810,15 @@ export default function BatchesPage() {
                       <span className="pwb-spin">{Icons.loader({ size: 16 })}</span> Loading profile…
                     </div>
                   ) : (
-                    <>
-                      <div className="pwb-profile-head">
-                        <span className="pwb-profile-large-avatar">
-                          {profile.avatarText || initials(profile.name || "PW MAX")}
-                        </span>
-                        <div>
-                          <div className="pwb-profile-name">{profile.name}</div>
-                          <div className="pwb-profile-mobile">{profile.mobile || "PW MAX Student"}</div>
-                        </div>
+                    <div className="pwb-profile-head">
+                      <span className="pwb-profile-large-avatar">
+                        {profile.avatarText || initials(profile.name || "PW MAX")}
+                      </span>
+                      <div>
+                        <div className="pwb-profile-name">{profile.name}</div>
+                        <div className="pwb-profile-mobile">{profile.mobile || "PW MAX Student"}</div>
                       </div>
-
-                      <div className="pwb-profile-divider" />
-
-                      <a href="/study/mybatches" className="pwb-profile-link">
-                        <span>🎓</span><b>My Batches</b>
-                      </a>
-                      <a href="/study" className="pwb-profile-link">
-                        <span>⌂</span><b>Study Home</b>
-                      </a>
-                    </>
+                    </div>
                   )}
                 </div>
               )}
