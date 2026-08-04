@@ -400,15 +400,6 @@ const PAGE_CSS = String.raw`
     background: var(--pwb-primary-soft);
   }
 
-  .pwb-theme-click-catcher {
-    position: fixed;
-    inset: 0;
-    z-index: 79;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    cursor: default;
-  }
 
   .pwb-theme-wrap {
     position: relative;
@@ -540,7 +531,7 @@ const PAGE_CSS = String.raw`
     align-items: center;
     gap: 0;
     background: #eceeef;
-    box-shadow: 0 5px 14px rgba(15, 23, 42, .10);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, .08);
   }
 
   html[data-pw-theme="dark"] .pwb-search {
@@ -597,8 +588,8 @@ const PAGE_CSS = String.raw`
     font-size: 12px;
     font-weight: 800;
     transition:
-      background-color 140ms ease,
-      opacity 140ms ease;
+      background-color 120ms ease,
+      opacity 120ms ease;
   }
 
   .pwb-search-button:hover:not(:disabled) {
@@ -1479,6 +1470,22 @@ function normalizeSearchText(value: unknown): string {
     .replace(/\s+/g, " ");
 }
 
+function backendSearchKey(query: string): string {
+  const normalized = normalizeSearchText(query);
+  if (!normalized) return "";
+
+  const tokens = normalized
+    .split(" ")
+    .filter(Boolean)
+    .filter((token) => token.length >= 2);
+
+  const meaningful = tokens
+    .filter((token) => !/^\d+$/.test(token))
+    .sort((a, b) => b.length - a.length);
+
+  return meaningful[0] || tokens[0] || normalized;
+}
+
 function batchSearchText(batch: Batch): string {
   return normalizeSearchText([
     batchNameOf(batch),
@@ -1648,6 +1655,8 @@ type SidebarItem = {
 };
 
 function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => void; logoUrl: string }) {
+  const router = useRouter();
+
   const items: SidebarItem[] = [
     { href: "/study", label: "Study", icon: Icons.book },
     { href: "/study/batches", label: "Batches", icon: Icons.batches },
@@ -1699,7 +1708,14 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
                 className={`pwb-nav-item ${item.href === "/study/batches" ? "active" : ""}`}
                 target={item.href.startsWith("http") ? "_blank" : undefined}
                 rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
-                onClick={onClose}
+                onClick={(event) => {
+                  onClose();
+
+                  if (!item.href.startsWith("http")) {
+                    event.preventDefault();
+                    router.push(item.href);
+                  }
+                }}
               >
                 <span className="pwb-nav-icon"><IconComponent size={18} /></span>
                 <span>{item.label}</span>
@@ -1896,6 +1912,8 @@ export default function BatchesPage() {
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
   const loadedBatchIdsRef = useRef<Set<string>>(new Set());
+  const liveSearchReadyRef = useRef(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
@@ -1913,11 +1931,18 @@ export default function BatchesPage() {
     try {
       const normalizedQuery = query.trim().replace(/\s+/g, " ");
       const requestLimit = normalizedQuery ? SEARCH_PAGE_SIZE : PAGE_SIZE;
+      const serverSearchKey = normalizedQuery
+        ? backendSearchKey(normalizedQuery)
+        : "";
+
       const params = new URLSearchParams({
         page: String(targetPage),
         limit: String(requestLimit),
       });
-      if (normalizedQuery) params.set("q", normalizedQuery);
+
+      if (serverSearchKey) {
+        params.set("q", serverSearchKey);
+      }
 
       const response = await fetch(`/api/batches?${params.toString()}`, {
         method: "GET",
@@ -1947,20 +1972,21 @@ export default function BatchesPage() {
 
       let resolvedNextPage: number | null = null;
 
-      if (normalizedQuery) {
-        resolvedNextPage =
-          rawIncoming.length > 0 && (!append || newIncomingCount > 0)
-            ? currentPage + 1
-            : null;
-      } else if (typeof payload.nextPage === "number") {
+      if (typeof payload.nextPage === "number") {
         resolvedNextPage = payload.nextPage;
-      } else if (payload.nextPage === null) {
-        resolvedNextPage = null;
       } else if (hasReportedTotal) {
         resolvedNextPage =
-          currentPage * requestLimit < currentTotal ? currentPage + 1 : null;
+          currentPage * requestLimit < currentTotal
+            ? currentPage + 1
+            : null;
+      } else if (payload.nextPage === null) {
+        resolvedNextPage = null;
       } else if (rawIncoming.length >= requestLimit) {
         resolvedNextPage = currentPage + 1;
+      }
+
+      if (normalizedQuery && append && newIncomingCount === 0) {
+        resolvedNextPage = null;
       }
 
       setBatches((current) => {
@@ -2031,11 +2057,63 @@ export default function BatchesPage() {
     setThemeMenuOpen(false);
   }, []);
 
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+
+    const closeOnOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+
+      if (target && themeMenuRef.current?.contains(target)) {
+        return;
+      }
+
+      setThemeMenuOpen(false);
+    };
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setThemeMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", closeOnOutside, true);
+    document.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside, true);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [themeMenuOpen]);
+
 
   useEffect(() => {
     void loadBatches({ targetPage: 1, query: "", append: false });
     return () => batchControllerRef.current?.abort();
   }, [loadBatches]);
+
+  useEffect(() => {
+    if (!liveSearchReadyRef.current) {
+      liveSearchReadyRef.current = true;
+      return;
+    }
+
+    const query = queryInput.trim().replace(/\s+/g, " ");
+
+    if (query === appliedQuery) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setAppliedQuery(query);
+      void loadBatches({
+        targetPage: 1,
+        query,
+        append: false,
+      });
+    }, 280);
+
+    return () => window.clearTimeout(timer);
+  }, [appliedQuery, loadBatches, queryInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2142,7 +2220,7 @@ export default function BatchesPage() {
 
 
   return (
-    <div className="pwb-root pwb-page-enter" data-pw-version="batches-v11-final">
+    <div className="pwb-root pwb-page-enter" data-pw-version="batches-v12-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -2159,16 +2237,8 @@ export default function BatchesPage() {
             </div>
 
             <div className="pwb-header-right">
-              {themeMenuOpen && (
-                <button
-                  type="button"
-                  className="pwb-theme-click-catcher"
-                  aria-label="Close theme menu"
-                  onClick={() => setThemeMenuOpen(false)}
-                />
-              )}
 
-              <div className="pwb-theme-wrap">
+              <div className="pwb-theme-wrap" ref={themeMenuRef}>
                 <button
                   type="button"
                   aria-label="Open theme menu"
@@ -2220,7 +2290,9 @@ export default function BatchesPage() {
                   onChange={(event: any) => setQueryInput(event.target.value)}
                   placeholder="Search Your Batch"
                 />
-                <button type="submit" className="pwb-search-button" disabled={loading}>Search</button>
+                <button type="submit" className="pwb-search-button" disabled={loading}>
+                  {loading && appliedQuery ? "Searching…" : "Search"}
+                </button>
               </form>
 
               <BannerSlider items={banners} />
