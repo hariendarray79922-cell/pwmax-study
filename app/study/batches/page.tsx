@@ -674,7 +674,20 @@ const PAGE_CSS = String.raw`
 
   body { overscroll-behavior-y: contain; }
 
-  .pwb-theme-wrap { position: relative; }
+  .pwb-theme-click-catcher {
+    position: fixed;
+    inset: 0;
+    z-index: 89;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: default;
+  }
+
+  .pwb-theme-wrap {
+    position: relative;
+    z-index: 90;
+  }
 
   .pwb-theme-menu {
     width: 200px;
@@ -682,7 +695,7 @@ const PAGE_CSS = String.raw`
     position: absolute;
     top: 46px;
     right: 0;
-    z-index: 95;
+    z-index: 96;
     border: 1px solid var(--pwb-border);
     border-radius: 12px;
     background: var(--pwb-surface);
@@ -1409,6 +1422,7 @@ export default function BatchesPage() {
 
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
+  const loadedBatchIdsRef = useRef<Set<string>>(new Set());
   const liveSearchReadyRef = useRef(false);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
@@ -1419,6 +1433,10 @@ export default function BatchesPage() {
 
     if (append) setLoadingMore(true); else setLoading(true);
     setError("");
+
+    if (!append) {
+      loadedBatchIdsRef.current = new Set();
+    }
 
     try {
       const normalizedQuery = query.trim().replace(/\s+/g, " ");
@@ -1450,19 +1468,42 @@ export default function BatchesPage() {
       const reportedTotal = payload.total ?? payload.pagination?.total;
       const hasReportedTotal = reportedTotal !== undefined && reportedTotal !== null;
       const currentTotal = Number(hasReportedTotal ? reportedTotal : incoming.length);
+      const incomingIds = incoming.map(batchIdOf).filter(Boolean);
+      const newIncomingCount = append
+        ? incomingIds.filter((id) => !loadedBatchIdsRef.current.has(id)).length
+        : incomingIds.length;
+
       let resolvedNextPage: number | null = null;
-      if (typeof payload.nextPage === "number") resolvedNextPage = payload.nextPage;
-      else if (payload.nextPage === null) resolvedNextPage = null;
-      else if (hasReportedTotal) resolvedNextPage = currentPage * requestLimit < currentTotal ? currentPage + 1 : null;
-      else if (rawIncoming.length >= requestLimit) resolvedNextPage = currentPage + 1;
+
+      if (normalizedQuery) {
+        resolvedNextPage =
+          rawIncoming.length > 0 && (!append || newIncomingCount > 0)
+            ? currentPage + 1
+            : null;
+      } else if (typeof payload.nextPage === "number") {
+        resolvedNextPage = payload.nextPage;
+      } else if (payload.nextPage === null) {
+        resolvedNextPage = null;
+      } else if (hasReportedTotal) {
+        resolvedNextPage =
+          currentPage * requestLimit < currentTotal ? currentPage + 1 : null;
+      } else if (rawIncoming.length >= requestLimit) {
+        resolvedNextPage = currentPage + 1;
+      }
 
       setBatches((current) => {
         const merged = append ? [...current, ...incoming] : incoming;
-
-        return normalizedQuery
+        const nextBatches = normalizedQuery
           ? rankBatchesForSearch(merged, normalizedQuery)
           : sortLatestBatches(merged);
+
+        loadedBatchIdsRef.current = new Set(
+          nextBatches.map(batchIdOf).filter(Boolean)
+        );
+
+        return nextBatches;
       });
+
       setPage(currentPage);
       setTotal(Number.isFinite(currentTotal) ? currentTotal : incoming.length);
       setNextPage(resolvedNextPage);
@@ -1518,25 +1559,6 @@ export default function BatchesPage() {
     setThemeMenuOpen(false);
   }, []);
 
-  useEffect(() => {
-    if (!themeMenuOpen) return;
-
-    const closeThemeMenu = (event: MouseEvent | TouchEvent) => {
-      const target = event.target as Node | null;
-      const menu = document.querySelector(".pwb-theme-wrap");
-
-      if (target && menu?.contains(target)) return;
-      setThemeMenuOpen(false);
-    };
-
-    document.addEventListener("mousedown", closeThemeMenu);
-    document.addEventListener("touchstart", closeThemeMenu, { passive: true });
-
-    return () => {
-      document.removeEventListener("mousedown", closeThemeMenu);
-      document.removeEventListener("touchstart", closeThemeMenu);
-    };
-  }, [themeMenuOpen]);
 
   useEffect(() => {
     void loadBatches({ targetPage: 1, query: "", append: false });
@@ -1699,6 +1721,15 @@ export default function BatchesPage() {
             </div>
 
             <div className="pwb-header-right">
+              {themeMenuOpen && (
+                <button
+                  type="button"
+                  className="pwb-theme-click-catcher"
+                  aria-label="Close theme menu"
+                  onClick={() => setThemeMenuOpen(false)}
+                />
+              )}
+
               <div className="pwb-theme-wrap">
                 <button
                   type="button"
@@ -1728,8 +1759,8 @@ export default function BatchesPage() {
               </div>
 
               <div className="pwb-static-profile" aria-label="Current profile">
-                <span className="pwb-greeting">Hi, {profile.name}</span>
-                <span className="pwb-avatar">
+                <span className="pwb-greeting">{profile.name}</span>
+                <span className="pwb-avatar" aria-hidden="true">
                   {profile.avatarText || initials(profile.name)}
                 </span>
               </div>
@@ -1803,6 +1834,8 @@ export default function BatchesPage() {
                   >
                     {loadingMore ? (
                       <><span className="pwb-spin">{Icons.loader({ size: 16 })}</span> Loading…</>
+                    ) : appliedQuery ? (
+                      <>Load More Search Results {Icons.right({ size: 15 })}</>
                     ) : (
                       <>Load More {Icons.right({ size: 15 })}</>
                     )}
