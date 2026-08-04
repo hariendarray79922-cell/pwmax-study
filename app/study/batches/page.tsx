@@ -352,6 +352,8 @@ const PAGE_CSS = String.raw`
 
   .pwb-grid { margin-top: 19px; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 13px; }
   .pwb-card {
+    content-visibility: auto;
+    contain-intrinsic-size: 390px;
     min-width: 0;
     padding: 12px;
     border: 1px solid #dbe3ee;
@@ -637,6 +639,38 @@ function isNewBatch(batch: Batch): boolean {
   return Number.isFinite(createdAt) && Date.now() - createdAt <= 45 * 24 * 60 * 60 * 1000;
 }
 
+function batchNewestTime(batch: Batch): number {
+  const values = [
+    batch.createdAt,
+    batch.created_at,
+    batch.start_date,
+    batch.startDate,
+    batch.startsAt,
+  ];
+
+  for (const value of values) {
+    const raw = firstText(value);
+    if (!raw) continue;
+
+    const time = new Date(raw).getTime();
+    if (Number.isFinite(time)) return time;
+  }
+
+  return 0;
+}
+
+function sortLatestBatches(items: Batch[]): Batch[] {
+  return [...uniqueBatches(items)].sort((a, b) => {
+    const timeDiff = batchNewestTime(b) - batchNewestTime(a);
+    if (timeDiff !== 0) return timeDiff;
+
+    return batchNameOf(a).localeCompare(batchNameOf(b), "en", {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+}
+
 function uniqueBatches(items: Batch[]): Batch[] {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -656,6 +690,17 @@ function normalizeSearchText(value: unknown): string {
     .replace(/\s+/g, " ");
 }
 
+function batchSearchText(batch: Batch): string {
+  return normalizeSearchText([
+    batchNameOf(batch),
+    batchSubtitleOf(batch),
+    batch.exam,
+    batch.category,
+    batch.description,
+    batchLanguageOf(batch),
+  ].filter(Boolean).join(" "));
+}
+
 function primarySearchToken(query: string): string {
   const tokens = normalizeSearchText(query)
     .split(" ")
@@ -666,21 +711,10 @@ function primarySearchToken(query: string): string {
   return words[0] || tokens[0] || "";
 }
 
-function batchMatchesPrimarySearch(batch: Batch, query: string): boolean {
+function matchesSearchFamily(batch: Batch, query: string): boolean {
   const primary = primarySearchToken(query);
   if (!primary) return true;
   return batchSearchText(batch).includes(primary);
-}
-
-function batchSearchText(batch: Batch): string {
-  return normalizeSearchText([
-    batchNameOf(batch),
-    batchSubtitleOf(batch),
-    batch.exam,
-    batch.category,
-    batch.description,
-    batchLanguageOf(batch),
-  ].filter(Boolean).join(" "));
 }
 
 function batchSearchScore(batch: Batch, query: string): number {
@@ -715,8 +749,18 @@ function rankBatchesForSearch(items: Batch[], query: string): Batch[] {
   if (!q) return clean;
 
   return clean
-    .map((batch, index) => ({ batch, index, score: batchSearchScore(batch, q) }))
-    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((batch, index) => ({
+      batch,
+      index,
+      score: batchSearchScore(batch, q),
+      newest: batchNewestTime(batch),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.newest - a.newest ||
+        a.index - b.index
+    )
     .map((entry) => entry.batch);
 }
 
@@ -1062,28 +1106,134 @@ export default function BatchesPage() {
   const batchRequestIdRef = useRef(0);
   const profileLoadedRef = useRef(false);
   const liveSearchReadyRef = useRef(false);
+  const searchPoolRef = useRef<Batch[]>([]);
+  const searchPoolQueryRef = useRef("");
 
-  const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
+  const loadBatches = useCallback(async ({
+    targetPage,
+    query,
+    append,
+  }: {
+    targetPage: number;
+    query: string;
+    append: boolean;
+  }) => {
+    const normalizedQuery = query.trim().replace(/\s+/g, " ");
+
+    if (
+      normalizedQuery &&
+      append &&
+      searchPoolQueryRef.current === normalizedQuery
+    ) {
+      const visibleCount = targetPage * PAGE_SIZE;
+      const pool = searchPoolRef.current;
+
+      setBatches(pool.slice(0, visibleCount));
+      setPage(targetPage);
+      setTotal(pool.length);
+      setNextPage(visibleCount < pool.length ? targetPage + 1 : null);
+      return;
+    }
+
     batchControllerRef.current?.abort();
     const controller = new AbortController();
     batchControllerRef.current = controller;
     const requestId = ++batchRequestIdRef.current;
 
-    if (append) setLoadingMore(true); else setLoading(true);
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+
     setError("");
 
     try {
-      const normalizedQuery = query.trim().replace(/\s+/g, " ");
-      const serverQuery = normalizedQuery
-        ? primarySearchToken(normalizedQuery)
-        : "";
+      if (normalizedQuery) {
+        const serverQuery = primarySearchToken(normalizedQuery);
+        const collected: Batch[] = [];
+        let fetchPage = 1;
+        let more = true;
+        let safety = 0;
+
+        while (more && safety < 10) {
+          const params = new URLSearchParams({
+            page: String(fetchPage),
+            limit: String(PAGE_SIZE),
+          });
+
+          if (serverQuery) params.set("q", serverQuery);
+
+          const response = await fetch(`/api/batches?${params.toString()}`, {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal,
+            headers: { accept: "application/json" },
+          });
+
+          const payload = (await response.json().catch(() => ({}))) as BatchResponse;
+
+          if (!response.ok || payload.success === false) {
+            throw new Error(
+              payload.message ||
+              payload.error ||
+              `Unable to load batches (${response.status})`
+            );
+          }
+
+          if (requestId !== batchRequestIdRef.current) return;
+
+          const incoming = Array.isArray(payload.items)
+            ? payload.items
+            : Array.isArray(payload.data)
+              ? payload.data
+              : [];
+
+          collected.push(
+            ...incoming.filter((batch) =>
+              matchesSearchFamily(batch, normalizedQuery)
+            )
+          );
+
+          const currentPage = Number(
+            payload.page ?? payload.pagination?.page ?? fetchPage
+          );
+          const reportedTotal = payload.total ?? payload.pagination?.total;
+          const hasTotal =
+            reportedTotal !== undefined && reportedTotal !== null;
+          const totalCount = Number(hasTotal ? reportedTotal : 0);
+
+          if (typeof payload.nextPage === "number") {
+            fetchPage = payload.nextPage;
+            more = true;
+          } else if (hasTotal) {
+            more = currentPage * PAGE_SIZE < totalCount;
+            fetchPage = currentPage + 1;
+          } else {
+            more = incoming.length >= PAGE_SIZE;
+            fetchPage = currentPage + 1;
+          }
+
+          safety += 1;
+        }
+
+        const ranked = rankBatchesForSearch(collected, normalizedQuery);
+
+        searchPoolRef.current = ranked;
+        searchPoolQueryRef.current = normalizedQuery;
+
+        setBatches(ranked.slice(0, PAGE_SIZE));
+        setPage(1);
+        setTotal(ranked.length);
+        setNextPage(ranked.length > PAGE_SIZE ? 2 : null);
+        return;
+      }
+
+      searchPoolRef.current = [];
+      searchPoolQueryRef.current = "";
 
       const params = new URLSearchParams({
         page: String(targetPage),
         limit: String(PAGE_SIZE),
       });
-
-      if (serverQuery) params.set("q", serverQuery);
 
       const response = await fetch(`/api/batches?${params.toString()}`, {
         method: "GET",
@@ -1092,23 +1242,24 @@ export default function BatchesPage() {
         signal: controller.signal,
         headers: { accept: "application/json" },
       });
+
       const payload = (await response.json().catch(() => ({}))) as BatchResponse;
+
       if (!response.ok || payload.success === false) {
-        throw new Error(payload.message || payload.error || `Unable to load batches (${response.status})`);
+        throw new Error(
+          payload.message ||
+          payload.error ||
+          `Unable to load batches (${response.status})`
+        );
       }
+
       if (requestId !== batchRequestIdRef.current) return;
 
-      const rawIncoming = Array.isArray(payload.items)
+      const incoming = Array.isArray(payload.items)
         ? payload.items
         : Array.isArray(payload.data)
           ? payload.data
           : [];
-
-      const incoming = normalizedQuery
-        ? rawIncoming.filter((batch) =>
-            batchMatchesPrimarySearch(batch, normalizedQuery)
-          )
-        : rawIncoming;
 
       const currentPage = Number(
         payload.page ?? payload.pagination?.page ?? targetPage
@@ -1117,7 +1268,7 @@ export default function BatchesPage() {
       const hasReportedTotal =
         reportedTotal !== undefined && reportedTotal !== null;
       const currentTotal = Number(
-        hasReportedTotal ? reportedTotal : rawIncoming.length
+        hasReportedTotal ? reportedTotal : incoming.length
       );
 
       let resolvedNextPage: number | null = null;
@@ -1129,17 +1280,12 @@ export default function BatchesPage() {
           currentPage * PAGE_SIZE < currentTotal
             ? currentPage + 1
             : null;
-      } else if (rawIncoming.length >= PAGE_SIZE) {
+      } else if (incoming.length >= PAGE_SIZE) {
         resolvedNextPage = currentPage + 1;
-      } else {
-        resolvedNextPage = null;
       }
 
       setBatches((current) =>
-        rankBatchesForSearch(
-          uniqueBatches(append ? [...current, ...incoming] : incoming),
-          normalizedQuery
-        )
+        sortLatestBatches(append ? [...current, ...incoming] : incoming)
       );
       setPage(currentPage);
       setTotal(Number.isFinite(currentTotal) ? currentTotal : incoming.length);
@@ -1147,7 +1293,13 @@ export default function BatchesPage() {
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === "AbortError") return;
       if (requestId !== batchRequestIdRef.current) return;
-      setError(caught instanceof Error ? caught.message : "Unable to load batches.");
+
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to load batches."
+      );
+
       if (!append) setBatches([]);
     } finally {
       if (requestId === batchRequestIdRef.current) {
@@ -1207,7 +1359,7 @@ export default function BatchesPage() {
     const timer = window.setTimeout(() => {
       setAppliedQuery(query);
       void loadBatches({ targetPage: 1, query, append: false });
-    }, 350);
+    }, 250);
 
     return () => window.clearTimeout(timer);
   }, [appliedQuery, loadBatches, queryInput]);
