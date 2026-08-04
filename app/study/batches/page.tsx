@@ -1559,6 +1559,7 @@ export default function BatchesPage() {
   const liveSearchReadyRef = useRef(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const loadedBatchIdsRef = useRef<Set<string>>(new Set());
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
@@ -1566,7 +1567,13 @@ export default function BatchesPage() {
     batchControllerRef.current = controller;
     const requestId = ++batchRequestIdRef.current;
 
-    if (append) setLoadingMore(true); else setLoading(true);
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+      loadedBatchIdsRef.current = new Set();
+    }
+
     setError("");
 
     try {
@@ -1587,11 +1594,30 @@ export default function BatchesPage() {
       }
       if (requestId !== batchRequestIdRef.current) return;
 
-      const incoming = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
-      const currentPage = Number(payload.page ?? payload.pagination?.page ?? targetPage);
+      const rawIncoming = Array.isArray(payload.items)
+        ? payload.items
+        : Array.isArray(payload.data)
+          ? payload.data
+          : [];
+
+      const incoming = uniqueBatches(rawIncoming);
+      const currentPage = Number(
+        payload.page ?? payload.pagination?.page ?? targetPage
+      );
       const reportedTotal = payload.total ?? payload.pagination?.total;
-      const hasReportedTotal = reportedTotal !== undefined && reportedTotal !== null;
-      const currentTotal = Number(hasReportedTotal ? reportedTotal : incoming.length);
+      const hasReportedTotal =
+        reportedTotal !== undefined && reportedTotal !== null;
+      const currentTotal = Number(
+        hasReportedTotal ? reportedTotal : incoming.length
+      );
+
+      const freshIncoming = append
+        ? incoming.filter((batch) => {
+            const id = batchIdOf(batch);
+            return id && !loadedBatchIdsRef.current.has(id);
+          })
+        : incoming;
+
       let resolvedNextPage: number | null = null;
 
       if (typeof payload.nextPage === "number") {
@@ -1601,25 +1627,48 @@ export default function BatchesPage() {
           currentPage * PAGE_SIZE < currentTotal
             ? currentPage + 1
             : null;
-      } else if (incoming.length >= PAGE_SIZE) {
+      } else if (rawIncoming.length >= PAGE_SIZE) {
         resolvedNextPage = currentPage + 1;
-      } else {
-        resolvedNextPage = null;
       }
 
+      // Search Load More always continues the same active search,
+      // 10 batches per API page, just like normal Load More.
       if (
         normalizedQuery &&
         payload.nextPage === null &&
-        incoming.length >= PAGE_SIZE
+        rawIncoming.length >= PAGE_SIZE
       ) {
         resolvedNextPage = currentPage + 1;
       }
 
-      setBatches((current) =>
-        rankBatchesForSearch(append ? [...current, ...incoming] : incoming, normalizedQuery)
-      );
+      // Stop if the backend repeats an already-loaded page.
+      if (append && freshIncoming.length === 0) {
+        resolvedNextPage = null;
+      }
+
+      setBatches((current) => {
+        const merged = append
+          ? [...current, ...freshIncoming]
+          : freshIncoming;
+
+        const nextBatches = rankBatchesForSearch(
+          merged,
+          normalizedQuery
+        );
+
+        loadedBatchIdsRef.current = new Set(
+          nextBatches.map(batchIdOf).filter(Boolean)
+        );
+
+        return nextBatches;
+      });
+
       setPage(currentPage);
-      setTotal(Number.isFinite(currentTotal) ? currentTotal : incoming.length);
+      setTotal(
+        Number.isFinite(currentTotal)
+          ? currentTotal
+          : freshIncoming.length
+      );
       setNextPage(resolvedNextPage);
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === "AbortError") return;
@@ -1870,7 +1919,7 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root" data-pw-version="batches-all-done-final">
+    <div className="pwb-root" data-pw-version="batches-load-more-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -2017,7 +2066,11 @@ export default function BatchesPage() {
                 </div>
               )}
 
-              {!loading && batches.length > 0 && nextPage === null && page > 1 && <div className="pwb-end">All batches loaded</div>}
+              {!loading && batches.length > 0 && nextPage === null && page > 1 && (
+                <div className="pwb-end">
+                  {appliedQuery ? "All matching batches loaded" : "All batches loaded"}
+                </div>
+              )}
             </section>
           </main>
         </div>
