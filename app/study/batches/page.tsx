@@ -627,6 +627,33 @@ const PAGE_CSS = String.raw`
   }
 
 
+
+  .pwb-profile-wrap {
+    position: relative;
+  }
+
+  .pwb-profile-popover {
+    width: 230px;
+    padding: 14px;
+    border: 1px solid #d8e4f4;
+    border-radius: 14px;
+    background: var(--pwb-surface);
+    box-shadow: 0 20px 48px rgba(15, 23, 42, .20);
+    animation: pwb-profile-in .14s ease both;
+  }
+
+  @keyframes pwb-profile-in {
+    from {
+      opacity: 0;
+      transform: translateY(-5px) scale(.98);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
   /* Final landing-inspired PW MAX card design */
   .pwb-root {
     background:
@@ -1531,6 +1558,7 @@ export default function BatchesPage() {
   const profileLoadedRef = useRef(false);
   const liveSearchReadyRef = useRef(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
@@ -1565,10 +1593,27 @@ export default function BatchesPage() {
       const hasReportedTotal = reportedTotal !== undefined && reportedTotal !== null;
       const currentTotal = Number(hasReportedTotal ? reportedTotal : incoming.length);
       let resolvedNextPage: number | null = null;
-      if (typeof payload.nextPage === "number") resolvedNextPage = payload.nextPage;
-      else if (payload.nextPage === null) resolvedNextPage = null;
-      else if (hasReportedTotal) resolvedNextPage = currentPage * PAGE_SIZE < currentTotal ? currentPage + 1 : null;
-      else if (incoming.length >= PAGE_SIZE) resolvedNextPage = currentPage + 1;
+
+      if (typeof payload.nextPage === "number") {
+        resolvedNextPage = payload.nextPage;
+      } else if (hasReportedTotal) {
+        resolvedNextPage =
+          currentPage * PAGE_SIZE < currentTotal
+            ? currentPage + 1
+            : null;
+      } else if (incoming.length >= PAGE_SIZE) {
+        resolvedNextPage = currentPage + 1;
+      } else {
+        resolvedNextPage = null;
+      }
+
+      if (
+        normalizedQuery &&
+        payload.nextPage === null &&
+        incoming.length >= PAGE_SIZE
+      ) {
+        resolvedNextPage = currentPage + 1;
+      }
 
       setBatches((current) =>
         rankBatchesForSearch(append ? [...current, ...incoming] : incoming, normalizedQuery)
@@ -1644,6 +1689,28 @@ export default function BatchesPage() {
       document.removeEventListener("keydown", closeEscape);
     };
   }, [themeMenuOpen]);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && profileMenuRef.current?.contains(target)) return;
+      setProfileOpen(false);
+    };
+
+    const closeEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileOpen(false);
+    };
+
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("keydown", closeEscape);
+
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("keydown", closeEscape);
+    };
+  }, [profileOpen]);
 
   const chooseTheme = useCallback((mode: ThemeMode) => {
     setThemeMode(mode);
@@ -1803,7 +1870,7 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root" data-pw-version="batches-card-final">
+    <div className="pwb-root" data-pw-version="batches-all-done-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -1826,7 +1893,10 @@ export default function BatchesPage() {
                 aria-label="Open theme menu"
                 title={`Theme: ${themeMode}`}
                 className="pwb-icon-button"
-                onClick={() => setThemeMenuOpen((value) => !value)}
+                onClick={() => {
+                  setProfileOpen(false);
+                  setThemeMenuOpen((value) => !value);
+                }}
               >
                 {themeMode === "light" ? "☀" : themeMode === "dark" ? "☾" : "◐"}
               </button>
@@ -1846,7 +1916,16 @@ export default function BatchesPage() {
               )}
             </div>
               <span className="pwb-greeting">Hi, {profile.name}</span>
-              <button type="button" aria-label="Open profile" className="pwb-avatar" onClick={() => void toggleProfile()}>
+              <div className="pwb-profile-wrap" ref={profileMenuRef}>
+              <button
+                type="button"
+                aria-label="Open profile"
+                className="pwb-avatar"
+                onClick={() => {
+                  setThemeMenuOpen(false);
+                  void toggleProfile();
+                }}
+              >
                 {profile.avatarText || initials(profile.name)}
               </button>
               {profileOpen && (
@@ -1860,6 +1939,7 @@ export default function BatchesPage() {
                   )}
                 </div>
               )}
+              </div>
             </div>
           </header>
 
