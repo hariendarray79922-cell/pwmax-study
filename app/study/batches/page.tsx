@@ -1409,7 +1409,6 @@ export default function BatchesPage() {
 
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
-  const profileLoadedRef = useRef(false);
   const liveSearchReadyRef = useRef(false);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
@@ -1675,26 +1674,6 @@ export default function BatchesPage() {
     document.cookie = `selected_batch=${encodeURIComponent(id)}; Path=/; Max-Age=7776000; SameSite=Lax; Secure`;
     router.push(`/study/batches/${encodeURIComponent(id)}`);
   }, [router]);
-
-  const toggleProfile = useCallback(async () => {
-    const next = !profileOpen;
-    setProfileOpen(next);
-    if (!next || profileLoadedRef.current || profileLoading) return;
-    setProfileLoading(true);
-    try {
-      const response = await fetch("/api/profile", { method: "GET", credentials: "include", cache: "no-store", headers: { accept: "application/json" } });
-      const payload = (await response.json().catch(() => ({}))) as { success?: boolean; profile?: Partial<Profile> };
-      if (response.ok && payload.success !== false && payload.profile) {
-        const name = firstText(payload.profile.name) || "PW MAX User";
-        setProfile({ name, mobile: firstText(payload.profile.mobile), avatarText: firstText(payload.profile.avatarText) || initials(name) });
-      }
-      profileLoadedRef.current = true;
-    } catch {
-      profileLoadedRef.current = true;
-    } finally {
-      setProfileLoading(false);
-    }
-  }, [profileLoading, profileOpen]);
 
   const visibleCountText = useMemo(() => {
     if (loading || !appliedQuery) return "";
