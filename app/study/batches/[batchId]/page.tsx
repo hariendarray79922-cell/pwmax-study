@@ -1431,7 +1431,7 @@ function Shell({
   }
 
   return (
-    <div className="pbd-root" data-pw-version="batch-detail-tabwise-no-reload-final">
+    <div className="pbd-root" data-pw-version="batch-detail-tabwise-type-build-fixed-final">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
 
       <div className="pbd-shell">
@@ -2091,9 +2091,15 @@ export default function BatchDetailPage() {
   useEffect(() => {
     if (!resolvedBatchId) return;
 
-    const stored =
-      parseStored(localStorage.getItem(ENROLLED_BATCHES_KEY)) ||
-      parseStored(localStorage.getItem(LEGACY_ENROLLED_BATCHES_KEY));
+    const primaryStored = parseStored(
+      localStorage.getItem(ENROLLED_BATCHES_KEY)
+    );
+    const legacyStored = parseStored(
+      localStorage.getItem(LEGACY_ENROLLED_BATCHES_KEY)
+    );
+    const stored: DataRecord[] = primaryStored.length
+      ? primaryStored
+      : legacyStored;
 
     let ids: string[] = [];
 
@@ -2229,11 +2235,12 @@ export default function BatchDetailPage() {
       return;
     }
 
-    const summary = {
+    const summary: DataRecord = {
       ...(batch || {}),
       id: textOf(batch?.id, routeBatchId, resolvedBatchId),
       batchId: resolvedBatchId,
       scheduleBatchId: resolvedBatchId,
+      externalId: textOf(batch?.externalId, resolvedBatchId),
       name: displayName,
       title: displayName,
       imageUrl: batchImage(batch),
@@ -2252,7 +2259,7 @@ export default function BatchDetailPage() {
       return id !== resolvedBatchId;
     });
 
-    const next = [...withoutDuplicate, summary];
+    const next: DataRecord[] = [...withoutDuplicate, summary];
 
     localStorage.setItem(ENROLLED_BATCHES_KEY, JSON.stringify(next));
     localStorage.setItem(LEGACY_ENROLLED_BATCHES_KEY, JSON.stringify(next));
