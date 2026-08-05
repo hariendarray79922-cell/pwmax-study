@@ -722,6 +722,174 @@ const PAGE_CSS = String.raw`
       font-size: 22px;
     }
   }
+
+  /* FINAL — instant navigation, faster scrolling, improved My Batches design */
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 72px;
+  }
+
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  .pwm-root {
+    overflow-anchor: none;
+  }
+
+  .pwm-main {
+    contain: layout style;
+  }
+
+  .pwm-sidebar {
+    will-change: transform;
+  }
+
+  .pwm-content {
+    max-width: 1220px;
+    padding-top: 24px;
+  }
+
+  .pwm-title-row {
+    padding: 0 2px;
+  }
+
+  .pwm-title {
+    font-size: 25px;
+    letter-spacing: -.55px;
+  }
+
+  .pwm-grid {
+    gap: 20px;
+  }
+
+  .pwm-card {
+    border-radius: 14px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .05);
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    transition:
+      transform .12s ease-out,
+      box-shadow .12s ease-out,
+      border-color .12s ease-out;
+  }
+
+  .pwm-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 32px rgba(37, 99, 235, .12);
+  }
+
+  .pwm-image-wrap {
+    border-radius: 9px;
+  }
+
+  .pwm-image {
+    transition: transform .16s ease-out;
+  }
+
+  .pwm-card-heading {
+    min-height: 46px;
+  }
+
+  .pwm-card-title {
+    font-size: 15.5px;
+    line-height: 21px;
+  }
+
+  .pwm-actions {
+    gap: 9px;
+  }
+
+  .pwm-study,
+  .pwm-unenroll {
+    height: 36px;
+    border-radius: 8px;
+    transition:
+      transform .1s ease-out,
+      background .1s ease-out,
+      border-color .1s ease-out;
+  }
+
+  .pwm-study:active,
+  .pwm-unenroll:active,
+  .pwm-nav-item:active,
+  .pwm-back:active,
+  .pwm-icon-button:active {
+    transform: scale(.98);
+  }
+
+  .pwm-nav-item,
+  .pwm-back,
+  .pwm-icon-button,
+  .pwm-menu-button,
+  .pwm-avatar {
+    transition:
+      background .1s ease-out,
+      color .1s ease-out,
+      transform .1s ease-out;
+  }
+
+  .pwm-empty {
+    min-height: 210px;
+    margin-top: 18px;
+    border: 1px dashed var(--pwm-border);
+    border-radius: 16px;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(37,99,235,.07), transparent 42%),
+      var(--pwm-surface);
+  }
+
+  .pwm-empty p {
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  .pwm-nav {
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--pwm-blue) 34%, #cbd5e1);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--pwm-blue) 50%, #94a3b8);
+  }
+
+  @media (max-width: 620px) {
+    .pwm-card {
+      border-radius: 16px;
+    }
+
+    .pwm-empty {
+      min-height: 170px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    .pwm-card,
+    .pwm-image,
+    .pwm-nav-item,
+    .pwm-back,
+    .pwm-icon-button,
+    .pwm-menu-button,
+    .pwm-avatar,
+    .pwm-study,
+    .pwm-unenroll {
+      transition: none !important;
+    }
+  }
 `;
 
 function SvgIcon({
@@ -1095,6 +1263,53 @@ export default function MyBatchesPage() {
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    [
+      "/study",
+      "/study/batches",
+      "/study/mybatches",
+      "/study/donate-batch",
+      "/study/test-series",
+      "/study/contact",
+    ].forEach((href) => router.prefetch(href));
+  }, [router]);
+
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        Math.abs(event.deltaY) < 2
+      ) {
+        return;
+      }
+
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest(
+          "input, textarea, select, [contenteditable='true'], .pwm-nav, .pwm-theme-menu, .pwm-profile-popover"
+        )
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+
+      window.scrollBy({
+        top: event.deltaY * 1.16,
+        left: 0,
+        behavior: "auto",
+      });
+    };
+
+    window.addEventListener("wheel", handleWheel, { passive: false });
+
+    return () => {
+      window.removeEventListener("wheel", handleWheel);
+    };
+  }, []);
+
   const refresh = useCallback(() => {
     setBatches(readEnrolledBatches());
     setReady(true);
@@ -1325,7 +1540,9 @@ export default function MyBatchesPage() {
         id
       )}; Path=/; Max-Age=7776000; SameSite=Lax; Secure`;
 
-      router.push(`/study/batches/${encodeURIComponent(id)}`);
+      const destination = `/study/batches/${encodeURIComponent(id)}`;
+      router.prefetch(destination);
+      router.push(destination, { scroll: false });
     },
     [router]
   );
@@ -1343,7 +1560,7 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-clean-final">
+    <div className="pwm-root" data-pw-version="mybatches-instant-nav-fast-scroll-redesign-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
 
       <button
@@ -1371,9 +1588,11 @@ export default function MyBatchesPage() {
             <button
               type="button"
               className="pwm-nav-item"
+              onPointerEnter={() => router.prefetch("/study")}
+              onFocus={() => router.prefetch("/study")}
               onClick={() => {
                 setMenuOpen(false);
-                router.push("/study");
+                router.push("/study", { scroll: false });
               }}
             >
               {Icons.book({ size: 18 })}
@@ -1383,9 +1602,11 @@ export default function MyBatchesPage() {
             <button
               type="button"
               className="pwm-nav-item"
+              onPointerEnter={() => router.prefetch("/study/batches")}
+              onFocus={() => router.prefetch("/study/batches")}
               onClick={() => {
                 setMenuOpen(false);
-                router.push("/study/batches");
+                router.push("/study/batches", { scroll: false });
               }}
             >
               {Icons.batches({ size: 18 })}
@@ -1416,9 +1637,11 @@ export default function MyBatchesPage() {
             <button
               type="button"
               className="pwm-nav-item"
+              onPointerEnter={() => router.prefetch("/study/donate-batch")}
+              onFocus={() => router.prefetch("/study/donate-batch")}
               onClick={() => {
                 setMenuOpen(false);
-                router.push("/study/donate-batch");
+                router.push("/study/donate-batch", { scroll: false });
               }}
             >
               {Icons.heart({ size: 18 })}
@@ -1428,9 +1651,11 @@ export default function MyBatchesPage() {
             <button
               type="button"
               className="pwm-nav-item"
+              onPointerEnter={() => router.prefetch("/study/test-series")}
+              onFocus={() => router.prefetch("/study/test-series")}
               onClick={() => {
                 setMenuOpen(false);
-                router.push("/study/test-series");
+                router.push("/study/test-series", { scroll: false });
               }}
             >
               {Icons.clipboard({ size: 18 })}
@@ -1440,9 +1665,11 @@ export default function MyBatchesPage() {
             <button
               type="button"
               className="pwm-nav-item"
+              onPointerEnter={() => router.prefetch("/study/contact")}
+              onFocus={() => router.prefetch("/study/contact")}
               onClick={() => {
                 setMenuOpen(false);
-                router.push("/study/contact");
+                router.push("/study/contact", { scroll: false });
               }}
             >
               {Icons.contact({ size: 18 })}
@@ -1607,6 +1834,8 @@ export default function MyBatchesPage() {
                               alt={title}
                               className="pwm-image"
                               loading="lazy"
+                              decoding="async"
+                              fetchPriority="low"
                             />
                           ) : (
                             <div className="pwm-fallback">
@@ -1667,6 +1896,14 @@ export default function MyBatchesPage() {
                           <button
                             type="button"
                             className="pwm-study"
+                            onPointerEnter={() => {
+                              const id = batchIdOf(batch);
+                              if (id) router.prefetch(`/study/batches/${encodeURIComponent(id)}`);
+                            }}
+                            onFocus={() => {
+                              const id = batchIdOf(batch);
+                              if (id) router.prefetch(`/study/batches/${encodeURIComponent(id)}`);
+                            }}
                             onClick={() => openBatch(batch)}
                           >
                             {Icons.cap({ size: 15 })}
