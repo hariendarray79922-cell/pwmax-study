@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 
 type TabKey = "description" | "classes" | "tests" | "infinity" | "announcements";
 
@@ -444,7 +444,7 @@ async function fetchJson(path: string, signal: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "batch-tabs-local-v1",
+      "x-pwmax-client": "batch-tabs-starting-file-token-fallback-v2",
     },
   });
 
@@ -968,7 +968,13 @@ function Sidebar({ open, close }: { open: boolean; close: () => void }) {
                 <Icon name={item.icon} /><span>{item.label}</span>
               </a>
             ) : (
-              <Link key={item.label} href={item.href} className={item.active ? "active" : ""}>
+              <Link
+                key={item.label}
+                href={item.href}
+                prefetch
+                scroll={false}
+                className={item.active ? "active" : ""}
+              >
                 <Icon name={item.icon} /><span>{item.label}</span>
               </Link>
             )
@@ -980,6 +986,7 @@ function Sidebar({ open, close }: { open: boolean; close: () => void }) {
 }
 
 function Header({ openMenu }: { openMenu: () => void }) {
+  const router = useRouter();
   const [theme, setTheme] = useState("system");
   const [user, setUser] = useState({ name: "PWMax User", initials: "PW" });
 
@@ -1000,7 +1007,14 @@ function Header({ openMenu }: { openMenu: () => void }) {
     <header className="pw-head">
       <div className="pw-head-left">
         <button className="pw-mobile-menu pw-icon-btn" onClick={openMenu} aria-label="Open menu"><Icon name="menu" size={22} /></button>
-        <button className="pw-back" onClick={() => history.back()}><Icon name="back" /> Back</button>
+        <button
+          className="pw-back"
+          onPointerEnter={() => router.prefetch("/study/batches")}
+          onFocus={() => router.prefetch("/study/batches")}
+          onClick={() => router.push("/study/batches", { scroll: false })}
+        >
+          <Icon name="back" /> Back
+        </button>
       </div>
       <div className="pw-right">
         <button className="pw-icon-btn" onClick={toggleTheme} aria-label="Change theme"><Icon name="moon" /></button>
@@ -1092,6 +1106,7 @@ function syllabusValue(value: any): string {
 }
 
 export default function BatchDetailPage() {
+  const router = useRouter();
   const params = useParams<Record<string, string | string[] | undefined>>();
   const pathname = usePathname();
   const routeId = useMemo(
@@ -1100,7 +1115,7 @@ export default function BatchDetailPage() {
   );
 
   const [sideOpen, setSideOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabKey>("classes");
+  const [activeTab, setActiveTab] = useState<TabKey>("description");
   const [batch, setBatch] = useState<Batch>(() => normalizeBatch({}, ""));
   const [resolvedBatchId, setResolvedBatchId] = useState("");
   const [hydratedRoute, setHydratedRoute] = useState("");
@@ -1147,6 +1162,17 @@ export default function BatchDetailPage() {
     () => resolvedBatchId || routeId,
     [resolvedBatchId, routeId]
   );
+
+  useEffect(() => {
+    [
+      "/study",
+      "/study/batches",
+      "/study/mybatches",
+      "/study/donate-batch",
+      "/study/test-series",
+      "/contact",
+    ].forEach((href) => router.prefetch(href));
+  }, [router]);
 
   const candidateBatchIds = useMemo(() => {
     const values = [
@@ -1451,13 +1477,16 @@ export default function BatchDetailPage() {
     syllabusController.current = null;
     syllabusCache.current = {};
     setSyllabusModal({ open: false, testId: "", title: "", loading: false, html: "", error: "" });
-    setActiveTab("classes");
+    setActiveTab("description");
   }, [routeId]);
 
   useEffect(() => {
     if (!routeId || hydratedRoute !== routeId) return;
-    loadTab("classes");
-    return () => controllers.current.classes?.abort();
+    void loadTab("description");
+
+    return () => {
+      controllers.current.description?.abort();
+    };
   }, [hydratedRoute, routeId, loadTab]);
 
   useEffect(() => {
@@ -1534,7 +1563,7 @@ export default function BatchDetailPage() {
       type: "penpencilvdo",
       isLocked: "false",
     });
-    window.location.href = `/watch?${query.toString()}`;
+    router.push(`/watch?${query.toString()}`, { scroll: false });
   }
 
   function openTest(item: TestItem) {
@@ -1549,7 +1578,10 @@ export default function BatchDetailPage() {
       batchId: apiBatchId,
       testId: item.id,
     });
-    window.location.href = `/study/tests/${encodeURIComponent(item.id)}?${query.toString()}`;
+    router.push(
+      `/study/tests/${encodeURIComponent(item.id)}?${query.toString()}`,
+      { scroll: false }
+    );
   }
 
   async function openSyllabus(item: TestItem) {
@@ -2036,7 +2068,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page">
+      <div className="pw-page" data-pw-version="batch-detail-starting-file-tabwise-no-reload-final">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -2055,7 +2087,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page">
+    <div className="pw-page" data-pw-version="batch-detail-starting-file-tabwise-no-reload-final">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
