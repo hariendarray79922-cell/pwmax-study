@@ -191,14 +191,27 @@ function normalizeLectureForCard(item: any): Lecture {
     teacher?.imageUrl ||
     teacher?.profilePic ||
     teacher?.profileImageUrl ||
-    item?.imageUrl ||
-    item?.thumbnailUrl ||
-    item?.image ||
     ""
   ).trim();
 
   if (teacherImageUrl.startsWith("//")) {
     teacherImageUrl = `https:${teacherImageUrl}`;
+  }
+
+  let scheduleImageUrl = String(
+    item?.scheduleImageUrl ||
+    item?.schedule_image_url ||
+    item?.thumbnailUrl ||
+    item?.thumbnail_url ||
+    item?.videoDetails?.thumbnailUrl ||
+    item?.videoDetails?.imageUrl ||
+    item?.imageUrl ||
+    item?.image ||
+    ""
+  ).trim();
+
+  if (scheduleImageUrl.startsWith("//")) {
+    scheduleImageUrl = `https:${scheduleImageUrl}`;
   }
 
   const teacherId = String(
@@ -252,15 +265,9 @@ function normalizeLectureForCard(item: any): Lecture {
       "PW Faculty"
     ),
     teacherImageUrl,
-    imageUrl: String(item?.imageUrl || item?.image || teacherImageUrl || ""),
-    image: String(item?.image || item?.imageUrl || teacherImageUrl || ""),
-    thumbnailUrl: String(
-      item?.thumbnailUrl ||
-      item?.imageUrl ||
-      item?.image ||
-      teacherImageUrl ||
-      ""
-    ),
+    imageUrl: scheduleImageUrl,
+    image: scheduleImageUrl,
+    thumbnailUrl: scheduleImageUrl,
     subjectName: String(item?.subjectName || ""),
     contentType: String(item?.contentType || item?.type || "LECTURE"),
     type: String(item?.type || item?.contentType || "LECTURE"),
@@ -289,7 +296,7 @@ function itemsFromSchedulePayload(data: any): Lecture[] {
 
 function preloadTeacherImages(items: Lecture[]) {
   try {
-    const urls = Array.from(new Set(items.map(teacherImageSrc).filter(Boolean))).slice(0, 24);
+    const urls = Array.from(new Set(items.map(lectureCardImageSrc).filter(Boolean))).slice(0, 24);
     for (const url of urls) {
       const img = new Image();
       img.decoding = "async";
@@ -682,6 +689,38 @@ function teacherImageSrc(lecture: Lecture) {
   const id = String((lecture as any)?.teacherId || "");
   const batchId = String((lecture as any)?.batchId || "");
   return `/api/teacher-avatar?name=${encodeURIComponent(name)}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
+}
+
+
+function scheduleImageSrc(lecture: Lecture) {
+  const src = String(
+    lecture.thumbnailUrl ||
+      lecture.imageUrl ||
+      lecture.image ||
+      ""
+  ).trim();
+
+  return src ? getImageUrl(src) : "";
+}
+
+function lectureCardImageSrc(lecture: Lecture) {
+  const status = lectureStatus(lecture);
+
+  if (status === "live" || status === "upcoming") {
+    return teacherImageSrc(lecture) || scheduleImageSrc(lecture);
+  }
+
+  return scheduleImageSrc(lecture) || teacherImageSrc(lecture);
+}
+
+function lectureCardFallbackSrc(lecture: Lecture) {
+  const primary = lectureCardImageSrc(lecture);
+  const teacher = teacherImageSrc(lecture);
+  const schedule = scheduleImageSrc(lecture);
+
+  if (primary !== schedule && schedule) return schedule;
+  if (primary !== teacher && teacher) return teacher;
+  return "";
 }
 
 
@@ -1173,6 +1212,129 @@ html[data-pw-theme="dark"] .date-icon{
   .study-top{display:grid!important;grid-template-columns:1fr!important}
   .select-box,.select-box select,.date-card{width:100%!important;min-width:0!important}
 }
+
+/* FINAL: square schedule cards + status-aware images */
+.lecture-row{
+  gap:14px!important;
+  padding:0 0 12px!important;
+  scroll-snap-type:x proximity;
+}
+.lecture-card{
+  width:220px!important;
+  min-width:220px!important;
+  height:220px!important;
+  min-height:220px!important;
+  padding:9px!important;
+  display:flex!important;
+  flex-direction:column!important;
+  border-radius:10px!important;
+  overflow:hidden!important;
+  scroll-snap-align:start;
+}
+.teacher-img{
+  width:100%!important;
+  height:112px!important;
+  min-height:112px!important;
+  position:relative!important;
+  overflow:hidden!important;
+  display:grid!important;
+  place-items:center!important;
+  border:1px solid var(--border)!important;
+  border-radius:7px!important;
+  background:linear-gradient(135deg,#eef2f7,#e2e8f0)!important;
+  box-shadow:none!important;
+}
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:2!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:cover!important;
+  object-position:center top!important;
+}
+.teacher-fallback{
+  width:48px!important;
+  height:48px!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:999px!important;
+  background:#111827!important;
+  color:#fff!important;
+  font-size:18px!important;
+  font-weight:900!important;
+}
+.teacher-name{
+  min-height:30px!important;
+  margin:-30px 0 0!important;
+  padding:7px 8px!important;
+  position:relative!important;
+  z-index:3!important;
+  display:block!important;
+  border-radius:0 0 5px 5px!important;
+  background:rgba(10,18,32,.96)!important;
+  color:#fff!important;
+  font-size:13px!important;
+  line-height:16px!important;
+  text-align:center!important;
+}
+.meta-row{
+  min-height:34px!important;
+  margin-top:8px!important;
+  padding-bottom:7px!important;
+}
+.status-tag{
+  padding:4px 8px!important;
+  border-radius:6px!important;
+  font-size:10px!important;
+}
+.lecture-card small{
+  font-size:10px!important;
+  white-space:nowrap!important;
+}
+.lecture-card p{
+  height:auto!important;
+  min-height:32px!important;
+  margin:7px 0 0!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:2!important;
+  overflow:hidden!important;
+  color:var(--text)!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  font-weight:800!important;
+}
+.view-all-classes-button,
+.empty-batches-button{
+  gap:9px!important;
+  min-height:40px!important;
+  padding:0 18px!important;
+  cursor:pointer!important;
+}
+.view-all-classes-button span,
+.empty-batches-button span{
+  font-size:15px!important;
+}
+.empty-batches-button{
+  margin-top:16px!important;
+}
+html[data-pw-theme="dark"] .teacher-img{
+  background:linear-gradient(135deg,#172033,#111827)!important;
+}
+
+@media(max-width:700px){
+  .lecture-card{
+    width:204px!important;
+    min-width:204px!important;
+    height:204px!important;
+    min-height:204px!important;
+  }
+  .teacher-img{
+    height:100px!important;
+    min-height:100px!important;
+  }
+}
 `;
 
 function Logo() {
@@ -1364,7 +1526,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-d1-batch-first-token-fallback-build-fixed">
+    <div className="pw-page" data-pw-version="study-square-cards-smart-image-view-all-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1696,6 +1858,26 @@ export default function StudyPage() {
     window.location.href = `/watch?${params.toString()}`;
   }
 
+
+  function openAllBatchClasses() {
+    const batch = selectedBatch || batches[0];
+
+    if (!batch) {
+      window.location.href = "/study/batches";
+      return;
+    }
+
+    const batchId = scheduleId(batch);
+
+    if (!batchId) {
+      window.location.href = "/study/batches";
+      return;
+    }
+
+    writeSelected(batch);
+    window.location.href = `/study/batches/${encodeURIComponent(batchId)}`;
+  }
+
   if (!ready) {
     return (
       <Shell>
@@ -1746,6 +1928,13 @@ export default function StudyPage() {
             <div>
               <b>No enrolled batch found.</b>
               <p>Go to Batches and click Enroll Now. Then it will show in Select Batch here.</p>
+              <button
+                type="button"
+                className="dark-btn empty-batches-button"
+                onClick={openAllBatchClasses}
+              >
+                View All Batches/Classes <span>›</span>
+              </button>
             </div>
           </section>
         ) : (
@@ -1821,11 +2010,35 @@ export default function StudyPage() {
                   {lectures.map((lecture, index) => (
                     <button className="lecture-card" key={lectureReactKey(lecture, index)} onClick={() => openLecture(lecture)}>
                       <div className="teacher-img">
-                        {teacherImageSrc(lecture) ? (
-                          <img src={teacherImageSrc(lecture)} alt={lecture.teacherName || "Teacher"} onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
-                        ) : (
-                          <span>{(lecture.teacherName || "PW").slice(0, 1)}</span>
-                        )}
+                        <span className="teacher-fallback">
+                          {(lecture.teacherName || "PW").slice(0, 1).toUpperCase()}
+                        </span>
+                        {lectureCardImageSrc(lecture) ? (
+                          <img
+                            src={lectureCardImageSrc(lecture)}
+                            alt={
+                              lectureStatus(lecture) === "ended"
+                                ? `${lecture.title} schedule`
+                                : lecture.teacherName || "Teacher"
+                            }
+                            onError={(event) => {
+                              const image = event.currentTarget;
+                              const fallback = lectureCardFallbackSrc(lecture);
+
+                              if (
+                                fallback &&
+                                image.dataset.fallbackUsed !== "1" &&
+                                image.src !== fallback
+                              ) {
+                                image.dataset.fallbackUsed = "1";
+                                image.src = fallback;
+                                return;
+                              }
+
+                              image.style.display = "none";
+                            }}
+                          />
+                        ) : null}
                       </div>
 
                       <b className="teacher-name">{lecture.teacherName || "PW Faculty"}</b>
@@ -1840,6 +2053,16 @@ export default function StudyPage() {
                   ))}
                 </div>
               )}
+
+              <div className="center">
+                <button
+                  type="button"
+                  className="dark-btn view-all-classes-button"
+                  onClick={openAllBatchClasses}
+                >
+                  View All Batches/Classes <span>⌄</span>
+                </button>
+              </div>
             </section>
 
             <section className="pw-card community">
