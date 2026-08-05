@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 
 type Batch = {
@@ -1712,19 +1713,36 @@ function NavItem({
   }
 
   return (
-    <Link href={href} className={active ? "active" : ""}>
+    <Link
+      href={href}
+      prefetch
+      scroll={false}
+      className={active ? "active" : ""}
+    >
       {body}
     </Link>
   );
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [sideOpen, setSideOpen] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
   const [theme, setTheme] = useState("system");
   const [profileName, setProfileName] = useState("PW MAX User");
   const [profileMobile, setProfileMobile] = useState("");
+
+  useEffect(() => {
+    [
+      "/study",
+      "/study/batches",
+      "/study/mybatches",
+      "/study/donate-batch",
+      "/study/test-series",
+      "/contact",
+    ].forEach((href) => router.prefetch(href));
+  }, [router]);
 
   useEffect(() => {
     const saved =
@@ -1768,7 +1786,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-thor-exact-empty-layout-final">
+    <div className="pw-page" data-pw-version="study-thor-instant-navigation-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1844,6 +1862,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export default function StudyPage() {
+  const router = useRouter();
   const [ready, setReady] = useState(false);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -1861,6 +1880,14 @@ export default function StudyPage() {
     () => batches.find((b) => String(b.id) === String(selectedId)),
     [batches, selectedId]
   );
+
+  useEffect(() => {
+    const id = scheduleId(selectedBatch);
+    if (id) {
+      router.prefetch(`/study/batches/${encodeURIComponent(id)}`);
+    }
+  }, [router, selectedBatch]);
+
 
   useEffect(() => {
     fetch(apiUrl("/api/auth/me"), { credentials: "include", cache: "no-store" })
@@ -2097,7 +2124,7 @@ export default function StudyPage() {
       isLocked: String(Boolean(lecture.isLocked)),
     });
 
-    window.location.href = `/watch?${params.toString()}`;
+    router.push(`/watch?${params.toString()}`, { scroll: false });
   }
 
 
@@ -2108,8 +2135,8 @@ export default function StudyPage() {
       showToast("wait redirecting you to batches page enroll some first!!");
 
       window.setTimeout(() => {
-        window.location.href = "/study/batches";
-      }, 1300);
+        router.push("/study/batches", { scroll: false });
+      }, 900);
 
       return;
     }
@@ -2120,14 +2147,14 @@ export default function StudyPage() {
       showToast("wait redirecting you to batches page enroll some first!!");
 
       window.setTimeout(() => {
-        window.location.href = "/study/batches";
-      }, 1300);
+        router.push("/study/batches", { scroll: false });
+      }, 900);
 
       return;
     }
 
     writeSelected(batch);
-    window.location.href = `/study/batches/${encodeURIComponent(batchId)}`;
+    router.push(`/study/batches/${encodeURIComponent(batchId)}`, { scroll: false });
   }
 
   return (
