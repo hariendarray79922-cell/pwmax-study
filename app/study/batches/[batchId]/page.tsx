@@ -1214,6 +1214,67 @@ html[data-pw-theme="dark"] .syllabus-refresh-note{
     max-height:88vh;
   }
 }
+
+/* FINAL: rounded batch detail design */
+.content-card,
+.description-card,
+.batch-side-card,
+.subject-card,
+.test-card,
+.infinity-card{
+  border-radius:15px!important;
+}
+.class-card{
+  border-radius:14px!important;
+  box-shadow:0 4px 14px rgba(15,23,42,.06)!important;
+}
+.class-image{
+  border-radius:13px 13px 0 0!important;
+}
+.announcement-page{
+  padding:22px!important;
+  border-radius:18px!important;
+  background:
+    radial-gradient(circle at 96% 0%,rgba(109,93,252,.07),transparent 30%),
+    var(--panel)!important;
+}
+.announcement-grid{
+  gap:18px!important;
+}
+.announcement-card{
+  padding:16px!important;
+  border-radius:16px!important;
+  box-shadow:0 5px 18px rgba(15,23,42,.07)!important;
+}
+.announcement-media-button{
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:12px!important;
+  background:#111827!important;
+}
+.announcement-media-button img{
+  border-radius:11px!important;
+}
+.announcement-back,
+.announcement-load-more,
+.test-action,
+.small-btn,
+.outline-btn{
+  border-radius:9px!important;
+}
+.syllabus-modal{
+  border-radius:16px!important;
+}
+@media(max-width:560px){
+  .announcement-page{
+    padding:14px!important;
+    border-radius:14px!important;
+  }
+  .announcement-card{
+    padding:14px!important;
+    border-radius:14px!important;
+  }
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -2547,7 +2608,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-real-teacher-image-thor-card-final">
+      <div className="pw-page" data-pw-version="batch-detail-all-items-rounded-token-rotation-final">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -2566,7 +2627,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-announcement-description-syllabus-final">
+    <div className="pw-page" data-pw-version="batch-detail-all-items-rounded-token-rotation-final">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
