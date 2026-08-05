@@ -94,7 +94,7 @@ type Profile = {
 type IconProps = { size?: number; className?: string };
 type ThemeMode = "system" | "light" | "dark";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 30;
 const THEME_STORAGE_KEY = "pwmax:theme";
 const SELECTED_BATCH_SUMMARY_KEY = "pwmax:selected-batch-summary";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
@@ -1742,7 +1742,7 @@ export default function BatchesPage() {
       }
 
       // Search Load More always continues the same active search,
-      // 10 batches per API page, just like normal Load More.
+      // 30 batches per API page, just like normal Load More.
       if (
         normalizedQuery &&
         payload.nextPage === null &&
@@ -2032,7 +2032,7 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root" data-pw-version="batches-no-xp-instant-fast-final">
+    <div className="pwb-root" data-pw-version="batches-page-limit-30-fast-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -2136,7 +2136,7 @@ export default function BatchesPage() {
 
               <div className="pwb-grid">
                 {loading
-                  ? Array.from({ length: 6 }, (_, index) => <BatchSkeleton key={index} />)
+                  ? Array.from({ length: 9 }, (_, index) => <BatchSkeleton key={index} />)
                   : batches.map((batch) => {
                       const id = batchIdOf(batch);
                       return (
