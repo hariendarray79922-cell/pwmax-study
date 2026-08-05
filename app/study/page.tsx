@@ -23,12 +23,6 @@ type Batch = {
   description?: string;
   subtitle?: string;
   exam?: string;
-  token?: string;
-  batchToken?: string;
-  batch_token?: string;
-  accessToken?: string;
-  access_token?: string;
-  authToken?: string;
 };
 
 type Lecture = {
@@ -73,65 +67,74 @@ const API_BASE =
   "";
 
 
-function batchTokenFromRow(batch?: Batch | null): string {
-  if (!batch) return "";
+type ResolvedDbBatch = {
+  batchId: string;
+  batch: Batch;
+  tokenFound: boolean;
+};
 
-  return String(
-    batch.token ||
-      batch.batchToken ||
-      batch.batch_token ||
-      batch.accessToken ||
-      batch.access_token ||
-      batch.authToken ||
-      ""
-  ).trim();
-}
-
-async function resolveBatchToken(
+async function resolveSelectedBatchFromDb(
   batch: Batch,
-  batchId: string,
   signal: AbortSignal
-): Promise<string> {
-  // Priority 1: token saved directly in the enrolled batch / batches table row.
-  const directToken = batchTokenFromRow(batch);
-  if (directToken) return directToken;
+): Promise<ResolvedDbBatch> {
+  const requestedId = scheduleId(batch);
 
-  // Priority 2: dedicated token table API.
-  // If this endpoint is unavailable, schedule-cards still runs without a token
-  // so the backend can perform its own fallback.
+  if (!requestedId) {
+    return {
+      batchId: "",
+      batch,
+      tokenFound: false,
+    };
+  }
+
   try {
-    const response = await fetch(
-      apiUrl(`/api/batch-token?batchId=${encodeURIComponent(batchId)}`),
-      {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-        signal,
-        headers: {
-          accept: "application/json",
-          "x-pwmax-client": "study-token-fallback-v1",
-        },
-      }
+    const { res, data } = await fastJson(
+      `/api/db-batch?batchId=${encodeURIComponent(requestedId)}`,
+      signal
     );
 
-    const payload = await response.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      return {
+        batchId: requestedId,
+        batch,
+        tokenFound: false,
+      };
+    }
 
-    if (!response.ok || !payload) return "";
+    const dbBatch =
+      data?.data && typeof data.data === "object"
+        ? (data.data as Batch)
+        : ({} as Batch);
 
-    return String(
-      payload.token ||
-        payload.batchToken ||
-        payload.batch_token ||
-        payload.accessToken ||
-        payload.access_token ||
-        payload.data?.token ||
-        payload.data?.batchToken ||
-        payload.data?.accessToken ||
-        ""
+    const realBatchId = String(
+      data?.batchId ||
+        dbBatch.scheduleBatchId ||
+        dbBatch.batchId ||
+        dbBatch.externalId ||
+        dbBatch.id ||
+        requestedId
     ).trim();
+
+    return {
+      batchId: realBatchId || requestedId,
+      batch: {
+        ...batch,
+        ...dbBatch,
+        id: batch.id || dbBatch.id || requestedId,
+        batchId: realBatchId || requestedId,
+        scheduleBatchId: realBatchId || requestedId,
+        externalId: realBatchId || requestedId,
+      },
+      tokenFound: Boolean(data?.tokenFound),
+    };
   } catch (error: any) {
     if (error?.name === "AbortError") throw error;
-    return "";
+
+    return {
+      batchId: requestedId,
+      batch,
+      tokenFound: false,
+    };
   }
 }
 
@@ -148,7 +151,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-schedule-cards-v1",
+      "x-pwmax-client": "study-d1-batch-token-fallback-v2",
     },
   });
 
@@ -1361,7 +1364,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-thor-content-pwmax-sidebar-build-fixed">
+    <div className="pw-page" data-pw-version="study-d1-batch-first-token-fallback-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1563,25 +1566,29 @@ export default function StudyPage() {
       }
 
       try {
-        const tokenSourceBatch: Batch =
-          selectedBatch ||
-          batches.find((batch) => scheduleId(batch) === batchId) ||
-          ({ id: batchId, batchId } as Batch);
-
-        const resolvedToken = await resolveBatchToken(
-          tokenSourceBatch,
-          batchId,
+        // First resolve the selected batch through the Worker/D1 batches table.
+        // The Worker checks batches.token first. When that token is empty or
+        // unusable, it automatically falls back to valid rows in tokens.
+        const resolved = await resolveSelectedBatchFromDb(
+          selectedBatch,
           controller.signal
         );
 
-        const tokenQuery = resolvedToken
-          ? `&token=${encodeURIComponent(resolvedToken)}`
-          : "";
+        if (requestId !== scheduleRequestRef.current) return;
+
+        const resolvedBatchId = resolved.batchId || batchId;
+
+        if (!resolvedBatchId) {
+          setLectures([]);
+          setScheduleMessage("Batch ID is missing.");
+          return;
+        }
 
         const path =
-          `/api/schedule-cards?batchId=${encodeURIComponent(batchId)}` +
+          `/api/schedule?batchId=${encodeURIComponent(resolvedBatchId)}` +
           `&batchSubjectId=&startDate=${encodeURIComponent(date)}` +
-          `&endDate=${encodeURIComponent(date)}&page=1${tokenQuery}`;
+          `&endDate=${encodeURIComponent(date)}` +
+          `&date=${encodeURIComponent(date)}&type=video&page=1`;
 
         const { res, data } = await fastJson(path, controller.signal);
 
