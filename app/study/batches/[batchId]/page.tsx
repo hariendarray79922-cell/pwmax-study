@@ -1316,7 +1316,7 @@ function syllabusFallbackFromTest(item: TestItem) {
 
 export default function BatchDetailPage() {
   const router = useRouter();
-  const params = useParams<Record<string, string | string[] | undefined>>();
+  const params = useParams<Record<string, string | string[]>>();
   const pathname = usePathname();
   const routeId = useMemo(
     () => routeIdFromNavigation(params, pathname),
@@ -2385,7 +2385,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-announcement-description-syllabus-final">
+      <div className="pw-page" data-pw-version="batch-detail-useparams-build-fixed-final">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
