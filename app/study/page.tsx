@@ -836,9 +836,6 @@ html[data-pw-theme="dark"] .empty-schedule{background:#1f2937;color:#e5e7eb}
 @keyframes tgPop{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 
 
-.ai-guru-float{position:fixed;right:24px;bottom:22px;z-index:70;width:58px;height:58px;border-radius:50%;border:3px solid #8b5cf6;background:#ede9fe;box-shadow:0 12px 30px rgba(91,33,182,.28);display:grid;place-items:center;overflow:hidden;transition:.18s}
-.ai-guru-float:hover{transform:translateY(-3px) scale(1.03)}
-.ai-guru-float img{width:100%;height:100%;object-fit:cover}
 @media(max-width:700px){.ai-guru-float{right:12px;bottom:12px;width:52px;height:52px}}
 .pw-mobile-overlay{display:none}
 .date-field{position:relative;width:224px;min-width:224px;height:64px}
@@ -941,11 +938,171 @@ html[data-pw-theme="dark"] .date-icon{background:#172554!important;color:#93c5fd
   .lecture-row{grid-template-columns:1fr!important}
   .pw-greeting{display:none}
 }
+
+/* Exact Study sidebar alignment with Batches */
+.pw-side{
+  width:256px;
+  min-width:256px;
+  background:var(--panel);
+  border-right:1px solid var(--border);
+}
+.pw-brand{
+  height:76px;
+  padding:0 22px;
+  gap:12px;
+  font-size:16px;
+  font-weight:900;
+}
+.pw-brand > span:last-child{
+  margin-left:auto;
+  color:#2563eb;
+  font-size:17px;
+}
+.pw-nav{
+  padding:16px 8px;
+  gap:4px;
+}
+.pw-nav a{
+  min-height:46px;
+  padding:0 16px;
+  gap:12px;
+  border-radius:9px;
+  font-size:14px;
+  font-weight:650;
+}
+.pw-nav a:hover{
+  background:color-mix(in srgb,#2563eb 8%,transparent);
+}
+.pw-nav a.active{
+  background:linear-gradient(100deg,#2563eb,#1d4ed8);
+  color:#fff;
+  box-shadow:0 10px 24px rgba(37,99,235,.20);
+}
+.pw-nav-icon{
+  width:20px;
+  min-width:20px;
+  display:grid;
+  place-items:center;
+}
+.pw-nav-icon svg{
+  display:block;
+}
+.pw-head{
+  height:64px;
+}
+.pw-wrap{
+  max-width:1160px;
+}
+.study-card{
+  border-radius:20px!important;
+  box-shadow:0 18px 50px rgba(37,99,235,.08)!important;
+}
+.empty-schedule{
+  min-height:160px!important;
+  background:var(--panel2)!important;
+  border:1px solid var(--border)!important;
+  color:var(--muted)!important;
+}
+.community{
+  border-radius:20px!important;
+}
 `;
 
 function Logo() {
   const [src, setSrc] = useState(r2("logos/logo.png"));
   return <img src={src} onError={() => setSrc("/logo.png")} alt="PW MAX" className="pw-logo" />;
+}
+
+type StudyNavIcon =
+  | "study"
+  | "batches"
+  | "mybatches"
+  | "telegram"
+  | "donate"
+  | "tests"
+  | "contact";
+
+function StudyNavSvg({
+  type,
+  size = 19,
+}: {
+  type: StudyNavIcon;
+  size?: number;
+}) {
+  const common = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.9,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+
+  if (type === "study") {
+    return (
+      <svg {...common}>
+        <path d="M12 7v14" />
+        <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+      </svg>
+    );
+  }
+
+  if (type === "batches") {
+    return (
+      <svg {...common}>
+        <path d="M2 3h20" />
+        <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" />
+        <path d="m7 21 5-5 5 5" />
+      </svg>
+    );
+  }
+
+  if (type === "mybatches") {
+    return (
+      <svg {...common}>
+        <path d="M21.4 9.1 12.8 5.2a2 2 0 0 0-1.6 0L2.6 9.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8Z" />
+        <path d="M22 10v6" />
+        <path d="M6 12.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.5" />
+      </svg>
+    );
+  }
+
+  if (type === "telegram") {
+    return (
+      <svg {...common}>
+        <path d="m22 2-7 20-4-9-9-4Z" />
+        <path d="M22 2 11 13" />
+      </svg>
+    );
+  }
+
+  if (type === "donate") {
+    return (
+      <svg {...common}>
+        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21.3l7.8-7.8 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />
+      </svg>
+    );
+  }
+
+  if (type === "tests") {
+    return (
+      <svg {...common}>
+        <rect x="5" y="4" width="14" height="17" rx="2" />
+        <path d="M9 4.5V3h6v1.5M9 11l2 2 4-4" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg {...common}>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M9 5V3h6v2M8 16c.7-1.5 2-2.3 4-2.3s3.3.8 4 2.3" />
+      <circle cx="12" cy="10" r="2" />
+    </svg>
+  );
 }
 
 function NavItem({
@@ -956,21 +1113,28 @@ function NavItem({
   external,
 }: {
   href: string;
-  icon: string;
+  icon: StudyNavIcon;
   label: string;
   active?: boolean;
   external?: boolean;
 }) {
   const body = (
     <>
-      <span style={{ width: 18, textAlign: "center" }}>{icon}</span>
+      <span className="pw-nav-icon">
+        <StudyNavSvg type={icon} />
+      </span>
       <span>{label}</span>
     </>
   );
 
   if (external) {
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={active ? "active" : ""}>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={active ? "active" : ""}
+      >
         {body}
       </a>
     );
@@ -1033,7 +1197,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-batches-style-token-fallback-fixed">
+    <div className="pw-page" data-pw-version="study-sidebar-batches-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1046,13 +1210,13 @@ function Shell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="pw-nav" onClick={() => setSideOpen(false)}>
-          <NavItem href="/study" icon="▣" label="Study" active />
-          <NavItem href="/study/batches" icon="▱" label="Batches" />
-          <NavItem href="/study/mybatches" icon="▰" label="My Batches" />
-          <NavItem href={TELEGRAM_LINK} icon="✈" label="Join Telegram" external />
-          <NavItem href="/study/donate-batch" icon="♡" label="Donate Batch" />
-          <NavItem href="/study/test-series" icon="☑" label="Test Series" />
-          <NavItem href="/contact" icon="▤" label="Contact Us" />
+          <NavItem href="/study" icon="study" label="Study" active />
+          <NavItem href="/study/batches" icon="batches" label="Batches" />
+          <NavItem href="/study/mybatches" icon="mybatches" label="My Batches" />
+          <NavItem href={TELEGRAM_LINK} icon="telegram" label="Join Telegram" external />
+          <NavItem href="/study/donate-batch" icon="donate" label="Donate Batch" />
+          <NavItem href="/study/test-series" icon="tests" label="Test Series" />
+          <NavItem href="/contact" icon="contact" label="Contact Us" />
         </nav>
       </aside>
 
@@ -1510,9 +1674,6 @@ export default function StudyPage() {
           </>
         )}
       </main>
-      <Link href="/study/ai-guru" className="ai-guru-float" aria-label="Open AI Guru">
-        <img src={AI_GURU_AVATAR} alt="AI Guru" />
-      </Link>
     </Shell>
   );
 }
