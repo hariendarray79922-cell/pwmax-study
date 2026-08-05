@@ -1364,7 +1364,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-d1-batch-first-token-fallback-final">
+    <div className="pw-page" data-pw-version="study-d1-batch-first-token-fallback-build-fixed">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1569,8 +1569,13 @@ export default function StudyPage() {
         // First resolve the selected batch through the Worker/D1 batches table.
         // The Worker checks batches.token first. When that token is empty or
         // unusable, it automatically falls back to valid rows in tokens.
+        const selectedBatchForRequest: Batch =
+          selectedBatch ||
+          batches.find((batch) => scheduleId(batch) === batchId) ||
+          ({ id: batchId, batchId, scheduleBatchId: batchId } as Batch);
+
         const resolved = await resolveSelectedBatchFromDb(
-          selectedBatch,
+          selectedBatchForRequest,
           controller.signal
         );
 
