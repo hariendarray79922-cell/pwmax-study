@@ -34,6 +34,7 @@ type Lecture = {
   title: string;
   teacherName?: string;
   teacherImageUrl?: string;
+  scheduleImageUrl?: string;
   imageUrl?: string;
   image?: string;
   thumbnailUrl?: string;
@@ -174,42 +175,91 @@ function localToday() {
 }
 
 
+function mediaValue(...values: any[]): string {
+  const queue = [...values];
+
+  while (queue.length) {
+    const value = queue.shift();
+
+    if (!value) continue;
+
+    if (typeof value === "string") {
+      const result = value.trim();
+      if (result) return result;
+      continue;
+    }
+
+    if (Array.isArray(value)) {
+      queue.unshift(...value);
+      continue;
+    }
+
+    if (typeof value === "object") {
+      queue.unshift(
+        value.url,
+        value.imageUrl,
+        value.image_url,
+        value.image,
+        value.profilePic,
+        value.profileImage,
+        value.profileImageUrl,
+        value.thumbnailUrl,
+        value.thumbnail,
+        value.src
+      );
+    }
+  }
+
+  return "";
+}
+
 function normalizeLectureForCard(item: any): Lecture {
   const teacher =
     item?.teacher ||
     item?.teacherDetails ||
     item?.faculty ||
     item?.facultyDetails ||
+    item?.teacherData ||
+    item?.facultyData ||
+    item?.teachers?.[0] ||
+    item?.faculties?.[0] ||
+    item?.videoDetails?.teacher ||
+    item?.videoDetails?.faculty ||
     {};
 
-  let teacherImageUrl = String(
-    item?.teacherImageUrl ||
-    item?.teacher_image_url ||
-    item?.teacherImage ||
-    item?.facultyImage ||
-    item?.facultyImageUrl ||
-    teacher?.image ||
-    teacher?.imageUrl ||
-    teacher?.profilePic ||
-    teacher?.profileImageUrl ||
-    ""
-  ).trim();
+  let teacherImageUrl = mediaValue(
+    item?.teacherImageUrl,
+    item?.teacher_image_url,
+    item?.teacherImage,
+    item?.teacher_image,
+    item?.facultyImageUrl,
+    item?.faculty_image_url,
+    item?.facultyImage,
+    item?.faculty_image,
+    teacher?.imageUrl,
+    teacher?.image_url,
+    teacher?.image,
+    teacher?.profilePic,
+    teacher?.profileImage,
+    teacher?.profileImageUrl,
+    item?.videoDetails?.teacherImageUrl,
+    item?.videoDetails?.facultyImageUrl
+  );
 
   if (teacherImageUrl.startsWith("//")) {
     teacherImageUrl = `https:${teacherImageUrl}`;
   }
 
-  let scheduleImageUrl = String(
-    item?.scheduleImageUrl ||
-    item?.schedule_image_url ||
-    item?.thumbnailUrl ||
-    item?.thumbnail_url ||
-    item?.videoDetails?.thumbnailUrl ||
-    item?.videoDetails?.imageUrl ||
-    item?.imageUrl ||
-    item?.image ||
-    ""
-  ).trim();
+  let scheduleImageUrl = mediaValue(
+    item?.scheduleImageUrl,
+    item?.schedule_image_url,
+    item?.thumbnailUrl,
+    item?.thumbnail_url,
+    item?.videoDetails?.thumbnailUrl,
+    item?.videoDetails?.imageUrl,
+    item?.imageUrl,
+    item?.image
+  );
 
   if (scheduleImageUrl.startsWith("//")) {
     scheduleImageUrl = `https:${scheduleImageUrl}`;
@@ -217,63 +267,88 @@ function normalizeLectureForCard(item: any): Lecture {
 
   const teacherId = String(
     item?.teacherId ||
-    item?.raw?.teacherId ||
-    item?.raw?.teachers?.[0] ||
-    item?.teachers?.[0] ||
-    teacher?._id ||
-    teacher?.id ||
-    ""
-  );
+      item?.teacher_id ||
+      item?.facultyId ||
+      item?.faculty_id ||
+      teacher?._id ||
+      teacher?.id ||
+      ""
+  ).trim();
 
   const title = String(
     item?.title ||
-    item?.topic ||
-    item?.name ||
-    item?.videoDetails?.name ||
-    "Class"
-  );
+      item?.topic ||
+      item?.name ||
+      item?.videoDetails?.name ||
+      "Class"
+  ).trim();
+
+  const teacherName = String(
+    item?.teacherName ||
+      item?.teacher_name ||
+      item?.facultyName ||
+      item?.faculty_name ||
+      teacher?.name ||
+      teacher?.fullName ||
+      teacher?.displayName ||
+      item?.subjectName ||
+      "PW Faculty"
+  ).trim();
 
   return {
     ...item,
     id: String(
       item?.id ||
-      item?._id ||
-      item?.childId ||
-      item?.scheduleId ||
-      `${title}-${item?.startTime || ""}`
+        item?._id ||
+        item?.childId ||
+        item?.scheduleId ||
+        `${title}-${item?.startTime || ""}`
     ),
     batchId: String(item?.batchId || item?.batch_id || ""),
     subjectId: String(
       item?.subjectId ||
-      item?.batchSubjectId ||
-      item?.subject_id ||
-      ""
+        item?.batchSubjectId ||
+        item?.subject_id ||
+        ""
     ),
     childId: String(
       item?.childId ||
-      item?.videoId ||
-      item?.videoDetails?._id ||
-      item?.id ||
-      item?._id ||
-      ""
+        item?.videoId ||
+        item?.videoDetails?._id ||
+        item?.id ||
+        item?._id ||
+        ""
     ),
     title,
-    teacherName: String(
-      item?.teacherName ||
-      item?.facultyName ||
-      teacher?.name ||
-      item?.subjectName ||
-      "PW Faculty"
-    ),
+    teacherName,
     teacherImageUrl,
+    scheduleImageUrl,
     imageUrl: scheduleImageUrl,
     image: scheduleImageUrl,
     thumbnailUrl: scheduleImageUrl,
-    subjectName: String(item?.subjectName || ""),
-    contentType: String(item?.contentType || item?.type || "LECTURE"),
-    type: String(item?.type || item?.contentType || "LECTURE"),
-    startTime: String(item?.startTime || item?.date || item?.scheduledAt || ""),
-    endTime: String(item?.endTime || item?.endsAt || item?.endDate || ""),
+    subjectName: String(item?.subjectName || item?.subject?.name || ""),
+    contentType: String(
+      item?.contentType ||
+        item?.content_type ||
+        item?.materialType ||
+        item?.material_type ||
+        ""
+    ),
+    type: String(item?.type || item?.classType || item?.videoType || ""),
+    startTime: String(
+      item?.startTime ||
+        item?.start_time ||
+        item?.date ||
+        item?.scheduledAt ||
+        ""
+    ),
+    endTime: String(
+      item?.endTime ||
+        item?.end_time ||
+        item?.endsAt ||
+        item?.endDate ||
+        ""
+    ),
     status: item?.status,
     isLocked: Boolean(item?.isLocked),
     teacherId,
@@ -576,34 +651,69 @@ function scheduleTimeText(lecture: Lecture) {
 }
 
 function isVideoLectureItem(item: Lecture) {
-  const contentType = String((item as any).contentType || (item as any).type || "video").toLowerCase();
+  const raw: any = item || {};
+  const contentType = String(
+    item.contentType ||
+      item.type ||
+      raw?.raw?.contentType ||
+      raw?.raw?.type ||
+      ""
+  ).toLowerCase();
+
   const title = String(item.title || "").trim();
   const lower = title.toLowerCase();
 
-  if (!title || lower === "class") return false;
+  if (!title || lower === "class" || lower === "null") return false;
 
-  // Reject actual non-class material only. Do not reject class titles containing "NO DPP" or "Class Notes".
-  if (
-    contentType.includes("dpp") ||
-    contentType.includes("quiz") ||
-    contentType.includes("test") ||
-    contentType.includes("notes") ||
-    lower.includes("(mcq quiz)") ||
-    lower.includes("practice sheet")
-  ) {
-    return false;
-  }
+  const rejectedWords = [
+    "dpp",
+    "quiz",
+    "test",
+    "notes",
+    "notice",
+    "announcement",
+    "homework",
+    "assignment",
+    "practice sheet",
+    "worksheet",
+    "pdf",
+    "document",
+    "digital book",
+    "exercise",
+    "question bank",
+  ];
 
-  return true;
+  const rejectedType = rejectedWords.some(
+    (word) => contentType.includes(word) || lower.includes(word)
+  );
+
+  if (rejectedType) return false;
+
+  const positiveType = [
+    "video",
+    "lecture",
+    "class",
+    "live",
+    "recorded",
+    "penpencilvdo",
+    "batchschedule",
+  ].some((word) => contentType.includes(word));
+
+  const hasVideoIdentity = Boolean(
+    item.childId ||
+      raw?.videoId ||
+      raw?.videoDetails?._id ||
+      raw?.videoDetails?.videoUrl ||
+      raw?.videoDetails?.url
+  );
+
+  const hasLectureShape = Boolean(
+    item.startTime &&
+      (item.teacherName || item.teacherId || item.subjectName)
+  );
+
+  return positiveType || hasVideoIdentity || hasLectureShape;
 }
-
-
-
-
-
-
-
-
 
 function normalizeLectureText(value?: string) {
   return String(value || "")
@@ -1608,6 +1718,106 @@ html[data-pw-theme="dark"] .date-icon{
     max-width: calc(100% - 24px) !important;
   }
 }
+
+/* FINAL: lecture-only THOR teacher cards */
+.lecture-row{
+  gap:14px!important;
+  padding:2px 0 12px!important;
+  scroll-snap-type:x proximity!important;
+}
+.lecture-card{
+  width:198px!important;
+  min-width:198px!important;
+  height:198px!important;
+  min-height:198px!important;
+  padding:8px!important;
+  overflow:hidden!important;
+  border-radius:14px!important;
+  border:1px solid var(--border)!important;
+  box-shadow:0 4px 14px rgba(15,23,42,.06)!important;
+  scroll-snap-align:start!important;
+}
+.teacher-img{
+  width:100%!important;
+  height:104px!important;
+  min-height:104px!important;
+  position:relative!important;
+  overflow:hidden!important;
+  display:grid!important;
+  place-items:center!important;
+  border:1px solid var(--border)!important;
+  border-radius:10px!important;
+  background:
+    radial-gradient(circle at 18% 20%,#d1d5db 0 6px,transparent 7px),
+    radial-gradient(circle at 82% 27%,#d1d5db 0 8px,transparent 9px),
+    radial-gradient(circle at 67% 68%,#d1d5db 0 5px,transparent 6px),
+    linear-gradient(135deg,#ececec,#e3e5e8)!important;
+  box-shadow:none!important;
+}
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:2!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+.teacher-fallback{
+  width:58px!important;
+  height:58px!important;
+  position:relative!important;
+  z-index:1!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:999px!important;
+  background:#111827!important;
+  color:#fff!important;
+  font-size:19px!important;
+  font-weight:900!important;
+}
+.teacher-name{
+  min-height:27px!important;
+  margin:-27px 0 0!important;
+  padding:6px 7px!important;
+  position:relative!important;
+  z-index:3!important;
+  display:block!important;
+  overflow:hidden!important;
+  border-radius:0 0 8px 8px!important;
+  background:rgba(8,15,28,.97)!important;
+  color:#fff!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  text-align:center!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  font-weight:850!important;
+}
+.meta-row{
+  min-height:31px!important;
+  margin-top:8px!important;
+  padding-bottom:7px!important;
+}
+.lecture-card p{
+  min-height:30px!important;
+  margin:7px 0 0!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  -webkit-line-clamp:2!important;
+}
+@media(max-width:700px){
+  .lecture-card{
+    width:188px!important;
+    min-width:188px!important;
+    height:194px!important;
+    min-height:194px!important;
+  }
+  .teacher-img{
+    height:100px!important;
+    min-height:100px!important;
+  }
+}
 `;
 
 function Logo() {
@@ -1816,7 +2026,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-no-xp-instant-final">
+    <div className="pw-page" data-pw-version="study-lecture-only-token-rotation-teacher-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
