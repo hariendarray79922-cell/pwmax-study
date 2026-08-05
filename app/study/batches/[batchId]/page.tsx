@@ -939,6 +939,162 @@ html[data-pw-theme="dark"]{--bg:#020617;--panel:#0b1220;--panel2:#111827;--text:
 @media(max-width:1050px){.subjects-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tests-grid,.infinity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.announcement-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.pw-side{position:fixed;left:0;top:0;transform:translateX(-105%);transition:.2s;z-index:90}.pw-side.open{transform:translateX(0)}.mobile-overlay.show{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:85}.pw-mobile-menu{display:flex}.pw-head{padding:0 10px}.pw-wrap{padding:12px 9px 28px}.batch-tabs-row{align-items:flex-start;flex-direction:column;padding:0 10px 10px}.batch-actions{width:100%;justify-content:flex-end}.batch-hero{padding:20px}.batch-hero h1{font-size:22px}.subjects-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pw-user-name{max-width:105px}}
 @media(max-width:560px){.pw-side{width:256px;min-width:256px}.batch-hero{min-height:94px}.batch-hero h1{font-size:19px}.batch-tabs{gap:13px;width:100%}.batch-actions{justify-content:stretch}.outline-btn{flex:1;justify-content:center}.content-card{padding:14px}.subjects-grid,.tests-grid,.infinity-grid,.announcement-grid{grid-template-columns:1fr}.announcement-page{padding:13px}.announcement-page-head{align-items:flex-start;margin-bottom:17px}.announcement-media-button img{height:auto;max-height:260px}.test-actions{grid-template-columns:1fr 1fr}.class-card{width:220px;min-width:220px}.pw-user-name{display:none}}
+
+/* Final batch-detail polish */
+.batch-hero p{
+  max-width:760px;
+  line-height:1.55;
+  white-space:normal;
+  overflow:hidden;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+}
+.description-preview-loading{
+  min-height:150px;
+  padding:18px;
+  border:1px solid var(--border);
+  border-radius:11px;
+  background:linear-gradient(135deg,var(--panel2),var(--panel));
+}
+.description-loading-status,
+.syllabus-refresh-note{
+  width:max-content;
+  max-width:100%;
+  margin-bottom:14px;
+  padding:7px 10px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  border-radius:999px;
+  background:#eef2ff;
+  color:#4338ca;
+  font-size:11px;
+  font-weight:900;
+}
+.description-loading-dot{
+  width:7px;
+  height:7px;
+  flex:0 0 auto;
+  border-radius:50%;
+  background:#6366f1;
+  box-shadow:0 0 0 4px rgba(99,102,241,.12);
+  animation:descriptionPulse 1s ease-in-out infinite alternate;
+}
+@keyframes descriptionPulse{
+  to{opacity:.35;transform:scale(.75)}
+}
+.description-preview-copy{
+  color:var(--text);
+  opacity:.88;
+}
+.description-preview-copy p{
+  margin:0;
+}
+.announcement-page{
+  background:
+    radial-gradient(circle at 95% 0%,rgba(109,93,252,.06),transparent 28%),
+    var(--panel);
+}
+.announcement-page-head{
+  position:sticky;
+  top:70px;
+  z-index:8;
+  padding:4px 0 12px;
+  background:color-mix(in srgb,var(--panel) 94%,transparent);
+  backdrop-filter:blur(10px);
+}
+.announcement-page-head h2{
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.announcement-count{
+  min-width:24px;
+  height:24px;
+  padding:0 7px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:999px;
+  background:#ede9fe;
+  color:#6d28d9;
+  font-size:10px;
+  font-weight:900;
+}
+.announcement-card{
+  transition:transform .14s ease-out,box-shadow .14s ease-out,border-color .14s ease-out;
+}
+.announcement-card:hover{
+  transform:translateY(-2px);
+  border-color:#c7d2fe;
+  box-shadow:0 12px 28px rgba(15,23,42,.10);
+}
+.announcement-media-button{
+  border-color:#92400e;
+  transition:transform .12s ease-out,filter .12s ease-out;
+}
+.announcement-media-button:hover{
+  transform:scale(1.01);
+  filter:brightness(1.03);
+}
+.announcement-image-modal{
+  width:min(760px,94vw);
+  border-width:12px;
+  border-radius:10px;
+}
+.syllabus-modal{
+  width:min(806px,calc(100vw - 32px));
+  max-height:min(76vh,700px);
+  border-radius:10px;
+}
+.syllabus-head{
+  padding:17px 16px;
+}
+.syllabus-head strong{
+  font-size:20px;
+}
+.syllabus-head h3{
+  margin:3px 0 0;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:700;
+}
+.syllabus-body{
+  padding:20px 16px;
+  font-size:14px;
+  line-height:1.58;
+}
+.syllabus-content{
+  white-space:normal;
+}
+.syllabus-content p{
+  margin:0 0 7px;
+}
+.test-action.secondary{
+  transition:background .12s ease-out,border-color .12s ease-out,transform .12s ease-out;
+}
+.test-action.secondary:hover{
+  border-color:#94a3b8;
+  background:var(--soft);
+}
+.test-action.secondary:active{
+  transform:scale(.98);
+}
+html[data-pw-theme="dark"] .description-loading-status,
+html[data-pw-theme="dark"] .syllabus-refresh-note{
+  background:#24204a;
+  color:#c4b5fd;
+}
+@media(max-width:700px){
+  .announcement-page-head{
+    top:62px;
+  }
+  .syllabus-modal{
+    width:100%;
+    max-height:88vh;
+  }
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -1105,6 +1261,59 @@ function syllabusValue(value: any): string {
   return text(value);
 }
 
+function previewDescriptionHtml(...values: unknown[]) {
+  const source = firstText(...values);
+  if (!source) return "";
+
+  const html = /<\/?[a-z][\s\S]*>/i.test(source)
+    ? source
+    : `<p>${escapeHtmlText(source)}</p>`;
+
+  return sanitizeDescription(html);
+}
+
+function plainDescription(value: unknown, limit = 160) {
+  const source = String(value || "")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/p>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!source) return "";
+  return source.length > limit ? `${source.slice(0, limit - 1).trim()}…` : source;
+}
+
+function syllabusFallbackFromTest(item: TestItem) {
+  const raw: any = item.raw || {};
+  const nested =
+    raw?.test ||
+    raw?.testDetails ||
+    raw?.testData ||
+    raw?.details ||
+    {};
+
+  const source = firstText(
+    syllabusValue(raw?.syllabusHtml),
+    syllabusValue(raw?.syllabusHTML),
+    syllabusValue(raw?.syllabus),
+    syllabusValue(raw?.testSyllabus),
+    syllabusValue(raw?.instructionsHtml),
+    syllabusValue(raw?.multiGeneralInstructions),
+    syllabusValue(raw?.multiTestInstructions),
+    syllabusValue(nested?.syllabusHtml),
+    syllabusValue(nested?.syllabus),
+    syllabusValue(nested?.testSyllabus),
+    syllabusValue(nested?.instructionsHtml),
+    syllabusValue(nested?.multiGeneralInstructions),
+    syllabusValue(nested?.multiTestInstructions)
+  );
+
+  return source ? sanitizeDescription(source) : "";
+}
+
 export default function BatchDetailPage() {
   const router = useRouter();
   const params = useParams<Record<string, string | string[] | undefined>>();
@@ -1116,6 +1325,7 @@ export default function BatchDetailPage() {
 
   const [sideOpen, setSideOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("description");
+  const previousContentTab = useRef<TabKey>("description");
   const [batch, setBatch] = useState<Batch>(() => normalizeBatch({}, ""));
   const [resolvedBatchId, setResolvedBatchId] = useState("");
   const [hydratedRoute, setHydratedRoute] = useState("");
@@ -1188,6 +1398,45 @@ export default function BatchDetailPage() {
 
     return Array.from(new Set(values));
   }, [batch, resolvedBatchId, routeId]);
+
+  const descriptionPreview = useMemo(
+    () =>
+      previewDescriptionHtml(
+        batch.shortDescription,
+        batch.description,
+        batch.subtitle,
+        batch.exam,
+        "Classes, notes, tests and complete batch resources are available here."
+      ),
+    [
+      batch.shortDescription,
+      batch.description,
+      batch.subtitle,
+      batch.exam,
+    ]
+  );
+
+  const heroSummary = useMemo(
+    () =>
+      plainDescription(
+        firstText(
+          batch.shortDescription,
+          batch.subtitle,
+          batch.exam,
+          batch.description,
+          batch.language,
+          "PW MAX Learning Batch"
+        ),
+        150
+      ),
+    [
+      batch.shortDescription,
+      batch.subtitle,
+      batch.exam,
+      batch.description,
+      batch.language,
+    ]
+  );
 
   const updateLocalState = useCallback(() => {
     if (!routeId) return;
@@ -1497,6 +1746,27 @@ export default function BatchDetailPage() {
     };
   }, []);
 
+  useEffect(() => {
+    const modalOpen = Boolean(syllabusModal.open || announcementImage);
+    if (!modalOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (announcementImage) setAnnouncementImage(null);
+      if (syllabusModal.open) closeSyllabus();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [announcementImage, syllabusModal.open]);
+
   const infinityUnavailable =
     loadStates.infinity.loaded &&
     !loadStates.infinity.loading &&
@@ -1509,6 +1779,15 @@ export default function BatchDetailPage() {
       window.setTimeout(() => setToast(""), 2200);
       return;
     }
+
+    if (tab === "announcements") {
+      if (activeTab !== "announcements") {
+        previousContentTab.current = activeTab;
+      }
+    } else {
+      previousContentTab.current = tab;
+    }
+
     setActiveTab(tab);
     void loadTab(tab);
   }
@@ -1586,7 +1865,9 @@ export default function BatchDetailPage() {
 
   async function openSyllabus(item: TestItem) {
     syllabusController.current?.abort();
+
     const cached = syllabusCache.current[item.id];
+    const localFallback = syllabusFallbackFromTest(item);
 
     if (cached !== undefined) {
       setSyllabusModal({
@@ -1594,26 +1875,32 @@ export default function BatchDetailPage() {
         testId: item.id,
         title: item.title,
         loading: false,
-        html: cached,
-        error: cached ? "" : "Syllabus is not available for this test.",
+        html: cached || localFallback,
+        error:
+          cached || localFallback
+            ? ""
+            : "Syllabus is not available for this test.",
       });
       return;
     }
 
     const controller = new AbortController();
     syllabusController.current = controller;
+
     setSyllabusModal({
       open: true,
       testId: item.id,
       title: item.title,
       loading: true,
-      html: "",
+      html: localFallback,
       error: "",
     });
 
     try {
       const payload = await fetchJson(
-        `/api/test-instructions?testId=${encodeURIComponent(item.id)}&batchId=${encodeURIComponent(apiBatchId)}`,
+        `/api/test-instructions?testId=${encodeURIComponent(
+          item.id
+        )}&batchId=${encodeURIComponent(apiBatchId)}`,
         controller.signal
       );
 
@@ -1621,11 +1908,16 @@ export default function BatchDetailPage() {
         syllabusValue(payload?.syllabusHtml),
         syllabusValue(payload?.data?.syllabus),
         syllabusValue(payload?.data?.syllabusHtml),
+        syllabusValue(payload?.data?.testSyllabus),
         syllabusValue(payload?.instructionsHtml),
+        syllabusValue(payload?.data?.instructionsHtml),
         syllabusValue(payload?.data?.multiGeneralInstructions),
         syllabusValue(payload?.data?.multiTestInstructions)
       );
-      const html = sanitizeDescription(rawHtml);
+
+      const remoteHtml = rawHtml ? sanitizeDescription(rawHtml) : "";
+      const html = remoteHtml || localFallback;
+
       syllabusCache.current[item.id] = html;
 
       setSyllabusModal({
@@ -1634,17 +1926,28 @@ export default function BatchDetailPage() {
         title: item.title,
         loading: false,
         html,
-        error: html ? "" : firstText(payload?.message, "Syllabus is not available for this test."),
+        error: html
+          ? ""
+          : firstText(
+              payload?.message,
+              "Syllabus is not available for this test."
+            ),
       });
     } catch (error: any) {
       if (error?.name === "AbortError") return;
+
       setSyllabusModal({
         open: true,
         testId: item.id,
         title: item.title,
         loading: false,
-        html: "",
-        error: firstText(error?.message, "Unable to load the test syllabus."),
+        html: localFallback,
+        error: localFallback
+          ? ""
+          : firstText(
+              error?.message,
+              "Unable to load the test syllabus."
+            ),
       });
     }
   }
@@ -1740,14 +2043,19 @@ export default function BatchDetailPage() {
           <h2 className="simple-description-title">This Batch Includes</h2>
 
           {state.loading ? (
-            <div>
-              {Array.from({ length: 8 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="skeleton skeleton-line"
-                  style={{ width: `${96 - index * 5}%` }}
-                />
-              ))}
+            <div className="description-preview-loading">
+              <div className="description-loading-status">
+                <span className="description-loading-dot" />
+                Loading full description…
+              </div>
+              <div
+                className="description-html description-preview-copy"
+                dangerouslySetInnerHTML={{
+                  __html:
+                    descriptionPreview ||
+                    "<p>Classes, notes, tests and complete batch resources are available here.</p>",
+                }}
+              />
             </div>
           ) : descriptionHtml ? (
             <div
@@ -1944,10 +2252,19 @@ export default function BatchDetailPage() {
     return (
       <section className="announcement-page">
         <header className="announcement-page-head">
-          <button className="announcement-back" type="button" onClick={() => openTab("classes")}>
+          <button
+            className="announcement-back"
+            type="button"
+            onClick={() => openTab(previousContentTab.current)}
+          >
             ← Back to Batch
           </button>
-          <h2>📢 Announcements</h2>
+          <h2>
+            📢 Announcements
+            {announcements.length ? (
+              <span className="announcement-count">{announcements.length}</span>
+            ) : null}
+          </h2>
         </header>
 
         {state.loading ? (
@@ -2068,7 +2385,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-starting-file-tabwise-no-reload-final">
+      <div className="pw-page" data-pw-version="batch-detail-announcement-description-syllabus-final">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -2087,7 +2404,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-starting-file-tabwise-no-reload-final">
+    <div className="pw-page" data-pw-version="batch-detail-announcement-description-syllabus-final">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
@@ -2105,16 +2422,36 @@ export default function BatchDetailPage() {
                 <button className="syllabus-close" type="button" onClick={closeSyllabus}>×</button>
               </header>
               <div className="syllabus-body">
-                {syllabusModal.loading ? (
+                {syllabusModal.html ? (
+                  <>
+                    {syllabusModal.loading ? (
+                      <div className="syllabus-refresh-note">
+                        <span className="description-loading-dot" />
+                        Refreshing syllabus…
+                      </div>
+                    ) : null}
+                    <div
+                      className="description-html syllabus-content"
+                      dangerouslySetInnerHTML={{
+                        __html: syllabusModal.html,
+                      }}
+                    />
+                  </>
+                ) : syllabusModal.loading ? (
                   <div className="syllabus-loading">
                     {Array.from({ length: 7 }).map((_, index) => (
-                      <div key={index} className="skeleton skeleton-line" style={{ width: `${96 - index * 6}%` }} />
+                      <div
+                        key={index}
+                        className="skeleton skeleton-line"
+                        style={{ width: `${96 - index * 6}%` }}
+                      />
                     ))}
                   </div>
-                ) : syllabusModal.html ? (
-                  <div className="description-html" dangerouslySetInnerHTML={{ __html: syllabusModal.html }} />
                 ) : (
-                  <div className="empty-box">{syllabusModal.error || "Syllabus is not available for this test."}</div>
+                  <div className="empty-box">
+                    {syllabusModal.error ||
+                      "Syllabus is not available for this test."}
+                  </div>
                 )}
               </div>
             </section>
@@ -2146,17 +2483,14 @@ export default function BatchDetailPage() {
                 <div className="batch-hero">
                   <div className="batch-hero-copy">
                     <h1>
-                      {batchMetaLoading && !batch.name
-                        ? "Loading batch..."
-                        : batch.name || "Selected Batch"}
+                      {batch.name && batch.name !== "Selected Batch"
+                        ? batch.name
+                        : "PW MAX Batch"}
                     </h1>
                     <p>
-                      {batch.exam ||
-                        batch.subtitle ||
-                        batch.language ||
-                        (batchMetaError
-                          ? batchMetaError
-                          : "PW MAX Learning Batch")}
+                      {heroSummary ||
+                        batchMetaError ||
+                        "Classes, notes, tests and complete learning resources."}
                     </p>
                   </div>
                 </div>
