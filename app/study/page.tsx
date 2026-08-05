@@ -1361,7 +1361,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-thor-content-pwmax-sidebar-fixed">
+    <div className="pw-page" data-pw-version="study-thor-content-pwmax-sidebar-build-fixed">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1565,8 +1565,8 @@ export default function StudyPage() {
       try {
         const tokenSourceBatch: Batch =
           selectedBatch ||
-          batches.find((batch) => batchIdOf(batch) === batchId) ||
-          ({ id: batchId } as Batch);
+          batches.find((batch) => scheduleId(batch) === batchId) ||
+          ({ id: batchId, batchId } as Batch);
 
         const resolvedToken = await resolveBatchToken(
           tokenSourceBatch,
