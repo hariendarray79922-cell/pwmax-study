@@ -920,6 +920,58 @@ const PAGE_CSS = String.raw`
     .pwb-search { height: 46px; }
     .pwb-error { align-items: flex-start; flex-direction: column; }
   }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 70px;
+  }
+
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  .pwb-root {
+    overflow-anchor: none;
+  }
+
+  .pwb-main-column {
+    contain: layout style;
+  }
+
+  .pwb-nav {
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .pwb-content {
+    scroll-margin-top: 70px;
+  }
+
+  .pwb-sidebar {
+    will-change: transform;
+  }
+
+  .pwb-nav-item,
+  .pwb-icon-button,
+  .pwb-back,
+  .pwb-search-button,
+  .pwb-load-more,
+  .pwb-open-button,
+  .pwb-enroll-button {
+    transition-duration: .11s !important;
+    transition-timing-function: ease-out !important;
+  }
+
+  .pwb-card {
+    transform: translateZ(0);
+    backface-visibility: hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
 `;
 
 function SvgIcon({ children, size = 19, className }: IconProps & { children?: ReactNode }) {
@@ -1294,6 +1346,12 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
     { href: "/contact", label: "Contact Us", icon: Icons.contact },
   ];
 
+  useEffect(() => {
+    items
+      .filter((item) => !item.href.startsWith("http"))
+      .forEach((item) => router.prefetch(item.href));
+  }, [router]);
+
   return (
     <>
       <button
@@ -1357,12 +1415,18 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
                     target={isExternal ? "_blank" : undefined}
                     rel={isExternal ? "noopener noreferrer" : undefined}
                     className="pwb-nav-label-link"
+                    onPointerEnter={() => {
+                      if (!isExternal) router.prefetch(item.href);
+                    }}
+                    onFocus={() => {
+                      if (!isExternal) router.prefetch(item.href);
+                    }}
                     onClick={(event) => {
                       onClose();
 
                       if (!isExternal) {
                         event.preventDefault();
-                        router.push(item.href);
+                        router.push(item.href, { scroll: false });
                       }
                     }}
                   >
@@ -1560,6 +1624,52 @@ export default function BatchesPage() {
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const loadedBatchIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    [
+      "/study",
+      "/study/batches",
+      "/study/mybatches",
+      "/study/donate-batch",
+      "/study/tests",
+      "/contact",
+    ].forEach((href) => router.prefetch(href));
+  }, [router]);
+
+  useEffect(() => {
+    const handleWheel = (event: WheelEvent) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        Math.abs(event.deltaY) < 2
+      ) {
+        return;
+      }
+
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest(
+          "input, textarea, select, [contenteditable='true'], .pwb-nav"
+        )
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      window.scrollBy({
+        top: event.deltaY * 1.18,
+        left: 0,
+        behavior: "auto",
+      });
+    };
+
+    window.addEventListener("wheel", handleWheel, { passive: false });
+
+    return () => {
+      window.removeEventListener("wheel", handleWheel);
+    };
+  }, []);
 
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
@@ -1889,7 +1999,10 @@ export default function BatchesPage() {
       window.localStorage.setItem(SELECTED_BATCH_SUMMARY_KEY, JSON.stringify(summary));
     } catch {}
     document.cookie = `selected_batch=${encodeURIComponent(id)}; Path=/; Max-Age=7776000; SameSite=Lax; Secure`;
-    router.push(`/study/batches/${encodeURIComponent(id)}`);
+
+    const destination = `/study/batches/${encodeURIComponent(id)}`;
+    router.prefetch(destination);
+    router.push(destination, { scroll: false });
   }, [router]);
 
   const toggleProfile = useCallback(async () => {
