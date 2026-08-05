@@ -1560,7 +1560,7 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-instant-nav-fast-scroll-redesign-final">
+    <div className="pwm-root" data-pw-version="mybatches-no-xp-instant-fast-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
 
       <button
@@ -1693,7 +1693,9 @@ export default function MyBatchesPage() {
               <button
                 type="button"
                 className="pwm-back"
-                onClick={() => router.push("/study/batches")}
+                onPointerEnter={() => router.prefetch("/study/batches")}
+                onFocus={() => router.prefetch("/study/batches")}
+                onClick={() => router.push("/study/batches", { scroll: false })}
               >
                 {Icons.back({ size: 18 })}
                 <span>Back</span>
@@ -1701,12 +1703,7 @@ export default function MyBatchesPage() {
             </div>
 
             <div className="pwm-header-right">
-              <div className="pwm-xp" aria-label="Experience points">
-                <span aria-hidden="true">★</span>
-                <span>0 XP</span>
-              </div>
-
-              <div className="pwm-theme-wrap" ref={themeMenuRef}>
+<div className="pwm-theme-wrap" ref={themeMenuRef}>
                 <button
                   type="button"
                   className="pwm-icon-button"
