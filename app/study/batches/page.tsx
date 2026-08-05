@@ -2032,7 +2032,7 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root" data-pw-version="batches-load-more-final">
+    <div className="pwb-root" data-pw-version="batches-no-xp-instant-fast-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
