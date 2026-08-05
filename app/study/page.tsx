@@ -1343,6 +1343,240 @@ html[data-pw-theme="dark"] .teacher-img{
   color:var(--text)!important;
   -webkit-text-fill-color:var(--text)!important;
 }
+
+/* FINAL THOR MATCH — full Study shell remains visible with zero enrollments */
+.pw-main{
+  background:#f8fafc!important;
+}
+.pw-wrap{
+  width:100%!important;
+  max-width:none!important;
+  margin:0!important;
+  padding:24px 16px!important;
+}
+.study-card{
+  width:100%!important;
+  min-height:330px!important;
+  margin:0!important;
+  padding:24px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:9px!important;
+  background:#fff!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.08)!important;
+}
+.study-top{
+  width:100%!important;
+  min-height:66px!important;
+  margin:0 0 20px!important;
+  display:flex!important;
+  align-items:flex-start!important;
+  justify-content:space-between!important;
+  gap:20px!important;
+}
+.select-box{
+  width:auto!important;
+  min-width:150px!important;
+}
+.select-box label{
+  display:none!important;
+}
+.select-box select{
+  width:150px!important;
+  min-width:150px!important;
+  max-width:220px!important;
+  height:42px!important;
+  padding:0 38px 0 16px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  color:#111827!important;
+  font-size:14px!important;
+  line-height:42px!important;
+  font-weight:650!important;
+  box-shadow:none!important;
+}
+.select-box select:disabled{
+  opacity:1!important;
+  cursor:default!important;
+  color:#111827!important;
+  -webkit-text-fill-color:#111827!important;
+}
+.date-field{
+  width:224px!important;
+  min-width:224px!important;
+}
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+  height:64px!important;
+  min-height:64px!important;
+  padding:10px 14px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:12px!important;
+  background:linear-gradient(90deg,#fff,#f8fafc,#fff)!important;
+  box-shadow:0 3px 10px rgba(15,23,42,.06)!important;
+}
+.date-icon{
+  width:36px!important;
+  height:36px!important;
+  border-radius:9px!important;
+  background:#ececec!important;
+  color:#111827!important;
+}
+.date-label{
+  color:#64748b!important;
+  font-size:11px!important;
+  line-height:14px!important;
+  font-weight:700!important;
+  letter-spacing:.04em!important;
+}
+.date-value{
+  color:#111827!important;
+  font-size:14px!important;
+  line-height:18px!important;
+  font-weight:800!important;
+}
+.section-title{
+  margin:0 0 18px!important;
+  color:#111827!important;
+  font-size:17px!important;
+  line-height:22px!important;
+  font-weight:650!important;
+}
+.empty-schedule{
+  width:calc(100% - 24px)!important;
+  min-height:88px!important;
+  height:88px!important;
+  margin:0 12px!important;
+  padding:12px!important;
+  display:grid!important;
+  place-items:center!important;
+  border:0!important;
+  border-radius:8px!important;
+  background:#7e7e7e29!important;
+  color:#111827!important;
+  font-size:16px!important;
+  line-height:22px!important;
+  font-weight:500!important;
+  text-align:center!important;
+}
+.empty-schedule small{
+  display:none!important;
+}
+.study-card > .center{
+  margin-top:28px!important;
+}
+.view-all-classes-button{
+  height:40px!important;
+  min-height:40px!important;
+  padding:0 16px!important;
+  border-radius:7px!important;
+  background:#0f172a!important;
+  color:#fff!important;
+  font-size:14px!important;
+  font-weight:650!important;
+  box-shadow:none!important;
+}
+.community{
+  width:100%!important;
+  margin:24px 0 0!important;
+  padding:24px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:9px!important;
+  background:#fff!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.08)!important;
+  text-align:left!important;
+}
+.community h2{
+  margin:0!important;
+  color:#111827!important;
+  font-size:20px!important;
+  line-height:26px!important;
+  font-weight:700!important;
+}
+.community p{
+  margin:3px 0 0!important;
+  color:#64748b!important;
+  font-size:16px!important;
+  line-height:22px!important;
+  font-weight:500!important;
+}
+.community .dark-btn{
+  width:auto!important;
+  min-width:210px!important;
+  height:40px!important;
+  margin:24px auto 0!important;
+  padding:0 16px!important;
+  border-radius:7px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  background:#0f172a!important;
+  color:#fff!important;
+  font-size:14px!important;
+  font-weight:650!important;
+}
+.lecture-row{
+  width:100%!important;
+  padding:0 12px 12px!important;
+}
+.lecture-card{
+  width:220px!important;
+  min-width:220px!important;
+  height:220px!important;
+  min-height:220px!important;
+}
+html[data-pw-theme="dark"] .pw-main{
+  background:#020617!important;
+}
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#243244!important;
+}
+html[data-pw-theme="dark"] .section-title,
+html[data-pw-theme="dark"] .date-value,
+html[data-pw-theme="dark"] .community h2,
+html[data-pw-theme="dark"] .select-box select{
+  color:#e5e7eb!important;
+  -webkit-text-fill-color:#e5e7eb!important;
+}
+html[data-pw-theme="dark"] .empty-schedule{
+  background:#ffffff14!important;
+  color:#e5e7eb!important;
+}
+html[data-pw-theme="dark"] .date-icon{
+  background:#1f2937!important;
+  color:#e5e7eb!important;
+}
+@media(max-width:700px){
+  .pw-wrap{
+    padding:14px 10px!important;
+  }
+  .study-card,
+  .community{
+    padding:16px 12px!important;
+  }
+  .study-top{
+    display:grid!important;
+    grid-template-columns:1fr!important;
+    gap:14px!important;
+  }
+  .select-box,
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+  .empty-schedule{
+    width:100%!important;
+    margin:0!important;
+  }
+}
 `;
 
 function Logo() {
@@ -1534,7 +1768,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-empty-layout-toast-redirect-final">
+    <div className="pw-page" data-pw-version="study-thor-exact-empty-layout-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1896,16 +2130,6 @@ export default function StudyPage() {
     window.location.href = `/study/batches/${encodeURIComponent(batchId)}`;
   }
 
-  if (!ready) {
-    return (
-      <Shell>
-        <main className="pw-wrap">
-          <section className="pw-card empty-enroll"><b>Loading...</b></section>
-        </main>
-      </Shell>
-    );
-  }
-
   return (
     <Shell>
       {toast && (
@@ -2008,7 +2232,7 @@ export default function StudyPage() {
 
               <h3 className="section-title">Weekly Schedule</h3>
 
-              {loading ? (
+              {!ready || loading ? (
                 <div className="empty-schedule">Loading classes...</div>
               ) : lectures.length === 0 ? (
                 <div className="empty-schedule">
