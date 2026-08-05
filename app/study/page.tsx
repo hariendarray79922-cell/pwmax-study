@@ -1578,6 +1578,36 @@ html[data-pw-theme="dark"] .date-icon{
     margin:0!important;
   }
 }
+
+/* FINAL: THOR-style compact Telegram button */
+.pw-card.community > a.dark-btn,
+.community > a.dark-btn,
+.community .dark-btn {
+  width: 210px !important;
+  min-width: 210px !important;
+  max-width: 210px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  margin: 24px auto 0 !important;
+  padding: 0 16px !important;
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  align-self: center !important;
+  border-radius: 7px !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 460px) {
+  .pw-card.community > a.dark-btn,
+  .community > a.dark-btn,
+  .community .dark-btn {
+    width: 210px !important;
+    min-width: 210px !important;
+    max-width: calc(100% - 24px) !important;
+  }
+}
 `;
 
 function Logo() {
@@ -1786,7 +1816,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-thor-instant-navigation-final">
+    <div className="pw-page" data-pw-version="study-thor-telegram-button-fixed-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
