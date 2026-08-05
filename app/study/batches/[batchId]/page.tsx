@@ -1,2464 +1,2166 @@
 "use client";
 
-import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import {
-  type ReactNode,
+import React, {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import Link from "next/link";
+import { useParams, usePathname } from "next/navigation";
 
-type DataRecord = Record<string, any>;
-type TabKey = "description" | "classes" | "tests" | "infinity";
-type ThemeMode = "system" | "light" | "dark";
+type TabKey = "description" | "classes" | "tests" | "infinity" | "announcements";
 
-type Profile = {
+type Batch = {
+  id: string;
+  batchId?: string;
+  scheduleBatchId?: string;
+  externalId?: string;
   name: string;
-  mobile: string;
-  avatarText: string;
+  title?: string;
+  imageUrl?: string;
+  image_url?: string;
+  language?: string;
+  description?: string;
+  shortDescription?: string;
+  subtitle?: string;
+  exam?: string;
+  startDate?: string;
+  start_date?: string;
+  endDate?: string;
+  end_date?: string;
+  price?: number;
+  isFree?: boolean;
+  [key: string]: unknown;
 };
 
-const LOGO_URL =
-  "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
+type Subject = {
+  id: string;
+  name: string;
+  slug?: string;
+  imageUrl?: string;
+  teacherNames?: string[];
+  raw?: unknown;
+};
+
+type ClassItem = {
+  id: string;
+  childId?: string;
+  subjectId?: string;
+  title: string;
+  teacherName?: string;
+  teacherImageUrl?: string;
+  startTime?: string;
+  endTime?: string;
+  status?: string;
+  raw?: unknown;
+};
+
+type TestItem = {
+  id: string;
+  title: string;
+  totalQuestions?: number;
+  totalMarks?: number;
+  durationMinutes?: number;
+  startTime?: string;
+  endTime?: string;
+  status?: string;
+  attempted?: boolean;
+  raw?: unknown;
+};
+
+type SyllabusModalState = {
+  open: boolean;
+  testId: string;
+  title: string;
+  loading: boolean;
+  html: string;
+  error: string;
+};
+
+type InfinityItem = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  imageUrl?: string;
+  url?: string;
+  raw?: unknown;
+};
+
+type Announcement = {
+  id: string;
+  title: string;
+  message?: string;
+  createdAt?: string;
+  authorName?: string;
+  authorImageUrl?: string;
+  imageUrls: string[];
+  raw?: unknown;
+};
+
+type LoadState = {
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+};
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "";
+
+const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
+const LOGO_URL = `${ASSET_BASE}/logos/logo.png`;
 const TELEGRAM_URL = "https://t.me/pwmax";
-const THEME_KEY = "pwmax:theme";
-const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
-const ENROLLED_BATCH_IDS_KEY = "pwmax:enrolled-batch-ids";
-const LEGACY_ENROLLED_BATCHES_KEY = "enrolled_batches";
-const SELECTED_BATCH_SUMMARY_KEY = "pwmax:selected-batch-summary";
-
-const CSS = String.raw`
-  * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; scroll-behavior: auto; }
-  body {
-    background: var(--pbd-bg);
-    color: var(--pbd-text);
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  }
-  button, input { font: inherit; }
-  button { cursor: pointer; }
-  a { color: inherit; text-decoration: none; }
-  img { display: block; max-width: 100%; }
-
-  :root {
-    --pbd-bg: #f7f9fd;
-    --pbd-surface: #ffffff;
-    --pbd-soft: #f8fafc;
-    --pbd-border: #dbe4f0;
-    --pbd-text: #0f172a;
-    --pbd-muted: #64748b;
-    --pbd-blue: #2563eb;
-    --pbd-blue-strong: #1d4ed8;
-    --pbd-purple: #705cff;
-    --pbd-shadow: 0 8px 24px rgba(15, 23, 42, .07);
-  }
-
-  html[data-pw-theme="dark"] {
-    --pbd-bg: #07101f;
-    --pbd-surface: #0f1a2b;
-    --pbd-soft: #152238;
-    --pbd-border: #263a57;
-    --pbd-text: #f8fafc;
-    --pbd-muted: #9fb0c7;
-    --pbd-blue: #60a5fa;
-    --pbd-blue-strong: #3b82f6;
-    --pbd-purple: #8273ff;
-    --pbd-shadow: 0 12px 30px rgba(0, 0, 0, .28);
-  }
-
-  .pbd-root {
-    min-height: 100vh;
-    background:
-      radial-gradient(circle at 92% 3%, rgba(112, 92, 255, .08), transparent 24%),
-      var(--pbd-bg);
-    color: var(--pbd-text);
-  }
-
-  .pbd-shell { min-height: 100vh; display: flex; }
-
-  .pbd-overlay {
-    display: none;
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    border: 0;
-    background: rgba(15, 23, 42, .45);
-  }
-
-  .pbd-sidebar {
-    width: 256px;
-    min-width: 256px;
-    height: 100vh;
-    position: sticky;
-    top: 0;
-    z-index: 90;
-    display: flex;
-    flex-direction: column;
-    background: var(--pbd-surface);
-    border-right: 1px solid var(--pbd-border);
-  }
-
-  .pbd-brand {
-    height: 74px;
-    min-height: 74px;
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    padding: 0 22px;
-    border-bottom: 1px solid var(--pbd-border);
-  }
-
-  .pbd-logo-wrap {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    overflow: hidden;
-    display: grid;
-    place-items: center;
-    border-radius: 999px;
-    background: #eff6ff;
-  }
-
-  .pbd-logo { width: 40px !important; height: 40px !important; object-fit: cover; }
-  .pbd-brand-name { font-size: 16px; font-weight: 850; letter-spacing: .02em; }
-  .pbd-brand-cap { margin-left: auto; color: var(--pbd-blue); display: grid; place-items: center; }
-
-  .pbd-nav {
-    min-height: 0;
-    flex: 1;
-    padding: 16px 8px;
-    overflow-y: auto;
-  }
-
-  .pbd-nav-link {
-    min-height: 46px;
-    margin-bottom: 4px;
-    padding: 0 16px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    border-radius: 8px;
-    color: var(--pbd-text);
-    font-size: 14px;
-    font-weight: 600;
-    transition: background .12s ease, color .12s ease, transform .12s ease;
-  }
-
-  .pbd-nav-link:hover { background: color-mix(in srgb, var(--pbd-blue) 9%, transparent); }
-  .pbd-nav-link:active { transform: scale(.985); }
-  .pbd-nav-link.active {
-    color: #ffffff;
-    background: linear-gradient(100deg, #2563eb, #1d4ed8);
-    box-shadow: 0 10px 24px rgba(37, 99, 235, .20);
-  }
-
-  .pbd-nav-icon { width: 20px; min-width: 20px; display: grid; place-items: center; }
-
-  .pbd-main-column { min-width: 0; flex: 1; }
-
-  .pbd-header {
-    height: 58px;
-    position: sticky;
-    top: 0;
-    z-index: 70;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 18px;
-    border-bottom: 1px solid var(--pbd-border);
-    background: color-mix(in srgb, var(--pbd-surface) 94%, transparent);
-    box-shadow: 0 1px 4px rgba(15, 23, 42, .05);
-    backdrop-filter: blur(12px);
-  }
-
-  .pbd-header-left,
-  .pbd-header-right {
-    display: flex;
-    align-items: center;
-  }
-
-  .pbd-header-left { gap: 4px; }
-  .pbd-header-right { gap: 10px; position: relative; }
-
-  .pbd-icon-button,
-  .pbd-back {
-    height: 36px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--pbd-text);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .pbd-icon-button { width: 36px; }
-  .pbd-back { gap: 5px; padding: 0 8px; font-size: 13px; font-weight: 600; }
-  .pbd-icon-button:hover,
-  .pbd-back:hover { background: var(--pbd-soft); }
-
-  .pbd-menu-button { display: none; }
-  .pbd-greeting {
-    max-width: 160px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .pbd-avatar {
-    width: 36px;
-    height: 36px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--pbd-soft);
-    color: var(--pbd-text);
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .pbd-popover {
-    width: 230px;
-    padding: 13px;
-    position: absolute;
-    right: 0;
-    top: 44px;
-    z-index: 120;
-    border: 1px solid var(--pbd-border);
-    border-radius: 13px;
-    background: var(--pbd-surface);
-    box-shadow: 0 18px 44px rgba(15, 23, 42, .20);
-  }
-
-  .pbd-popover-name { font-size: 14px; font-weight: 800; }
-  .pbd-popover-mobile { margin-top: 4px; color: var(--pbd-muted); font-size: 12px; }
-  .pbd-logout {
-    width: 100%;
-    height: 36px;
-    margin-top: 12px;
-    border: 0;
-    border-radius: 8px;
-    background: #fff1f2;
-    color: #be123c;
-    font-size: 12px;
-    font-weight: 750;
-  }
-
-  .pbd-theme-wrap { position: relative; }
-  .pbd-theme-menu { width: 176px; padding: 6px; }
-  .pbd-theme-menu button {
-    width: 100%;
-    min-height: 38px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    background: transparent;
-    color: var(--pbd-text);
-    text-align: left;
-    font-size: 12px;
-    font-weight: 700;
-  }
-  .pbd-theme-menu button:hover,
-  .pbd-theme-menu button.active {
-    background: color-mix(in srgb, var(--pbd-blue) 12%, transparent);
-    color: var(--pbd-blue);
-  }
-
-  .pbd-content {
-    width: 100%;
-    max-width: 1240px;
-    margin: 0 auto;
-    padding: 20px 18px 34px;
-  }
-
-  .pbd-hero {
-    overflow: hidden;
-    border: 1px solid var(--pbd-border);
-    border-radius: 20px 20px 0 0;
-    background: var(--pbd-surface);
-    box-shadow: var(--pbd-shadow);
-  }
-
-  .pbd-hero-head {
-    min-height: 86px;
-    position: relative;
-    overflow: hidden;
-    padding: 24px 22px;
-    display: flex;
-    align-items: center;
-    background:
-      linear-gradient(110deg, rgba(112, 92, 255, .98), rgba(116, 94, 255, .94)),
-      var(--pbd-purple);
-    color: #ffffff;
-  }
-
-  .pbd-hero-head::before,
-  .pbd-hero-head::after {
-    content: "";
-    position: absolute;
-    border-radius: 18px;
-    background: rgba(255, 255, 255, .11);
-  }
-
-  .pbd-hero-head::before {
-    width: 76px;
-    height: 70px;
-    right: 32px;
-    top: 18px;
-  }
-
-  .pbd-hero-head::after {
-    width: 78px;
-    height: 70px;
-    right: -6px;
-    top: -16px;
-  }
-
-  .pbd-hero-title {
-    margin: 0;
-    position: relative;
-    z-index: 2;
-    font-size: 24px;
-    line-height: 1.25;
-    font-weight: 900;
-    letter-spacing: -.45px;
-  }
-
-  .pbd-tab-bar {
-    min-height: 42px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 0 16px 0 12px;
-    background: var(--pbd-surface);
-    border-top: 1px solid rgba(255,255,255,.12);
-  }
-
-  .pbd-tabs {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    overflow-x: auto;
-  }
-
-  .pbd-tab {
-    height: 42px;
-    padding: 0 10px;
-    position: relative;
-    border: 0;
-    background: transparent;
-    color: var(--pbd-text);
-    white-space: nowrap;
-    font-size: 12px;
-    font-weight: 750;
-  }
-
-  .pbd-tab::after {
-    content: "";
-    height: 3px;
-    position: absolute;
-    left: 7px;
-    right: 7px;
-    bottom: 0;
-    border-radius: 999px 999px 0 0;
-    background: transparent;
-  }
-
-  .pbd-tab:hover { color: var(--pbd-purple); }
-  .pbd-tab.active { color: var(--pbd-purple); }
-  .pbd-tab.active::after { background: var(--pbd-purple); }
-
-  .pbd-hero-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .pbd-outline-button {
-    height: 34px;
-    padding: 0 12px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 7px;
-    background: var(--pbd-surface);
-    color: var(--pbd-text);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    white-space: nowrap;
-    font-size: 11px;
-    font-weight: 750;
-  }
-
-  .pbd-outline-button:hover { background: var(--pbd-soft); }
-
-  .pbd-panel {
-    margin-top: 22px;
-    padding: 22px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 10px;
-    background: var(--pbd-surface);
-    box-shadow: var(--pbd-shadow);
-  }
-
-  .pbd-panel-title {
-    margin: 0 0 16px;
-    font-size: 20px;
-    line-height: 1.3;
-    font-weight: 900;
-    letter-spacing: -.3px;
-  }
-
-  .pbd-description-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 352px;
-    gap: 22px;
-    align-items: start;
-  }
-
-  .pbd-includes-card,
-  .pbd-batch-card {
-    border: 1px solid var(--pbd-border);
-    border-radius: 10px;
-    background: var(--pbd-surface);
-    box-shadow: var(--pbd-shadow);
-  }
-
-  .pbd-includes-card { padding: 22px; }
-  .pbd-includes-title { margin: 0 0 16px; font-size: 19px; font-weight: 900; }
-
-  .pbd-detail-list { display: grid; gap: 12px; }
-  .pbd-detail-row {
-    min-width: 0;
-    display: grid;
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
-  }
-
-  .pbd-detail-icon {
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    border-radius: 999px;
-    background: var(--pbd-soft);
-    color: #f59e0b;
-    font-size: 14px;
-  }
-
-  .pbd-detail-copy {
-    min-width: 0;
-    color: var(--pbd-text);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  .pbd-detail-copy b { font-weight: 850; }
-  .pbd-long-description {
-    margin-top: 18px;
-    padding-top: 16px;
-    border-top: 1px solid var(--pbd-border);
-    color: var(--pbd-muted);
-    font-size: 13px;
-    line-height: 1.7;
-    white-space: pre-line;
-  }
-
-  .pbd-batch-card { overflow: hidden; }
-  .pbd-batch-image-wrap {
-    width: 100%;
-    aspect-ratio: 16 / 8;
-    overflow: hidden;
-    background: var(--pbd-soft);
-  }
-
-  .pbd-batch-image { width: 100% !important; height: 100% !important; object-fit: cover; }
-  .pbd-image-fallback {
-    width: 100%;
-    height: 100%;
-    display: grid;
-    place-items: center;
-    background: linear-gradient(135deg, #dcfce7, #d1fae5, #ccfbf1);
-    color: #166534;
-    font-size: 28px;
-    font-weight: 900;
-  }
-
-  .pbd-batch-card-body { padding: 14px; }
-  .pbd-batch-subtitle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .pbd-batch-subtitle { color: var(--pbd-muted); font-size: 12px; }
-  .pbd-language {
-    flex: 0 0 auto;
-    padding: 3px 7px;
-    border: 1px solid #fbcfe8;
-    border-radius: 5px;
-    background: #fdf2f8;
-    color: #db2777;
-    font-size: 10px;
-    font-weight: 700;
-  }
-
-  .pbd-enroll-note {
-    margin-top: 13px;
-    padding: 12px;
-    border-radius: 8px;
-    background: #ecfdf3;
-    color: #0f5132;
-    font-size: 12px;
-  }
-
-  .pbd-primary-button {
-    width: 100%;
-    height: 38px;
-    margin-top: 14px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 7px;
-    background: #0f172a;
-    color: #ffffff;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    font-size: 12px;
-    font-weight: 850;
-  }
-
-  .pbd-primary-button:hover { background: #172554; }
-  .pbd-primary-button.enrolled { background: #15803d; }
-
-  .pbd-loading,
-  .pbd-empty,
-  .pbd-error {
-    min-height: 190px;
-    display: grid;
-    place-items: center;
-    padding: 22px;
-    border: 1px dashed var(--pbd-border);
-    border-radius: 10px;
-    background: var(--pbd-soft);
-    text-align: center;
-    color: var(--pbd-muted);
-    font-size: 13px;
-  }
-
-  .pbd-error { color: #be123c; background: #fff1f2; border-color: #fecdd3; }
-
-  .pbd-spinner {
-    width: 24px;
-    height: 24px;
-    margin: 0 auto 10px;
-    border: 3px solid color-mix(in srgb, var(--pbd-blue) 22%, transparent);
-    border-top-color: var(--pbd-blue);
-    border-radius: 999px;
-    animation: pbd-spin .75s linear infinite;
-  }
-
-  @keyframes pbd-spin { to { transform: rotate(360deg); } }
-
-  .pbd-class-row {
-    display: flex;
-    gap: 14px;
-    overflow-x: auto;
-    padding: 2px 0 12px;
-  }
-
-  .pbd-class-card {
-    width: 220px;
-    min-width: 220px;
-    overflow: hidden;
-    border: 1px solid var(--pbd-border);
-    border-radius: 9px;
-    background: var(--pbd-surface);
-    box-shadow: 0 4px 14px rgba(15, 23, 42, .06);
-  }
-
-  .pbd-class-media {
-    height: 110px;
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(135deg, #eef2f7, #e2e8f0);
-  }
-
-  .pbd-class-media img {
-    width: 100% !important;
-    height: 100% !important;
-    object-fit: cover;
-    object-position: center top;
-  }
-
-  .pbd-class-fallback {
-    width: 100%;
-    height: 100%;
-    display: grid;
-    place-items: center;
-    color: #334155;
-    font-size: 28px;
-    font-weight: 900;
-  }
-
-  .pbd-teacher-strip {
-    min-height: 27px;
-    margin-top: -27px;
-    position: relative;
-    z-index: 2;
-    padding: 6px 8px;
-    background: rgba(8, 15, 28, .96);
-    color: #ffffff;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: center;
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .pbd-class-body { padding: 9px; }
-  .pbd-class-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--pbd-border);
-  }
-
-  .pbd-status {
-    padding: 4px 7px;
-    border-radius: 5px;
-    color: #ffffff;
-    font-size: 9px;
-    font-weight: 850;
-    text-transform: uppercase;
-  }
-
-  .pbd-status.live { background: #ef4444; }
-  .pbd-status.upcoming { background: #9333ea; }
-  .pbd-status.ended { background: #10b981; }
-  .pbd-status.other { background: #64748b; }
-
-  .pbd-class-time { color: var(--pbd-muted); font-size: 10px; white-space: nowrap; }
-  .pbd-class-title {
-    min-height: 33px;
-    margin-top: 8px;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-    color: var(--pbd-text);
-    font-size: 11px;
-    line-height: 15px;
-    font-weight: 800;
-  }
-
-  .pbd-subjects-title { margin: 24px 0 14px; font-size: 21px; font-weight: 900; }
-  .pbd-subject-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .pbd-subject-card {
-    min-width: 0;
-    min-height: 70px;
-    padding: 13px 15px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 8px;
-    background: var(--pbd-surface);
-    display: flex;
-    align-items: center;
-    gap: 13px;
-    box-shadow: 0 3px 10px rgba(15, 23, 42, .05);
-  }
-
-  .pbd-subject-icon {
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    display: grid;
-    place-items: center;
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--pbd-blue) 9%, transparent);
-    color: var(--pbd-blue);
-    font-size: 18px;
-  }
-
-  .pbd-subject-copy { min-width: 0; }
-  .pbd-subject-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 14px;
-    font-weight: 850;
-  }
-  .pbd-subject-count { margin-top: 3px; color: var(--pbd-muted); font-size: 10px; }
-
-  .pbd-test-filters {
-    margin-bottom: 18px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .pbd-filter-chip {
-    height: 36px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 5px;
-    background: #0f172a;
-    color: #ffffff;
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .pbd-test-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 20px;
-  }
-
-  .pbd-test-card {
-    padding: 18px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 8px;
-    background: var(--pbd-surface);
-  }
-
-  .pbd-test-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .pbd-test-name { font-size: 15px; line-height: 20px; font-weight: 900; }
-  .pbd-test-state {
-    padding: 4px 9px;
-    border-radius: 999px;
-    background: var(--pbd-soft);
-    color: var(--pbd-muted);
-    font-size: 9px;
-    font-weight: 800;
-  }
-
-  .pbd-test-info { margin-top: 10px; display: grid; gap: 7px; color: var(--pbd-muted); font-size: 11px; }
-  .pbd-test-actions {
-    margin-top: 16px;
-    padding-top: 14px;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    border-top: 1px solid var(--pbd-border);
-  }
-
-  .pbd-test-action {
-    height: 36px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 5px;
-    background: var(--pbd-surface);
-    color: var(--pbd-text);
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .pbd-test-action.primary {
-    border-color: #0f172a;
-    background: #0f172a;
-    color: #ffffff;
-  }
-
-  .pbd-infinity-card {
-    min-height: 74px;
-    padding: 14px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 8px;
-    background: var(--pbd-soft);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }
-
-  .pbd-infinity-label { color: var(--pbd-muted); font-size: 10px; }
-  .pbd-infinity-name { margin-top: 5px; font-size: 15px; font-weight: 900; }
-  .pbd-open-small {
-    height: 36px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 7px;
-    background: #0f172a;
-    color: #ffffff;
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .pbd-toast {
-    max-width: min(420px, calc(100vw - 28px));
-    position: fixed;
-    right: 18px;
-    top: 76px;
-    z-index: 200;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: #0f172a;
-    color: #ffffff;
-    box-shadow: 0 16px 40px rgba(15, 23, 42, .28);
-    font-size: 12px;
-    line-height: 1.5;
-  }
-
-  .pbd-modal-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 180;
-    padding: 18px;
-    display: grid;
-    place-items: center;
-    background: rgba(15, 23, 42, .50);
-  }
-
-  .pbd-modal {
-    width: min(560px, 100%);
-    max-height: min(620px, calc(100vh - 36px));
-    overflow: auto;
-    padding: 18px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 14px;
-    background: var(--pbd-surface);
-    box-shadow: 0 24px 70px rgba(15, 23, 42, .30);
-  }
-
-  .pbd-modal-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .pbd-modal-title { margin: 0; font-size: 18px; font-weight: 900; }
-  .pbd-close {
-    width: 34px;
-    height: 34px;
-    border: 0;
-    border-radius: 8px;
-    background: var(--pbd-soft);
-    color: var(--pbd-text);
-  }
-
-  .pbd-announcement-list { margin-top: 15px; display: grid; gap: 10px; }
-  .pbd-announcement-item {
-    padding: 12px;
-    border: 1px solid var(--pbd-border);
-    border-radius: 9px;
-    background: var(--pbd-soft);
-  }
-  .pbd-announcement-title { font-size: 13px; font-weight: 850; }
-  .pbd-announcement-copy { margin-top: 5px; color: var(--pbd-muted); font-size: 12px; line-height: 1.6; }
-
-  html[data-pw-theme="dark"] .pbd-language {
-    border-color: #71304e;
-    background: #32172a;
-    color: #f9a8d4;
-  }
-
-  html[data-pw-theme="dark"] .pbd-enroll-note {
-    background: #0f3026;
-    color: #bbf7d0;
-  }
-
-  html[data-pw-theme="dark"] .pbd-error {
-    background: #3a1420;
-    border-color: #7f1d1d;
-    color: #fecdd3;
-  }
-
-  @media (max-width: 1050px) {
-    .pbd-description-grid { grid-template-columns: minmax(0, 1fr) 310px; }
-    .pbd-subject-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .pbd-test-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-
-  @media (max-width: 900px) {
-    .pbd-overlay.open { display: block; }
-    .pbd-sidebar {
-      position: fixed;
-      left: 0;
-      top: 0;
-      transform: translateX(-105%);
-      transition: transform .18s ease;
-    }
-    .pbd-sidebar.open { transform: translateX(0); }
-    .pbd-menu-button { display: inline-flex; }
-    .pbd-header { padding: 0 10px; }
-    .pbd-greeting { display: none; }
-    .pbd-content { padding: 14px 12px 28px; }
-    .pbd-description-grid { grid-template-columns: 1fr; }
-  }
-
-  @media (max-width: 700px) {
-    .pbd-hero { border-radius: 14px 14px 0 0; }
-    .pbd-hero-head { min-height: 76px; padding: 20px 16px; }
-    .pbd-hero-title { font-size: 20px; }
-    .pbd-tab-bar {
-      align-items: stretch;
-      flex-direction: column;
-      padding: 0;
-      gap: 0;
-    }
-    .pbd-tabs { padding: 0 8px; }
-    .pbd-hero-actions { padding: 9px 10px; border-top: 1px solid var(--pbd-border); }
-    .pbd-panel { margin-top: 14px; padding: 15px 12px; }
-    .pbd-includes-card { padding: 16px 13px; }
-    .pbd-subject-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .pbd-test-grid { grid-template-columns: 1fr; }
-  }
-
-  @media (max-width: 480px) {
-    .pbd-outline-button { padding: 0 9px; }
-    .pbd-outline-button span { display: none; }
-    .pbd-subject-grid { grid-template-columns: 1fr; }
-    .pbd-class-card { width: 204px; min-width: 204px; }
-  }
-`;
-
-function SvgIcon({
-  children,
-  size = 19,
-}: {
-  children: ReactNode;
-  size?: number;
-}) {
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ display: "block", width: size, height: size }}
-    >
-      {children}
-    </svg>
-  );
+const THEME_KEY = "pwmax_theme";
+
+const ENROLLED_OBJECT_KEYS = [
+  "pwmax:enrolled-batches",
+  "enrolled_batches",
+  "pwmax_enrolled_batches",
+] as const;
+
+const ENROLLED_ID_KEY = "pwmax:enrolled-batch-ids";
+const SELECTED_ID_KEYS = [
+  "selected_batch",
+  "pwmax:selected-batch-id",
+  "pwmax_selected_batch",
+  "pwmax_selected_schedule_batch",
+] as const;
+const SELECTED_OBJECT_KEYS = [
+  "pwmax:selected-batch-summary",
+  "pwmax_selected_batch_object",
+] as const;
+
+const INITIAL_LOAD_STATE: Record<TabKey, LoadState> = {
+  description: { loading: false, loaded: false, error: "" },
+  classes: { loading: false, loaded: false, error: "" },
+  tests: { loading: false, loaded: false, error: "" },
+  infinity: { loading: false, loaded: false, error: "" },
+  announcements: { loading: false, loaded: false, error: "" },
+};
+
+function apiUrl(path: string) {
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  return API_BASE ? `${API_BASE.replace(/\/+$/, "")}${clean}` : clean;
 }
 
-const Icons = {
-  book: () => (
-    <SvgIcon>
-      <path d="M12 7v14" />
-      <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-    </SvgIcon>
-  ),
-  batches: () => (
-    <SvgIcon>
-      <path d="M2 3h20" />
-      <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" />
-      <path d="m7 21 5-5 5 5" />
-    </SvgIcon>
-  ),
-  cap: () => (
-    <SvgIcon>
-      <path d="M21.4 9.1 12.8 5.2a2 2 0 0 0-1.6 0L2.6 9.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8Z" />
-      <path d="M22 10v6" />
-      <path d="M6 12.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.5" />
-    </SvgIcon>
-  ),
-  send: () => (
-    <SvgIcon>
-      <path d="m22 2-7 20-4-9-9-4Z" />
-      <path d="M22 2 11 13" />
-    </SvgIcon>
-  ),
-  heart: () => (
-    <SvgIcon>
-      <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21.3l7.8-7.8 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />
-    </SvgIcon>
-  ),
-  clipboard: () => (
-    <SvgIcon>
-      <rect x="5" y="4" width="14" height="17" rx="2" />
-      <path d="M9 4.5V3h6v1.5M9 11l2 2 4-4" />
-    </SvgIcon>
-  ),
-  contact: () => (
-    <SvgIcon>
-      <rect x="4" y="5" width="16" height="15" rx="2" />
-      <path d="M9 5V3h6v2M8 16c.7-1.5 2-2.3 4-2.3s3.3.8 4 2.3" />
-      <circle cx="12" cy="10" r="2" />
-    </SvgIcon>
-  ),
-  menu: () => (
-    <SvgIcon size={21}>
-      <path d="M4 6h16M4 12h16M4 18h16" />
-    </SvgIcon>
-  ),
-  left: () => (
-    <SvgIcon size={18}>
-      <path d="m15 18-6-6 6-6" />
-    </SvgIcon>
-  ),
-  moon: () => (
-    <SvgIcon size={18}>
-      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-    </SvgIcon>
-  ),
-  share: () => (
-    <SvgIcon size={16}>
-      <path d="M18 8a3 3 0 1 0-2.8-4" />
-      <path d="M6 14a3 3 0 1 0 0 6 3 3 0 0 0 2.8-4" />
-      <path d="m8.7 15.5 6.6-4M8.7 8.5l6.6 4" />
-      <circle cx="6" cy="7" r="3" />
-    </SvgIcon>
-  ),
-  bell: () => (
-    <SvgIcon size={16}>
-      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-      <path d="M10 21h4" />
-    </SvgIcon>
-  ),
-  close: () => (
-    <SvgIcon size={18}>
-      <path d="m6 6 12 12M18 6 6 18" />
-    </SvgIcon>
-  ),
-};
+function text(value: unknown, fallback = "") {
+  if (value === null || value === undefined) return fallback;
+  const result = String(value).trim();
+  return result || fallback;
+}
 
-const NAV_ITEMS = [
-  { href: "/study", label: "Study", icon: Icons.book },
-  { href: "/study/batches", label: "Batches", icon: Icons.batches, active: true },
-  { href: "/study/mybatches", label: "My Batches", icon: Icons.cap },
-  { href: TELEGRAM_URL, label: "Join Telegram", icon: Icons.send, external: true },
-  { href: "/study/donate-batch", label: "Donate Batch", icon: Icons.heart },
-  { href: "/study/test-series", label: "Test Series", icon: Icons.clipboard },
-  { href: "/contact", label: "Contact Us", icon: Icons.contact },
-];
-
-const TABS: Array<{ key: TabKey; label: string }> = [
-  { key: "description", label: "📘 Description" },
-  { key: "classes", label: "🎁 All Classes" },
-  { key: "tests", label: "📝 Tests" },
-  { key: "infinity", label: "♾️ Infinity Learning" },
-];
-
-function textOf(...values: any[]): string {
+function firstText(...values: unknown[]) {
   for (const value of values) {
-    if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    const result = text(value);
+    if (result) return result;
   }
   return "";
 }
 
-function listOf(payload: any): DataRecord[] {
-  if (Array.isArray(payload?.items)) return payload.items;
-  if (Array.isArray(payload?.data?.data)) return payload.data.data;
-  if (Array.isArray(payload?.data)) return payload.data;
-  if (Array.isArray(payload?.results)) return payload.results;
-  if (Array.isArray(payload)) return payload;
-  return [];
+function numberValue(...values: unknown[]) {
+  for (const value of values) {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n;
+  }
+  return 0;
 }
 
-function objectOf(payload: any): DataRecord {
-  const value =
-    payload?.item ||
-    payload?.batch ||
-    payload?.data?.data ||
-    payload?.data ||
-    payload ||
-    {};
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+function safeJsonParse<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
 }
 
-function safeDate(value: any): Date | null {
-  if (!value) return null;
-  const date = new Date(String(value));
-  return Number.isFinite(date.getTime()) ? date : null;
+function normalizeBatch(raw: any, fallbackId = ""): Batch {
+  const name = firstText(
+    raw?.name,
+    raw?.title,
+    raw?.batchName,
+    raw?.batch_name,
+    raw?.displayName,
+    "Selected Batch"
+  );
+
+  const id = firstText(
+    raw?.id,
+    raw?._id,
+    raw?.batchId,
+    raw?.batch_id,
+    raw?.scheduleBatchId,
+    raw?.externalId,
+    fallbackId
+  );
+
+  const upstreamId = firstText(
+    raw?.scheduleBatchId,
+    raw?.schedule_batch_id,
+    raw?.externalId,
+    raw?.external_id,
+    raw?.pwBatchId,
+    raw?.pw_batch_id,
+    raw?.penpencilBatchId,
+    raw?.penpencil_batch_id,
+    raw?.batchId,
+    raw?.batch_id,
+    id,
+    fallbackId
+  );
+
+  const image = firstText(
+    raw?.imageUrl,
+    raw?.image_url,
+    raw?.image,
+    raw?.banner,
+    raw?.bannerUrl,
+    raw?.thumbnail,
+    raw?.thumbnailUrl
+  );
+
+  return {
+    ...raw,
+    id: id || fallbackId,
+    batchId: upstreamId || id || fallbackId,
+    scheduleBatchId: upstreamId || id || fallbackId,
+    externalId: upstreamId || id || fallbackId,
+    name,
+    title: name,
+    imageUrl: image,
+    image_url: image,
+    language: firstText(raw?.language, raw?.lang, "Hinglish"),
+    description: firstText(raw?.description, raw?.subtitle, raw?.exam),
+    shortDescription: firstText(raw?.shortDescription, raw?.short_description),
+    subtitle: firstText(raw?.subtitle, raw?.description, raw?.exam),
+    exam: firstText(raw?.exam, raw?.category, raw?.target),
+    startDate: firstText(raw?.startDate, raw?.start_date, raw?.startsAt),
+    start_date: firstText(raw?.start_date, raw?.startDate, raw?.startsAt),
+    endDate: firstText(raw?.endDate, raw?.end_date, raw?.endsAt),
+    end_date: firstText(raw?.end_date, raw?.endDate, raw?.endsAt),
+    price: numberValue(raw?.price, raw?.amount, 0),
+    isFree: Boolean(raw?.isFree ?? raw?.is_free ?? numberValue(raw?.price) === 0),
+  };
 }
 
-function dateLabel(value: any): string {
-  const date = safeDate(value);
-  if (!date) return textOf(value) || "Not announced";
-  return new Intl.DateTimeFormat("en-GB", {
+function batchIds(batch?: Partial<Batch> | null) {
+  return Array.from(
+    new Set(
+      [
+        batch?.id,
+        batch?.batchId,
+        batch?.scheduleBatchId,
+        batch?.externalId,
+      ]
+        .map((value) => text(value))
+        .filter(Boolean)
+    )
+  );
+}
+
+function sameBatch(batch: Partial<Batch> | null | undefined, id: string) {
+  const needle = text(id);
+  return Boolean(needle && batchIds(batch).includes(needle));
+}
+
+function readEnrolledBatches() {
+  if (typeof window === "undefined") return [] as Batch[];
+
+  const merged = new Map<string, Batch>();
+
+  for (const key of ENROLLED_OBJECT_KEYS) {
+    const rows = safeJsonParse<any[]>(localStorage.getItem(key), []);
+    if (!Array.isArray(rows)) continue;
+
+    for (const row of rows) {
+      const batch = normalizeBatch(row);
+      const keyId = batch.scheduleBatchId || batch.batchId || batch.id;
+      if (keyId) merged.set(String(keyId), batch);
+    }
+  }
+
+  for (const key of SELECTED_OBJECT_KEYS) {
+    const row = safeJsonParse<any>(localStorage.getItem(key), null);
+    if (!row || typeof row !== "object") continue;
+    const batch = normalizeBatch(row);
+    const keyId = batch.scheduleBatchId || batch.batchId || batch.id;
+    if (keyId && !merged.has(String(keyId))) merged.set(String(keyId), batch);
+  }
+
+  return Array.from(merged.values());
+}
+
+function writeEnrolledBatches(rows: Batch[]) {
+  const clean = rows.map((row) => normalizeBatch(row));
+  const ids = Array.from(
+    new Set(clean.flatMap((row) => batchIds(row)).filter(Boolean))
+  );
+
+  for (const key of ENROLLED_OBJECT_KEYS) {
+    localStorage.setItem(key, JSON.stringify(clean));
+  }
+  localStorage.setItem(ENROLLED_ID_KEY, JSON.stringify(ids));
+  window.dispatchEvent(new Event("pwmax_enrolled_update"));
+}
+
+function writeSelectedBatch(batch: Batch, routeId: string) {
+  const normalized = normalizeBatch(batch, routeId);
+  const selectedId =
+    normalized.scheduleBatchId ||
+    normalized.batchId ||
+    normalized.externalId ||
+    normalized.id ||
+    routeId;
+
+  for (const key of SELECTED_ID_KEYS) {
+    localStorage.setItem(key, selectedId);
+  }
+  for (const key of SELECTED_OBJECT_KEYS) {
+    localStorage.setItem(key, JSON.stringify(normalized));
+  }
+
+  document.cookie = `selected_batch=${encodeURIComponent(selectedId)}; path=/; max-age=7776000; SameSite=Lax`;
+  window.dispatchEvent(new Event("pwmax_selected_batch_update"));
+}
+
+function clearSelectedBatch(routeId: string) {
+  const selectedValues = SELECTED_ID_KEYS.map((key) => localStorage.getItem(key));
+  if (!selectedValues.some((value) => value === routeId)) {
+    const objects = SELECTED_OBJECT_KEYS.map((key) =>
+      safeJsonParse<any>(localStorage.getItem(key), null)
+    );
+    if (!objects.some((value) => sameBatch(value, routeId))) return;
+  }
+
+  for (const key of SELECTED_ID_KEYS) localStorage.removeItem(key);
+  for (const key of SELECTED_OBJECT_KEYS) localStorage.removeItem(key);
+  document.cookie = "selected_batch=; path=/; max-age=0; SameSite=Lax";
+}
+
+function findLocalBatch(routeId: string) {
+  const enrolled = readEnrolledBatches();
+  const exact = enrolled.find((row) => sameBatch(row, routeId));
+  if (exact) return exact;
+
+  for (const key of SELECTED_OBJECT_KEYS) {
+    const value = safeJsonParse<any>(localStorage.getItem(key), null);
+    if (value && sameBatch(value, routeId)) return normalizeBatch(value, routeId);
+  }
+
+  return normalizeBatch({ id: routeId, batchId: routeId }, routeId);
+}
+
+
+function routeIdFromNavigation(
+  params: Record<string, string | string[] | undefined> | null | undefined,
+  pathname: string
+) {
+  const direct =
+    params?.batchId ??
+    params?.batchid ??
+    params?.batchID ??
+    Object.values(params || {}).find((value) =>
+      Array.isArray(value) ? Boolean(value[0]) : Boolean(value)
+    );
+
+  const fromParams = Array.isArray(direct) ? text(direct[0]) : text(direct);
+  if (fromParams) {
+    try {
+      return decodeURIComponent(fromParams);
+    } catch {
+      return fromParams;
+    }
+  }
+
+  const parts = String(pathname || "")
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  const last = parts[parts.length - 1] || "";
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
+function localToday() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatDate(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return date.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
-  }).format(date);
+  });
 }
 
-function timeLabel(value: any): string {
-  const date = safeDate(value);
-  if (!date) return textOf(value) || "--:--";
-  return new Intl.DateTimeFormat("en-US", {
+function formatTime(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
-  }).format(date);
+  });
 }
 
-function localDateKey(): string {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60_000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
-}
+function extractArray(payload: any, keys: string[] = []) {
+  if (Array.isArray(payload)) return payload;
 
-function stripHtml(value: any): string {
-  return String(value || "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/p>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n\s+/g, "\n")
-    .trim();
-}
+  const candidates = [
+    ...keys.map((key) => payload?.[key]),
+    payload?.items,
+    payload?.data,
+    payload?.results,
+    payload?.data?.items,
+    payload?.data?.data,
+    payload?.data?.results,
+  ];
 
-function batchName(batch: DataRecord | null): string {
-  return textOf(
-    batch?.name,
-    batch?.title,
-    batch?.batchName,
-    batch?.batch_name
-  ) || "Selected Batch";
-}
-
-function batchImage(batch: DataRecord | null): string {
-  return textOf(
-    batch?.image_url,
-    batch?.imageUrl,
-    batch?.image,
-    batch?.thumbnailUrl,
-    batch?.thumbnail,
-    batch?.bannerUrl,
-    batch?.banner
-  );
-}
-
-function batchLanguage(batch: DataRecord | null): string {
-  return textOf(batch?.language, batch?.lang) || "Hinglish";
-}
-
-function initials(name: string): string {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0).toUpperCase())
-      .join("") || "PW"
-  );
-}
-
-function classStatus(item: DataRecord): "live" | "upcoming" | "ended" | "other" {
-  const raw = textOf(item.status, item.tag, item.state, item.classStatus).toLowerCase();
-  const now = Date.now();
-  const start = safeDate(item.startTime || item.start_time || item.date)?.getTime() || 0;
-  const end = safeDate(item.endTime || item.end_time)?.getTime() || 0;
-
-  if (raw.includes("live") || raw.includes("ongoing")) return "live";
-  if (raw.includes("upcoming") || raw.includes("scheduled") || (start && start > now)) {
-    return "upcoming";
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
   }
-  if (
-    raw.includes("ended") ||
-    raw.includes("completed") ||
-    raw.includes("past") ||
-    (end && end < now) ||
-    (start && start < now)
-  ) {
-    return "ended";
-  }
-  return "other";
+  return [];
 }
 
-function teacherName(item: DataRecord): string {
-  return textOf(
-    item.teacherName,
-    item.facultyName,
-    item.teacher?.name,
-    item.teacherDetails?.name,
-    item.faculty?.name,
-    item.facultyDetails?.name
-  ) || "PW Faculty";
-}
-
-function teacherImage(item: DataRecord): string {
-  const direct = textOf(
-    item.teacherImageUrl,
-    item.teacherImage,
-    item.facultyImageUrl,
-    item.facultyImage,
-    item.teacher?.imageUrl,
-    item.teacher?.image,
-    item.teacherDetails?.imageUrl
-  );
-  if (direct) return direct;
-  return `/api/teacher-avatar?name=${encodeURIComponent(teacherName(item))}&id=${encodeURIComponent(
-    textOf(item.teacherId, item.facultyId, item.teacher?._id)
-  )}`;
-}
-
-function classTitle(item: DataRecord): string {
-  return (
-    textOf(
-      item.title,
-      item.topic,
-      item.name,
-      item.subjectName,
-      item.subject?.name
-    ) || "Scheduled Class"
-  );
-}
-
-function subjectName(item: DataRecord): string {
-  return (
-    textOf(
-      typeof item.subject === "string" ? item.subject : "",
-      item.name,
-      item.title,
-      item.subjectName,
-      item.subject?.name
-    ) || "Subject"
-  );
-}
-
-function subjectCount(item: DataRecord): number {
-  const value = Number(
-    item.tagCount ||
-      item.chapterCount ||
-      item.chapters ||
-      item.topicCount ||
-      item.count ||
-      0
-  );
-  return Number.isFinite(value) ? value : 0;
-}
-
-function parseStored(raw: string | null): DataRecord[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item) => item && typeof item === "object");
-  } catch {
-    return [];
-  }
-}
-
-async function fetchJson(path: string, signal?: AbortSignal): Promise<any> {
-  const response = await fetch(path, {
+async function fetchJson(path: string, signal: AbortSignal) {
+  const response = await fetch(apiUrl(path), {
     method: "GET",
     credentials: "include",
     cache: "no-store",
     signal,
     headers: {
-      accept: "application/json",
-      "x-pwmax-client": "batch-detail-tabwise-v1",
+      accept: "application/json, text/plain, */*",
+      "x-pwmax-client": "batch-tabs-local-v1",
     },
   });
 
   const payload = await response.json().catch(() => null);
-
-  if (!response.ok) {
+  if (!response.ok || payload?.success === false) {
     throw new Error(
-      textOf(payload?.message, payload?.error) || `Request failed (${response.status})`
+      firstText(
+        payload?.message,
+        payload?.detail,
+        payload?.error,
+        `Request failed (${response.status})`
+      )
     );
   }
-
   return payload;
 }
 
-function Sidebar({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
+function normalizeSubject(raw: any, index: number): Subject {
+  const name = firstText(
+    raw?.name,
+    raw?.title,
+    raw?.subject,
+    raw?.subjectName,
+    raw?.displayName,
+    `Subject ${index + 1}`
+  );
+
+  const teachers = extractArray(raw?.teachers || raw?.faculties).map((item: any) =>
+    firstText(item?.name, item?.teacherName, item)
+  ).filter(Boolean);
+
+  return {
+    id: firstText(raw?._id, raw?.id, raw?.subjectId, raw?.batchSubjectId, raw?.slug, String(index)),
+    name,
+    slug: firstText(raw?.slug, raw?.subjectSlug),
+    imageUrl: firstText(raw?.imageUrl, raw?.image, raw?.thumbnail, raw?.icon),
+    teacherNames: teachers,
+    raw,
+  };
+}
+
+function normalizeClass(raw: any, index: number): ClassItem {
+  const teacher = raw?.teacher || raw?.faculty || raw?.teacherDetails || {};
+  return {
+    id: firstText(raw?.id, raw?._id, raw?.childId, raw?.scheduleId, String(index)),
+    childId: firstText(raw?.childId, raw?.videoId, raw?.videoDetails?._id, raw?.id, raw?._id),
+    subjectId: firstText(raw?.subjectId, raw?.batchSubjectId, raw?.subject?._id),
+    title: firstText(raw?.title, raw?.topic, raw?.name, raw?.videoDetails?.name, "Class"),
+    teacherName: firstText(raw?.teacherName, raw?.facultyName, teacher?.name, "PW Faculty"),
+    teacherImageUrl: firstText(
+      raw?.teacherImageUrl,
+      raw?.teacher_image_url,
+      raw?.facultyImage,
+      teacher?.imageUrl,
+      teacher?.image,
+      teacher?.profilePic
+    ),
+    startTime: firstText(raw?.startTime, raw?.date, raw?.scheduledAt),
+    endTime: firstText(raw?.endTime, raw?.endsAt, raw?.endDate),
+    status: firstText(raw?.status, raw?.tag),
+    raw,
+  };
+}
+
+function testDurationMinutes(raw: any) {
+  const direct = numberValue(
+    raw?.durationMinutes,
+    raw?.durationInMinutes,
+    raw?.testDurationMinutes,
+    raw?.timeLimitMinutes
+  );
+  if (direct > 0) return Math.round(direct);
+
+  const seconds = numberValue(
+    raw?.durationInSeconds,
+    raw?.durationSeconds,
+    raw?.testDurationSeconds
+  );
+  if (seconds > 0) return Math.max(1, Math.round(seconds / 60));
+
+  const generic = numberValue(raw?.duration, raw?.testDuration, raw?.timeLimit);
+  if (generic > 0) {
+    // PW payloads sometimes return seconds in the generic duration field.
+    return generic > 1440 ? Math.max(1, Math.round(generic / 60)) : Math.round(generic);
+  }
+
+  const start = firstText(raw?.startTime, raw?.startsAt, raw?.startDate);
+  const end = firstText(raw?.endTime, raw?.endsAt, raw?.endDate);
+  const startMs = start ? new Date(start).getTime() : NaN;
+  const endMs = end ? new Date(end).getTime() : NaN;
+  if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+    return Math.max(1, Math.round((endMs - startMs) / 60000));
+  }
+
+  return 0;
+}
+
+function normalizeTest(raw: any, index: number): TestItem {
+  const nested = raw?.test || raw?.testDetails || raw?.testData || {};
+  return {
+    id: firstText(raw?._id, raw?.id, raw?.testId, nested?._id, nested?.id, String(index)),
+    title: firstText(raw?.title, raw?.name, raw?.testName, nested?.title, nested?.name, `Test ${index + 1}`),
+    totalQuestions: numberValue(
+      raw?.totalQuestions,
+      raw?.questionsCount,
+      raw?.questionCount,
+      nested?.totalQuestions,
+      nested?.questionsCount
+    ),
+    totalMarks: numberValue(
+      raw?.totalMarks,
+      raw?.marks,
+      raw?.maximumMarks,
+      nested?.totalMarks,
+      nested?.marks
+    ),
+    durationMinutes: testDurationMinutes({ ...nested, ...raw }),
+    startTime: firstText(raw?.startTime, raw?.startsAt, raw?.startDate, nested?.startTime, nested?.startDate),
+    endTime: firstText(raw?.endTime, raw?.endsAt, raw?.endDate, nested?.endTime, nested?.endDate),
+    status: firstText(
+      raw?.status,
+      raw?.testStatus,
+      raw?.attemptStatus,
+      raw?.testActivityStatus,
+      nested?.status
+    ),
+    attempted: Boolean(
+      raw?.isAttempted ||
+      raw?.attempted ||
+      raw?.isCompleted ||
+      raw?.completed ||
+      nested?.isAttempted
+    ),
+    raw,
+  };
+}
+
+function normalizeInfinity(raw: any, index: number): InfinityItem {
+  return {
+    id: firstText(raw?._id, raw?.id, raw?.slug, String(index)),
+    title: firstText(raw?.title, raw?.name, `Learning item ${index + 1}`),
+    subtitle: firstText(raw?.subtitle, raw?.description, raw?.subjectName),
+    imageUrl: firstText(raw?.imageUrl, raw?.image, raw?.thumbnail, raw?.banner),
+    url: firstText(raw?.url, raw?.link, raw?.webUrl),
+    raw,
+  };
+}
+
+function mediaUrl(value: any): string {
+  if (!value) return "";
+
+  if (typeof value === "string") {
+    const raw = value.trim();
+    if (!raw) return "";
+    if (raw.startsWith("//")) return `https:${raw}`;
+    if (/^https?:\/\//i.test(raw) || raw.startsWith("/")) return raw;
+
+    if (/\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(raw)) {
+      const clean = raw.replace(/^\/+/, "");
+      if (clean.startsWith("ADMIN/")) {
+        return `https://static.pw.live/5eb393ee95fab7468a79d189/${clean}`;
+      }
+      return `https://static.pw.live/5eb393ee95fab7468a79d189/ADMIN/${clean}`;
+    }
+    return "";
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const url = mediaUrl(item);
+      if (url) return url;
+    }
+    return "";
+  }
+
+  if (typeof value === "object") {
+    const direct = firstText(
+      value?.url,
+      value?.imageUrl,
+      value?.image_url,
+      value?.fileUrl,
+      value?.file_url,
+      value?.downloadUrl,
+      value?.download_url,
+      value?.src
+    );
+    const directUrl = mediaUrl(direct);
+    if (directUrl) return directUrl;
+
+    const base = firstText(value?.baseUrl, value?.base_url, value?.host, value?.fileBaseUrl);
+    const key = firstText(value?.key, value?.path, value?.fileKey, value?.file_key, value?.name);
+    if (base && key) return `${base.replace(/\/+$/, "")}/${key.replace(/^\/+/, "")}`;
+
+    const nested = mediaUrl(value?.image || value?.file || value?.media || value?.attachment);
+    if (nested) return nested;
+  }
+
+  return "";
+}
+
+function announcementImages(raw: any) {
+  const candidates = [
+    raw?.imageUrl,
+    raw?.image_url,
+    raw?.image,
+    raw?.images,
+    raw?.banner,
+    raw?.bannerUrl,
+    raw?.thumbnail,
+    raw?.thumbnailUrl,
+    raw?.noticeImage,
+    raw?.notificationImage,
+    raw?.attachment,
+    raw?.attachments,
+    raw?.attachmentIds,
+    raw?.files,
+    raw?.fileIds,
+    raw?.media,
+    raw?.data?.images,
+    raw?.data?.attachments,
+  ];
+
+  const urls: string[] = [];
+  const add = (value: any) => {
+    if (Array.isArray(value)) {
+      value.forEach(add);
+      return;
+    }
+    const url = mediaUrl(value);
+    if (url && !urls.includes(url)) urls.push(url);
+  };
+
+  candidates.forEach(add);
+  return urls;
+}
+
+function announcementAuthor(raw: any) {
+  const author = raw?.createdBy || raw?.author || raw?.user || raw?.sender || raw?.created_by || {};
+  const fullName = [author?.firstName, author?.lastName].filter(Boolean).join(" ").trim();
+
+  return {
+    name: firstText(author?.name, author?.displayName, fullName, raw?.authorName, "PW Team"),
+    imageUrl: mediaUrl(
+      author?.imageUrl ||
+      author?.image ||
+      author?.profilePic ||
+      author?.profileImage ||
+      raw?.authorImageUrl
+    ),
+  };
+}
+
+function normalizeAnnouncement(raw: any, index: number): Announcement {
+  const author = announcementAuthor(raw);
+  return {
+    id: firstText(raw?._id, raw?.id, raw?.announcementId, String(index)),
+    title: firstText(raw?.title, raw?.subject, raw?.name, "Announcement"),
+    message: firstText(raw?.message, raw?.description, raw?.content, raw?.body, raw?.text),
+    createdAt: firstText(raw?.createdAt, raw?.date, raw?.publishedAt, raw?.updatedAt),
+    authorName: author.name,
+    authorImageUrl: author.imageUrl,
+    imageUrls: announcementImages(raw),
+    raw,
+  };
+}
+
+
+function announcementUniqueKey(item: Announcement) {
+  return [
+    item.id,
+    item.createdAt || "",
+    item.title || "",
+    item.message || "",
+  ].join("|");
+}
+
+function mergeAnnouncements(
+  current: Announcement[],
+  incoming: Announcement[]
+) {
+  const seen = new Set(current.map(announcementUniqueKey));
+  const merged = [...current];
+  let added = 0;
+
+  for (const item of incoming) {
+    const key = announcementUniqueKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+    added += 1;
+  }
+
+  return { merged, added };
+}
+
+function announcementPagination(payload: any, requestedPage: number, rowCount: number) {
+  const page = Math.max(
+    1,
+    Number(
+      payload?.page ||
+      payload?.pagination?.page ||
+      requestedPage
+    ) || requestedPage
+  );
+
+  const rawNext =
+    payload?.nextPage ??
+    payload?.pagination?.nextPage ??
+    payload?.data?.nextPage ??
+    null;
+
+  const nextPage =
+    rawNext === null || rawNext === false || rawNext === ""
+      ? page + 1
+      : Math.max(page + 1, Number(rawNext) || page + 1);
+
+  const explicitHasMore =
+    payload?.hasMore ??
+    payload?.pagination?.hasMore ??
+    payload?.data?.hasMore;
+
+  const hasMore =
+    typeof explicitHasMore === "boolean"
+      ? explicitHasMore
+      : rowCount > 0;
+
+  return {
+    page,
+    nextPage,
+    hasMore,
+  };
+}
+
+function formatAnnouncementDate(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return date.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function escapeHtmlText(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function announcementMessageHtml(value?: string) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+
+  const source = /<\/?[a-z][\s\S]*>/i.test(input)
+    ? input
+    : escapeHtmlText(input).replace(/\n/g, "<br />");
+
+  return sanitizeDescription(source).replace(
+    /(https?:\/\/[^\s<]+)/g,
+    '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
+  );
+}
+
+function sanitizeDescription(html: string) {
+  if (!html) return "";
+  if (typeof window === "undefined") return html;
+
+  const parser = new DOMParser();
+  const documentValue = parser.parseFromString(html, "text/html");
+
+  documentValue
+    .querySelectorAll("script,style,link,meta,iframe,object,embed,form")
+    .forEach((node) => node.remove());
+
+  documentValue.querySelectorAll("*").forEach((element) => {
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim().toLowerCase();
+      if (name.startsWith("on") || name === "srcdoc") {
+        element.removeAttribute(attribute.name);
+      }
+      if ((name === "href" || name === "src") && value.startsWith("javascript:")) {
+        element.removeAttribute(attribute.name);
+      }
+      if (name === "style") element.removeAttribute("style");
+    }
+  });
+
+  return documentValue.body.innerHTML;
+}
+
+function getStoredUser() {
+  if (typeof window === "undefined") return { name: "PWMax User", initials: "PW" };
+
+  const candidates = [
+    safeJsonParse<any>(localStorage.getItem("pwmax_user"), null),
+    safeJsonParse<any>(localStorage.getItem("profile"), null),
+    safeJsonParse<any>(localStorage.getItem("pwmax_profile"), null),
+  ];
+  const user = candidates.find((item) => item && typeof item === "object") || {};
+  const name = firstText(user?.name, user?.fullName, user?.firstName, "PWMax User");
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "PW";
+  return { name, initials };
+}
+
+function applyTheme(theme: string) {
+  localStorage.setItem(THEME_KEY, theme);
+  const resolved =
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme;
+  document.documentElement.setAttribute("data-pw-theme", resolved);
+}
+
+function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  const common = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+
+  const paths: Record<string, React.ReactNode> = {
+    study: <><path d="M12 7v14"/><path d="M3 18V4h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v14h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></>,
+    batches: <><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></>,
+    cap: <><path d="m2 10 10-5 10 5-10 5z"/><path d="M6 12.5V16c3 2 9 2 12 0v-3.5"/><path d="M22 10v6"/></>,
+    send: <><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></>,
+    heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/>,
+    test: <><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v4h6V3"/><path d="m8 14 2 2 5-5"/></>,
+    contact: <><rect x="3" y="4" width="18" height="18" rx="2"/><circle cx="12" cy="11" r="3"/><path d="M7 22v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/></>,
+    menu: <><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></>,
+    back: <path d="m15 18-6-6 6-6"/>,
+    moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>,
+    share: <><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.7 6.8-4"/><path d="m8.6 13.3 6.8 4"/></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M10 21h4"/></>,
+    clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+    calendar: <><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/></>,
+    users: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></>,
+    book: <><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5z"/><path d="M4 6v13.5"/></>,
+    retry: <><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></>,
+  };
+
+  return <svg {...common}>{paths[name] || <circle cx="12" cy="12" r="9"/>}</svg>;
+}
+
+const CSS = `
+*{box-sizing:border-box}body{margin:0}
+:root{--bg:#f8fafc;--panel:#fff;--panel2:#f8fafc;--text:#0f172a;--muted:#64748b;--border:#dbe3ee;--soft:#f1f5f9;--active:#24292f;--activeText:#fff;--purple:#6d5dfc;--green:#22c55e;--danger:#ef4444;--shadow:0 2px 9px rgba(15,23,42,.08)}
+html[data-pw-theme="dark"]{--bg:#020617;--panel:#0b1220;--panel2:#111827;--text:#e5e7eb;--muted:#94a3b8;--border:#243244;--soft:#111827;--active:#e5e7eb;--activeText:#020617;--shadow:0 2px 14px rgba(0,0,0,.38)}
+.pw-page{display:flex;min-height:100vh;background:var(--bg);color:var(--text);font-family:Inter,Arial,system-ui,sans-serif}
+.pw-side{width:256px;min-width:256px;height:100vh;position:sticky;top:0;background:var(--panel);border-right:1px solid var(--border);z-index:45;overflow:auto}
+.pw-brand{height:74px;display:flex;align-items:center;gap:11px;padding:0 24px;border-bottom:1px solid var(--border);font-size:18px;font-weight:900}
+.pw-logo{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--soft);flex:0 0 auto}
+.pw-nav{padding:16px 7px;display:flex;flex-direction:column;gap:6px}
+.pw-nav a{display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:7px;color:var(--text);text-decoration:none;font-size:14px;transition:.15s}
+.pw-nav a:hover{background:var(--soft)}.pw-nav a.active{background:var(--active);color:var(--activeText)}
+.pw-main{flex:1;min-width:0}.pw-head{height:58px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:space-between;padding:0 24px;position:sticky;top:0;z-index:40}
+.pw-head-left,.pw-right{display:flex;align-items:center;gap:13px}.pw-back,.pw-mobile-menu,.pw-icon-btn{border:0;background:transparent;color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.pw-back{gap:8px;font-size:14px}.pw-mobile-menu{display:none}.pw-icon-btn{width:34px;height:34px;border-radius:8px}.pw-icon-btn:hover{background:var(--soft)}
+.pw-user-name{font-size:14px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pw-avatar{width:34px;height:34px;border-radius:50%;border:0;background:var(--soft);color:var(--text);font-size:12px;font-weight:900}
+.pw-wrap{max-width:1240px;margin:0 auto;padding:18px 18px 34px}.batch-shell{border:1px solid var(--border);border-radius:18px 18px 0 0;background:var(--panel);overflow:hidden;box-shadow:var(--shadow)}
+.batch-hero{min-height:110px;padding:24px 28px;display:flex;align-items:center;justify-content:space-between;gap:20px;background:radial-gradient(circle at 85% 10%,rgba(255,255,255,.28),transparent 18%),linear-gradient(110deg,#5d4df3,#7868ff 58%,#8d7cff);color:#fff;position:relative;overflow:hidden}
+.batch-hero:after{content:"";position:absolute;right:42px;bottom:-44px;width:150px;height:150px;border-radius:42px;background:rgba(255,255,255,.1);transform:rotate(14deg)}
+.batch-hero-copy{position:relative;z-index:2;min-width:0}.batch-hero h1{font-size:28px;line-height:1.2;margin:0 0 8px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.batch-hero p{margin:0;font-size:13px;opacity:.88}
+.batch-tabs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border);padding:0 14px}.batch-tabs{display:flex;gap:17px;overflow-x:auto;scrollbar-width:none}.batch-tabs::-webkit-scrollbar{display:none}.batch-tab{border:0;border-bottom:4px solid transparent;background:transparent;color:var(--text);padding:14px 3px 11px;white-space:nowrap;font-size:12px;font-weight:800;cursor:pointer}.batch-tab.active{border-color:var(--purple);color:#5848dd}.batch-actions{display:flex;gap:8px;flex:0 0 auto}.outline-btn{height:32px;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:7px;padding:0 11px;display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;cursor:pointer}.outline-btn:hover{background:var(--soft)}
+.content-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-top:18px}.content-card{border:1px solid var(--border);border-radius:10px;background:var(--panel);box-shadow:var(--shadow);padding:20px}.content-card h2,.content-card h3{margin-top:0}.section-heading{font-size:16px;margin:0 0 15px;font-weight:900}.big-heading{font-size:23px;margin:0 0 17px;font-weight:900}
+.today-scroll{display:flex;gap:14px;overflow-x:auto;padding:2px 2px 8px}.class-card{width:248px;min-width:248px;border:1px solid var(--border);border-radius:10px;background:var(--panel);overflow:hidden;text-align:left;color:var(--text);cursor:pointer}.class-image{height:116px;background:linear-gradient(135deg,#eef2ff,#e2e8f0);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}.class-image img{width:100%;height:100%;object-fit:contain;object-position:center bottom}.class-avatar{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:#1f2937;color:#fff;font-size:20px;font-weight:900;margin-bottom:16px}.class-body{padding:11px}.class-teacher{font-size:12px;color:var(--muted);margin-bottom:5px}.class-title{font-size:13px;font-weight:900;line-height:1.35;height:36px;overflow:hidden}.class-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;font-size:10px;color:var(--muted)}.status{padding:4px 7px;border-radius:999px;background:#ede9fe;color:#6d28d9;font-weight:900}.status.live{background:#fee2e2;color:#dc2626}.status.ended{background:#dcfce7;color:#15803d}
+.empty-box{min-height:102px;border-radius:9px;background:var(--soft);color:var(--muted);display:grid;place-items:center;text-align:center;padding:18px;font-weight:800}.subjects-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.subject-card{border:1px solid var(--border);background:var(--panel2);border-radius:10px;padding:15px;min-height:112px;display:flex;flex-direction:column;justify-content:space-between}.subject-icon{width:34px;height:34px;border-radius:9px;background:#ede9fe;color:#6d28d9;display:grid;place-items:center}.subject-card h4{font-size:14px;margin:11px 0 5px}.subject-card p{font-size:11px;color:var(--muted);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.simple-description-card{padding:22px 24px}.simple-description-title{margin:0 0 18px;font-size:20px;font-weight:900}.description-html{font-size:14px;line-height:1.7;color:var(--text);overflow-wrap:anywhere}.description-html>:first-child{margin-top:0}.description-html>:last-child{margin-bottom:0}.description-html p{margin:0 0 12px}.description-html h1,.description-html h2,.description-html h3,.description-html h4{margin:18px 0 9px;line-height:1.35;color:var(--text)}.description-html h1{font-size:21px}.description-html h2{font-size:19px}.description-html h3{font-size:17px}.description-html h4{font-size:15px}.description-html ul,.description-html ol{margin:8px 0 14px;padding-left:22px}.description-html li{margin:6px 0}.description-html img{max-width:100%;height:auto;border-radius:8px}.description-html table{width:100%;border-collapse:collapse;margin:12px 0;display:block;overflow-x:auto}.description-html th,.description-html td{border:1px solid var(--border);padding:8px 10px;text-align:left;white-space:nowrap}.description-html a{color:#2563eb;text-decoration:none}.description-html .description-meta-container{display:grid!important;gap:0!important}.description-html .child-container{display:flex!important;align-items:flex-start!important;gap:12px!important;padding:12px 0!important;border-bottom:1px solid var(--border)!important}.description-html .child-container:last-child{border-bottom:0!important}.description-html .icon{width:30px!important;height:30px!important;object-fit:contain!important;flex:0 0 30px!important}.description-html .text-container{display:grid!important;gap:3px!important;min-width:0!important}.description-html .main-text{font-size:14px!important;font-weight:800!important;color:var(--text)!important}.description-html .sub-text,.description-html .text{font-size:13px!important;font-weight:500!important;color:var(--text)!important;line-height:1.6!important}
+.tests-head{display:flex;align-items:center;gap:9px;margin-bottom:16px}.tests-head h2{margin:0;font-size:24px}.test-filters{display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 18px}.test-filter{min-height:32px;border:0;border-radius:5px;background:#111827;color:#fff;padding:0 13px;font-size:11px;font-weight:900;display:inline-flex;align-items:center}.tests-grid,.infinity-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.test-card,.infinity-card{border:1px solid var(--border);border-radius:9px;background:var(--panel);padding:16px;box-shadow:0 1px 4px rgba(15,23,42,.04)}.test-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.test-card h3,.infinity-card h3{font-size:15px;line-height:1.35;margin:0 0 12px}.test-info{display:grid;gap:7px;font-size:12px;color:var(--muted);padding-bottom:13px;border-bottom:1px solid var(--border)}.test-info span{display:flex;align-items:center;gap:6px}.test-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.test-action{height:33px;border-radius:5px;font-size:11px;font-weight:900;cursor:pointer}.test-action.primary{border:1px solid #111827;background:#111827;color:#fff}.test-action.secondary{border:1px solid var(--border);background:var(--panel);color:var(--text)}.test-action:disabled{opacity:.55;cursor:not-allowed}.test-badge{flex:0 0 auto;padding:5px 8px;border-radius:999px;font-size:10px;font-weight:900;text-transform:capitalize}.test-badge.missed{background:#f1f5f9;color:#64748b}.test-badge.live{background:#dcfce7;color:#15803d}.test-badge.upcoming{background:#ede9fe;color:#6d28d9}.test-badge.attempted{background:#dbeafe;color:#1d4ed8}.small-pill{padding:5px 8px;border-radius:999px;background:#e0e7ff;color:#4338ca;font-size:10px;font-weight:900}.small-btn{height:30px;border:0;border-radius:6px;background:#111827;color:#fff;padding:0 12px;font-size:10px;font-weight:900}.infinity-card img{width:100%;height:122px;object-fit:cover;border-radius:8px;background:var(--soft);margin-bottom:12px}.infinity-card p{font-size:11px;color:var(--muted);line-height:1.5}.infinity-unavailable{min-height:260px;border:1px dashed var(--border);border-radius:12px;background:linear-gradient(180deg,var(--panel2),var(--panel));display:grid;place-items:center;text-align:center;padding:30px}.infinity-unavailable-icon{width:62px;height:62px;border-radius:50%;background:#ede9fe;color:#6d28d9;display:grid;place-items:center;font-size:30px;margin:0 auto 14px}.infinity-unavailable h3{margin:0 0 8px;font-size:20px}.infinity-unavailable p{margin:0;color:var(--muted);font-size:13px;line-height:1.6}.not-available-pill{display:inline-flex;margin-top:14px;padding:6px 11px;border-radius:999px;background:#f1f5f9;color:#64748b;font-size:11px;font-weight:900}.syllabus-overlay{position:fixed;inset:0;z-index:999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:18px}.syllabus-modal{width:min(720px,100%);max-height:min(82vh,760px);overflow:hidden;border-radius:14px;background:var(--panel);border:1px solid var(--border);box-shadow:0 28px 90px rgba(0,0,0,.32);display:flex;flex-direction:column}.syllabus-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border)}.syllabus-head h3{margin:0;font-size:17px}.syllabus-close{width:34px;height:34px;border:0;border-radius:50%;background:var(--soft);color:var(--text);font-size:22px;cursor:pointer}.syllabus-body{padding:18px;overflow:auto;font-size:14px;line-height:1.7}.syllabus-body h1,.syllabus-body h2,.syllabus-body h3{font-size:16px}.syllabus-loading{display:grid;gap:10px}.announcement-page{border:1px solid var(--border);border-radius:10px;background:var(--panel);box-shadow:var(--shadow);padding:20px;min-height:360px}.announcement-page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:25px}.announcement-back{height:30px;border:0;border-radius:5px;background:#111827;color:#fff;padding:0 9px;font-size:11px;font-weight:900;cursor:pointer}.announcement-page-head h2{margin:0;font-size:18px}.announcement-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.announcement-card{border:1px solid var(--border);border-radius:8px;background:var(--panel);padding:13px;box-shadow:0 2px 8px rgba(15,23,42,.06);min-width:0;overflow:hidden}.announcement-author{display:flex;align-items:center;gap:11px;margin-bottom:14px}.announcement-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--soft);border:1px solid var(--border);flex:0 0 auto}.announcement-avatar-fallback{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#f1f5f9;color:#64748b;border:1px solid var(--border);font-size:11px;font-weight:900;flex:0 0 auto}.announcement-author-copy{min-width:0;display:grid;gap:2px}.announcement-author-copy strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.announcement-date{font-size:10px;color:#64748b}.announcement-title{font-size:13px!important;margin:0 0 8px!important;line-height:1.4}.announcement-message{font-size:12px;line-height:1.55;color:var(--text);overflow-wrap:anywhere;margin-bottom:12px}.announcement-message a{color:#2563eb;text-decoration:none}.announcement-media-grid{display:grid;grid-template-columns:1fr;gap:7px;margin-top:10px}.announcement-media-grid.multi{grid-template-columns:repeat(2,minmax(0,1fr))}.announcement-media-button{display:block;width:100%;border:3px solid #b45309;border-radius:4px;padding:0;background:#111827;cursor:zoom-in;overflow:hidden}.announcement-media-button img{display:block;width:100%;height:180px;object-fit:cover;background:#111827}.announcement-media-grid.multi .announcement-media-button img{height:120px}.announcement-image-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px}.announcement-image-modal{position:relative;width:min(620px,94vw);max-height:88vh;border:14px solid #111827;border-radius:5px;background:#111827;box-shadow:0 28px 90px rgba(0,0,0,.5)}.announcement-image-modal img{display:block;width:100%;max-height:calc(88vh - 28px);object-fit:contain;background:#111827}.announcement-image-close{position:absolute;right:-10px;top:-10px;width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:#111827;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}.announcement-load-more-wrap{display:flex;flex-direction:column;align-items:center;gap:9px;margin-top:22px}.announcement-load-more{min-width:170px;height:38px;border:0;border-radius:7px;background:#111827;color:#fff;padding:0 18px;font-size:12px;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(15,23,42,.14)}.announcement-load-more:hover{background:#1f2937}.announcement-load-more:disabled{opacity:.6;cursor:wait}.announcement-load-more-error{font-size:11px;color:#dc2626;font-weight:800;text-align:center}.batch-tab.infinity-blocked{color:#dc2626!important;border-color:#ef4444!important;background:#fef2f2!important;cursor:not-allowed!important}.batch-tab.infinity-blocked:hover{color:#dc2626!important}.infinity-unavailable{cursor:not-allowed;border-color:#fecaca!important;background:linear-gradient(180deg,#fff7f7,var(--panel))!important}.infinity-unavailable-icon{background:#fee2e2!important;color:#dc2626!important}.infinity-block-label{display:inline-flex;align-items:center;gap:7px;margin-top:14px;padding:7px 11px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:900}
+.skeleton{position:relative;overflow:hidden;background:var(--soft);border-radius:7px}.skeleton:after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:shine 1.25s infinite}@keyframes shine{to{transform:translateX(100%)}}.skeleton-line{height:14px;margin-bottom:10px}.skeleton-card{height:130px}.error-box{border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:9px;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}.retry-btn{height:32px;border:0;background:#b91c1c;color:#fff;border-radius:6px;padding:0 12px;font-size:11px;font-weight:900;display:flex;align-items:center;gap:6px}.toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:999;background:#111827;color:#fff;border-radius:8px;padding:11px 15px;font-size:12px;box-shadow:0 12px 35px rgba(0,0,0,.26)}.mobile-overlay{display:none}
+@media(max-width:1050px){.subjects-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tests-grid,.infinity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.announcement-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.pw-side{position:fixed;left:0;top:0;transform:translateX(-105%);transition:.2s;z-index:90}.pw-side.open{transform:translateX(0)}.mobile-overlay.show{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:85}.pw-mobile-menu{display:flex}.pw-head{padding:0 10px}.pw-wrap{padding:12px 9px 28px}.batch-tabs-row{align-items:flex-start;flex-direction:column;padding:0 10px 10px}.batch-actions{width:100%;justify-content:flex-end}.batch-hero{padding:20px}.batch-hero h1{font-size:22px}.subjects-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pw-user-name{max-width:105px}}
+@media(max-width:560px){.pw-side{width:256px;min-width:256px}.batch-hero{min-height:94px}.batch-hero h1{font-size:19px}.batch-tabs{gap:13px;width:100%}.batch-actions{justify-content:stretch}.outline-btn{flex:1;justify-content:center}.content-card{padding:14px}.subjects-grid,.tests-grid,.infinity-grid,.announcement-grid{grid-template-columns:1fr}.announcement-page{padding:13px}.announcement-page-head{align-items:flex-start;margin-bottom:17px}.announcement-media-button img{height:auto;max-height:260px}.test-actions{grid-template-columns:1fr 1fr}.class-card{width:220px;min-width:220px}.pw-user-name{display:none}}
+`;
+
+function Sidebar({ open, close }: { open: boolean; close: () => void }) {
+  const links = [
+    { href: "/study", icon: "study", label: "Study" },
+    { href: "/study/batches", icon: "batches", label: "Batches", active: true },
+    { href: "/study/mybatches", icon: "cap", label: "My Batches" },
+    { href: TELEGRAM_URL, icon: "send", label: "Join Telegram", external: true },
+    { href: "/study/donate-batch", icon: "heart", label: "Donate Batch" },
+    { href: "/study/test-series", icon: "test", label: "Test Series" },
+    { href: "/contact", icon: "contact", label: "Contact Us" },
+  ];
+
   return (
     <>
-      <button
-        type="button"
-        aria-label="Close menu"
-        className={`pbd-overlay ${open ? "open" : ""}`}
-        onClick={onClose}
-      />
-      <aside className={`pbd-sidebar ${open ? "open" : ""}`}>
-        <div className="pbd-brand">
-          <div className="pbd-logo-wrap">
-            <img className="pbd-logo" src={LOGO_URL} alt="PW MAX" />
-          </div>
-          <span className="pbd-brand-name">PW MAX</span>
-          <span className="pbd-brand-cap">
-            <Icons.cap />
-          </span>
+      <div className={open ? "mobile-overlay show" : "mobile-overlay"} onClick={close} />
+      <aside className={open ? "pw-side open" : "pw-side"}>
+        <div className="pw-brand">
+          <img src={LOGO_URL} alt="PW MAX" className="pw-logo" onError={(event) => { event.currentTarget.src = "/logo.png"; }} />
+          <span>PW MAX</span>
+          <Icon name="cap" size={21} />
         </div>
-
-        <nav className="pbd-nav">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-
-            if (item.external) {
-              return (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="pbd-nav-link"
-                  onClick={onClose}
-                >
-                  <span className="pbd-nav-icon">
-                    <Icon />
-                  </span>
-                  <span>{item.label}</span>
-                </a>
-              );
-            }
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                prefetch
-                scroll={false}
-                className={`pbd-nav-link ${item.active ? "active" : ""}`}
-                onClick={onClose}
-              >
-                <span className="pbd-nav-icon">
-                  <Icon />
-                </span>
-                <span>{item.label}</span>
+        <nav className="pw-nav" onClick={close}>
+          {links.map((item) =>
+            item.external ? (
+              <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" className={item.active ? "active" : ""}>
+                <Icon name={item.icon} /><span>{item.label}</span>
+              </a>
+            ) : (
+              <Link key={item.label} href={item.href} className={item.active ? "active" : ""}>
+                <Icon name={item.icon} /><span>{item.label}</span>
               </Link>
-            );
-          })}
+            )
+          )}
         </nav>
       </aside>
     </>
   );
 }
 
-function Shell({
-  children,
-  profile,
-}: {
-  children: ReactNode;
-  profile: Profile;
-}) {
-  const router = useRouter();
-  const [sideOpen, setSideOpen] = useState(false);
-  const [theme, setTheme] = useState<ThemeMode>("system");
-  const [themeOpen, setThemeOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const themeRef = useRef<HTMLDivElement | null>(null);
-  const profileRef = useRef<HTMLDivElement | null>(null);
-
-  const applyTheme = useCallback((mode: ThemeMode) => {
-    const dark =
-      mode === "dark" ||
-      (mode === "system" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
-
-    document.documentElement.dataset.pwTheme = dark ? "dark" : "light";
-  }, []);
+function Header({ openMenu }: { openMenu: () => void }) {
+  const [theme, setTheme] = useState("system");
+  const [user, setUser] = useState({ name: "PWMax User", initials: "PW" });
 
   useEffect(() => {
-    const saved = (localStorage.getItem(THEME_KEY) || "system") as ThemeMode;
+    const saved = localStorage.getItem(THEME_KEY) || "system";
     setTheme(saved);
     applyTheme(saved);
+    setUser(getStoredUser());
+  }, []);
 
-    [
-      "/study",
-      "/study/batches",
-      "/study/mybatches",
-      "/study/donate-batch",
-      "/study/test-series",
-      "/contact",
-    ].forEach((href) => router.prefetch(href));
-  }, [applyTheme, router]);
-
-  useEffect(() => {
-    const handleOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (themeOpen && themeRef.current && !themeRef.current.contains(target)) {
-        setThemeOpen(false);
-      }
-      if (profileOpen && profileRef.current && !profileRef.current.contains(target)) {
-        setProfileOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [profileOpen, themeOpen]);
-
-  function chooseTheme(mode: ThemeMode) {
-    setTheme(mode);
-    localStorage.setItem(THEME_KEY, mode);
-    applyTheme(mode);
-    setThemeOpen(false);
-  }
-
-  async function logout() {
-    await fetch("/api/auth/logout?next=/auth?next=/study", {
-      credentials: "include",
-      cache: "no-store",
-      redirect: "manual",
-    }).catch(() => undefined);
-
-    router.replace("/auth?next=/study", { scroll: false });
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    applyTheme(next);
   }
 
   return (
-    <div className="pbd-root" data-pw-version="batch-detail-tabwise-type-build-fixed-final">
-      <style dangerouslySetInnerHTML={{ __html: CSS }} />
-
-      <div className="pbd-shell">
-        <Sidebar open={sideOpen} onClose={() => setSideOpen(false)} />
-
-        <div className="pbd-main-column">
-          <header className="pbd-header">
-            <div className="pbd-header-left">
-              <button
-                type="button"
-                className="pbd-icon-button pbd-menu-button"
-                aria-label="Open menu"
-                onClick={() => setSideOpen(true)}
-              >
-                <Icons.menu />
-              </button>
-
-              <button
-                type="button"
-                className="pbd-back"
-                onPointerEnter={() => router.prefetch("/study/batches")}
-                onFocus={() => router.prefetch("/study/batches")}
-                onClick={() => router.push("/study/batches", { scroll: false })}
-              >
-                <Icons.left />
-                Back
-              </button>
-            </div>
-
-            <div className="pbd-header-right">
-              <div className="pbd-theme-wrap" ref={themeRef}>
-                <button
-                  type="button"
-                  className="pbd-icon-button"
-                  aria-label="Theme"
-                  onClick={() => {
-                    setThemeOpen((value) => !value);
-                    setProfileOpen(false);
-                  }}
-                >
-                  <Icons.moon />
-                </button>
-
-                {themeOpen ? (
-                  <div className="pbd-popover pbd-theme-menu">
-                    {(["system", "light", "dark"] as ThemeMode[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={theme === mode ? "active" : ""}
-                        onClick={() => chooseTheme(mode)}
-                      >
-                        <span>{mode === "system" ? "⚙️" : mode === "light" ? "☀️" : "🌙"}</span>
-                        {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              <span className="pbd-greeting">{profile.name}</span>
-
-              <div ref={profileRef}>
-                <button
-                  type="button"
-                  className="pbd-avatar"
-                  onClick={() => {
-                    setProfileOpen((value) => !value);
-                    setThemeOpen(false);
-                  }}
-                >
-                  {profile.avatarText}
-                </button>
-
-                {profileOpen ? (
-                  <div className="pbd-popover">
-                    <div className="pbd-popover-name">{profile.name}</div>
-                    <div className="pbd-popover-mobile">
-                      {profile.mobile || "PW MAX Student"}
-                    </div>
-                    <button type="button" className="pbd-logout" onClick={logout}>
-                      Log out
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </header>
-
-          {children}
-        </div>
+    <header className="pw-head">
+      <div className="pw-head-left">
+        <button className="pw-mobile-menu pw-icon-btn" onClick={openMenu} aria-label="Open menu"><Icon name="menu" size={22} /></button>
+        <button className="pw-back" onClick={() => history.back()}><Icon name="back" /> Back</button>
       </div>
+      <div className="pw-right">
+        <button className="pw-icon-btn" onClick={toggleTheme} aria-label="Change theme"><Icon name="moon" /></button>
+        <span className="pw-user-name">Hi, {user.name}</span>
+        <button className="pw-avatar" aria-label="Profile">{user.initials}</button>
+      </div>
+    </header>
+  );
+}
+
+function LoadingCards({ count = 4 }: { count?: number }) {
+  return (
+    <div className="subjects-grid">
+      {Array.from({ length: count }).map((_, index) => <div key={index} className="skeleton skeleton-card" />)}
     </div>
   );
 }
 
-function LoadingBox({ label }: { label: string }) {
-  return (
-    <div className="pbd-loading">
-      <div>
-        <div className="pbd-spinner" />
-        {label}
-      </div>
-    </div>
-  );
+function classStatus(item: ClassItem) {
+  const raw = text(item.status).toLowerCase();
+  const now = Date.now();
+  const start = item.startTime ? new Date(item.startTime).getTime() : NaN;
+  const end = item.endTime ? new Date(item.endTime).getTime() : NaN;
+  if (raw.includes("live") || (Number.isFinite(start) && now >= start && (!Number.isFinite(end) || now < end))) return "live";
+  if (raw.includes("end") || raw.includes("complete") || (Number.isFinite(end) && now >= end)) return "ended";
+  return "upcoming";
 }
 
-function BatchImageCard({
-  batch,
-  enrolled,
-  onEnroll,
-}: {
-  batch: DataRecord | null;
-  enrolled: boolean;
-  onEnroll: () => void;
-}) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const image = batchImage(batch);
-  const name = batchName(batch);
 
-  return (
-    <aside className="pbd-batch-card">
-      <div className="pbd-batch-image-wrap">
-        {image && !imageFailed ? (
-          <img
-            className="pbd-batch-image"
-            src={image}
-            alt={name}
-            loading="eager"
-            decoding="async"
-            onError={() => setImageFailed(true)}
-          />
-        ) : (
-          <div className="pbd-image-fallback">{initials(name)}</div>
-        )}
-      </div>
+type TestBadgeStatus = "missed" | "live" | "upcoming" | "attempted";
 
-      <div className="pbd-batch-card-body">
-        <div className="pbd-batch-subtitle-row">
-          <span className="pbd-batch-subtitle">
-            {textOf(batch?.exam, batch?.category, batch?.subtitle) || "PW MAX Batch"}
-          </span>
-          <span className="pbd-language">{batchLanguage(batch)}</span>
-        </div>
+function testBadgeStatus(item: TestItem): TestBadgeStatus {
+  if (item.attempted) return "attempted";
 
-        <div className="pbd-enroll-note">🎯 Enroll Now, To Ease Access</div>
+  const raw = text(item.status).toLowerCase();
+  const now = Date.now();
+  const start = item.startTime ? new Date(item.startTime).getTime() : NaN;
+  const end = item.endTime ? new Date(item.endTime).getTime() : NaN;
 
-        <button
-          type="button"
-          className={`pbd-primary-button ${enrolled ? "enrolled" : ""}`}
-          onClick={onEnroll}
-        >
-          {enrolled ? "ENROLLED ✓" : "ENROLL NOW 🔖"}
-        </button>
-      </div>
-    </aside>
-  );
+  if (
+    raw.includes("missed") ||
+    raw.includes("expired") ||
+    raw.includes("closed") ||
+    raw.includes("ended") ||
+    raw.includes("complete")
+  ) return "missed";
+
+  if (
+    raw.includes("live") ||
+    raw.includes("ongoing") ||
+    raw.includes("active") ||
+    (Number.isFinite(start) && now >= start && (!Number.isFinite(end) || now <= end))
+  ) return "live";
+
+  if (
+    raw.includes("upcoming") ||
+    raw.includes("scheduled") ||
+    raw.includes("not_started") ||
+    (Number.isFinite(start) && now < start)
+  ) return "upcoming";
+
+  if (Number.isFinite(end) && now > end) return "missed";
+  return "upcoming";
 }
 
-function DescriptionTab({
-  batch,
-  enrolled,
-  onEnroll,
-}: {
-  batch: DataRecord | null;
-  enrolled: boolean;
-  onEnroll: () => void;
-}) {
-  const start = textOf(
-    batch?.startDate,
-    batch?.start_date,
-    batch?.startsAt,
-    batch?.batchStartDate
-  );
-  const end = textOf(
-    batch?.endDate,
-    batch?.end_date,
-    batch?.endsAt,
-    batch?.batchEndDate
-  );
-  const validity = textOf(
-    batch?.validity,
-    batch?.validityDate,
-    batch?.validTill,
-    batch?.expiryDate
-  );
-  const mode = textOf(
-    batch?.mode,
-    batch?.lectureMode,
-    batch?.classMode,
-    batch?.type
-  ) || "Live Online";
-  const schedule = textOf(
-    batch?.schedule,
-    batch?.scheduleText,
-    batch?.classSchedule
-  );
-  const description = stripHtml(
-    batch?.description ||
-      batch?.longDescription ||
-      batch?.shortDescription ||
-      batch?.subtitle
-  );
-
-  const detailRows = [
-    start || end
-      ? {
-          icon: "📅",
-          content: (
-            <>
-              <b>Course Duration:</b>
-              <br />
-              {start ? `Course Start: ${dateLabel(start)}` : ""}
-              {start && end ? <br /> : null}
-              {end ? `Course End: ${dateLabel(end)}` : ""}
-            </>
-          ),
-        }
-      : null,
-    validity
-      ? {
-          icon: "⭐",
-          content: (
-            <>
-              <b>Validity:</b> {dateLabel(validity)}
-            </>
-          ),
-        }
-      : null,
-    {
-      icon: "⭐",
-      content: (
-        <>
-          <b>Mode of Lectures:</b> {mode}
-        </>
-      ),
-    },
-    schedule
-      ? {
-          icon: "⭐",
-          content: (
-            <>
-              <b>Schedule:</b> {schedule}
-            </>
-          ),
-        }
-      : null,
-    {
-      icon: "⭐",
-      content: <>Classes, notes, tests and batch resources in one place.</>,
-    },
-  ].filter(Boolean) as Array<{ icon: string; content: ReactNode }>;
-
-  return (
-    <div className="pbd-description-grid">
-      <section className="pbd-includes-card">
-        <h2 className="pbd-includes-title">This Batch Includes</h2>
-
-        <div className="pbd-detail-list">
-          {detailRows.map((row, index) => (
-            <div className="pbd-detail-row" key={`${row.icon}-${index}`}>
-              <div className="pbd-detail-icon">{row.icon}</div>
-              <div className="pbd-detail-copy">{row.content}</div>
-            </div>
-          ))}
-        </div>
-
-        {description ? (
-          <div className="pbd-long-description">{description}</div>
-        ) : null}
-      </section>
-
-      <BatchImageCard batch={batch} enrolled={enrolled} onEnroll={onEnroll} />
-    </div>
-  );
+function testBadgeText(status: TestBadgeStatus) {
+  if (status === "missed") return "Missed";
+  if (status === "live") return "Live";
+  if (status === "attempted") return "Attempted";
+  return "Upcoming";
 }
 
-function ClassImage({ item }: { item: DataRecord }) {
-  const [failed, setFailed] = useState(false);
-  const src = teacherImage(item);
-  const name = teacherName(item);
-
-  return (
-    <div className="pbd-class-media">
-      {!failed && src ? (
-        <img
-          src={src}
-          alt={name}
-          loading="lazy"
-          decoding="async"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <div className="pbd-class-fallback">{initials(name)}</div>
-      )}
-    </div>
-  );
-}
-
-function ClassesTab({
-  schedules,
-  subjects,
-  batchId,
-  router,
-  showToast,
-}: {
-  schedules: DataRecord[];
-  subjects: DataRecord[];
-  batchId: string;
-  router: ReturnType<typeof useRouter>;
-  showToast: (message: string) => void;
-}) {
-  function openClass(item: DataRecord) {
-    const status = classStatus(item);
-
-    if (status === "upcoming") {
-      showToast(`Class will be live at ${timeLabel(item.startTime || item.date)}.`);
-      return;
-    }
-
-    const childId = textOf(item.childId, item.id, item._id);
-    const subjectId = textOf(item.subjectId, item.batchSubjectId);
-
-    if (!childId) {
-      showToast("Video details are not available for this class.");
-      return;
-    }
-
-    const query = new URLSearchParams({
-      batchId,
-      parentId: batchId,
-      childId,
-      ChildId: childId,
-      scheduleId: childId,
-      subjectId,
-      SubjectId: subjectId,
-      type: "penpencilvdo",
-      Type: "penpencilvdo",
-      vType: "BATCHES",
-      isLocked: String(Boolean(item.isLocked)),
-    });
-
-    router.push(`/watch?${query.toString()}`, { scroll: false });
+function syllabusValue(value: any): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(syllabusValue).filter(Boolean).join("<br/>");
+  if (typeof value === "object") {
+    return firstText(
+      value?.en,
+      value?.hi,
+      value?.html,
+      value?.text,
+      value?.description,
+      value?.content,
+      value?.title
+    );
   }
-
-  return (
-    <>
-      <h2 className="pbd-panel-title">Today&apos;s Class</h2>
-
-      {schedules.length ? (
-        <div className="pbd-class-row">
-          {schedules.map((item, index) => {
-            const status = classStatus(item);
-            const name = teacherName(item);
-
-            return (
-              <button
-                type="button"
-                className="pbd-class-card"
-                key={textOf(item.id, item._id, item.childId) || `class-${index}`}
-                onClick={() => openClass(item)}
-              >
-                <ClassImage item={item} />
-                <div className="pbd-teacher-strip">{name}</div>
-                <div className="pbd-class-body">
-                  <div className="pbd-class-meta">
-                    <span className={`pbd-status ${status}`}>{status}</span>
-                    <span className="pbd-class-time">
-                      ◷ {timeLabel(item.startTime || item.date)}
-                    </span>
-                  </div>
-                  <div className="pbd-class-title">{classTitle(item)}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="pbd-empty">Classes not Scheduled yet</div>
-      )}
-
-      <h2 className="pbd-subjects-title">Subjects</h2>
-
-      {subjects.length ? (
-        <div className="pbd-subject-grid">
-          {subjects.map((item, index) => (
-            <div
-              className="pbd-subject-card"
-              key={textOf(item.id, item._id, item.batchSubjectId) || `subject-${index}`}
-            >
-              <div className="pbd-subject-icon">
-                {["📢", "⚛️", "🧪", "🌱", "🧬", "📐"][index % 6]}
-              </div>
-              <div className="pbd-subject-copy">
-                <div className="pbd-subject-name">{subjectName(item)}</div>
-                <div className="pbd-subject-count">
-                  {subjectCount(item)} Chapters
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="pbd-empty">No subjects available for this batch.</div>
-      )}
-    </>
-  );
-}
-
-function TestsTab({
-  tests,
-  router,
-  showToast,
-}: {
-  tests: DataRecord[];
-  router: ReturnType<typeof useRouter>;
-  showToast: (message: string) => void;
-}) {
-  return (
-    <>
-      <h2 className="pbd-panel-title">📝 Tests</h2>
-
-      <div className="pbd-test-filters">
-        <button type="button" className="pbd-filter-chip">
-          All Tests
-        </button>
-      </div>
-
-      {tests.length ? (
-        <div className="pbd-test-grid">
-          {tests.map((test, index) => {
-            const name = textOf(test.name, test.title, test.testName) || `Test ${index + 1}`;
-            const duration = Number(test.duration || test.maxDuration || 0);
-            const questions = Number(test.totalQuestions || test.questions || 0);
-            const marks = Number(test.totalMarks || test.marks || test.maxMarks || 0);
-            const state = textOf(test.state, test.status) || "Available";
-
-            return (
-              <article
-                className="pbd-test-card"
-                key={textOf(test.id, test._id, test.testId) || `test-${index}`}
-              >
-                <div className="pbd-test-head">
-                  <div className="pbd-test-name">{name}</div>
-                  <span className="pbd-test-state">{state}</span>
-                </div>
-
-                <div className="pbd-test-info">
-                  <span>⌛ Duration: {duration || "--"} mins</span>
-                  <span>📄 Questions: {questions || "--"}</span>
-                  <span>🎯 Marks: {marks || "--"}</span>
-                </div>
-
-                <div className="pbd-test-actions">
-                  <button
-                    type="button"
-                    className="pbd-test-action primary"
-                    onClick={() => router.push("/study/test-series", { scroll: false })}
-                  >
-                    Start Test
-                  </button>
-                  <button
-                    type="button"
-                    className="pbd-test-action"
-                    onClick={() => showToast("Syllabus will appear when provided by the API.")}
-                  >
-                    View Syllabus
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="pbd-empty">No tests available for this batch.</div>
-      )}
-    </>
-  );
-}
-
-function InfinityTab({
-  items,
-  batch,
-  showToast,
-}: {
-  items: DataRecord[];
-  batch: DataRecord | null;
-  showToast: (message: string) => void;
-}) {
-  const rows = items.length
-    ? items
-    : [
-        {
-          id: "batch-infinity",
-          name: batchName(batch),
-          program: "Khazana Program",
-        },
-      ];
-
-  return (
-    <>
-      <h2 className="pbd-panel-title">♾️ Infinity Learning</h2>
-
-      <div style={{ display: "grid", gap: 12 }}>
-        {rows.map((item, index) => (
-          <div
-            className="pbd-infinity-card"
-            key={textOf(item.id, item._id) || `infinity-${index}`}
-          >
-            <div>
-              <div className="pbd-infinity-label">
-                {textOf(item.program, item.label, item.category) || "Khazana Program"}
-              </div>
-              <div className="pbd-infinity-name">
-                {textOf(item.name, item.title) || batchName(batch)}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="pbd-open-small"
-              onClick={() =>
-                showToast(
-                  items.length
-                    ? "Opening Infinity Learning."
-                    : "Infinity Learning is not available for this batch yet."
-                )
-              }
-            >
-              Open
-            </button>
-          </div>
-        ))}
-      </div>
-    </>
-  );
+  return text(value);
 }
 
 export default function BatchDetailPage() {
-  const router = useRouter();
-  const params = useParams();
-
-  const routeValue =
-    (params as DataRecord)?.batchId ??
-    (params as DataRecord)?.batchld ??
-    (params as DataRecord)?.id ??
-    "";
-
-  const routeBatchId = Array.isArray(routeValue)
-    ? String(routeValue[0] || "")
-    : String(routeValue || "");
-
-  const [profile, setProfile] = useState<Profile>({
-    name: "PW MAX",
-    mobile: "",
-    avatarText: "PW",
-  });
-  const [activeTab, setActiveTab] = useState<TabKey>("description");
-  const [resolvedBatchId, setResolvedBatchId] = useState("");
-  const [batch, setBatch] = useState<DataRecord | null>(null);
-  const [schedules, setSchedules] = useState<DataRecord[]>([]);
-  const [subjects, setSubjects] = useState<DataRecord[]>([]);
-  const [tests, setTests] = useState<DataRecord[]>([]);
-  const [infinityItems, setInfinityItems] = useState<DataRecord[]>([]);
-  const [enrolled, setEnrolled] = useState(false);
-  const [toast, setToast] = useState("");
-  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
-  const [announcements, setAnnouncements] = useState<DataRecord[]>([]);
-  const [announcementLoading, setAnnouncementLoading] = useState(false);
-  const [tabLoading, setTabLoading] = useState<Record<TabKey, boolean>>({
-    description: false,
-    classes: false,
-    tests: false,
-    infinity: false,
-  });
-  const [tabErrors, setTabErrors] = useState<Record<TabKey, string>>({
-    description: "",
-    classes: "",
-    tests: "",
-    infinity: "",
-  });
-
-  const loadedTabsRef = useRef<Set<TabKey>>(new Set());
-  const pendingTabsRef = useRef<Set<TabKey>>(new Set());
-  const controllersRef = useRef<Partial<Record<TabKey, AbortController>>>({});
-
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => setToast(""), 2400);
-  }, []);
-
-  useEffect(() => {
-    void fetchJson("/api/profile")
-      .then((payload) => {
-        const data = objectOf(payload?.profile || payload);
-        const name = textOf(data.name, data.fullName) || "PW MAX";
-        const mobile = textOf(data.mobile, data.phone);
-        setProfile({
-          name,
-          mobile,
-          avatarText: initials(name),
-        });
-      })
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    if (!routeBatchId) return;
-
-    const controller = new AbortController();
-    let active = true;
-
-    void fetchJson(
-      `/api/db-batch?batchId=${encodeURIComponent(routeBatchId)}`,
-      controller.signal
-    )
-      .then((payload) => {
-        if (!active) return;
-        const data = objectOf(payload?.data || payload);
-        const realId = textOf(
-          payload?.batchId,
-          data.scheduleBatchId,
-          data.batchId,
-          data.externalId,
-          data.id,
-          routeBatchId
-        );
-
-        setResolvedBatchId(realId || routeBatchId);
-        setBatch(data);
-        document.cookie = `selected_batch=${encodeURIComponent(
-          realId || routeBatchId
-        )}; Path=/; Max-Age=7776000; SameSite=Lax; Secure`;
-
-        localStorage.setItem("selected_batch", realId || routeBatchId);
-        localStorage.setItem(
-          SELECTED_BATCH_SUMMARY_KEY,
-          JSON.stringify({
-            ...data,
-            id: data.id || routeBatchId,
-            batchId: realId || routeBatchId,
-            scheduleBatchId: realId || routeBatchId,
-          })
-        );
-      })
-      .catch(() => {
-        if (!active) return;
-        setResolvedBatchId(routeBatchId);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [routeBatchId]);
-
-  useEffect(() => {
-    if (!resolvedBatchId) return;
-
-    const primaryStored = parseStored(
-      localStorage.getItem(ENROLLED_BATCHES_KEY)
-    );
-    const legacyStored = parseStored(
-      localStorage.getItem(LEGACY_ENROLLED_BATCHES_KEY)
-    );
-    const stored: DataRecord[] = primaryStored.length
-      ? primaryStored
-      : legacyStored;
-
-    let ids: string[] = [];
-
-    try {
-      const raw = localStorage.getItem(ENROLLED_BATCH_IDS_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      ids = Array.isArray(parsed) ? parsed.map(String) : [];
-    } catch {}
-
-    const found =
-      stored.some((item) =>
-        [
-          item.id,
-          item.batchId,
-          item.scheduleBatchId,
-          item.externalId,
-        ]
-          .map(String)
-          .includes(resolvedBatchId)
-      ) || ids.includes(resolvedBatchId);
-
-    setEnrolled(found);
-  }, [resolvedBatchId]);
-
-  const loadTab = useCallback(
-    async (tab: TabKey, batchId: string) => {
-      if (
-        !batchId ||
-        loadedTabsRef.current.has(tab) ||
-        pendingTabsRef.current.has(tab)
-      ) {
-        return;
-      }
-
-      pendingTabsRef.current.add(tab);
-      controllersRef.current[tab]?.abort();
-
-      const controller = new AbortController();
-      controllersRef.current[tab] = controller;
-
-      setTabLoading((current) => ({ ...current, [tab]: true }));
-      setTabErrors((current) => ({ ...current, [tab]: "" }));
-
-      try {
-        if (tab === "description") {
-          const payload = await fetchJson(
-            `/api/batch-details?batchId=${encodeURIComponent(batchId)}`,
-            controller.signal
-          );
-
-          if (payload?.success === false) {
-            throw new Error(
-              textOf(payload?.message, payload?.error) || "Description fetch failed."
-            );
-          }
-
-          const details = objectOf(payload);
-          setBatch((current) => ({ ...(current || {}), ...details }));
-        }
-
-        if (tab === "classes") {
-          const date = localDateKey();
-
-          const [schedulePayload, subjectPayload] = await Promise.all([
-            fetchJson(
-              `/api/todays-schedule?batchId=${encodeURIComponent(
-                batchId
-              )}&date=${encodeURIComponent(date)}&startDate=${encodeURIComponent(
-                date
-              )}&endDate=${encodeURIComponent(date)}`,
-              controller.signal
-            ),
-            fetchJson(
-              `/api/batch-subjects?batchId=${encodeURIComponent(batchId)}`,
-              controller.signal
-            ),
-          ]);
-
-          setSchedules(listOf(schedulePayload));
-          setSubjects(listOf(subjectPayload));
-        }
-
-        if (tab === "tests") {
-          const payload = await fetchJson(
-            `/api/batch-tests?batchId=${encodeURIComponent(batchId)}`,
-            controller.signal
-          );
-          setTests(listOf(payload));
-        }
-
-        if (tab === "infinity") {
-          const payload = await fetchJson(
-            `/api/infinity-learning?batchId=${encodeURIComponent(batchId)}`,
-            controller.signal
-          );
-          setInfinityItems(listOf(payload));
-        }
-
-        loadedTabsRef.current.add(tab);
-      } catch (error: any) {
-        if (error?.name !== "AbortError") {
-          setTabErrors((current) => ({
-            ...current,
-            [tab]: String(error?.message || error || "Unable to load this tab."),
-          }));
-        }
-      } finally {
-        pendingTabsRef.current.delete(tab);
-        setTabLoading((current) => ({ ...current, [tab]: false }));
-      }
-    },
-    []
+  const params = useParams<Record<string, string | string[] | undefined>>();
+  const pathname = usePathname();
+  const routeId = useMemo(
+    () => routeIdFromNavigation(params, pathname),
+    [params, pathname]
   );
 
-  useEffect(() => {
-    if (!resolvedBatchId) return;
-    void loadTab(activeTab, resolvedBatchId);
-  }, [activeTab, loadTab, resolvedBatchId]);
+  const [sideOpen, setSideOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabKey>("classes");
+  const [batch, setBatch] = useState<Batch>(() => normalizeBatch({}, ""));
+  const [resolvedBatchId, setResolvedBatchId] = useState("");
+  const [hydratedRoute, setHydratedRoute] = useState("");
+  const [enrolled, setEnrolled] = useState(false);
+  const [loadStates, setLoadStates] = useState<Record<TabKey, LoadState>>(INITIAL_LOAD_STATE);
+  const [descriptionHtml, setDescriptionHtml] = useState("");
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [tests, setTests] = useState<TestItem[]>([]);
+  const [infinityItems, setInfinityItems] = useState<InfinityItem[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [announcementPage, setAnnouncementPage] = useState(1);
+  const [announcementNextPage, setAnnouncementNextPage] = useState(2);
+  const [announcementHasMore, setAnnouncementHasMore] = useState(false);
+  const [announcementLoadingMore, setAnnouncementLoadingMore] = useState(false);
+  const [announcementLoadMoreError, setAnnouncementLoadMoreError] = useState("");
+  const [announcementImage, setAnnouncementImage] = useState<{ src: string; alt: string } | null>(null);
+  const [toast, setToast] = useState("");
+  const [batchMetaLoading, setBatchMetaLoading] = useState(true);
+  const [batchMetaError, setBatchMetaError] = useState("");
+  const [syllabusModal, setSyllabusModal] = useState<SyllabusModalState>({
+    open: false,
+    testId: "",
+    title: "",
+    loading: false,
+    html: "",
+    error: "",
+  });
+  const metadataSequence = useRef(0);
+  const syllabusController = useRef<AbortController | null>(null);
+  const announcementMoreController = useRef<AbortController | null>(null);
+  const syllabusCache = useRef<Record<string, string>>({});
+  const loadStateRef = useRef<Record<TabKey, LoadState>>({
+    description: { loading: false, loaded: false, error: "" },
+    classes: { loading: false, loaded: false, error: "" },
+    tests: { loading: false, loaded: false, error: "" },
+    infinity: { loading: false, loaded: false, error: "" },
+    announcements: { loading: false, loaded: false, error: "" },
+  });
+  const controllers = useRef<Partial<Record<TabKey, AbortController>>>({});
+  const requestSequence = useRef<Partial<Record<TabKey, number>>>({});
+
+  const apiBatchId = useMemo(
+    () => resolvedBatchId || routeId,
+    [resolvedBatchId, routeId]
+  );
+
+  const candidateBatchIds = useMemo(() => {
+    const values = [
+      routeId,
+      resolvedBatchId,
+      batch.scheduleBatchId,
+      batch.batchId,
+      batch.externalId,
+      batch.id,
+    ]
+      .map((value) => text(value))
+      .filter(Boolean);
+
+    return Array.from(new Set(values));
+  }, [batch, resolvedBatchId, routeId]);
+
+  const updateLocalState = useCallback(() => {
+    if (!routeId) return;
+    const local = findLocalBatch(routeId);
+    setBatch((current) => normalizeBatch({ ...current, ...local }, routeId));
+    setEnrolled(readEnrolledBatches().some((row) => sameBatch(row, routeId)));
+  }, [routeId]);
 
   useEffect(() => {
-    return () => {
-      Object.values(controllersRef.current).forEach((controller) =>
-        controller?.abort()
-      );
-    };
-  }, []);
-
-  const displayName = useMemo(() => batchName(batch), [batch]);
-
-  async function enrollBatch() {
-    if (!resolvedBatchId || enrolled) {
-      if (enrolled) showToast("This batch is already enrolled.");
+    if (!routeId) {
+      setBatchMetaLoading(false);
+      setBatchMetaError("Batch ID was not found in the URL.");
       return;
     }
 
-    const summary: DataRecord = {
-      ...(batch || {}),
-      id: textOf(batch?.id, routeBatchId, resolvedBatchId),
-      batchId: resolvedBatchId,
-      scheduleBatchId: resolvedBatchId,
-      externalId: textOf(batch?.externalId, resolvedBatchId),
-      name: displayName,
-      title: displayName,
-      imageUrl: batchImage(batch),
-      image_url: batchImage(batch),
-      language: batchLanguage(batch),
+    const controller = new AbortController();
+    const sequence = metadataSequence.current + 1;
+    metadataSequence.current = sequence;
+
+    setHydratedRoute("");
+    setResolvedBatchId(routeId);
+    setBatchMetaLoading(true);
+    setBatchMetaError("");
+    updateLocalState();
+
+    void (async () => {
+      try {
+        const payload = await fetchJson(
+          `/api/db-batch?batchId=${encodeURIComponent(routeId)}`,
+          controller.signal
+        );
+
+        if (metadataSequence.current !== sequence) return;
+
+        const row =
+          payload?.data ||
+          payload?.batch ||
+          payload?.item ||
+          payload?.items?.[0] ||
+          null;
+
+        if (row && typeof row === "object") {
+          const realBatchId = firstText(
+            payload?.batchId,
+            row?.scheduleBatchId,
+            row?.schedule_batch_id,
+            row?.batchId,
+            row?.batch_id,
+            row?.externalId,
+            row?.external_id,
+            routeId
+          );
+
+          const details = normalizeBatch(
+            {
+              ...row,
+              batchId: realBatchId || routeId,
+              scheduleBatchId: realBatchId || routeId,
+              externalId: realBatchId || routeId,
+            },
+            routeId
+          );
+
+          setResolvedBatchId(realBatchId || routeId);
+          setBatch((current) =>
+            normalizeBatch({ ...current, ...details }, routeId)
+          );
+          writeSelectedBatch(details, routeId);
+        } else {
+          setResolvedBatchId(routeId);
+        }
+      } catch (error: any) {
+        if (error?.name !== "AbortError") {
+          setBatchMetaError(
+            firstText(error?.message, "Batch information could not be loaded.")
+          );
+        }
+      } finally {
+        if (metadataSequence.current === sequence) {
+          setBatchMetaLoading(false);
+          setHydratedRoute(routeId);
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  }, [routeId, updateLocalState]);
+
+  useEffect(() => {
+    const update = () => updateLocalState();
+    window.addEventListener("storage", update);
+    window.addEventListener("pwmax_enrolled_update", update);
+    window.addEventListener("pwmax_selected_batch_update", update);
+    window.addEventListener("focus", update);
+
+    return () => {
+      window.removeEventListener("storage", update);
+      window.removeEventListener("pwmax_enrolled_update", update);
+      window.removeEventListener("pwmax_selected_batch_update", update);
+      window.removeEventListener("focus", update);
     };
+  }, [updateLocalState]);
 
-    const current = parseStored(localStorage.getItem(ENROLLED_BATCHES_KEY));
-    const withoutDuplicate = current.filter((item) => {
-      const id = textOf(
-        item.scheduleBatchId,
-        item.batchId,
-        item.externalId,
-        item.id
-      );
-      return id !== resolvedBatchId;
-    });
+  const setTabState = useCallback((tab: TabKey, patch: Partial<LoadState>) => {
+    const next = { ...loadStateRef.current[tab], ...patch };
+    loadStateRef.current = { ...loadStateRef.current, [tab]: next };
+    setLoadStates((current) => ({ ...current, [tab]: next }));
+  }, []);
 
-    const next: DataRecord[] = [...withoutDuplicate, summary];
+  const loadTab = useCallback(async (tab: TabKey, force = false) => {
+    if (!routeId || !apiBatchId) return;
+    const currentState = loadStateRef.current[tab];
+    if (!force && (currentState.loading || currentState.loaded)) return;
 
-    localStorage.setItem(ENROLLED_BATCHES_KEY, JSON.stringify(next));
-    localStorage.setItem(LEGACY_ENROLLED_BATCHES_KEY, JSON.stringify(next));
-    localStorage.setItem(
-      ENROLLED_BATCH_IDS_KEY,
-      JSON.stringify(
-        next
-          .map((item) =>
-            textOf(
-              item.scheduleBatchId,
-              item.batchId,
-              item.externalId,
-              item.id
+    controllers.current[tab]?.abort();
+    const controller = new AbortController();
+    controllers.current[tab] = controller;
+    const sequence = (requestSequence.current[tab] || 0) + 1;
+    requestSequence.current[tab] = sequence;
+    setTabState(tab, { loading: true, error: "" });
+
+    const encoded = encodeURIComponent(apiBatchId);
+
+    try {
+      if (tab === "description") {
+        const payload = await fetchJson(`/api/batch-details?batchId=${encoded}`, controller.signal);
+        const details = normalizeBatch(payload?.data || payload?.batch || payload, routeId);
+        if (requestSequence.current[tab] !== sequence) return;
+        setBatch((current) => normalizeBatch({ ...current, ...details }, routeId));
+        writeSelectedBatch(details, routeId);
+        setDescriptionHtml(
+          sanitizeDescription(
+            firstText(
+              payload?.data?.shortDescription,
+              payload?.data?.description,
+              payload?.shortDescription,
+              payload?.description,
+              details.shortDescription,
+              details.description
             )
           )
-          .filter(Boolean)
-      )
-    );
+        );
+      }
 
-    setEnrolled(true);
-    showToast("Batch enrolled successfully.");
+      if (tab === "classes") {
+        const date = localToday();
 
-    void fetch("/api/batches/enroll", {
-      method: "POST",
-      credentials: "include",
-      cache: "no-store",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ batchId: resolvedBatchId }),
-    }).catch(() => undefined);
+        const [scheduleResult, subjectsResult] = await Promise.allSettled([
+          fetchJson(
+            `/api/study/fast-schedule?batchId=${encoded}&candidateBatchIds=${encodeURIComponent(candidateBatchIds.join(","))}&batchSubjectId=&date=${date}&startDate=${date}&endDate=${date}&type=video&page=1`,
+            controller.signal
+          ),
+          fetchJson(
+            `/api/batch-subjects?batchId=${encoded}`,
+            controller.signal
+          ),
+        ]);
+
+        if (requestSequence.current[tab] !== sequence) return;
+
+        let classRows: any[] = [];
+
+        if (scheduleResult.status === "fulfilled") {
+          classRows = extractArray(scheduleResult.value, [
+            "classes",
+            "schedules",
+            "lectures",
+          ]);
+        }
+
+        if (!classRows.length && !controller.signal.aborted) {
+          try {
+            const weekly = await fetchJson(
+              `/api/weekly-schedules?batchId=${encoded}&batchSubjectId=&startDate=${date}&endDate=${date}&type=video&page=1`,
+              controller.signal
+            );
+            classRows = extractArray(weekly, [
+              "classes",
+              "schedules",
+              "lectures",
+            ]);
+          } catch {}
+        }
+
+        if (requestSequence.current[tab] !== sequence) return;
+        setClasses(classRows.map(normalizeClass));
+
+        if (subjectsResult.status === "fulfilled") {
+          const rows = extractArray(subjectsResult.value, ["subjects"]);
+          setSubjects(rows.map(normalizeSubject));
+        } else {
+          setSubjects([]);
+        }
+
+        if (
+          scheduleResult.status === "rejected" &&
+          subjectsResult.status === "rejected" &&
+          classRows.length === 0
+        ) {
+          throw scheduleResult.reason instanceof Error
+            ? scheduleResult.reason
+            : new Error("Classes and subjects could not be loaded");
+        }
+      }
+
+      if (tab === "tests") {
+        const payload = await fetchJson(`/api/batch-tests?batchId=${encoded}`, controller.signal);
+        if (requestSequence.current[tab] !== sequence) return;
+        setTests(extractArray(payload, ["tests"]).map(normalizeTest));
+      }
+
+      if (tab === "infinity") {
+        const payload = await fetchJson(`/api/infinity-learning?batchId=${encoded}`, controller.signal);
+        if (requestSequence.current[tab] !== sequence) return;
+        setInfinityItems(extractArray(payload, ["courses", "content"]).map(normalizeInfinity));
+      }
+
+      if (tab === "announcements") {
+        const requestedPage = 1;
+        const payload = await fetchJson(
+          `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}`,
+          controller.signal
+        );
+        if (requestSequence.current[tab] !== sequence) return;
+
+        const rawRows = extractArray(payload, ["announcements"]);
+        const rows = rawRows.map((row, index) =>
+          normalizeAnnouncement(row, index)
+        );
+        const pagination = announcementPagination(
+          payload,
+          requestedPage,
+          rawRows.length
+        );
+
+        setAnnouncements(mergeAnnouncements([], rows).merged);
+        setAnnouncementPage(pagination.page);
+        setAnnouncementNextPage(pagination.nextPage);
+        setAnnouncementHasMore(
+          pagination.hasMore && rawRows.length > 0
+        );
+        setAnnouncementLoadingMore(false);
+        setAnnouncementLoadMoreError("");
+      }
+
+      setTabState(tab, { loading: false, loaded: true, error: "" });
+    } catch (error: any) {
+      if (error?.name === "AbortError") return;
+      if (requestSequence.current[tab] !== sequence) return;
+      setTabState(tab, {
+        loading: false,
+        loaded: false,
+        error: firstText(error?.message, "Unable to load this tab"),
+      });
+    }
+  }, [apiBatchId, candidateBatchIds, routeId, setTabState]);
+
+
+  useEffect(() => {
+    const fresh: Record<TabKey, LoadState> = {
+      description: { loading: false, loaded: false, error: "" },
+      classes: { loading: false, loaded: false, error: "" },
+      tests: { loading: false, loaded: false, error: "" },
+      infinity: { loading: false, loaded: false, error: "" },
+      announcements: { loading: false, loaded: false, error: "" },
+    };
+    Object.values(controllers.current).forEach((controller) => controller?.abort());
+    controllers.current = {};
+    requestSequence.current = {};
+    loadStateRef.current = fresh;
+    setLoadStates(fresh);
+    setResolvedBatchId(routeId);
+    setDescriptionHtml("");
+    setClasses([]);
+    setSubjects([]);
+    setTests([]);
+    setInfinityItems([]);
+    setAnnouncements([]);
+    setAnnouncementPage(1);
+    setAnnouncementNextPage(2);
+    setAnnouncementHasMore(false);
+    setAnnouncementLoadingMore(false);
+    setAnnouncementLoadMoreError("");
+    announcementMoreController.current?.abort();
+    announcementMoreController.current = null;
+    syllabusController.current?.abort();
+    syllabusController.current = null;
+    syllabusCache.current = {};
+    setSyllabusModal({ open: false, testId: "", title: "", loading: false, html: "", error: "" });
+    setActiveTab("classes");
+  }, [routeId]);
+
+  useEffect(() => {
+    if (!routeId || hydratedRoute !== routeId) return;
+    loadTab("classes");
+    return () => controllers.current.classes?.abort();
+  }, [hydratedRoute, routeId, loadTab]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(controllers.current).forEach((controller) => controller?.abort());
+      announcementMoreController.current?.abort();
+      syllabusController.current?.abort();
+    };
+  }, []);
+
+  const infinityUnavailable =
+    loadStates.infinity.loaded &&
+    !loadStates.infinity.loading &&
+    !loadStates.infinity.error &&
+    infinityItems.length === 0;
+
+  function openTab(tab: TabKey) {
+    if (tab === "infinity" && infinityUnavailable) {
+      setToast("Infinity Learning is not available for this batch");
+      window.setTimeout(() => setToast(""), 2200);
+      return;
+    }
+    setActiveTab(tab);
+    void loadTab(tab);
+  }
+
+  function retryActiveTab() {
+    void loadTab(activeTab, true);
+  }
+
+  function toggleEnrollment() {
+    const all = readEnrolledBatches();
+    if (enrolled) {
+      const next = all.filter((row) => !sameBatch(row, routeId));
+      writeEnrolledBatches(next);
+      clearSelectedBatch(routeId);
+      setEnrolled(false);
+      setToast("Batch removed from My Batches");
+    } else {
+      const normalized = normalizeBatch(batch, routeId);
+      const next = [...all.filter((row) => !sameBatch(row, routeId)), normalized];
+      writeEnrolledBatches(next);
+      writeSelectedBatch(normalized, routeId);
+      setEnrolled(true);
+      setToast("Batch added to My Batches");
+    }
+    window.setTimeout(() => setToast(""), 2600);
   }
 
   async function shareBatch() {
     const url = window.location.href;
-
     try {
       if (navigator.share) {
-        await navigator.share({ title: displayName, url });
-        return;
+        await navigator.share({ title: batch.name, text: batch.name, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        setToast("Batch link copied");
+        window.setTimeout(() => setToast(""), 2200);
       }
-
-      await navigator.clipboard.writeText(url);
-      showToast("Batch link copied.");
-    } catch {
-      showToast("Unable to share this batch.");
-    }
+    } catch {}
   }
 
-  async function openAnnouncements() {
-    setAnnouncementsOpen(true);
+  function openClass(item: ClassItem) {
+    const childId = item.childId || item.id;
+    if (!childId) return;
+    const query = new URLSearchParams({
+      batchId: apiBatchId,
+      SubjectId: item.subjectId || "",
+      subjectId: item.subjectId || "",
+      ChildId: childId,
+      childId,
+      startTime: item.startTime || "",
+      Type: "penpencilvdo",
+      type: "penpencilvdo",
+      isLocked: "false",
+    });
+    window.location.href = `/watch?${query.toString()}`;
+  }
 
-    if (announcementLoading || announcements.length || !resolvedBatchId) return;
+  function openTest(item: TestItem) {
+    const status = testBadgeStatus(item);
+    if (status === "upcoming") {
+      setToast("This test is upcoming and has not started yet.");
+      window.setTimeout(() => setToast(""), 2600);
+      return;
+    }
 
-    setAnnouncementLoading(true);
+    const query = new URLSearchParams({
+      batchId: apiBatchId,
+      testId: item.id,
+    });
+    window.location.href = `/study/tests/${encodeURIComponent(item.id)}?${query.toString()}`;
+  }
+
+  async function openSyllabus(item: TestItem) {
+    syllabusController.current?.abort();
+    const cached = syllabusCache.current[item.id];
+
+    if (cached !== undefined) {
+      setSyllabusModal({
+        open: true,
+        testId: item.id,
+        title: item.title,
+        loading: false,
+        html: cached,
+        error: cached ? "" : "Syllabus is not available for this test.",
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    syllabusController.current = controller;
+    setSyllabusModal({
+      open: true,
+      testId: item.id,
+      title: item.title,
+      loading: true,
+      html: "",
+      error: "",
+    });
 
     try {
       const payload = await fetchJson(
-        `/api/batch-announcements?batchId=${encodeURIComponent(resolvedBatchId)}`
+        `/api/test-instructions?testId=${encodeURIComponent(item.id)}&batchId=${encodeURIComponent(apiBatchId)}`,
+        controller.signal
       );
-      setAnnouncements(listOf(payload));
-    } catch {
-      setAnnouncements([]);
-    } finally {
-      setAnnouncementLoading(false);
+
+      const rawHtml = firstText(
+        syllabusValue(payload?.syllabusHtml),
+        syllabusValue(payload?.data?.syllabus),
+        syllabusValue(payload?.data?.syllabusHtml),
+        syllabusValue(payload?.instructionsHtml),
+        syllabusValue(payload?.data?.multiGeneralInstructions),
+        syllabusValue(payload?.data?.multiTestInstructions)
+      );
+      const html = sanitizeDescription(rawHtml);
+      syllabusCache.current[item.id] = html;
+
+      setSyllabusModal({
+        open: true,
+        testId: item.id,
+        title: item.title,
+        loading: false,
+        html,
+        error: html ? "" : firstText(payload?.message, "Syllabus is not available for this test."),
+      });
+    } catch (error: any) {
+      if (error?.name === "AbortError") return;
+      setSyllabusModal({
+        open: true,
+        testId: item.id,
+        title: item.title,
+        loading: false,
+        html: "",
+        error: firstText(error?.message, "Unable to load the test syllabus."),
+      });
     }
   }
 
-  const error = tabErrors[activeTab];
-  const loading = tabLoading[activeTab] || !resolvedBatchId;
+  function closeSyllabus() {
+    syllabusController.current?.abort();
+    syllabusController.current = null;
+    setSyllabusModal((current) => ({ ...current, open: false, loading: false }));
+  }
 
-  return (
-    <Shell profile={profile}>
-      <main className="pbd-content">
-        <section className="pbd-hero">
-          <div className="pbd-hero-head">
-            <h1 className="pbd-hero-title">{displayName}</h1>
-          </div>
+  const activeState = loadStates[activeTab];
 
-          <div className="pbd-tab-bar">
-            <div className="pbd-tabs" role="tablist" aria-label="Batch details">
-              {TABS.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === tab.key}
-                  className={`pbd-tab ${activeTab === tab.key ? "active" : ""}`}
-                  onClick={() => setActiveTab(tab.key)}
-                >
-                  {tab.label}
-                </button>
-              ))}
+  function renderError() {
+    if (!activeState.error) return null;
+    return (
+      <div className="error-box">
+        <span>{activeState.error}</span>
+        <button className="retry-btn" onClick={retryActiveTab}><Icon name="retry" size={15} /> Retry</button>
+      </div>
+    );
+  }
+
+  function renderClasses() {
+    const state = loadStates.classes;
+    return (
+      <div className="content-grid">
+        <section className="content-card">
+          <h3 className="section-heading">Today&apos;s Class</h3>
+          {state.loading ? (
+            <div className="today-scroll">
+              {Array.from({ length: 3 }).map((_, index) => <div key={index} className="skeleton" style={{ width: 248, minWidth: 248, height: 210 }} />)}
             </div>
-
-            <div className="pbd-hero-actions">
-              <button
-                type="button"
-                className="pbd-outline-button"
-                onClick={shareBatch}
-              >
-                <Icons.share />
-                <span>Share Batch</span>
-              </button>
-              <button
-                type="button"
-                className="pbd-outline-button"
-                onClick={openAnnouncements}
-              >
-                <Icons.bell />
-                <span>Announcement</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section className="pbd-panel">
-          {loading ? (
-            <LoadingBox label={`Loading ${TABS.find((tab) => tab.key === activeTab)?.label || "tab"}...`} />
-          ) : error ? (
-            <div className="pbd-error">{error}</div>
-          ) : activeTab === "description" ? (
-            <DescriptionTab
-              batch={batch}
-              enrolled={enrolled}
-              onEnroll={enrollBatch}
-            />
-          ) : activeTab === "classes" ? (
-            <ClassesTab
-              schedules={schedules}
-              subjects={subjects}
-              batchId={resolvedBatchId}
-              router={router}
-              showToast={showToast}
-            />
-          ) : activeTab === "tests" ? (
-            <TestsTab tests={tests} router={router} showToast={showToast} />
+          ) : classes.length === 0 ? (
+            <div className="empty-box">Classes not Scheduled yet</div>
           ) : (
-            <InfinityTab
-              items={infinityItems}
-              batch={batch}
-              showToast={showToast}
-            />
+            <div className="today-scroll">
+              {classes.map((item, index) => {
+                const status = classStatus(item);
+                return (
+                  <button className="class-card" key={`${item.id}-${index}`} onClick={() => openClass(item)}>
+                    <div className="class-image">
+                      {item.teacherImageUrl ? (
+                        <img src={item.teacherImageUrl} alt={item.teacherName || "Teacher"} onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                      ) : (
+                        <span className="class-avatar">{(item.teacherName || "PW").slice(0, 1).toUpperCase()}</span>
+                      )}
+                    </div>
+                    <div className="class-body">
+                      <div className="class-teacher">{item.teacherName || "PW Faculty"}</div>
+                      <div className="class-title">{item.title}</div>
+                      <div className="class-meta">
+                        <span className={`status ${status}`}>{status.toUpperCase()}</span>
+                        <span>{formatTime(item.startTime)}</span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </section>
-      </main>
 
-      {toast ? <div className="pbd-toast">{toast}</div> : null}
-
-      {announcementsOpen ? (
-        <div
-          className="pbd-modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.currentTarget === event.target) {
-              setAnnouncementsOpen(false);
-            }
-          }}
-        >
-          <section className="pbd-modal" role="dialog" aria-modal="true">
-            <div className="pbd-modal-head">
-              <h2 className="pbd-modal-title">Announcements</h2>
-              <button
-                type="button"
-                className="pbd-close"
-                aria-label="Close announcements"
-                onClick={() => setAnnouncementsOpen(false)}
-              >
-                <Icons.close />
-              </button>
+        <section className="content-card">
+          <h2 className="big-heading">Subjects</h2>
+          {state.loading ? (
+            <LoadingCards count={8} />
+          ) : subjects.length === 0 ? (
+            <div className="empty-box">Subjects are not available yet.</div>
+          ) : (
+            <div className="subjects-grid">
+              {subjects.map((subject) => (
+                <article className="subject-card" key={subject.id}>
+                  <span className="subject-icon"><Icon name="book" /></span>
+                  <div>
+                    <h4>{subject.name}</h4>
+                    <p>{subject.teacherNames?.join(", ") || "Classes, notes and practice"}</p>
+                  </div>
+                </article>
+              ))}
             </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
-            {announcementLoading ? (
-              <LoadingBox label="Loading announcements..." />
-            ) : announcements.length ? (
-              <div className="pbd-announcement-list">
-                {announcements.map((item, index) => (
-                  <article
-                    className="pbd-announcement-item"
-                    key={textOf(item.id, item._id) || `announcement-${index}`}
-                  >
-                    <div className="pbd-announcement-title">
-                      {textOf(item.title, item.name) || "Announcement"}
+  function renderDescription() {
+    const state = loadStates.description;
+
+    return (
+      <div className="content-grid">
+        <section className="content-card simple-description-card">
+          <h2 className="simple-description-title">This Batch Includes</h2>
+
+          {state.loading ? (
+            <div>
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="skeleton skeleton-line"
+                  style={{ width: `${96 - index * 5}%` }}
+                />
+              ))}
+            </div>
+          ) : descriptionHtml ? (
+            <div
+              className="description-html"
+              dangerouslySetInnerHTML={{ __html: descriptionHtml }}
+            />
+          ) : (
+            <div className="empty-box">
+              Batch description is not available yet.
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  function renderTests() {
+    const state = loadStates.tests;
+    return (
+      <div className="content-grid">
+        <section className="content-card">
+          <div className="tests-head">
+            <span style={{ fontSize: 25 }}>📝</span>
+            <h2>Tests</h2>
+          </div>
+
+          {!state.loading && tests.length > 0 ? (
+            <div className="test-filters">
+              <span className="test-filter">{batch.name || "Selected Batch"}</span>
+              <span className="test-filter">All Tests</span>
+            </div>
+          ) : null}
+
+          {state.loading ? <LoadingCards count={6} /> : tests.length === 0 ? (
+            <div className="empty-box">Tests are not available yet.</div>
+          ) : (
+            <div className="tests-grid">
+              {tests.map((item) => {
+                const badge = testBadgeStatus(item);
+                return (
+                  <article className="test-card" key={item.id}>
+                    <div className="test-card-top">
+                      <h3>{item.title}</h3>
+                      <span className={`test-badge ${badge}`}>{testBadgeText(badge)}</span>
                     </div>
-                    <div className="pbd-announcement-copy">
-                      {stripHtml(
-                        item.description ||
-                          item.message ||
-                          item.content ||
-                          item.text
-                      ) || "No additional details."}
+
+                    <div className="test-info">
+                      <span>⌛ Duration: {item.durationMinutes || 0} mins</span>
+                      <span>📄 Questions: {item.totalQuestions || 0}</span>
+                      <span>🎯 Marks: {item.totalMarks || 0}</span>
+                      {item.startTime ? <span>🗓 Starts: {formatDate(item.startTime)} {formatTime(item.startTime)}</span> : null}
+                    </div>
+
+                    <div className="test-actions">
+                      <button
+                        className="test-action primary"
+                        type="button"
+                        onClick={() => openTest(item)}
+                      >
+                        {badge === "upcoming" ? "Upcoming" : "Start Test"}
+                      </button>
+                      <button
+                        className="test-action secondary"
+                        type="button"
+                        onClick={() => openSyllabus(item)}
+                      >
+                        View Syllabus
+                      </button>
                     </div>
                   </article>
-                ))}
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  function renderInfinity() {
+    const state = loadStates.infinity;
+    return (
+      <div className="content-grid">
+        <section className="content-card">
+          <h2 className="big-heading">Infinity Learning</h2>
+          {state.loading ? <LoadingCards count={6} /> : infinityItems.length === 0 ? (
+            <div className="infinity-unavailable" title="Infinity Learning is not available for this batch">
+              <div>
+                <div className="infinity-unavailable-icon">🚫</div>
+                <h3>Infinity Learning Not Available</h3>
+                <p>This feature is not available for this batch right now.<br />It will appear here automatically when content is added.</p>
+                <span className="infinity-block-label">✋ Access blocked for this batch</span>
               </div>
-            ) : (
-              <div className="pbd-empty">No announcements available.</div>
-            )}
-          </section>
+            </div>
+          ) : (
+            <div className="infinity-grid">
+              {infinityItems.map((item) => (
+                <article className="infinity-card" key={item.id}>
+                  {item.imageUrl ? <img src={item.imageUrl} alt={item.title} /> : null}
+                  <h3>{item.title}</h3>
+                  {item.subtitle ? <p>{item.subtitle}</p> : null}
+                  {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="small-btn" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Open</a> : null}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+
+  async function loadMoreAnnouncements() {
+    if (
+      !routeId ||
+      !apiBatchId ||
+      announcementLoadingMore ||
+      !announcementHasMore
+    ) {
+      return;
+    }
+
+    announcementMoreController.current?.abort();
+    const controller = new AbortController();
+    announcementMoreController.current = controller;
+
+    const requestedPage = Math.max(
+      announcementPage + 1,
+      announcementNextPage
+    );
+
+    setAnnouncementLoadingMore(true);
+    setAnnouncementLoadMoreError("");
+
+    try {
+      const payload = await fetchJson(
+        `/api/batch-announcements?batchId=${encodeURIComponent(
+          apiBatchId
+        )}&page=${requestedPage}`,
+        controller.signal
+      );
+
+      const rawRows = extractArray(payload, ["announcements"]);
+      const rows = rawRows.map((row, index) =>
+        normalizeAnnouncement(
+          row,
+          announcements.length + index
+        )
+      );
+      const pagination = announcementPagination(
+        payload,
+        requestedPage,
+        rawRows.length
+      );
+
+      let added = 0;
+      setAnnouncements((current) => {
+        const result = mergeAnnouncements(current, rows);
+        added = result.added;
+        return result.merged;
+      });
+
+      setAnnouncementPage(pagination.page);
+      setAnnouncementNextPage(pagination.nextPage);
+
+      // Stop when the upstream page is empty or repeats old announcements.
+      setAnnouncementHasMore(
+        pagination.hasMore &&
+        rawRows.length > 0 &&
+        added > 0
+      );
+    } catch (error: any) {
+      if (error?.name !== "AbortError") {
+        setAnnouncementLoadMoreError(
+          firstText(
+            error?.message,
+            "More announcements could not be loaded."
+          )
+        );
+      }
+    } finally {
+      if (
+        announcementMoreController.current === controller
+      ) {
+        announcementMoreController.current = null;
+        setAnnouncementLoadingMore(false);
+      }
+    }
+  }
+
+  function renderAnnouncements() {
+    const state = loadStates.announcements;
+
+    return (
+      <section className="announcement-page">
+        <header className="announcement-page-head">
+          <button className="announcement-back" type="button" onClick={() => openTab("classes")}>
+            ← Back to Batch
+          </button>
+          <h2>📢 Announcements</h2>
+        </header>
+
+        {state.loading ? (
+          <div className="announcement-grid">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div className="announcement-card" key={index}>
+                <div className="skeleton" style={{ height: 40, marginBottom: 14 }} />
+                <div className="skeleton" style={{ height: 72, marginBottom: 12 }} />
+                <div className="skeleton" style={{ height: 170 }} />
+              </div>
+            ))}
+          </div>
+        ) : state.error ? (
+          <div className="error-box">
+            <span>{state.error}</span>
+            <button className="retry-btn" type="button" onClick={() => void loadTab("announcements", true)}>Retry</button>
+          </div>
+        ) : announcements.length === 0 ? (
+          <div className="empty-box">No announcements yet.</div>
+        ) : (
+          <>
+            <div className="announcement-grid">
+              {announcements.map((item) => {
+              const messageHtml = announcementMessageHtml(item.message);
+              const images = item.imageUrls || [];
+
+              return (
+                <article className="announcement-card" key={item.id}>
+                  <div className="announcement-author">
+                    {item.authorImageUrl ? (
+                      <img
+                        className="announcement-avatar"
+                        src={item.authorImageUrl}
+                        alt={item.authorName || "PW Team"}
+                        onError={(event) => {
+                          event.currentTarget.style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <div className="announcement-avatar-fallback">PW</div>
+                    )}
+                    <div className="announcement-author-copy">
+                      <strong>{item.authorName || "PW Team"}</strong>
+                      {item.createdAt ? (
+                        <span className="announcement-date">{formatAnnouncementDate(item.createdAt)}</span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {item.title && item.title !== "Announcement" ? (
+                    <h3 className="announcement-title">{item.title}</h3>
+                  ) : null}
+
+                  {messageHtml ? (
+                    <div
+                      className="announcement-message"
+                      dangerouslySetInnerHTML={{ __html: messageHtml }}
+                    />
+                  ) : null}
+
+                  {images.length ? (
+                    <div className={images.length > 1 ? "announcement-media-grid multi" : "announcement-media-grid"}>
+                      {images.slice(0, 4).map((src, index) => (
+                        <button
+                          className="announcement-media-button"
+                          type="button"
+                          key={`${item.id}-${src}-${index}`}
+                          onClick={() => setAnnouncementImage({
+                            src,
+                            alt: item.title || `Announcement image ${index + 1}`,
+                          })}
+                          aria-label="Open announcement image"
+                        >
+                          <img
+                            src={src}
+                            alt={item.title || "Announcement"}
+                            loading="lazy"
+                            onError={(event) => {
+                              event.currentTarget.parentElement?.remove();
+                            }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              );
+              })}
+            </div>
+
+            {(announcementHasMore || announcementLoadingMore || announcementLoadMoreError) ? (
+              <div className="announcement-load-more-wrap">
+                {announcementLoadMoreError ? (
+                  <div className="announcement-load-more-error">
+                    {announcementLoadMoreError}
+                  </div>
+                ) : null}
+
+                {announcementHasMore ? (
+                  <button
+                    className="announcement-load-more"
+                    type="button"
+                    disabled={announcementLoadingMore}
+                    onClick={() => void loadMoreAnnouncements()}
+                  >
+                    {announcementLoadingMore
+                      ? "Loading..."
+                      : "Load More Announcements"}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        )}
+      </section>
+    );
+  }
+
+  if (!routeId) {
+    return (
+      <div className="pw-page">
+        <style>{CSS}</style>
+        <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
+        <div className="pw-main">
+          <Header openMenu={() => setSideOpen(true)} />
+          <main className="pw-wrap">
+            <div className="error-box">
+              <span>Batch ID is missing from this URL.</span>
+              <Link className="retry-btn" href="/study/batches">
+                Open Batches
+              </Link>
+            </div>
+          </main>
         </div>
-      ) : null}
-    </Shell>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pw-page">
+      <style>{CSS}</style>
+      <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
+      <div className="pw-main">
+        <Header openMenu={() => setSideOpen(true)} />
+        {toast ? <div className="toast">{toast}</div> : null}
+
+        {syllabusModal.open ? (
+          <div className="syllabus-overlay" onClick={closeSyllabus}>
+            <section className="syllabus-modal" onClick={(event) => event.stopPropagation()}>
+              <header className="syllabus-head">
+                <div>
+                  <strong>Test Syllabus</strong>
+                  <h3>{syllabusModal.title}</h3>
+                </div>
+                <button className="syllabus-close" type="button" onClick={closeSyllabus}>×</button>
+              </header>
+              <div className="syllabus-body">
+                {syllabusModal.loading ? (
+                  <div className="syllabus-loading">
+                    {Array.from({ length: 7 }).map((_, index) => (
+                      <div key={index} className="skeleton skeleton-line" style={{ width: `${96 - index * 6}%` }} />
+                    ))}
+                  </div>
+                ) : syllabusModal.html ? (
+                  <div className="description-html" dangerouslySetInnerHTML={{ __html: syllabusModal.html }} />
+                ) : (
+                  <div className="empty-box">{syllabusModal.error || "Syllabus is not available for this test."}</div>
+                )}
+              </div>
+            </section>
+          </div>
+        ) : null}
+
+        {announcementImage ? (
+          <div className="announcement-image-overlay" onClick={() => setAnnouncementImage(null)}>
+            <div className="announcement-image-modal" onClick={(event) => event.stopPropagation()}>
+              <button
+                className="announcement-image-close"
+                type="button"
+                aria-label="Close announcement image"
+                onClick={() => setAnnouncementImage(null)}
+              >
+                ×
+              </button>
+              <img src={announcementImage.src} alt={announcementImage.alt} />
+            </div>
+          </div>
+        ) : null}
+
+        <main className="pw-wrap">
+          {activeTab === "announcements" ? (
+            renderAnnouncements()
+          ) : (
+            <>
+              <section className="batch-shell">
+                <div className="batch-hero">
+                  <div className="batch-hero-copy">
+                    <h1>
+                      {batchMetaLoading && !batch.name
+                        ? "Loading batch..."
+                        : batch.name || "Selected Batch"}
+                    </h1>
+                    <p>
+                      {batch.exam ||
+                        batch.subtitle ||
+                        batch.language ||
+                        (batchMetaError
+                          ? batchMetaError
+                          : "PW MAX Learning Batch")}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="batch-tabs-row">
+                  <div className="batch-tabs">
+                    <button className={activeTab === "description" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("description")}>📘 Description</button>
+                    <button className={activeTab === "classes" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("classes")}>🎁 All Classes</button>
+                    <button className={activeTab === "tests" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("tests")}>📝 Tests</button>
+                    <button
+                      className={`${activeTab === "infinity" ? "batch-tab active" : "batch-tab"}${infinityUnavailable ? " infinity-blocked" : ""}`}
+                      onClick={() => openTab("infinity")}
+                      disabled={infinityUnavailable}
+                      title={infinityUnavailable ? "Infinity Learning is not available for this batch" : "Open Infinity Learning"}
+                    >
+                      {infinityUnavailable ? "🚫" : "♾️"} Infinity Learning
+                      {infinityUnavailable ? <small style={{ marginLeft: 5 }}>(Not Available)</small> : null}
+                    </button>
+                  </div>
+
+                  <div className="batch-actions">
+                    <button className="outline-btn" onClick={shareBatch}><Icon name="share" size={15} /> Share Batch</button>
+                    <button className="outline-btn" onClick={() => openTab("announcements")}><Icon name="bell" size={15} /> Announcement</button>
+                  </div>
+                </div>
+              </section>
+
+              {renderError()}
+              {activeTab === "classes" ? renderClasses() : null}
+              {activeTab === "description" ? renderDescription() : null}
+              {activeTab === "tests" ? renderTests() : null}
+              {activeTab === "infinity" ? renderInfinity() : null}
+            </>
+          )}
+        </main>
+      </div>
+    </div>
   );
 }
