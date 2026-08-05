@@ -1816,7 +1816,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-thor-telegram-button-fixed-final">
+    <div className="pw-page" data-pw-version="study-no-xp-instant-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
