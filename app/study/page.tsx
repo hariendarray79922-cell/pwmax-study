@@ -1335,6 +1335,14 @@ html[data-pw-theme="dark"] .teacher-img{
     min-height:100px!important;
   }
 }
+
+/* No-enrollment state keeps the full Study layout */
+.select-box select:disabled{
+  cursor:not-allowed!important;
+  opacity:1!important;
+  color:var(--text)!important;
+  -webkit-text-fill-color:var(--text)!important;
+}
 `;
 
 function Logo() {
@@ -1526,7 +1534,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-square-cards-smart-image-view-all-final">
+    <div className="pw-page" data-pw-version="study-empty-layout-toast-redirect-final">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -1863,14 +1871,24 @@ export default function StudyPage() {
     const batch = selectedBatch || batches[0];
 
     if (!batch) {
-      window.location.href = "/study/batches";
+      showToast("wait redirecting you to batches page enroll some first!!");
+
+      window.setTimeout(() => {
+        window.location.href = "/study/batches";
+      }, 1300);
+
       return;
     }
 
     const batchId = scheduleId(batch);
 
     if (!batchId) {
-      window.location.href = "/study/batches";
+      showToast("wait redirecting you to batches page enroll some first!!");
+
+      window.setTimeout(() => {
+        window.location.href = "/study/batches";
+      }, 1300);
+
       return;
     }
 
@@ -1923,30 +1941,24 @@ export default function StudyPage() {
         </div>
       )}
       <main className="pw-wrap">
-        {batches.length === 0 ? (
-          <section className="pw-card empty-enroll">
-            <div>
-              <b>No enrolled batch found.</b>
-              <p>Go to Batches and click Enroll Now. Then it will show in Select Batch here.</p>
-              <button
-                type="button"
-                className="dark-btn empty-batches-button"
-                onClick={openAllBatchClasses}
-              >
-                View All Batches/Classes <span>›</span>
-              </button>
-            </div>
-          </section>
-        ) : (
-          <>
-            <section className="pw-card study-card">
+        <section className="pw-card study-card">
               <div className="study-top">
                 <div className="select-box">
                   <label>Select Batch</label>
-                  <select value={selectedId} onChange={(e) => selectBatch(e.target.value)}>
-                    {batches.map((batch) => (
-                      <option key={batch.id} value={batch.id}>{batchName(batch)}</option>
-                    ))}
+                  <select
+                    value={selectedId}
+                    onChange={(e) => selectBatch(e.target.value)}
+                    disabled={batches.length === 0}
+                  >
+                    {batches.length === 0 ? (
+                      <option value="">Select Batch</option>
+                    ) : (
+                      batches.map((batch) => (
+                        <option key={batch.id} value={batch.id}>
+                          {batchName(batch)}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -2002,7 +2014,9 @@ export default function StudyPage() {
                 <div className="empty-schedule">
                   <div>
                     <div>Classes not Scheduled yet</div>
-                    {scheduleMessage ? <small>{scheduleMessage}</small> : null}
+                    {batches.length > 0 && scheduleMessage ? (
+                      <small>{scheduleMessage}</small>
+                    ) : null}
                   </div>
                 </div>
               ) : (
@@ -2065,13 +2079,13 @@ export default function StudyPage() {
               </div>
             </section>
 
-            <section className="pw-card community">
-              <h2>Join Our Community 🚀</h2>
-              <p>Join our Telegram channel to receive the latest updates 📢 and batch information 📚</p>
-              <a href={TELEGRAM_LINK} target="_blank" rel="noopener noreferrer" className="dark-btn">Join Telegram Channel ›</a>
-            </section>
-          </>
-        )}
+        <section className="pw-card community">
+          <h2>Join Our Community 🚀</h2>
+          <p>Join our Telegram channel to receive the latest updates 📢 and batch information 📚</p>
+          <a href={TELEGRAM_LINK} target="_blank" rel="noopener noreferrer" className="dark-btn">
+            Join Telegram Channel ›
+          </a>
+        </section>
       </main>
     </Shell>
   );
