@@ -922,16 +922,15 @@ const PAGE_CSS = String.raw`
   }
 
   html {
-    scroll-behavior: smooth;
-    scroll-padding-top: 70px;
+    scroll-behavior: auto;
   }
 
   body {
-    overscroll-behavior-y: none;
+    overscroll-behavior-y: auto;
   }
 
   .pwb-root {
-    overflow-anchor: none;
+    overflow-anchor: auto;
   }
 
   .pwb-main-column {
@@ -939,12 +938,12 @@ const PAGE_CSS = String.raw`
   }
 
   .pwb-nav {
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
+    overscroll-behavior: auto;
+    scrollbar-width: auto;
   }
 
   .pwb-content {
-    scroll-margin-top: 70px;
+    scroll-margin-top: 0;
   }
 
   .pwb-sidebar {
@@ -967,11 +966,6 @@ const PAGE_CSS = String.raw`
     backface-visibility: hidden;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    html {
-      scroll-behavior: auto;
-    }
-  }
 `;
 
 function SvgIcon({ children, size = 19, className }: IconProps & { children?: ReactNode }) {
@@ -1636,41 +1630,6 @@ export default function BatchesPage() {
     ].forEach((href) => router.prefetch(href));
   }, [router]);
 
-  useEffect(() => {
-    const handleWheel = (event: WheelEvent) => {
-      if (
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        Math.abs(event.deltaY) < 2
-      ) {
-        return;
-      }
-
-      const target = event.target as HTMLElement | null;
-      if (
-        target?.closest(
-          "input, textarea, select, [contenteditable='true'], .pwb-nav"
-        )
-      ) {
-        return;
-      }
-
-      event.preventDefault();
-      window.scrollBy({
-        top: event.deltaY * 1.18,
-        left: 0,
-        behavior: "auto",
-      });
-    };
-
-    window.addEventListener("wheel", handleWheel, { passive: false });
-
-    return () => {
-      window.removeEventListener("wheel", handleWheel);
-    };
-  }, []);
-
   const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
     batchControllerRef.current?.abort();
     const controller = new AbortController();
@@ -2032,7 +1991,7 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root" data-pw-version="batches-page-limit-30-fast-final">
+    <div className="pwb-root" data-pw-version="batches-page-limit-30-default-scroll-final">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
