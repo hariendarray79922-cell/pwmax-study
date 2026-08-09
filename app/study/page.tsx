@@ -3160,6 +3160,236 @@ html[data-pw-theme="dark"] .empty-schedule{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v37 — THOR selected-batch compact polish
+   ========================================================= */
+
+/* Match THOR's selected-batch density: compact, not oversized. */
+.study-card{
+  min-height:0!important;
+  padding:20px!important;
+  border-radius:9px!important;
+}
+
+/* Keep select/date row compact like THOR. */
+.study-top{
+  min-height:54px!important;
+  margin-bottom:16px!important;
+}
+
+.select-box select{
+  width:162px!important;
+  max-width:162px!important;
+  height:36px!important;
+  padding:0 12px!important;
+  border-radius:6px!important;
+  font-size:11px!important;
+}
+
+.date-field,
+.date-card{
+  width:182px!important;
+  min-width:182px!important;
+}
+
+.date-card{
+  height:52px!important;
+  border-radius:8px!important;
+}
+
+.section-title{
+  margin:0 0 12px!important;
+  font-size:14px!important;
+  font-weight:850!important;
+}
+
+/* Selected-batch schedule row: exact compact THOR feel. */
+.lecture-row{
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  align-items:stretch!important;
+  gap:12px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  padding:0 0 10px!important;
+  scroll-snap-type:x proximity!important;
+  scrollbar-width:thin!important;
+}
+
+/* Smaller cards: close to THOR screenshot. */
+.lecture-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  min-height:168px!important;
+  height:168px!important;
+  padding:7px!important;
+  border:1px solid #d9e1eb!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  box-shadow:0 2px 7px rgba(15,23,42,.035)!important;
+  overflow:hidden!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#c8d2df!important;
+  box-shadow:0 6px 14px rgba(15,23,42,.065)!important;
+}
+
+/* Teacher photo uses THOR proportions, but name stays below image
+   (black overlay intentionally remains removed). */
+.teacher-img{
+  width:100%!important;
+  height:88px!important;
+  min-height:88px!important;
+  border:0!important;
+  border-radius:5px!important;
+  background:#e9edf2!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  margin:5px 2px 0!important;
+  padding:0!important;
+  min-height:14px!important;
+  color:#111827!important;
+  background:transparent!important;
+  font-size:9.5px!important;
+  line-height:13px!important;
+  font-weight:850!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:23px!important;
+  margin-top:4px!important;
+  padding:0 0 4px!important;
+  gap:5px!important;
+  border-bottom:1px solid #e9edf2!important;
+}
+
+.status-tag{
+  padding:4px 6px!important;
+  border-radius:4px!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:900!important;
+}
+
+.lecture-card small{
+  font-size:8.5px!important;
+  white-space:nowrap!important;
+}
+
+.lecture-card p{
+  height:25px!important;
+  min-height:25px!important;
+  margin:4px 1px 0!important;
+  color:#111827!important;
+  font-size:9.5px!important;
+  line-height:12.5px!important;
+  font-weight:850!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:2!important;
+  overflow:hidden!important;
+}
+
+/* Don't leave a huge empty white area when only 1-2 classes exist. */
+.schedule-section{
+  min-height:0!important;
+}
+
+.center{
+  margin-top:12px!important;
+}
+
+.dark-btn{
+  min-height:34px!important;
+  padding:0 14px!important;
+  border-radius:5px!important;
+  font-size:10.5px!important;
+}
+
+/* Community card also matches THOR's compact sizing. */
+.community{
+  margin-top:16px!important;
+  padding:18px 20px!important;
+  border-radius:9px!important;
+}
+
+.community h2{
+  margin-bottom:4px!important;
+  font-size:16px!important;
+}
+
+.community p{
+  margin-bottom:14px!important;
+  font-size:11.5px!important;
+}
+
+/* Tablet/mobile retain horizontal cards without changing proportions wildly. */
+@media(max-width:900px){
+  .study-card{
+    padding:13px!important;
+  }
+
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    max-width:none!important;
+    min-width:0!important;
+  }
+
+  .lecture-row{
+    gap:10px!important;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:174px!important;
+    min-width:174px!important;
+    max-width:174px!important;
+    flex-basis:174px!important;
+    height:168px!important;
+    min-height:168px!important;
+    scroll-snap-align:start!important;
+  }
+
+  .teacher-img{
+    height:86px!important;
+    min-height:86px!important;
+  }
+}
+
+@media(max-width:480px){
+  .lecture-card{
+    width:168px!important;
+    min-width:168px!important;
+    max-width:168px!important;
+    flex-basis:168px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -3383,7 +3613,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v35-thor-premium-online-status">
+    <div className="pw-page" data-pw-version="study-v37-thor-compact-selected-batch">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
