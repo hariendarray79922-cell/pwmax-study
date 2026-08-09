@@ -652,11 +652,18 @@ function scheduleTimeText(lecture: Lecture) {
 
 function isVideoLectureItem(item: Lecture) {
   const raw: any = item || {};
+  const rawSource: any = raw?.raw || raw;
+
   const contentType = String(
     item.contentType ||
       item.type ||
-      raw?.raw?.contentType ||
-      raw?.raw?.type ||
+      rawSource?.contentType ||
+      rawSource?.content_type ||
+      rawSource?.materialType ||
+      rawSource?.material_type ||
+      rawSource?.type ||
+      rawSource?.fileType ||
+      rawSource?.mimeType ||
       ""
   ).toLowerCase();
 
@@ -665,31 +672,65 @@ function isVideoLectureItem(item: Lecture) {
 
   if (!title || lower === "class" || lower === "null") return false;
 
-  const rejectedWords = [
+  // Never show non-video study materials on Study schedule.
+  const hardReject = [
+    "notes",
+    "note",
+    "pdf",
+    "document",
+    "doc",
     "dpp",
     "quiz",
     "test",
-    "notes",
     "notice",
     "announcement",
     "homework",
     "assignment",
     "practice sheet",
     "worksheet",
-    "pdf",
-    "document",
-    "digital book",
     "exercise",
     "question bank",
+    "digital book",
+    "ebook",
+    "solution pdf",
+    "material",
   ];
 
-  const rejectedType = rejectedWords.some(
-    (word) => contentType.includes(word) || lower.includes(word)
+  if (hardReject.some((word) => contentType.includes(word))) return false;
+
+  const mime = String(
+    rawSource?.mimeType ||
+      rawSource?.contentMimeType ||
+      rawSource?.fileMimeType ||
+      ""
+  ).toLowerCase();
+
+  if (
+    mime.includes("pdf") ||
+    mime.includes("document") ||
+    mime.includes("msword") ||
+    mime.includes("sheet")
+  ) {
+    return false;
+  }
+
+  // Strong video identities coming from PW schedule/video payloads.
+  const hasVideoIdentity = Boolean(
+    item.childId ||
+      rawSource?.videoId ||
+      rawSource?.video_id ||
+      rawSource?.videoDetails?._id ||
+      rawSource?.videoDetails?.videoUrl ||
+      rawSource?.videoDetails?.url ||
+      rawSource?.videoUrl ||
+      rawSource?.video_url ||
+      rawSource?.hlsUrl ||
+      rawSource?.hls_url ||
+      rawSource?.dashUrl ||
+      rawSource?.dash_url
   );
 
-  if (rejectedType) return false;
-
-  const positiveType = [
+  const explicitVideoType = [
     "video",
     "lecture",
     "class",
@@ -699,20 +740,21 @@ function isVideoLectureItem(item: Lecture) {
     "batchschedule",
   ].some((word) => contentType.includes(word));
 
-  const hasVideoIdentity = Boolean(
-    item.childId ||
-      raw?.videoId ||
-      raw?.videoDetails?._id ||
-      raw?.videoDetails?.videoUrl ||
-      raw?.videoDetails?.url
-  );
-
-  const hasLectureShape = Boolean(
+  const lectureShape = Boolean(
     item.startTime &&
       (item.teacherName || item.teacherId || item.subjectName)
   );
 
-  return positiveType || hasVideoIdentity || hasLectureShape;
+  // If title itself is clearly a non-video asset and there is no real
+  // video identity, do not let it leak through as a schedule card.
+  if (
+    !hasVideoIdentity &&
+    hardReject.some((word) => lower.includes(word))
+  ) {
+    return false;
+  }
+
+  return hasVideoIdentity || explicitVideoType || lectureShape;
 }
 
 function normalizeLectureText(value?: string) {
@@ -815,13 +857,9 @@ function scheduleImageSrc(lecture: Lecture) {
 }
 
 function lectureCardImageSrc(lecture: Lecture) {
-  const status = lectureStatus(lecture);
-
-  if (status === "live" || status === "upcoming") {
-    return teacherImageSrc(lecture) || scheduleImageSrc(lecture);
-  }
-
-  return scheduleImageSrc(lecture) || teacherImageSrc(lecture);
+  // Study schedule always represents the faculty/class, so teacher image
+  // remains primary for Upcoming, Live and Ended cards.
+  return teacherImageSrc(lecture) || scheduleImageSrc(lecture);
 }
 
 function lectureCardFallbackSrc(lecture: Lecture) {
@@ -829,8 +867,8 @@ function lectureCardFallbackSrc(lecture: Lecture) {
   const teacher = teacherImageSrc(lecture);
   const schedule = scheduleImageSrc(lecture);
 
-  if (primary !== schedule && schedule) return schedule;
   if (primary !== teacher && teacher) return teacher;
+  if (primary !== schedule && schedule) return schedule;
   return "";
 }
 
@@ -1818,6 +1856,481 @@ html[data-pw-theme="dark"] .date-icon{
     min-height:100px!important;
   }
 }
+
+/* =========================================================
+   PW MAX Study v31 — final premium responsive polish
+   ========================================================= */
+
+.pw-page{
+  background:
+    radial-gradient(circle at 86% 2%,rgba(37,99,235,.06),transparent 28%),
+    #f7f9fc!important;
+}
+
+.pw-side{
+  width:248px!important;
+  min-width:248px!important;
+  border-right:1px solid #e4eaf3!important;
+  box-shadow:4px 0 22px rgba(15,23,42,.025)!important;
+}
+
+.pw-brand{
+  height:70px!important;
+  padding:0 20px!important;
+  border-bottom:1px solid #edf1f6!important;
+}
+
+.pw-logo{
+  width:38px!important;
+  height:38px!important;
+  border-radius:12px!important;
+  object-fit:contain!important;
+  background:#fff!important;
+}
+
+.pw-nav{
+  padding:14px 10px!important;
+  gap:5px!important;
+}
+
+.pw-nav a{
+  min-height:45px!important;
+  padding:0 14px!important;
+  border-radius:12px!important;
+  color:var(--text)!important;
+  font-size:13.5px!important;
+  font-weight:650!important;
+  transition:
+    background .16s ease,
+    color .16s ease,
+    transform .16s ease,
+    box-shadow .16s ease!important;
+}
+
+.pw-nav a:hover{
+  background:#eff6ff!important;
+  color:#1d4ed8!important;
+  transform:translateX(2px)!important;
+}
+
+.pw-nav a.active{
+  background:linear-gradient(105deg,#2563eb,#1d4ed8)!important;
+  color:#fff!important;
+  box-shadow:0 9px 22px rgba(37,99,235,.18)!important;
+}
+
+.pw-head{
+  height:64px!important;
+  padding:0 22px!important;
+  border-bottom:1px solid #e5eaf2!important;
+  background:rgba(255,255,255,.94)!important;
+  box-shadow:0 3px 14px rgba(15,23,42,.035)!important;
+  backdrop-filter:blur(14px)!important;
+}
+
+.pw-back,
+.pw-theme{
+  border-radius:10px!important;
+  transition:background .15s ease!important;
+}
+
+.pw-back:hover,
+.pw-theme:hover{
+  background:#f1f5f9!important;
+}
+
+.pw-profile-static{
+  min-height:40px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  user-select:none;
+  cursor:default;
+}
+
+.pw-greeting{
+  max-width:180px!important;
+  color:var(--text)!important;
+  font-size:13px!important;
+  font-weight:700!important;
+}
+
+.pw-avatar-static{
+  width:36px;
+  height:36px;
+  display:grid;
+  place-items:center;
+  flex:0 0 36px;
+  border:1px solid #dfe7f3;
+  border-radius:12px;
+  background:linear-gradient(145deg,#f8fbff,#edf3fb);
+  color:#1e293b;
+  font-size:12px;
+  font-weight:900;
+  box-shadow:0 4px 12px rgba(15,23,42,.05);
+  cursor:default;
+}
+
+.pw-wrap{
+  width:100%!important;
+  max-width:1440px!important;
+  margin:0 auto!important;
+  padding:24px clamp(14px,2vw,28px) 38px!important;
+}
+
+.study-card,
+.community{
+  border:1px solid #e0e7f1!important;
+  border-radius:20px!important;
+  background:#fff!important;
+  box-shadow:0 10px 34px rgba(15,23,42,.055)!important;
+}
+
+.study-card{
+  padding:24px!important;
+}
+
+.study-top{
+  display:grid!important;
+  grid-template-columns:minmax(200px,1fr) 224px!important;
+  align-items:end!important;
+  gap:18px!important;
+  margin-bottom:24px!important;
+}
+
+.select-box select{
+  width:100%!important;
+  max-width:280px!important;
+  min-width:180px!important;
+  height:46px!important;
+  border:1px solid #dbe4f0!important;
+  border-radius:12px!important;
+  background:#fff!important;
+  box-shadow:0 5px 16px rgba(15,23,42,.035)!important;
+}
+
+.date-field,
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+}
+
+.date-card{
+  height:64px!important;
+  border:1px solid #dbe4f0!important;
+  border-radius:14px!important;
+  background:#fff!important;
+  box-shadow:0 5px 16px rgba(15,23,42,.035)!important;
+}
+
+.section-title{
+  margin:0 0 14px!important;
+  color:#0f172a!important;
+  font-size:17px!important;
+  line-height:1.3!important;
+  font-weight:800!important;
+}
+
+.empty-schedule{
+  min-height:112px!important;
+  border:1px solid #edf1f6!important;
+  border-radius:14px!important;
+  background:linear-gradient(135deg,#f8fafc,#f4f7fb)!important;
+  color:#64748b!important;
+  font-size:14px!important;
+  font-weight:700!important;
+}
+
+.schedule-loading{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:9px!important;
+}
+
+.loading-dot{
+  width:9px;
+  height:9px;
+  border-radius:999px;
+  background:#2563eb;
+  box-shadow:0 0 0 5px rgba(37,99,235,.10);
+  animation:pwPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pwPulse{
+  0%,100%{transform:scale(.82);opacity:.55}
+  50%{transform:scale(1);opacity:1}
+}
+
+/* Desktop: clean four-column video schedule. */
+.lecture-row{
+  width:100%!important;
+  display:grid!important;
+  grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  gap:14px!important;
+  overflow:visible!important;
+  padding:2px 0 6px!important;
+}
+
+.lecture-card{
+  width:100%!important;
+  min-width:0!important;
+  height:auto!important;
+  min-height:246px!important;
+  padding:9px!important;
+  display:flex!important;
+  flex-direction:column!important;
+  border:1px solid #e0e7f1!important;
+  border-radius:16px!important;
+  background:#fff!important;
+  color:#0f172a!important;
+  box-shadow:0 5px 18px rgba(15,23,42,.05)!important;
+  transform:translateZ(0);
+  transition:
+    transform .17s ease,
+    border-color .17s ease,
+    box-shadow .17s ease!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-3px)!important;
+  border-color:#bfdbfe!important;
+  box-shadow:0 14px 30px rgba(37,99,235,.10)!important;
+}
+
+.teacher-img{
+  width:100%!important;
+  height:132px!important;
+  min-height:132px!important;
+  border:0!important;
+  border-radius:12px!important;
+  background:
+    radial-gradient(circle at 18% 22%,#d6dbe3 0 6px,transparent 7px),
+    radial-gradient(circle at 83% 27%,#d6dbe3 0 8px,transparent 9px),
+    linear-gradient(145deg,#edf1f6,#e5e9ef)!important;
+  box-shadow:none!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.teacher-name{
+  min-height:29px!important;
+  margin:-29px 0 0!important;
+  padding:7px 8px!important;
+  border-radius:0 0 10px 10px!important;
+  background:rgba(8,15,28,.96)!important;
+  color:#fff!important;
+  font-size:11.5px!important;
+  line-height:15px!important;
+  font-weight:850!important;
+}
+
+.meta-row{
+  min-height:35px!important;
+  margin-top:9px!important;
+  padding:0 1px 8px!important;
+  border-bottom:1px solid #edf1f6!important;
+}
+
+.status-tag{
+  padding:5px 8px!important;
+  border-radius:999px!important;
+  font-size:9.5px!important;
+  line-height:1!important;
+  letter-spacing:.02em!important;
+}
+
+.status-tag.live{
+  background:#ef4444!important;
+  box-shadow:0 0 0 3px rgba(239,68,68,.08)!important;
+}
+
+.status-tag.upcoming{background:#7c3aed!important}
+.status-tag.ended{background:#64748b!important}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:10px!important;
+  font-weight:650!important;
+}
+
+.lecture-card p{
+  min-height:34px!important;
+  margin:8px 2px 1px!important;
+  color:#172033!important;
+  font-size:11.5px!important;
+  line-height:16px!important;
+  font-weight:800!important;
+  -webkit-line-clamp:2!important;
+}
+
+.community{
+  padding:24px!important;
+}
+
+/* Dark mode */
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .lecture-card,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#243044!important;
+  color:#e5e7eb!important;
+}
+
+html[data-pw-theme="dark"] .pw-page{
+  background:#020617!important;
+}
+
+html[data-pw-theme="dark"] .pw-avatar-static{
+  border-color:#263449;
+  background:#111827;
+  color:#f8fafc;
+}
+
+html[data-pw-theme="dark"] .pw-nav a:hover{
+  background:#172554!important;
+  color:#bfdbfe!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#e5e7eb!important;
+}
+
+/* Tablet */
+@media(max-width:1100px){
+  .lecture-row{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+}
+
+/* Mobile/tablet drawer + mobile video carousel */
+@media(max-width:900px){
+  .pw-side{
+    width:min(286px,84vw)!important;
+    min-width:min(286px,84vw)!important;
+    border-radius:0 18px 18px 0;
+    box-shadow:18px 0 50px rgba(15,23,42,.18)!important;
+  }
+
+  .pw-mobile-overlay.show{
+    display:block!important;
+    background:rgba(15,23,42,.48)!important;
+    backdrop-filter:blur(2px);
+  }
+
+  .pw-head{
+    height:60px!important;
+    padding:0 12px!important;
+  }
+
+  .pw-mobile-menu{
+    width:38px;
+    height:38px;
+    display:grid!important;
+    place-items:center;
+    border-radius:10px;
+    background:#f8fafc!important;
+  }
+
+  .pw-wrap{
+    padding:14px 10px 28px!important;
+  }
+
+  .study-card{
+    padding:16px 12px!important;
+    border-radius:16px!important;
+  }
+
+  .study-top{
+    grid-template-columns:1fr!important;
+    gap:12px!important;
+  }
+
+  .select-box,
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .lecture-row{
+    display:flex!important;
+    gap:12px!important;
+    overflow-x:auto!important;
+    overflow-y:hidden!important;
+    overscroll-behavior-x:contain;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+    padding:2px 2px 12px!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{display:none}
+
+  .lecture-card{
+    width:min(78vw,292px)!important;
+    min-width:min(78vw,292px)!important;
+    min-height:244px!important;
+    scroll-snap-align:start!important;
+  }
+
+  .teacher-img{
+    height:130px!important;
+    min-height:130px!important;
+  }
+}
+
+@media(max-width:620px){
+  .pw-back{
+    font-size:13px!important;
+  }
+
+  .pw-greeting{
+    display:none!important;
+  }
+
+  .pw-avatar-static{
+    width:34px;
+    height:34px;
+    flex-basis:34px;
+    border-radius:10px;
+  }
+
+  .section-title{
+    font-size:16px!important;
+  }
+
+  .lecture-card{
+    width:82vw!important;
+    min-width:82vw!important;
+    max-width:300px!important;
+  }
+
+  .community{
+    padding:18px 14px!important;
+    border-radius:16px!important;
+  }
+}
+
+@media(max-width:390px){
+  .pw-wrap{padding-inline:8px!important}
+  .study-card{padding-inline:10px!important}
+  .lecture-card{
+    width:84vw!important;
+    min-width:84vw!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -1968,7 +2481,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [sideOpen, setSideOpen] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
-  const [userMenu, setUserMenu] = useState(false);
   const [theme, setTheme] = useState("system");
   const [profileName, setProfileName] = useState("PW MAX User");
   const [profileMobile, setProfileMobile] = useState("");
@@ -2026,7 +2538,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-lecture-only-token-rotation-teacher-final">
+    <div className="pw-page" data-pw-version="study-v31-video-only-premium-responsive">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -2049,15 +2561,15 @@ function Shell({ children }: { children: React.ReactNode }) {
         </nav>
       </aside>
 
-      <div className="pw-main" onClick={() => { setUserMenu(false); setThemeMenu(false); }}>
+      <div className="pw-main" onClick={() => setThemeMenu(false)}>
         <header className="pw-head">
           <div className="pw-head-left">
             <button className="pw-mobile-menu" onClick={() => setSideOpen(true)}>☰</button>
-            <button className="pw-back" onClick={() => history.back()}><span style={{ fontSize: 22 }}>‹</span> Back</button>
+            <button className="pw-back" onClick={() => router.back()}><span style={{ fontSize: 22 }}>‹</span> Back</button>
           </div>
 
           <div className="pw-right" onClick={(e) => e.stopPropagation()}>
-            <button className="pw-theme" onClick={() => { setThemeMenu((v) => !v); setUserMenu(false); }}>
+            <button className="pw-theme" onClick={() => setThemeMenu((v) => !v)}>
               {getThemeIcon(theme)}
             </button>
 
@@ -2069,29 +2581,17 @@ function Shell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <span className="pw-greeting">{profileName}</span>
-            <button
-              className="pw-avatar"
-              onClick={() => {
-                setUserMenu((v) => !v);
-                setThemeMenu(false);
-              }}
-            >
-              {profileName
-                .split(/\s+/)
-                .filter(Boolean)
-                .slice(0, 2)
-                .map((part) => part[0]?.toUpperCase())
-                .join("") || "PW"}
-            </button>
-
-            {userMenu && (
-              <div className="pw-menu pw-profile-menu">
-                <b>{profileName}</b>
-                <small>{profileMobile || "PW MAX Student"}</small>
-                <button className="logout" onClick={logoutUser}>↪ &nbsp; Log out</button>
-              </div>
-            )}
+            <div className="pw-profile-static" aria-label="PW MAX profile">
+              <span className="pw-greeting">{profileName}</span>
+              <span className="pw-avatar-static" aria-hidden="true">
+                {profileName
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((part) => part[0]?.toUpperCase())
+                  .join("") || "PW"}
+              </span>
+            </div>
           </div>
         </header>
 
@@ -2500,7 +3000,7 @@ export default function StudyPage() {
               <h3 className="section-title">Weekly Schedule</h3>
 
               {!ready || loading ? (
-                <div className="empty-schedule">Loading classes...</div>
+                <div className="empty-schedule schedule-loading"><span className="loading-dot" /> Loading video classes…</div>
               ) : lectures.length === 0 ? (
                 <div className="empty-schedule">
                   <div>
@@ -2521,11 +3021,7 @@ export default function StudyPage() {
                         {lectureCardImageSrc(lecture) ? (
                           <img
                             src={lectureCardImageSrc(lecture)}
-                            alt={
-                              lectureStatus(lecture) === "ended"
-                                ? `${lecture.title} schedule`
-                                : lecture.teacherName || "Teacher"
-                            }
+                            alt={lecture.teacherName || "PW Faculty"}
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
