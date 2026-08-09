@@ -4150,6 +4150,125 @@ html[data-pw-theme="dark"] .tg-pop-body p{
   color:#cbd5e1!important;
 }
 
+
+/* =========================================================
+   PW MAX Study v40 — popup + teacher fallback final fix
+   ========================================================= */
+
+.teacher-img{
+  isolation:isolate!important;
+}
+
+.teacher-fallback{
+  position:absolute!important;
+  left:50%!important;
+  top:50%!important;
+  z-index:0!important;
+  width:42px!important;
+  height:42px!important;
+  margin:0!important;
+  display:grid;
+  place-items:center;
+  transform:translate(-50%,-44%)!important;
+  border-radius:999px!important;
+  background:#111827!important;
+  color:#fff!important;
+  font-size:16px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  box-shadow:0 5px 14px rgba(15,23,42,.15)!important;
+}
+
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:2!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  display:block!important;
+  width:100%!important;
+  min-height:14px!important;
+  margin:6px 2px 0!important;
+  padding:0!important;
+  position:static!important;
+  color:#111827!important;
+  background:transparent!important;
+  font-size:10px!important;
+  line-height:14px!important;
+  font-weight:800!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.tg-pop{
+  width:min(390px,calc(100vw - 26px))!important;
+  max-height:92vh!important;
+  border-radius:20px!important;
+}
+
+.tg-pop-image-link{
+  width:100%!important;
+  display:block!important;
+  overflow:hidden!important;
+  border-radius:20px!important;
+  background:#faf5ff!important;
+  cursor:pointer!important;
+  text-decoration:none!important;
+}
+
+.tg-pop-img{
+  width:100%!important;
+  height:auto!important;
+  max-height:90vh!important;
+  display:block!important;
+  object-fit:contain!important;
+  object-position:center!important;
+  border:0!important;
+  background:#faf5ff!important;
+  transition:transform .16s ease, filter .16s ease!important;
+}
+
+.tg-pop-image-link:hover .tg-pop-img{
+  transform:scale(1.003)!important;
+  filter:brightness(1.01)!important;
+}
+
+.tg-pop-x{
+  right:9px!important;
+  top:9px!important;
+  z-index:5!important;
+}
+
+@media(max-width:560px){
+  .tg-pop{
+    width:min(380px,calc(100vw - 18px))!important;
+    max-height:94svh!important;
+  }
+
+  .tg-pop-img{
+    max-height:92svh!important;
+  }
+
+  .teacher-fallback{
+    width:38px!important;
+    height:38px!important;
+    font-size:14px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean{
+  color:#e5e7eb!important;
+}
+
 `;
 
 function Logo() {
@@ -4373,7 +4492,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v39-teacher-bg-popup-card-polish">
+    <div className="pw-page" data-pw-version="study-v40-popup-image-click-teacher-fallback-fix">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -4755,23 +4874,23 @@ export default function StudyPage() {
           <div className="tg-pop" onClick={(e) => e.stopPropagation()}>
             <button className="tg-pop-x" type="button" onClick={() => setTgPopup(false)}>×</button>
 
-            <img
-              className="tg-pop-img"
-              src={r2("telegram/popup.png")}
-              alt="Telegram Community"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = "none";
-              }}
-            />
-
-            <div className="tg-pop-body">
-              <h2>Telegram Community !!</h2>
-              <p>Join the channel for latest updates 🔥 and batch information 📚</p>
-              <a href={TELEGRAM_LINK} target="_blank" rel="noopener noreferrer" className="tg-pop-btn">
-                Join Now! <span>›</span>
-              </a>
-              <small>Auto closes in a few seconds</small>
-            </div>
+            <a
+              href={TELEGRAM_LINK}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tg-pop-image-link"
+              aria-label="Join PW MAX Telegram Community"
+              onClick={() => setTgPopup(false)}
+            >
+              <img
+                className="tg-pop-img"
+                src={r2("telegram/popup.png")}
+                alt="Telegram Community — Join Now"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                }}
+              />
+            </a>
           </div>
         </div>
       )}
@@ -4866,6 +4985,19 @@ export default function StudyPage() {
                           <img
                             src={lectureCardImageSrc(lecture)}
                             alt={lecture.teacherName || "PW Faculty"}
+                            onLoad={(event) => {
+                              const image = event.currentTarget;
+                              const fallbackNode =
+                                image.parentElement?.querySelector<HTMLElement>(
+                                  ".teacher-fallback"
+                                );
+
+                              if (fallbackNode) {
+                                fallbackNode.style.display = "none";
+                              }
+
+                              image.style.display = "block";
+                            }}
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
@@ -4890,6 +5022,15 @@ export default function StudyPage() {
                               }
 
                               image.style.display = "none";
+
+                              const fallbackNode =
+                                image.parentElement?.querySelector<HTMLElement>(
+                                  ".teacher-fallback"
+                                );
+
+                              if (fallbackNode) {
+                                fallbackNode.style.display = "grid";
+                              }
                             }}
                           />
                         ) : null}
