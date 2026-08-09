@@ -40,6 +40,7 @@ type Lecture = {
   thumbnailUrl?: string;
   subjectName?: string;
   teacherId?: string;
+  teacherIds?: string[];
   contentType?: string;
   type?: string;
   startTime?: string;
@@ -819,9 +820,16 @@ function lectureReactKey(lecture: Lecture, index: number) {
 
 function getImageUrl(url?: string) {
   const src = String(url || "").trim();
-  if (!src) return "";
-  if (src.startsWith("/api/teacher-avatar") || src.startsWith("/api/image")) return src;
-  if (src.startsWith("//")) return `/api/image?url=${encodeURIComponent(`https:${src}`)}`;
+  if (!src || src === "undefined" || src === "null") return "";
+
+  if (src.startsWith("/api/teacher-avatar") || src.startsWith("/api/image")) {
+    return src;
+  }
+
+  if (src.startsWith("//")) {
+    return `/api/image?url=${encodeURIComponent(`https:${src}`)}`;
+  }
+
   if (
     src.startsWith("https://static.pw.live") ||
     src.startsWith("https://www.pw.live") ||
@@ -829,19 +837,38 @@ function getImageUrl(url?: string) {
   ) {
     return `/api/image?url=${encodeURIComponent(src)}`;
   }
-  if (src.startsWith("http://") || src.startsWith("https://")) return src;
-  return "";
+
+  if (src.startsWith("http://") || src.startsWith("https://")) {
+    return src;
+  }
+
+  // PW APIs frequently return only a static asset path/key.
+  // Convert those values into a real PW static URL instead of dropping them.
+  const absolute = src.startsWith("/")
+    ? `https://static.pw.live${src}`
+    : `https://static.pw.live/${src}`;
+
+  return `/api/image?url=${encodeURIComponent(absolute)}`;
 }
 
 
-
 function teacherImageSrc(lecture: Lecture) {
-  const src = String((lecture as any)?.teacherImageUrl || "").trim();
-  if (src) return getImageUrl(src);
+  const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();
+  const normalized = rawSrc ? getImageUrl(rawSrc) : "";
+
+  // Use the API supplied real teacher photo whenever it resolves.
+  if (normalized) return normalized;
+
   const name = String((lecture as any)?.teacherName || "PW Faculty");
-  const id = String((lecture as any)?.teacherId || "");
+  const ids = Array.isArray((lecture as any)?.teacherIds)
+    ? (lecture as any).teacherIds
+    : [];
+  const id = String((lecture as any)?.teacherId || ids[0] || "");
   const batchId = String((lecture as any)?.batchId || "");
-  return `/api/teacher-avatar?name=${encodeURIComponent(name)}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
+
+  return `/api/teacher-avatar?name=${encodeURIComponent(
+    name
+  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
 }
 
 
@@ -857,17 +884,26 @@ function scheduleImageSrc(lecture: Lecture) {
 }
 
 function lectureCardImageSrc(lecture: Lecture) {
-  // Study schedule always represents the faculty/class, so teacher image
-  // remains primary for Upcoming, Live and Ended cards.
+  // Teacher photo stays primary for Upcoming, Live and Ended.
   return teacherImageSrc(lecture) || scheduleImageSrc(lecture);
 }
 
 function lectureCardFallbackSrc(lecture: Lecture) {
   const primary = lectureCardImageSrc(lecture);
-  const teacher = teacherImageSrc(lecture);
   const schedule = scheduleImageSrc(lecture);
 
-  if (primary !== teacher && teacher) return teacher;
+  const name = String((lecture as any)?.teacherName || "PW Faculty");
+  const ids = Array.isArray((lecture as any)?.teacherIds)
+    ? (lecture as any).teacherIds
+    : [];
+  const id = String((lecture as any)?.teacherId || ids[0] || "");
+  const batchId = String((lecture as any)?.batchId || "");
+
+  const avatar = `/api/teacher-avatar?name=${encodeURIComponent(
+    name
+  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
+
+  if (primary !== avatar) return avatar;
   if (primary !== schedule && schedule) return schedule;
   return "";
 }
@@ -2538,7 +2574,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v31-video-only-premium-responsive">
+    <div className="pw-page" data-pw-version="study-v32-teacher-image-fixed">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -3025,14 +3061,23 @@ export default function StudyPage() {
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
+                              const schedule = scheduleImageSrc(lecture);
 
                               if (
                                 fallback &&
-                                image.dataset.fallbackUsed !== "1" &&
-                                image.src !== fallback
+                                image.dataset.avatarFallbackUsed !== "1"
                               ) {
-                                image.dataset.fallbackUsed = "1";
+                                image.dataset.avatarFallbackUsed = "1";
                                 image.src = fallback;
+                                return;
+                              }
+
+                              if (
+                                schedule &&
+                                image.dataset.scheduleFallbackUsed !== "1"
+                              ) {
+                                image.dataset.scheduleFallbackUsed = "1";
+                                image.src = schedule;
                                 return;
                               }
 
