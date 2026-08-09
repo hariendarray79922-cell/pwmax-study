@@ -3390,6 +3390,489 @@ html[data-pw-theme="dark"] .empty-schedule{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v38 — based on actual PW THOR page structure
+   ========================================================= */
+
+/* Sidebar: actual THOR uses w-64 = 256px */
+.pw-side{
+  width:256px!important;
+  min-width:256px!important;
+  background:#fff!important;
+  border-right:1px solid #e5e7eb!important;
+  box-shadow:0 1px 3px rgba(0,0,0,.08)!important;
+}
+
+.pw-brand{
+  height:72px!important;
+  padding:16px!important;
+  display:flex!important;
+  align-items:center!important;
+  gap:12px!important;
+  border-bottom:1px solid #e5e7eb!important;
+  background:#fff!important;
+}
+
+.pw-logo{
+  width:40px!important;
+  height:40px!important;
+  border-radius:999px!important;
+  object-fit:cover!important;
+  box-shadow:none!important;
+}
+
+.pw-brand-name{
+  font-size:15px!important;
+  font-weight:650!important;
+}
+
+.pw-nav{
+  padding:8px!important;
+  gap:8px!important;
+}
+
+.pw-nav a{
+  min-height:44px!important;
+  padding:0 16px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+  font-weight:500!important;
+  gap:12px!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+
+.pw-nav a:hover{
+  background:rgba(17,24,39,.08)!important;
+  color:#111827!important;
+}
+
+.pw-nav a.active{
+  background:rgba(17,24,39,.90)!important;
+  color:#fff!important;
+  box-shadow:none!important;
+}
+
+/* Header: THOR p-2 sm:p-4, sticky, simple border/shadow */
+.pw-head{
+  min-height:64px!important;
+  height:64px!important;
+  padding:8px 16px!important;
+  background:rgba(255,255,255,.88)!important;
+  border-bottom:1px solid #e5e7eb!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.04)!important;
+  backdrop-filter:blur(10px)!important;
+}
+
+.pw-back{
+  min-height:40px!important;
+  padding:0 8px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+  font-weight:500!important;
+}
+
+.pw-head-right{
+  gap:16px!important;
+}
+
+/* Main content: actual THOR max-w-[1400px], px-4 py-6 */
+.pw-wrap{
+  width:100%!important;
+  max-width:1400px!important;
+  margin:0 auto!important;
+  padding:24px 16px!important;
+}
+
+/* Main schedule card */
+.study-card{
+  margin-bottom:24px!important;
+  padding:24px!important;
+  border:1px solid #e5e7eb!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:0 2px 10px rgba(15,23,42,.055)!important;
+}
+
+/* Actual THOR uses flex justify-between with gap-4 */
+.study-top{
+  display:flex!important;
+  flex-wrap:wrap!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:16px!important;
+  min-height:0!important;
+  margin:0 0 16px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+/* Batch button: h-10 px-4 py-2, rounded-md */
+.select-box{
+  width:auto!important;
+}
+
+.select-box select{
+  width:auto!important;
+  min-width:162px!important;
+  max-width:240px!important;
+  height:40px!important;
+  padding:0 36px 0 14px!important;
+  border:1px solid #d1d5db!important;
+  border-radius:6px!important;
+  background:#fff!important;
+  color:#111827!important;
+  font-size:12px!important;
+  font-weight:500!important;
+  box-shadow:none!important;
+}
+
+/* THOR date card: rounded-xl, ~14rem */
+.date-field,
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+}
+
+.date-card{
+  height:58px!important;
+  padding:0 14px!important;
+  border:1px solid #d8dee8!important;
+  border-radius:12px!important;
+  background:linear-gradient(90deg,#fff,#f8fafc,#fff)!important;
+  box-shadow:0 1px 3px rgba(15,23,42,.06)!important;
+}
+
+.date-card:hover{
+  transform:translateY(-1px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 5px 12px rgba(15,23,42,.08)!important;
+}
+
+.date-icon{
+  width:36px!important;
+  height:36px!important;
+  border-radius:8px!important;
+  background:#f1f5f9!important;
+  color:#111827!important;
+}
+
+.date-label{
+  font-size:10px!important;
+  font-weight:650!important;
+  text-transform:uppercase!important;
+  letter-spacing:.04em!important;
+}
+
+.date-value{
+  font-size:12px!important;
+  font-weight:650!important;
+}
+
+/* Weekly Schedule */
+.schedule-section{
+  margin:0 0 16px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+.section-title{
+  margin:0 0 8px!important;
+  font-size:14px!important;
+  font-weight:500!important;
+}
+
+/* THOR schedule container has inner rounded-lg p-3 */
+.lecture-row{
+  width:100%!important;
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  align-items:stretch!important;
+  gap:16px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  padding:12px!important;
+  border-radius:8px!important;
+  scroll-behavior:smooth!important;
+  scroll-snap-type:x proximity!important;
+  background:transparent!important;
+  scrollbar-width:thin!important;
+}
+
+/* Actual THOR-style teacher card: slightly roomier than v37 but still compact */
+.lecture-card{
+  width:180px!important;
+  min-width:180px!important;
+  max-width:180px!important;
+  flex:0 0 180px!important;
+  height:170px!important;
+  min-height:170px!important;
+  padding:7px!important;
+  border:1px solid #d8dee8!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:0 1px 4px rgba(15,23,42,.045)!important;
+  scroll-snap-align:start!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 5px 12px rgba(15,23,42,.075)!important;
+}
+
+.teacher-img{
+  width:100%!important;
+  height:90px!important;
+  min-height:90px!important;
+  border-radius:6px!important;
+  border:0!important;
+  background:#eef1f5!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+/* User asked black name plate removed */
+.teacher-name,
+.teacher-name-clean{
+  margin:5px 1px 0!important;
+  padding:0!important;
+  color:#111827!important;
+  background:transparent!important;
+  font-size:9.5px!important;
+  line-height:12px!important;
+  font-weight:700!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:22px!important;
+  margin-top:4px!important;
+  padding:0 0 4px!important;
+  border-bottom:1px solid #e5e7eb!important;
+}
+
+.status-tag{
+  padding:4px 6px!important;
+  border-radius:4px!important;
+  font-size:8px!important;
+  font-weight:800!important;
+}
+
+.lecture-card small{
+  font-size:8.5px!important;
+}
+
+.lecture-card p{
+  height:25px!important;
+  min-height:25px!important;
+  margin:4px 1px 0!important;
+  font-size:9.5px!important;
+  line-height:12px!important;
+  font-weight:700!important;
+  -webkit-line-clamp:2!important;
+}
+
+/* THOR empty schedule: full width neutral grey */
+.empty-schedule{
+  width:100%!important;
+  min-height:72px!important;
+  padding:24px 32px!important;
+  border:0!important;
+  border-radius:8px!important;
+  background:rgba(126,126,126,.16)!important;
+  color:#111827!important;
+  font-size:12px!important;
+  font-weight:500!important;
+  box-shadow:none!important;
+}
+
+/* View all: THOR h-10 px-4 py-2 */
+.center{
+  margin-top:12px!important;
+}
+
+.dark-btn{
+  min-height:40px!important;
+  height:40px!important;
+  padding:0 16px!important;
+  border-radius:6px!important;
+  background:#111827!important;
+  font-size:11px!important;
+  font-weight:500!important;
+  box-shadow:none!important;
+}
+
+/* Community card: actual THOR p-4 sm:p-6 */
+.community{
+  margin-top:0!important;
+  margin-bottom:24px!important;
+  padding:24px!important;
+  border:1px solid #e5e7eb!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:0 2px 10px rgba(15,23,42,.055)!important;
+  text-align:left!important;
+}
+
+.community h2{
+  margin:0 0 4px!important;
+  font-size:20px!important;
+  font-weight:600!important;
+}
+
+.community p{
+  margin:0 0 20px!important;
+  color:#64748b!important;
+  font-size:12px!important;
+  font-weight:400!important;
+}
+
+.community .center{
+  display:flex!important;
+  justify-content:center!important;
+}
+
+/* Network status stays, but visually quieter beside THOR header */
+.pw-network-status{
+  min-height:28px!important;
+  padding:0 9px!important;
+  font-size:9.5px!important;
+}
+
+/* Profile display-only */
+.pw-profile-static{
+  cursor:default!important;
+}
+
+/* Dark mode */
+html[data-pw-theme="dark"] .pw-side,
+html[data-pw-theme="dark"] .pw-brand,
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .lecture-card,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#293548!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean,
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#e5e7eb!important;
+}
+
+/* Mobile = THOR drawer pattern */
+@media(max-width:1279px){
+  .pw-side{
+    position:fixed!important;
+    left:0!important;
+    top:0!important;
+    height:100vh!important;
+    transform:translateX(-105%)!important;
+    transition:transform .2s ease-in-out!important;
+    z-index:90!important;
+  }
+
+  .pw-side.open{
+    transform:translateX(0)!important;
+  }
+}
+
+@media(max-width:900px){
+  .pw-head{
+    height:58px!important;
+    min-height:58px!important;
+    padding:8px 10px!important;
+  }
+
+  .pw-wrap{
+    padding:16px 10px!important;
+  }
+
+  .study-card{
+    padding:16px!important;
+  }
+
+  .study-top{
+    flex-direction:column!important;
+    align-items:stretch!important;
+  }
+
+  .select-box,
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    max-width:none!important;
+    min-width:0!important;
+  }
+
+  .lecture-row{
+    gap:12px!important;
+    padding:10px 0!important;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .community{
+    padding:16px!important;
+  }
+}
+
+@media(max-width:560px){
+  .pw-wrap{
+    padding:12px 8px!important;
+  }
+
+  .study-card{
+    padding:14px!important;
+  }
+
+  .lecture-card{
+    width:168px!important;
+    min-width:168px!important;
+    max-width:168px!important;
+    flex-basis:168px!important;
+  }
+
+  .teacher-img{
+    height:84px!important;
+    min-height:84px!important;
+  }
+
+  .community h2{
+    font-size:18px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -3613,7 +4096,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v37-thor-compact-selected-batch">
+    <div className="pw-page" data-pw-version="study-v38-thor-actual-match">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
