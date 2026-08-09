@@ -2367,6 +2367,360 @@ html[data-pw-theme="dark"] .section-title{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v33 — premium horizontal schedule
+   ========================================================= */
+
+/* Schedule shell */
+.schedule-section{
+  position:relative!important;
+  margin-top:4px!important;
+  padding:18px!important;
+  border:1px solid #e3eaf4!important;
+  border-radius:18px!important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.98),rgba(248,250,252,.98))!important;
+  box-shadow:0 8px 28px rgba(15,23,42,.045)!important;
+}
+
+.section-title{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:12px!important;
+  margin:0 0 14px!important;
+  color:#0f172a!important;
+  font-size:17px!important;
+  line-height:1.25!important;
+  font-weight:850!important;
+  letter-spacing:-.015em!important;
+}
+
+/* All schedule cards stay in one horizontal line on every device. */
+.lecture-row{
+  width:100%!important;
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  gap:14px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  overscroll-behavior-x:contain!important;
+  scroll-snap-type:x proximity!important;
+  scroll-padding-inline:2px!important;
+  scrollbar-width:thin!important;
+  scrollbar-color:#cbd5e1 transparent!important;
+  padding:3px 2px 12px!important;
+}
+
+.lecture-row::-webkit-scrollbar{
+  height:6px!important;
+}
+
+.lecture-row::-webkit-scrollbar-track{
+  background:transparent!important;
+}
+
+.lecture-row::-webkit-scrollbar-thumb{
+  border-radius:999px!important;
+  background:#cbd5e1!important;
+}
+
+.lecture-card{
+  width:268px!important;
+  min-width:268px!important;
+  max-width:268px!important;
+  min-height:260px!important;
+  padding:9px!important;
+  flex:0 0 268px!important;
+  scroll-snap-align:start!important;
+  border:1px solid #e1e8f1!important;
+  border-radius:17px!important;
+  background:#fff!important;
+  box-shadow:0 6px 20px rgba(15,23,42,.055)!important;
+  overflow:hidden!important;
+  transition:
+    transform .18s ease,
+    box-shadow .18s ease,
+    border-color .18s ease!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-3px)!important;
+  border-color:#c7d7ef!important;
+  box-shadow:0 14px 34px rgba(37,99,235,.09)!important;
+}
+
+/* Teacher image gets a clean framed portrait area. */
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:148px!important;
+  min-height:148px!important;
+  display:flex!important;
+  align-items:flex-end!important;
+  justify-content:center!important;
+  overflow:hidden!important;
+  border:1px solid #e5eaf1!important;
+  border-radius:13px!important;
+  background:
+    radial-gradient(circle at 14% 20%,rgba(148,163,184,.18) 0 6px,transparent 7px),
+    radial-gradient(circle at 84% 24%,rgba(148,163,184,.14) 0 8px,transparent 9px),
+    linear-gradient(145deg,#f3f6fa,#e9eef5)!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  display:block!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+/* Remove old black overlay/name plate completely. */
+.teacher-name,
+.teacher-name-clean{
+  min-height:0!important;
+  margin:10px 2px 0!important;
+  padding:0!important;
+  position:static!important;
+  z-index:auto!important;
+  display:block!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  color:#0f172a!important;
+  font-size:12px!important;
+  line-height:16px!important;
+  font-weight:850!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:32px!important;
+  margin-top:7px!important;
+  padding:0 2px 7px!important;
+  border-bottom:1px solid #edf1f6!important;
+}
+
+.status-tag{
+  border-radius:999px!important;
+  box-shadow:none!important;
+}
+
+.lecture-card p{
+  min-height:34px!important;
+  margin:8px 2px 2px!important;
+  color:#172033!important;
+  font-size:11.5px!important;
+  line-height:16px!important;
+  font-weight:800!important;
+}
+
+/* Make top controls/card cleaner */
+.study-top{
+  padding:14px!important;
+  border:1px solid #e6edf6!important;
+  border-radius:16px!important;
+  background:linear-gradient(135deg,#fbfdff,#f6f9fd)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8)!important;
+}
+
+.select-box label,
+.date-field label{
+  color:#64748b!important;
+  font-size:10px!important;
+  font-weight:850!important;
+  letter-spacing:.02em!important;
+}
+
+.select-box select,
+.date-card{
+  border-color:#dce5f0!important;
+  background:#fff!important;
+  box-shadow:0 4px 14px rgba(15,23,42,.035)!important;
+}
+
+/* Empty/loading card polish */
+.empty-schedule{
+  min-height:116px!important;
+  border:1px dashed #d7e0eb!important;
+  border-radius:16px!important;
+  background:
+    linear-gradient(135deg,#fbfdff,#f6f9fc)!important;
+  color:#64748b!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9)!important;
+}
+
+.empty-schedule > div > div{
+  color:#334155!important;
+  font-size:14px!important;
+  font-weight:800!important;
+}
+
+.empty-schedule small{
+  display:block!important;
+  margin-top:5px!important;
+  color:#94a3b8!important;
+  font-size:10.5px!important;
+  line-height:1.4!important;
+}
+
+/* Dark mode */
+html[data-pw-theme="dark"] .schedule-section,
+html[data-pw-theme="dark"] .study-top,
+html[data-pw-theme="dark"] .lecture-card{
+  background:#0b1220!important;
+  border-color:#243044!important;
+}
+
+html[data-pw-theme="dark"] .teacher-img{
+  border-color:#243044!important;
+  background:linear-gradient(145deg,#172033,#111827)!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean,
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#e5e7eb!important;
+}
+
+/* Tablet */
+@media(max-width:1100px){
+  .lecture-card{
+    width:252px!important;
+    min-width:252px!important;
+    max-width:252px!important;
+    flex-basis:252px!important;
+  }
+}
+
+/* Mobile */
+@media(max-width:900px){
+  .schedule-section{
+    padding:14px 10px!important;
+    border-radius:16px!important;
+  }
+
+  .lecture-row{
+    gap:11px!important;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+    padding-bottom:10px!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:min(82vw,286px)!important;
+    min-width:min(82vw,286px)!important;
+    max-width:min(82vw,286px)!important;
+    flex-basis:min(82vw,286px)!important;
+    min-height:254px!important;
+  }
+
+  .teacher-img{
+    height:142px!important;
+    min-height:142px!important;
+  }
+
+  .study-top{
+    padding:12px!important;
+  }
+}
+
+@media(max-width:420px){
+  .lecture-card{
+    width:84vw!important;
+    min-width:84vw!important;
+    max-width:84vw!important;
+    flex-basis:84vw!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v34 — extra round premium surfaces
+   ========================================================= */
+.study-card{
+  border-radius:26px!important;
+  padding:26px!important;
+}
+
+.study-top{
+  border-radius:22px!important;
+  padding:16px!important;
+}
+
+.schedule-section{
+  border-radius:24px!important;
+  padding:20px!important;
+}
+
+.lecture-card{
+  border-radius:22px!important;
+  padding:10px!important;
+}
+
+.teacher-img{
+  border-radius:18px!important;
+}
+
+.select-box select{
+  border-radius:16px!important;
+}
+
+.date-card{
+  border-radius:18px!important;
+}
+
+.empty-schedule{
+  border-radius:20px!important;
+}
+
+.community{
+  border-radius:24px!important;
+}
+
+.status-tag{
+  border-radius:999px!important;
+}
+
+@media(max-width:900px){
+  .study-card{
+    border-radius:20px!important;
+    padding:15px 11px!important;
+  }
+
+  .study-top{
+    border-radius:18px!important;
+  }
+
+  .schedule-section{
+    border-radius:20px!important;
+    padding:14px 10px!important;
+  }
+
+  .lecture-card{
+    border-radius:20px!important;
+  }
+
+  .teacher-img{
+    border-radius:16px!important;
+  }
+
+  .community{
+    border-radius:20px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -2574,7 +2928,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v32-teacher-image-fixed">
+    <div className="pw-page" data-pw-version="study-v34-extra-round-premium">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
