@@ -3873,6 +3873,283 @@ html[data-pw-theme="dark"] .section-title{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v39 — teacher background + popup + card polish
+   ========================================================= */
+
+/* Teacher portrait: THOR-like soft studio/dot background. */
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:96px!important;
+  min-height:96px!important;
+  overflow:hidden!important;
+  border:1px solid #e4e8ee!important;
+  border-radius:8px!important;
+  background:
+    radial-gradient(circle at 13% 18%, rgba(148,163,184,.26) 0 5px, transparent 5.5px),
+    radial-gradient(circle at 31% 28%, rgba(148,163,184,.18) 0 4px, transparent 4.5px),
+    radial-gradient(circle at 77% 20%, rgba(148,163,184,.20) 0 6px, transparent 6.5px),
+    radial-gradient(circle at 91% 38%, rgba(148,163,184,.16) 0 4px, transparent 4.5px),
+    linear-gradient(145deg,#f2f4f7,#e7ebf0)!important;
+}
+
+.teacher-img::after{
+  content:"";
+  position:absolute;
+  inset:auto 0 0;
+  height:26%;
+  pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(15,23,42,.025));
+}
+
+.teacher-img img{
+  position:relative!important;
+  z-index:1!important;
+  width:100%!important;
+  height:100%!important;
+  display:block!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+  filter:drop-shadow(0 3px 3px rgba(15,23,42,.08));
+}
+
+/* Card balance */
+.lecture-card{
+  width:190px!important;
+  min-width:190px!important;
+  max-width:190px!important;
+  flex:0 0 190px!important;
+  height:184px!important;
+  min-height:184px!important;
+  padding:8px!important;
+  border:1px solid #dbe2ea!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 7px rgba(15,23,42,.045)!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 8px 20px rgba(15,23,42,.085)!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  margin:6px 2px 0!important;
+  min-height:14px!important;
+  color:#111827!important;
+  font-size:10px!important;
+  line-height:13px!important;
+  font-weight:800!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:25px!important;
+  margin-top:4px!important;
+  padding:0 1px 5px!important;
+  gap:6px!important;
+}
+
+.status-tag{
+  padding:4px 7px!important;
+  border-radius:999px!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:900!important;
+}
+
+.status-tag.upcoming{
+  background:#8b35ea!important;
+}
+
+.status-tag.live{
+  background:#ef4444!important;
+}
+
+.status-tag.ended{
+  background:#64748b!important;
+}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:8.5px!important;
+  font-weight:650!important;
+}
+
+.lecture-card p{
+  min-height:28px!important;
+  height:28px!important;
+  margin:5px 2px 0!important;
+  color:#111827!important;
+  font-size:9.5px!important;
+  line-height:13px!important;
+  font-weight:750!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:2!important;
+  overflow:hidden!important;
+}
+
+/* Telegram popup follows the promo image instead of forcing a tall card. */
+.tg-pop-overlay{
+  padding:16px!important;
+  background:rgba(15,23,42,.42)!important;
+  backdrop-filter:blur(3px)!important;
+}
+
+.tg-pop{
+  width:min(420px,calc(100vw - 28px))!important;
+  max-height:min(92vh,720px)!important;
+  display:flex!important;
+  flex-direction:column!important;
+  overflow:hidden!important;
+  border:1px solid rgba(255,255,255,.7)!important;
+  border-radius:20px!important;
+  background:#fff!important;
+  box-shadow:0 28px 80px rgba(15,23,42,.32)!important;
+}
+
+.tg-pop-x{
+  right:10px!important;
+  top:10px!important;
+  width:32px!important;
+  height:32px!important;
+  display:grid!important;
+  place-items:center!important;
+  border:1px solid rgba(148,163,184,.20)!important;
+  border-radius:999px!important;
+  background:rgba(255,255,255,.94)!important;
+  color:#111827!important;
+  font-size:21px!important;
+  box-shadow:0 5px 16px rgba(15,23,42,.14)!important;
+}
+
+.tg-pop-img{
+  width:100%!important;
+  height:auto!important;
+  max-height:min(58vh,430px)!important;
+  display:block!important;
+  flex:0 1 auto!important;
+  object-fit:contain!important;
+  object-position:center!important;
+  background:linear-gradient(145deg,#faf5ff,#f5f3ff)!important;
+}
+
+.tg-pop-body{
+  flex:0 0 auto!important;
+  padding:15px 18px 16px!important;
+  border-top:1px solid #eeeaf8!important;
+  background:#fff!important;
+  text-align:center!important;
+}
+
+.tg-pop-body h2{
+  margin:0 0 5px!important;
+  color:#7c3aed!important;
+  font-size:18px!important;
+  line-height:1.2!important;
+  font-weight:900!important;
+}
+
+.tg-pop-body p{
+  margin:0 auto 12px!important;
+  max-width:330px!important;
+  color:#334155!important;
+  font-size:11px!important;
+  line-height:1.4!important;
+  font-weight:700!important;
+}
+
+.tg-pop-btn{
+  width:100%!important;
+  height:42px!important;
+  border-radius:999px!important;
+  background:linear-gradient(90deg,#7c3aed,#9333ea)!important;
+  box-shadow:0 9px 22px rgba(124,58,237,.24)!important;
+  font-size:13px!important;
+  font-weight:900!important;
+}
+
+.tg-pop-body small{
+  margin-top:8px!important;
+  color:#94a3b8!important;
+  font-size:9px!important;
+  font-weight:700!important;
+}
+
+/* Keep popup elegant on short/small phones. */
+@media(max-width:560px){
+  .lecture-card{
+    width:178px!important;
+    min-width:178px!important;
+    max-width:178px!important;
+    flex-basis:178px!important;
+    height:178px!important;
+    min-height:178px!important;
+  }
+
+  .teacher-img{
+    height:90px!important;
+    min-height:90px!important;
+  }
+
+  .tg-pop-overlay{
+    padding:10px!important;
+    align-items:center!important;
+  }
+
+  .tg-pop{
+    width:min(390px,calc(100vw - 20px))!important;
+    max-height:92svh!important;
+    border-radius:18px!important;
+  }
+
+  .tg-pop-img{
+    max-height:55svh!important;
+  }
+
+  .tg-pop-body{
+    padding:12px 14px 13px!important;
+  }
+
+  .tg-pop-body h2{
+    font-size:17px!important;
+  }
+
+  .tg-pop-body p{
+    font-size:10.5px!important;
+    margin-bottom:10px!important;
+  }
+
+  .tg-pop-btn{
+    height:40px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .teacher-img{
+  border-color:#293548!important;
+  background:
+    radial-gradient(circle at 13% 18%, rgba(148,163,184,.20) 0 5px, transparent 5.5px),
+    radial-gradient(circle at 77% 20%, rgba(148,163,184,.15) 0 6px, transparent 6.5px),
+    linear-gradient(145deg,#1f2937,#111827)!important;
+}
+
+html[data-pw-theme="dark"] .tg-pop,
+html[data-pw-theme="dark"] .tg-pop-body{
+  background:#0b1220!important;
+  border-color:#293548!important;
+}
+
+html[data-pw-theme="dark"] .tg-pop-body p{
+  color:#cbd5e1!important;
+}
+
 `;
 
 function Logo() {
@@ -4096,7 +4373,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v38-thor-actual-match">
+    <div className="pw-page" data-pw-version="study-v39-teacher-bg-popup-card-polish">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
