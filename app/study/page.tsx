@@ -4269,6 +4269,71 @@ html[data-pw-theme="dark"] .teacher-name-clean{
   color:#e5e7eb!important;
 }
 
+
+/* =========================================================
+   PW MAX Study v41 — clean teacher box + hidden scrollbar
+   + THOR-like ENDED color
+   ========================================================= */
+
+/* Horizontal scrolling remains enabled, scrollbar UI is hidden. */
+.lecture-row{
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  scroll-behavior:smooth!important;
+  -webkit-overflow-scrolling:touch!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+}
+
+.lecture-row::-webkit-scrollbar{
+  width:0!important;
+  height:0!important;
+  display:none!important;
+}
+
+/* THOR/video-like completed class status. */
+.status-tag.ended{
+  background:#16a34a!important;
+  color:#fff!important;
+  border-color:#16a34a!important;
+  box-shadow:none!important;
+}
+
+/* No fallback name/initial inside teacher image area. */
+.teacher-fallback{
+  display:none!important;
+}
+
+.teacher-img{
+  position:relative!important;
+  overflow:hidden!important;
+  background:
+    radial-gradient(circle at 13% 18%,rgba(148,163,184,.22) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 31% 28%,rgba(148,163,184,.15) 0 4px,transparent 4.5px),
+    radial-gradient(circle at 77% 20%,rgba(148,163,184,.18) 0 6px,transparent 6.5px),
+    radial-gradient(circle at 91% 38%,rgba(148,163,184,.13) 0 4px,transparent 4.5px),
+    linear-gradient(145deg,#f2f4f7,#e7ebf0)!important;
+}
+
+/* Name exists only outside/below portrait. */
+.teacher-name,
+.teacher-name-clean{
+  position:static!important;
+  display:block!important;
+  background:transparent!important;
+  color:#111827!important;
+  margin:6px 2px 0!important;
+  padding:0!important;
+  border:0!important;
+  box-shadow:none!important;
+  text-align:left!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean{
+  color:#e5e7eb!important;
+}
+
 `;
 
 function Logo() {
@@ -4492,7 +4557,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v40-popup-image-click-teacher-fallback-fix">
+    <div className="pw-page" data-pw-version="study-v41-scroll-ended-teacherbox-clean">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -4985,19 +5050,6 @@ export default function StudyPage() {
                           <img
                             src={lectureCardImageSrc(lecture)}
                             alt={lecture.teacherName || "PW Faculty"}
-                            onLoad={(event) => {
-                              const image = event.currentTarget;
-                              const fallbackNode =
-                                image.parentElement?.querySelector<HTMLElement>(
-                                  ".teacher-fallback"
-                                );
-
-                              if (fallbackNode) {
-                                fallbackNode.style.display = "none";
-                              }
-
-                              image.style.display = "block";
-                            }}
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
@@ -5021,16 +5073,9 @@ export default function StudyPage() {
                                 return;
                               }
 
+                              // If all image sources fail, keep the teacher box
+                              // clean. No initials/name are drawn inside it.
                               image.style.display = "none";
-
-                              const fallbackNode =
-                                image.parentElement?.querySelector<HTMLElement>(
-                                  ".teacher-fallback"
-                                );
-
-                              if (fallbackNode) {
-                                fallbackNode.style.display = "grid";
-                              }
                             }}
                           />
                         ) : null}
