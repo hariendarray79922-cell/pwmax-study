@@ -2721,6 +2721,445 @@ html[data-pw-theme="dark"] .section-title{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v35 — THOR inspired compact premium layout
+   ========================================================= */
+
+.pw-page{
+  background:#f7f9fc!important;
+}
+
+/* THOR-like sidebar proportions */
+.pw-side{
+  width:222px!important;
+  min-width:222px!important;
+  border-right:1px solid #e3e8ef!important;
+  background:#fff!important;
+  box-shadow:none!important;
+}
+
+.pw-brand{
+  height:64px!important;
+  padding:0 18px!important;
+  border-bottom:1px solid #edf1f5!important;
+}
+
+.pw-brand-name{
+  font-size:16px!important;
+  font-weight:900!important;
+  letter-spacing:-.02em!important;
+}
+
+.pw-logo{
+  width:34px!important;
+  height:34px!important;
+  border-radius:10px!important;
+}
+
+.pw-nav{
+  padding:10px 7px!important;
+  gap:3px!important;
+}
+
+.pw-nav a{
+  min-height:40px!important;
+  padding:0 13px!important;
+  border-radius:8px!important;
+  font-size:12.5px!important;
+  font-weight:650!important;
+  color:#111827!important;
+  transform:none!important;
+  box-shadow:none!important;
+}
+
+.pw-nav a:hover{
+  background:#f3f4f6!important;
+  color:#111827!important;
+  transform:none!important;
+}
+
+.pw-nav a.active{
+  background:#252a30!important;
+  color:#fff!important;
+  box-shadow:none!important;
+}
+
+/* Compact THOR-style header */
+.pw-head{
+  height:64px!important;
+  padding:0 18px!important;
+  border-bottom:1px solid #e5e9ef!important;
+  background:rgba(255,255,255,.97)!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.025)!important;
+  backdrop-filter:blur(10px)!important;
+}
+
+.pw-back{
+  min-height:36px!important;
+  padding:0 9px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+}
+
+.pw-head-right{
+  gap:9px!important;
+}
+
+/* Cloudflare-like network pill */
+.pw-network-status{
+  min-height:30px;
+  padding:0 10px;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  border:1px solid #dfe5ec;
+  border-radius:999px;
+  background:#fff;
+  color:#475569;
+  font-size:10px;
+  font-weight:850;
+  user-select:none;
+}
+
+.pw-network-status.online{
+  border-color:#bbf7d0;
+  background:#f0fdf4;
+  color:#15803d;
+}
+
+.pw-network-status.offline{
+  border-color:#fecaca;
+  background:#fff7f7;
+  color:#b91c1c;
+}
+
+.pw-network-dot{
+  width:7px;
+  height:7px;
+  flex:0 0 7px;
+  border-radius:999px;
+  background:currentColor;
+  box-shadow:0 0 0 3px rgba(100,116,139,.08);
+}
+
+.pw-network-status.online .pw-network-dot{
+  box-shadow:0 0 0 3px rgba(34,197,94,.12);
+}
+
+.pw-network-status.offline .pw-network-dot{
+  box-shadow:0 0 0 3px rgba(239,68,68,.10);
+}
+
+.pw-profile-static{
+  min-height:36px!important;
+  gap:8px!important;
+}
+
+.pw-avatar-static{
+  width:34px!important;
+  height:34px!important;
+  flex-basis:34px!important;
+  border-radius:10px!important;
+  box-shadow:none!important;
+}
+
+.pw-greeting{
+  max-width:150px!important;
+  font-size:12px!important;
+}
+
+/* Content width/spacing close to THOR screenshot */
+.pw-wrap{
+  max-width:1180px!important;
+  margin:0 auto!important;
+  padding:20px 18px 32px!important;
+}
+
+/* Main card less bulbous, more THOR-like */
+.study-card{
+  padding:20px!important;
+  border:1px solid #dde5ef!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.045)!important;
+}
+
+/* Top controls as plain row, not giant nested rounded panel */
+.study-top{
+  display:grid!important;
+  grid-template-columns:minmax(180px,1fr) 216px!important;
+  align-items:center!important;
+  gap:18px!important;
+  margin:0 0 18px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+.select-box select{
+  width:100%!important;
+  max-width:210px!important;
+  height:42px!important;
+  padding:0 13px!important;
+  border:1px solid #d8e0ea!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+  font-size:12px!important;
+  font-weight:750!important;
+}
+
+.date-field,
+.date-card{
+  width:216px!important;
+  min-width:216px!important;
+}
+
+.date-card{
+  height:52px!important;
+  padding:0 12px!important;
+  border:1px solid #d8e0ea!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+}
+
+.date-card small{
+  font-size:9px!important;
+}
+
+.date-card strong{
+  font-size:12px!important;
+}
+
+/* Schedule itself, THOR clean */
+.schedule-section{
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+.section-title{
+  margin:0 0 12px!important;
+  font-size:14px!important;
+  font-weight:850!important;
+}
+
+/* Empty card close to THOR */
+.empty-schedule{
+  min-height:86px!important;
+  border:0!important;
+  border-radius:7px!important;
+  background:#ececec!important;
+  color:#111827!important;
+  box-shadow:none!important;
+  font-size:13px!important;
+  font-weight:650!important;
+}
+
+/* Horizontal lecture row stays compact */
+.lecture-row{
+  gap:12px!important;
+  padding:2px 0 10px!important;
+  scrollbar-width:thin!important;
+}
+
+.lecture-card{
+  width:236px!important;
+  min-width:236px!important;
+  max-width:236px!important;
+  flex-basis:236px!important;
+  min-height:230px!important;
+  padding:8px!important;
+  border:1px solid #dde4ed!important;
+  border-radius:8px!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.04)!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 6px 16px rgba(15,23,42,.07)!important;
+}
+
+.teacher-img{
+  height:126px!important;
+  min-height:126px!important;
+  border:0!important;
+  border-radius:6px!important;
+  background:#e8ebef!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  margin:8px 2px 0!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  font-weight:800!important;
+}
+
+.meta-row{
+  min-height:30px!important;
+  margin-top:5px!important;
+  padding-bottom:6px!important;
+}
+
+.status-tag{
+  padding:4px 7px!important;
+  font-size:8.5px!important;
+}
+
+.lecture-card p{
+  min-height:30px!important;
+  margin:6px 2px 1px!important;
+  font-size:10.5px!important;
+  line-height:14px!important;
+}
+
+/* THOR-like action button */
+.view-all,
+.view-all-btn,
+.schedule-actions button{
+  min-height:36px!important;
+  padding:0 14px!important;
+  border-radius:6px!important;
+  background:#0f172a!important;
+  color:#fff!important;
+  font-size:11px!important;
+  font-weight:800!important;
+  box-shadow:none!important;
+}
+
+/* Community card less oversized */
+.community{
+  margin-top:16px!important;
+  padding:18px 20px!important;
+  border:1px solid #dde5ef!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.045)!important;
+}
+
+.community h2,
+.community h3{
+  margin:0 0 4px!important;
+  font-size:16px!important;
+}
+
+.community p{
+  font-size:12px!important;
+}
+
+.community a,
+.community button{
+  border-radius:6px!important;
+}
+
+/* Dark */
+html[data-pw-theme="dark"] .pw-side,
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .lecture-card,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#263247!important;
+}
+
+html[data-pw-theme="dark"] .pw-nav a{
+  color:#e5e7eb!important;
+}
+
+html[data-pw-theme="dark"] .pw-nav a:hover{
+  background:#111827!important;
+}
+
+html[data-pw-theme="dark"] .empty-schedule{
+  background:#1f2937!important;
+  color:#e5e7eb!important;
+}
+
+/* Tablet/mobile */
+@media(max-width:900px){
+  .pw-side{
+    width:min(270px,84vw)!important;
+    min-width:min(270px,84vw)!important;
+    border-radius:0!important;
+  }
+
+  .pw-head{
+    height:58px!important;
+    padding:0 10px!important;
+  }
+
+  .pw-wrap{
+    padding:12px 10px 24px!important;
+  }
+
+  .study-card{
+    padding:14px 11px!important;
+    border-radius:9px!important;
+  }
+
+  .study-top{
+    grid-template-columns:1fr!important;
+    gap:10px!important;
+  }
+
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    max-width:none!important;
+    min-width:0!important;
+  }
+
+  .lecture-card{
+    width:min(78vw,250px)!important;
+    min-width:min(78vw,250px)!important;
+    max-width:min(78vw,250px)!important;
+    flex-basis:min(78vw,250px)!important;
+  }
+
+  .community{
+    padding:15px 13px!important;
+    border-radius:9px!important;
+  }
+}
+
+@media(max-width:560px){
+  .pw-network-text{
+    display:none!important;
+  }
+
+  .pw-network-status{
+    width:28px;
+    min-width:28px;
+    height:28px;
+    min-height:28px;
+    justify-content:center;
+    padding:0;
+  }
+
+  .pw-greeting{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:82vw!important;
+    min-width:82vw!important;
+    max-width:260px!important;
+    flex-basis:82vw!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -2869,11 +3308,27 @@ function NavItem({
 
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const [isOnline, setIsOnline] = useState(true);
   const [sideOpen, setSideOpen] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
   const [theme, setTheme] = useState("system");
   const [profileName, setProfileName] = useState("PW MAX User");
   const [profileMobile, setProfileMobile] = useState("");
+
+  useEffect(() => {
+    const syncNetworkStatus = () => {
+      setIsOnline(typeof navigator === "undefined" ? true : navigator.onLine);
+    };
+
+    syncNetworkStatus();
+    window.addEventListener("online", syncNetworkStatus);
+    window.addEventListener("offline", syncNetworkStatus);
+
+    return () => {
+      window.removeEventListener("online", syncNetworkStatus);
+      window.removeEventListener("offline", syncNetworkStatus);
+    };
+  }, []);
 
   useEffect(() => {
     [
@@ -2928,7 +3383,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v34-extra-round-premium">
+    <div className="pw-page" data-pw-version="study-v35-thor-premium-online-status">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -2970,6 +3425,15 @@ function Shell({ children }: { children: React.ReactNode }) {
                 <button onClick={() => chooseTheme("system")}>▤ &nbsp; System</button>
               </div>
             )}
+
+            <div
+              className={`pw-network-status ${isOnline ? "online" : "offline"}`}
+              title={isOnline ? "Internet connected" : "You are offline"}
+              aria-live="polite"
+            >
+              <span className="pw-network-dot" />
+              <span className="pw-network-text">{isOnline ? "Online" : "Offline"}</span>
+            </div>
 
             <div className="pw-profile-static" aria-label="PW MAX profile">
               <span className="pw-greeting">{profileName}</span>
