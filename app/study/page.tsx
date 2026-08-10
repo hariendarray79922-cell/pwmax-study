@@ -5597,6 +5597,84 @@ html[data-pw-theme="dark"] .lecture-card .lecture-topic{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v53 — +0.5px everywhere, no heavy bold
+   ========================================================= */
+
+.select-box select{
+  font-size:14.5px!important;
+  font-weight:500!important;
+}
+
+.teacher-img .teacher-name{
+  font-size:13px!important;
+  line-height:17.5px!important;
+  font-weight:500!important;
+}
+
+.status-tag{
+  font-size:10.7px!important;
+  font-weight:500!important;
+}
+
+.lecture-card small{
+  font-size:10.2px!important;
+  font-weight:500!important;
+}
+
+.lecture-card .lecture-topic{
+  font-size:14.5px!important;
+  line-height:17.5px!important;
+  font-weight:500!important;
+}
+
+/* Mobile +0.5px from v52 too */
+@media(max-width:900px){
+  .select-box select{
+    font-size:13.5px!important;
+    font-weight:500!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:12.5px!important;
+    font-weight:500!important;
+  }
+
+  .status-tag{
+    font-size:10.3px!important;
+    font-weight:500!important;
+  }
+
+  .lecture-card small{
+    font-size:9.8px!important;
+    font-weight:500!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:13.5px!important;
+    font-weight:500!important;
+  }
+}
+
+@media(max-width:480px){
+  .select-box select{
+    font-size:13px!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:12.3px!important;
+  }
+
+  .status-tag{
+    font-size:10.1px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:13px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -5824,7 +5902,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v52-final-text-size">
+    <div className="pw-page" data-pw-version="study-v53-plus05-no-bold">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
