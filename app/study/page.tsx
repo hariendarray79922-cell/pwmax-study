@@ -5338,6 +5338,179 @@ html[data-pw-theme="dark"] .lecture-card .lecture-topic{
   font-size:11px!important;
 }
 
+
+/* =========================================================
+   PW MAX Study v51 — MAKHAN final typography + mobile top row
+   ========================================================= */
+
+/* Selected batch */
+.select-box select{
+  font-size:13px!important;
+  line-height:42px!important;
+  font-weight:950!important;
+  letter-spacing:-.012em!important;
+}
+
+/* Teacher name */
+.teacher-img .teacher-name{
+  font-size:11.6px!important;
+  line-height:16px!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+}
+
+/* LIVE / ENDED / UPCOMING */
+.status-tag{
+  min-height:21px!important;
+  padding:4px 8px!important;
+  font-size:9.3px!important;
+  line-height:1!important;
+  font-weight:950!important;
+  letter-spacing:.015em!important;
+}
+
+/* Timing */
+.lecture-card small{
+  font-size:9.7px!important;
+  line-height:1.1!important;
+  font-weight:950!important;
+  letter-spacing:-.008em!important;
+}
+
+/* Topic — short but clearly readable */
+.lecture-card .lecture-topic{
+  height:21px!important;
+  min-height:21px!important;
+  margin-top:5px!important;
+  color:#0b1220!important;
+  font-size:11.5px!important;
+  line-height:15px!important;
+  font-weight:950!important;
+  letter-spacing:-.015em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Slightly more room so bigger text doesn't feel cramped */
+.lecture-card{
+  height:174px!important;
+  min-height:174px!important;
+}
+
+/* Mobile: Batch/Class selector LEFT + Date selector RIGHT, same row */
+@media(max-width:900px){
+  .study-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) minmax(145px,.72fr)!important;
+    align-items:center!important;
+    gap:9px!important;
+    flex-direction:unset!important;
+  }
+
+  .select-box{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:46px!important;
+    padding-left:11px!important;
+    padding-right:29px!important;
+    font-size:12px!important;
+  }
+
+  .date-field{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:46px!important;
+    padding:0 8px!important;
+  }
+
+  .date-icon{
+    width:30px!important;
+    height:30px!important;
+    flex:0 0 30px!important;
+  }
+
+  .date-label{
+    font-size:7.8px!important;
+    line-height:10px!important;
+  }
+
+  .date-value{
+    font-size:10.5px!important;
+    line-height:13px!important;
+    font-weight:900!important;
+    white-space:nowrap!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:11.2px!important;
+  }
+
+  .lecture-card small{
+    font-size:9.3px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:11.2px!important;
+  }
+}
+
+@media(max-width:480px){
+  .study-top{
+    grid-template-columns:minmax(0,1.08fr) minmax(128px,.92fr)!important;
+    gap:7px!important;
+  }
+
+  .select-box select{
+    height:44px!important;
+    font-size:11.4px!important;
+    padding-left:9px!important;
+    padding-right:25px!important;
+  }
+
+  .date-card{
+    height:44px!important;
+    padding:0 6px!important;
+    gap:6px!important;
+  }
+
+  .date-icon{
+    width:28px!important;
+    height:28px!important;
+    flex-basis:28px!important;
+  }
+
+  .date-label{
+    font-size:7px!important;
+  }
+
+  .date-value{
+    font-size:9.7px!important;
+  }
+
+  .status-tag{
+    font-size:9px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
 `;
 
 function Logo() {
@@ -5565,7 +5738,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v50-final-bigger-text">
+    <div className="pw-page" data-pw-version="study-v51-makhan-mobile-row-bigger-text">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
