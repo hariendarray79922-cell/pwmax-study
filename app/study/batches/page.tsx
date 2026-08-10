@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -85,22 +86,106 @@ type BannerResponse = {
   logo?: { url?: string };
 };
 
-type Profile = {
-  name: string;
-  mobile: string;
-  avatarText: string;
-};
 
 type IconProps = { size?: number; className?: string };
-type ThemeMode = "system" | "light" | "dark";
 
-const PAGE_SIZE = 30;
-const THEME_STORAGE_KEY = "pwmax:theme";
+const PAGE_SIZE = 20;
 const SELECTED_BATCH_SUMMARY_KEY = "pwmax:selected-batch-summary";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
 const ENROLLED_BATCH_IDS_KEY = "pwmax:enrolled-batch-ids";
 const LEGACY_ENROLLED_BATCHES_KEY = "enrolled_batches";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
+
+const BATCH_CLIENT_CACHE_TTL = 5 * 60 * 1000;
+const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v2:";
+const batchMemoryCache = new Map<string, BatchCacheEntry>();
+const batchImageWarmCache = new Set<string>();
+
+type BatchCacheEntry = {
+  at: number;
+  items: Batch[];
+  page: number;
+  total: number;
+  nextPage: number | null;
+};
+
+function batchCacheKey(page: number, query: string) {
+  return `${page}|${normalizeSearchText(query)}`;
+}
+
+function readBatchClientCache(page: number, query: string): BatchCacheEntry | null {
+  const key = batchCacheKey(page, query);
+  const memory = batchMemoryCache.get(key);
+
+  if (memory && Date.now() - memory.at < BATCH_CLIENT_CACHE_TTL) {
+    return memory;
+  }
+
+  if (typeof window === "undefined" || page !== 1 || normalizeSearchText(query)) {
+    return null;
+  }
+
+  try {
+    const raw = window.localStorage.getItem(`${BATCH_CLIENT_CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as BatchCacheEntry;
+    if (
+      !parsed ||
+      !Array.isArray(parsed.items) ||
+      Date.now() - Number(parsed.at || 0) >= BATCH_CLIENT_CACHE_TTL
+    ) {
+      return null;
+    }
+
+    batchMemoryCache.set(key, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeBatchClientCache(page: number, query: string, entry: BatchCacheEntry) {
+  const key = batchCacheKey(page, query);
+  batchMemoryCache.set(key, entry);
+
+  if (typeof window === "undefined" || page !== 1 || normalizeSearchText(query)) {
+    return;
+  }
+
+  try {
+    window.localStorage.setItem(
+      `${BATCH_CLIENT_CACHE_PREFIX}${key}`,
+      JSON.stringify(entry)
+    );
+  } catch {}
+}
+
+function preloadBatchImages(items: Batch[]) {
+  if (typeof window === "undefined") return;
+
+  const urls = Array.from(
+    new Set(items.map(batchImageOf).filter(Boolean))
+  ).slice(0, 12);
+
+  for (const url of urls) {
+    if (batchImageWarmCache.has(url)) continue;
+    batchImageWarmCache.add(url);
+
+    const image = new Image();
+    image.decoding = "async";
+    image.loading = "eager";
+    try {
+      (image as any).fetchPriority = "high";
+    } catch {}
+    image.src = url;
+
+    if (typeof image.decode === "function") {
+      void image.decode().catch(() => undefined);
+    }
+  }
+}
+
 
 const PAGE_CSS = String.raw`
   * { box-sizing: border-box; }
@@ -179,45 +264,8 @@ const PAGE_CSS = String.raw`
     transition: background .16s ease, color .16s ease;
   }
   .pwb-nav-item:hover { background: #f1f5f9; }
-  .pwb-nav-item.active { background: linear-gradient(100deg,#2563eb,#1d4ed8); color: #ffffff; }
+  .pwb-nav-item.active { background: #252a30; color: #ffffff; }
   .pwb-nav-icon { display: grid; place-items: center; flex: 0 0 auto; }
-  .pwb-nav-icon {
-    cursor: default;
-  }
-
-  .pwb-nav-label-link {
-    min-width: 0;
-    flex: 1;
-    display: flex;
-    align-items: center;
-    color: inherit;
-  }
-
-  .pwb-panel {
-    border-radius: 14px;
-    box-shadow: 0 14px 38px rgba(37,99,235,.07);
-  }
-
-  .pwb-card {
-    border-radius: 16px;
-    box-shadow: 0 8px 24px rgba(37,99,235,.06);
-  }
-
-  .pwb-card:hover {
-    border-color: #b8cdf0;
-    box-shadow: 0 16px 34px rgba(37,99,235,.12);
-  }
-
-  .pwb-search {
-    border-radius: 12px;
-    background: #f3f7ff;
-  }
-
-  .pwb-search-button,
-  .pwb-load-more,
-  .pwb-enroll-button {
-    box-shadow: 0 8px 20px rgba(37,99,235,.18);
-  }
 
   .pwb-main-column { min-width: 0; flex: 1; }
   .pwb-header {
@@ -340,12 +388,12 @@ const PAGE_CSS = String.raw`
     padding: 0 14px;
     border: 0;
     border-radius: 6px;
-    background: linear-gradient(100deg,#2563eb,#1d4ed8);
+    background: #39d783;
     color: #ffffff;
     font-size: 11px;
     font-weight: 700;
   }
-  .pwb-search-button:hover { background: #1d4ed8; }
+  .pwb-search-button:hover { background: #26c976; }
   .pwb-search-button:disabled { cursor: not-allowed; opacity: .6; }
 
   .pwb-banner {
@@ -438,8 +486,8 @@ const PAGE_CSS = String.raw`
   }
   .pwb-open-button { border: 1px solid #dbe3ee; background: #ffffff; color: #111827; }
   .pwb-open-button:hover { background: #f8fafc; border-color: #cbd5e1; }
-  .pwb-enroll-button { padding: 0 10px; border: 1px solid #2563eb; background: #2563eb; color: #ffffff; }
-  .pwb-enroll-button:hover { border-color: #1d4ed8; background: #1d4ed8; }
+  .pwb-enroll-button { padding: 0 10px; border: 1px solid #41db83; background: #41db83; color: #ffffff; }
+  .pwb-enroll-button:hover { border-color: #2dcc71; background: #2dcc71; }
   .pwb-enroll-button.enrolled { border-color: #fecaca; background: #fff1f2; color: #be123c; }
   .pwb-enroll-button.enrolled:hover { background: #ffe4e6; }
   .pwb-enroll-button:disabled { cursor: not-allowed; opacity: .62; }
@@ -458,7 +506,7 @@ const PAGE_CSS = String.raw`
     padding: 0 20px;
     border: 0;
     border-radius: 7px;
-    background: linear-gradient(100deg,#2563eb,#1d4ed8);
+    background: #252a30;
     color: #ffffff;
     display: inline-flex;
     align-items: center;
@@ -469,7 +517,7 @@ const PAGE_CSS = String.raw`
     box-shadow: 0 3px 10px rgba(15,23,42,.14);
     transition: transform .15s ease, background .15s ease, opacity .15s ease;
   }
-  .pwb-load-more:hover:not(:disabled) { background: #1d4ed8; transform: translateY(-1px); }
+  .pwb-load-more:hover:not(:disabled) { background: #111827; transform: translateY(-1px); }
   .pwb-load-more:disabled { cursor: not-allowed; opacity: .65; }
   .pwb-end { padding-top: 22px; text-align: center; color: #94a3b8; font-size: 11px; font-weight: 650; }
 
@@ -488,408 +536,6 @@ const PAGE_CSS = String.raw`
   .pwb-spin { animation: pwb-spin .8s linear infinite; }
   @keyframes pwb-shimmer { 100% { transform: translateX(100%); } }
   @keyframes pwb-spin { to { transform: rotate(360deg); } }
-
-
-  :root {
-    --pwb-bg: #f6f8fc;
-    --pwb-surface: #ffffff;
-    --pwb-surface-soft: #f8fafc;
-    --pwb-border: #dbe3ee;
-    --pwb-text: #111827;
-    --pwb-muted: #64748b;
-    --pwb-accent: #2563eb;
-    --pwb-accent-strong: #1d4ed8;
-  }
-
-  html[data-pw-theme="dark"] {
-    --pwb-bg: #0b1220;
-    --pwb-surface: #111827;
-    --pwb-surface-soft: #172033;
-    --pwb-border: #2b3a52;
-    --pwb-text: #f8fafc;
-    --pwb-muted: #94a3b8;
-    --pwb-accent: #60a5fa;
-    --pwb-accent-strong: #3b82f6;
-  }
-
-  html[data-pw-theme="dark"] body,
-  html[data-pw-theme="dark"] .pwb-root {
-    background: var(--pwb-bg);
-    color: var(--pwb-text);
-  }
-
-  html[data-pw-theme="dark"] .pwb-sidebar,
-  html[data-pw-theme="dark"] .pwb-header,
-  html[data-pw-theme="dark"] .pwb-panel,
-  html[data-pw-theme="dark"] .pwb-card,
-  html[data-pw-theme="dark"] .pwb-profile-popover,
-  html[data-pw-theme="dark"] .pwb-theme-menu,
-  html[data-pw-theme="dark"] .pwb-open-button {
-    background: var(--pwb-surface);
-    border-color: var(--pwb-border);
-    color: var(--pwb-text);
-  }
-
-  html[data-pw-theme="dark"] .pwb-brand-name,
-  html[data-pw-theme="dark"] .pwb-title,
-  html[data-pw-theme="dark"] .pwb-card-title,
-  html[data-pw-theme="dark"] .pwb-detail-row,
-  html[data-pw-theme="dark"] .pwb-price-paid,
-  html[data-pw-theme="dark"] .pwb-profile-name,
-  html[data-pw-theme="dark"] .pwb-search-input {
-    color: var(--pwb-text);
-  }
-
-  html[data-pw-theme="dark"] .pwb-search {
-    background: #172033;
-  }
-
-  html[data-pw-theme="dark"] .pwb-search-input::placeholder,
-  html[data-pw-theme="dark"] .pwb-profile-mobile,
-  html[data-pw-theme="dark"] .pwb-date-row,
-  html[data-pw-theme="dark"] .pwb-count {
-    color: var(--pwb-muted);
-  }
-
-  html[data-pw-theme="dark"] .pwb-nav-item {
-    color: #dbeafe;
-  }
-
-  html[data-pw-theme="dark"] .pwb-nav-item:hover,
-  html[data-pw-theme="dark"] .pwb-icon-button:hover,
-  html[data-pw-theme="dark"] .pwb-back:hover {
-    background: #1e293b;
-  }
-
-  .pwb-theme-wrap {
-    position: relative;
-  }
-
-  .pwb-theme-menu {
-    width: 190px;
-    padding: 6px;
-    position: absolute;
-    right: 0;
-    top: 44px;
-    z-index: 100;
-    border: 1px solid var(--pwb-border);
-    border-radius: 12px;
-    background: var(--pwb-surface);
-    box-shadow: 0 18px 40px rgba(15,23,42,.18);
-  }
-
-  .pwb-theme-menu button {
-    width: 100%;
-    min-height: 40px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    background: transparent;
-    color: var(--pwb-text);
-    text-align: left;
-  }
-
-  .pwb-theme-menu button:hover,
-  .pwb-theme-menu button.active {
-    background: color-mix(in srgb, var(--pwb-accent) 12%, transparent);
-    color: var(--pwb-accent-strong);
-  }
-
-  .pwb-theme-menu button span {
-    width: 22px;
-    text-align: center;
-    font-size: 16px;
-  }
-
-  .pwb-theme-menu button b {
-    font-size: 13px;
-  }
-
-  .pwb-panel {
-    box-shadow: 0 14px 34px rgba(15,23,42,.06);
-  }
-
-  .pwb-card {
-    content-visibility: auto;
-    contain-intrinsic-size: 380px;
-  }
-
-  .pwb-search {
-    border: 1px solid #d7dee8;
-  }
-
-  .pwb-search:focus-within {
-    border-color: #93b4ef;
-    box-shadow: 0 0 0 3px rgba(37,99,235,.09);
-  }
-
-
-
-  .pwb-profile-wrap {
-    position: relative;
-  }
-
-  .pwb-profile-popover {
-    width: 230px;
-    padding: 14px;
-    border: 1px solid #d8e4f4;
-    border-radius: 14px;
-    background: var(--pwb-surface);
-    box-shadow: 0 20px 48px rgba(15, 23, 42, .20);
-    animation: pwb-profile-in .14s ease both;
-  }
-
-  @keyframes pwb-profile-in {
-    from {
-      opacity: 0;
-      transform: translateY(-5px) scale(.98);
-    }
-
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
-  /* Final landing-inspired PW MAX card design */
-  .pwb-root {
-    background:
-      radial-gradient(circle at 88% 4%, rgba(37, 99, 235, .09), transparent 25%),
-      linear-gradient(180deg, #f8fbff 0%, #f4f7fc 100%);
-  }
-
-  .pwb-content {
-    max-width: 1160px;
-  }
-
-  .pwb-panel {
-    padding: 22px;
-    border: 1px solid #d9e5f5;
-    border-radius: 20px;
-    background:
-      radial-gradient(circle at 100% 0%, rgba(96, 165, 250, .10), transparent 28%),
-      #ffffff;
-    box-shadow: 0 18px 50px rgba(37, 99, 235, .08);
-  }
-
-  .pwb-title {
-    font-size: 23px;
-    font-weight: 900;
-    letter-spacing: -.45px;
-  }
-
-  .pwb-search {
-    height: 50px;
-    border: 1px solid #d7e3f4;
-    border-radius: 14px;
-    background: rgba(248, 251, 255, .96);
-    box-shadow: 0 9px 25px rgba(37, 99, 235, .07);
-  }
-
-  .pwb-search:focus-within {
-    border-color: #8fb3ef;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, .09);
-  }
-
-  .pwb-search-button {
-    height: 34px;
-    min-width: 76px;
-    border-radius: 10px;
-    background: linear-gradient(100deg, #2563eb, #1d4ed8);
-    box-shadow: 0 9px 20px rgba(37, 99, 235, .22);
-  }
-
-  .pwb-grid {
-    gap: 18px;
-    margin-top: 22px;
-  }
-
-  .pwb-card {
-    position: relative;
-    overflow: hidden;
-    padding: 14px;
-    border: 1px solid #d9e5f4;
-    border-radius: 20px;
-    background: #ffffff;
-    box-shadow: 0 12px 32px rgba(37, 99, 235, .075);
-    transition:
-      transform .18s ease,
-      box-shadow .18s ease,
-      border-color .18s ease;
-  }
-
-  .pwb-card::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 3px;
-    background: linear-gradient(90deg, #2563eb, #60a5fa, #93c5fd);
-    opacity: .9;
-  }
-
-  .pwb-card:hover {
-    transform: translateY(-4px);
-    border-color: #b8cdf0;
-    box-shadow: 0 22px 48px rgba(37, 99, 235, .14);
-  }
-
-  .pwb-card-button {
-    cursor: default;
-  }
-
-  .pwb-card-heading {
-    min-height: 48px;
-    padding-top: 3px;
-  }
-
-  .pwb-card-title {
-    font-size: 16px;
-    line-height: 21px;
-    font-weight: 900;
-    color: #0f172a;
-  }
-
-  .pwb-new {
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: #eaf2ff;
-    color: #1d4ed8;
-    font-size: 9px;
-    line-height: 15px;
-  }
-
-  .pwb-card-image-wrap {
-    aspect-ratio: 16 / 8.8;
-    margin-top: 10px;
-    border-radius: 14px;
-    border: 1px solid #e5edf8;
-    background: #eff5ff;
-  }
-
-  .pwb-card-image {
-    transition: transform .28s ease;
-  }
-
-  .pwb-card:hover .pwb-card-image {
-    transform: scale(1.025);
-  }
-
-  .pwb-language {
-    left: 9px;
-    bottom: 8px;
-    padding: 5px 9px;
-    border-radius: 999px;
-    background: rgba(29, 78, 216, .90);
-    box-shadow: 0 6px 16px rgba(15, 23, 42, .18);
-  }
-
-  .pwb-card-details {
-    margin-top: 13px;
-    gap: 10px;
-  }
-
-  .pwb-detail-icon {
-    color: #2563eb;
-  }
-
-  .pwb-detail-row {
-    color: #334155;
-    font-size: 11px;
-  }
-
-  .pwb-price-free {
-    color: #139447;
-    font-size: 15px;
-  }
-
-  .pwb-free-pill {
-    border-radius: 999px;
-    background: #ecfdf3;
-    color: #16803b;
-  }
-
-  .pwb-card-actions {
-    margin-top: 13px;
-    gap: 9px;
-  }
-
-  .pwb-open-button,
-  .pwb-enroll-button {
-    height: 39px;
-    border-radius: 11px;
-    font-size: 11px;
-  }
-
-  .pwb-open-button {
-    border: 1px solid #cfe0f6;
-    background: #f8fbff;
-    color: #1d4ed8;
-  }
-
-  .pwb-open-button:hover {
-    border-color: #9ebbea;
-    background: #eaf2ff;
-  }
-
-  .pwb-enroll-button {
-    border-color: #2563eb;
-    background: linear-gradient(100deg, #2563eb, #1d4ed8);
-    box-shadow: 0 9px 20px rgba(37, 99, 235, .20);
-  }
-
-  .pwb-enroll-button:hover {
-    border-color: #1d4ed8;
-    background: #1d4ed8;
-  }
-
-  .pwb-load-more {
-    min-width: 150px;
-    height: 42px;
-    border-radius: 12px;
-    background: linear-gradient(100deg, #2563eb, #1d4ed8);
-    box-shadow: 0 12px 28px rgba(37, 99, 235, .22);
-  }
-
-  /* Keep theme fully available and polished */
-  .pwb-theme-wrap {
-    position: relative;
-    z-index: 90;
-  }
-
-  .pwb-theme-menu {
-    z-index: 110;
-    border-radius: 14px;
-    border-color: #d8e4f4;
-    box-shadow: 0 20px 48px rgba(15, 23, 42, .20);
-  }
-
-  html[data-pw-theme="dark"] .pwb-root {
-    background:
-      radial-gradient(circle at 88% 4%, rgba(59, 130, 246, .15), transparent 25%),
-      linear-gradient(180deg, #0b1220 0%, #0f172a 100%);
-  }
-
-  html[data-pw-theme="dark"] .pwb-card::before {
-    background: linear-gradient(90deg, #3b82f6, #60a5fa, #93c5fd);
-  }
-
-  html[data-pw-theme="dark"] .pwb-card-title,
-  html[data-pw-theme="dark"] .pwb-detail-row {
-    color: var(--pwb-text);
-  }
-
-  html[data-pw-theme="dark"] .pwb-card-image-wrap,
-  html[data-pw-theme="dark"] .pwb-open-button {
-    border-color: #2b405f;
-    background: #132238;
-  }
-
-  html[data-pw-theme="dark"] .pwb-open-button {
-    color: #93c5fd;
-  }
 
   @media (max-width: 1050px) {
     .pwb-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -913,57 +559,305 @@ const PAGE_CSS = String.raw`
   }
 
   @media (max-width: 650px) {
-    .pwb-panel { padding: 16px 12px 20px; border-radius: 16px; }
-    .pwb-grid { grid-template-columns: 1fr; gap: 15px; }
-    .pwb-card { border-radius: 18px; padding: 13px; }
-    .pwb-banner { height: 108px; border-radius: 12px; }
-    .pwb-search { height: 46px; }
+    .pwb-panel { padding: 16px 12px 20px; }
+    .pwb-grid { grid-template-columns: 1fr; }
+    .pwb-banner { height: 150px; }
+    .pwb-search { height: 44px; }
     .pwb-error { align-items: flex-start; flex-direction: column; }
   }
 
-  html {
-    scroll-behavior: auto;
-  }
-
-  body {
-    overscroll-behavior-y: auto;
-  }
+  /* ========================================================
+     PW MAX Batches — THOR / Study-page fast visual pass
+     ======================================================== */
 
   .pwb-root {
-    overflow-anchor: auto;
-  }
-
-  .pwb-main-column {
-    contain: layout style;
-  }
-
-  .pwb-nav {
-    overscroll-behavior: auto;
-    scrollbar-width: auto;
-  }
-
-  .pwb-content {
-    scroll-margin-top: 0;
+    background: #f7f9fc;
   }
 
   .pwb-sidebar {
-    will-change: transform;
+    width: 230px;
+    min-width: 230px;
+    border-right-color: #e5eaf1;
   }
 
-  .pwb-nav-item,
-  .pwb-icon-button,
-  .pwb-back,
-  .pwb-search-button,
-  .pwb-load-more,
-  .pwb-open-button,
-  .pwb-enroll-button {
-    transition-duration: .11s !important;
-    transition-timing-function: ease-out !important;
+  .pwb-brand {
+    height: 58px;
+    min-height: 58px;
+    padding: 0 16px;
+  }
+
+  .pwb-logo-wrap,
+  .pwb-logo {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px;
+  }
+
+  .pwb-brand-name {
+    font-size: 15px;
+    font-weight: 750;
+  }
+
+  .pwb-nav {
+    padding: 12px 7px;
+  }
+
+  .pwb-nav-item {
+    min-height: 40px;
+    padding: 0 13px;
+    margin-bottom: 4px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .pwb-nav-item.active {
+    background: #28303b;
+  }
+
+  .pwb-header {
+    height: 58px;
+    padding: 0 16px;
+  }
+
+  .pwb-icon-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pwb-theme-button {
+    color: #0f172a;
+    stroke-width: 2.2;
+  }
+
+  .pwb-network {
+    height: 27px;
+    padding: 0 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+  }
+
+  .pwb-network.online {
+    color: #15803d;
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+  }
+
+  .pwb-network.offline {
+    color: #b91c1c;
+    background: #fff1f2;
+    border-color: #fecaca;
+  }
+
+  .pwb-network-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+
+  .pwb-greeting {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .pwb-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    pointer-events: none;
+    font-weight: 700;
+  }
+
+  .pwb-content {
+    max-width: 1180px;
+    padding: 20px 16px 32px;
+  }
+
+  .pwb-panel {
+    padding: 20px;
+    border-color: #dfe5ed;
+    border-radius: 10px;
+    box-shadow: 0 2px 9px rgba(15,23,42,.045);
+  }
+
+  .pwb-title {
+    font-size: 19px;
+    font-weight: 700;
+  }
+
+  .pwb-search {
+    height: 44px;
+    margin-top: 12px;
+    border: 1px solid #e1e6ed;
+    background: #f5f7fa;
+    box-shadow: none;
+  }
+
+  .pwb-search:focus-within {
+    border-color: #c5d3e6;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(37,99,235,.06);
+  }
+
+  .pwb-search-input {
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  .pwb-search-button {
+    height: 31px;
+    min-width: 68px;
+    background: #28303b;
+    font-weight: 600;
+  }
+
+  .pwb-search-button:hover {
+    background: #111827;
+  }
+
+  /* Banner #1 is removed in data; remaining banners retain the same slider. */
+  .pwb-banner {
+    height: 174px;
+    margin-top: 14px;
+    border-radius: 9px;
+    background: #eef2f6;
+  }
+
+  .pwb-grid {
+    margin-top: 16px;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 12px;
   }
 
   .pwb-card {
-    transform: translateZ(0);
+    padding: 10px;
+    border-color: #dfe5ed;
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(15,23,42,.035);
+    content-visibility: auto;
+    contain-intrinsic-size: 330px 315px;
+  }
+
+  .pwb-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 7px 18px rgba(15,23,42,.075);
+  }
+
+  .pwb-card-heading {
+    min-height: 39px;
+  }
+
+  .pwb-card-title {
+    font-size: 14px;
+    line-height: 18px;
+    font-weight: 650;
+  }
+
+  .pwb-card-image-wrap {
+    margin-top: 6px;
+    border-radius: 7px;
+    background: #eef2f6;
+  }
+
+  .pwb-card-image {
+    object-fit: cover;
     backface-visibility: hidden;
+    transform: translateZ(0);
+  }
+
+  .pwb-card-details {
+    margin-top: 8px;
+    gap: 7px;
+  }
+
+  .pwb-detail-row {
+    font-size: 10.5px;
+    font-weight: 500;
+  }
+
+  .pwb-price-free,
+  .pwb-price-paid {
+    font-size: 13px;
+    font-weight: 750;
+  }
+
+  .pwb-card-actions {
+    margin-top: 8px;
+  }
+
+  .pwb-open-button,
+  .pwb-enroll-button {
+    height: 33px;
+    font-size: 10.5px;
+    font-weight: 650;
+  }
+
+  .pwb-load-more {
+    background: #28303b;
+    font-weight: 650;
+  }
+
+  @media (max-width: 1050px) {
+    .pwb-grid {
+      grid-template-columns: repeat(2,minmax(0,1fr));
+    }
+  }
+
+  @media (max-width: 900px) {
+    .pwb-sidebar {
+      width: min(270px,84vw);
+      min-width: min(270px,84vw);
+    }
+
+    .pwb-content {
+      padding: 14px 10px 24px;
+    }
+
+    .pwb-panel {
+      padding: 14px 11px 18px;
+    }
+
+    .pwb-network {
+      padding: 0 7px;
+    }
+  }
+
+  @media (max-width: 650px) {
+    .pwb-grid {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .pwb-banner {
+      height: 128px;
+    }
+
+    .pwb-panel {
+      border-radius: 9px;
+    }
+
+    .pwb-card {
+      border-radius: 8px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .pwb-network {
+      width: 25px;
+      padding: 0;
+      justify-content: center;
+      font-size: 0;
+    }
+
+    .pwb-greeting {
+      display: none;
+    }
   }
 
 `;
@@ -1160,85 +1054,35 @@ function batchSearchScore(batch: Batch, query: string): number {
   if (!q) return 0;
 
   const name = normalizeSearchText(batchNameOf(batch));
-  const subtitle = normalizeSearchText(batchSubtitleOf(batch));
-  const exam = normalizeSearchText(batch.exam);
-  const category = normalizeSearchText(batch.category);
-  const description = normalizeSearchText(batch.description);
-  const language = normalizeSearchText(batchLanguageOf(batch));
+  const haystack = batchSearchText(batch);
   const tokens = q.split(" ").filter(Boolean);
-
   let score = 0;
 
-  if (name === q) score += 100000;
-  else if (name.startsWith(q)) score += 80000;
-  else if (name.includes(q)) score += 65000;
-
-  if (tokens.every((token) => name.includes(token))) {
-    score += 45000;
-  }
+  if (name === q) score += 1200;
+  if (name.startsWith(q)) score += 700;
+  if (name.includes(q)) score += 450;
+  if (haystack.includes(q)) score += 260;
 
   for (const token of tokens) {
-    if (name === token) score += 6000;
-    else if (name.startsWith(token)) score += 4500;
-    else if (name.includes(token)) score += 3200;
-    else score -= 700;
+    if (name === token) score += 180;
+    else if (name.startsWith(token)) score += 130;
+    else if (name.includes(token)) score += 95;
 
-    if (exam.includes(token)) score += 500;
-    if (category.includes(token)) score += 350;
-    if (subtitle.includes(token)) score += 250;
-    if (description.includes(token)) score += 100;
-    if (language.includes(token)) score += 50;
+    if (haystack.includes(token)) score += 35;
+    else score -= 120;
   }
-
-  const secondaryText = [exam, category, subtitle, description, language]
-    .filter(Boolean)
-    .join(" ");
-
-  if (secondaryText.includes(q)) score += 1000;
 
   return score;
-}
-
-function batchNewestTime(batch: Batch): number {
-  const values = [
-    batch.createdAt,
-    batch.created_at,
-    batch.start_date,
-    batch.startDate,
-    batch.startsAt,
-  ];
-
-  for (const value of values) {
-    const raw = firstText(value);
-    if (!raw) continue;
-
-    const time = new Date(raw).getTime();
-    if (Number.isFinite(time)) return time;
-  }
-
-  return 0;
 }
 
 function rankBatchesForSearch(items: Batch[], query: string): Batch[] {
   const clean = uniqueBatches(items);
   const q = normalizeSearchText(query);
-  if (!q) {
-    return [...clean].sort((a, b) => batchNewestTime(b) - batchNewestTime(a));
-  }
+  if (!q) return clean;
 
   return clean
-    .map((batch, index) => ({
-      batch,
-      index,
-      score: batchSearchScore(batch, q),
-      newest: batchNewestTime(batch),
-    }))
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        b.newest - a.newest ||
-        a.index - b.index
-    )
+    .map((batch, index) => ({ batch, index, score: batchSearchScore(batch, q) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((entry) => entry.batch);
 }
 
@@ -1329,7 +1173,6 @@ function clearSelectedBatchIfNeeded(batchId: string) {
 }
 
 function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => void; logoUrl: string }) {
-  const router = useRouter();
   const items = [
     { href: "/study", label: "Study", icon: Icons.book },
     { href: "/study/batches", label: "Batches", icon: Icons.batches, active: true },
@@ -1340,19 +1183,9 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
     { href: "/contact", label: "Contact Us", icon: Icons.contact },
   ];
 
-  useEffect(() => {
-    items
-      .filter((item) => !item.href.startsWith("http"))
-      .forEach((item) => router.prefetch(item.href));
-  }, [router]);
-
   return (
     <>
-      <button
-        aria-label="Close navigation"
-        className={`pwb-overlay ${open ? "open" : ""}`}
-        onClick={onClose}
-      />
+      <button aria-label="Close navigation" className={`pwb-overlay ${open ? "open" : ""}`} onClick={onClose} />
       <aside className={`pwb-sidebar ${open ? "open" : ""}`}>
         <div className="pwb-brand">
           <span className="pwb-logo-wrap">
@@ -1384,50 +1217,31 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
         <nav className="pwb-nav">
           {items.map((item) => {
             const IconComponent = item.icon;
-            const isExternal = item.href.startsWith("http");
-            const isBatches = item.href === "/study/batches";
-            const isStudy = item.href === "/study";
-
             return (
-              <div
-                key={item.label}
-                className={`pwb-nav-item ${isBatches ? "active" : ""}`}
-              >
-                <span
-                  className="pwb-nav-icon"
-                  aria-hidden="true"
-                  onClick={(event) => event.preventDefault()}
+              item.external ? (
+                <a
+                  key={item.label}
+                  href={item.href}
+                  className={`pwb-nav-item ${item.active ? "active" : ""}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={onClose}
                 >
-                  <IconComponent size={18} />
-                </span>
-
-                {isBatches ? (
+                  <span className="pwb-nav-icon"><IconComponent size={18} /></span>
                   <span>{item.label}</span>
-                ) : (
-                  <a
-                    href={item.href}
-                    target={isExternal ? "_blank" : undefined}
-                    rel={isExternal ? "noopener noreferrer" : undefined}
-                    className="pwb-nav-label-link"
-                    onPointerEnter={() => {
-                      if (!isExternal) router.prefetch(item.href);
-                    }}
-                    onFocus={() => {
-                      if (!isExternal) router.prefetch(item.href);
-                    }}
-                    onClick={(event) => {
-                      onClose();
-
-                      if (!isExternal) {
-                        event.preventDefault();
-                        router.push(item.href, { scroll: false });
-                      }
-                    }}
-                  >
-                    {item.label}
-                  </a>
-                )}
-              </div>
+                </a>
+              ) : (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  prefetch
+                  className={`pwb-nav-item ${item.active ? "active" : ""}`}
+                  onClick={onClose}
+                >
+                  <span className="pwb-nav-icon"><IconComponent size={18} /></span>
+                  <span>{item.label}</span>
+                </Link>
+              )
             );
           })}
         </nav>
@@ -1449,9 +1263,7 @@ function BannerSlider({ items }: { items: BannerItem[] }) {
     if (active >= items.length) setActive(0);
   }, [active, items.length]);
 
-  if (!items.length) {
-    return <div className="pwb-banner"><div className="pwb-banner-empty">Loading banner…</div></div>;
-  }
+  if (!items.length) return null;
 
   const current = items[active];
   const image = firstText(current?.url, current?.imageUrl);
@@ -1460,7 +1272,7 @@ function BannerSlider({ items }: { items: BannerItem[] }) {
   const visual = (
     <div className="pwb-banner">
       {image ? (
-        <img src={image} alt="PW MAX banner" className="pwb-banner-image" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        <img src={image} alt="PW MAX banner" className="pwb-banner-image" loading="eager" decoding="async" fetchPriority="high" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       ) : (
         <div className="pwb-banner-empty">Banner unavailable</div>
       )}
@@ -1502,12 +1314,14 @@ function BatchCard({
   enrollmentBusy,
   onOpen,
   onToggleEnrollment,
+  priority = false,
 }: {
   batch: Batch;
   enrolled: boolean;
   enrollmentBusy: boolean;
   onOpen: () => void;
   onToggleEnrollment: () => void;
+  priority?: boolean;
 }) {
   const title = batchNameOf(batch);
   const image = batchImageOf(batch);
@@ -1523,7 +1337,7 @@ function BatchCard({
 
   return (
     <article className="pwb-card">
-      <div className="pwb-card-button">
+      <button type="button" className="pwb-card-button" onClick={onOpen}>
         <div className="pwb-card-heading">
           <h2 className="pwb-card-title">{title}</h2>
           {showNew && <span className="pwb-new">New</span>}
@@ -1534,7 +1348,9 @@ function BatchCard({
             <img
               src={image}
               alt={title}
-              loading="lazy"
+              loading={priority ? "eager" : "lazy"}
+              decoding="async"
+              fetchPriority={priority ? "high" : "auto"}
               className="pwb-card-image"
               style={{ width: "100%", height: "100%", objectFit: "cover" }}
               onError={() => setImageError(true)}
@@ -1564,7 +1380,7 @@ function BatchCard({
             {isFree && <span className="pwb-free-pill">100% Free For Students</span>}
           </div>
         </div>
-      </div>
+      </button>
 
       <div className="pwb-card-actions">
         <button type="button" className="pwb-open-button" onClick={onOpen}>
@@ -1594,245 +1410,174 @@ export default function BatchesPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [queryInput, setQueryInput] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
-  const [batches, setBatches] = useState<Batch[]>([]);
+  const initialCache =
+    typeof window !== "undefined" ? readBatchClientCache(1, "") : null;
+
+  const [batches, setBatches] = useState<Batch[]>(() => initialCache?.items || []);
   const [banners, setBanners] = useState<BannerItem[]>([]);
   const logoUrl = LOGO_URL;
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(() => new Set());
   const [enrollmentBusyIds, setEnrollmentBusyIds] = useState<Set<string>>(() => new Set());
-  const [page, setPage] = useState(1);
-  const [nextPage, setNextPage] = useState<number | null>(null);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(() => initialCache?.page || 1);
+  const [nextPage, setNextPage] = useState<number | null>(() => initialCache?.nextPage ?? null);
+  const [total, setTotal] = useState(() => initialCache?.total || 0);
+  const [loading, setLoading] = useState(() => !(initialCache?.items?.length));
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profile, setProfile] = useState<Profile>({ name: "PW MAX User", mobile: "", avatarText: "PW" });
-  const [themeMode, setThemeMode] = useState<ThemeMode>("system");
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
 
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
-  const profileLoadedRef = useRef(false);
   const liveSearchReadyRef = useRef(false);
-  const themeMenuRef = useRef<HTMLDivElement | null>(null);
-  const profileMenuRef = useRef<HTMLDivElement | null>(null);
-  const loadedBatchIdsRef = useRef<Set<string>>(new Set());
 
-  useEffect(() => {
-    [
-      "/study",
-      "/study/batches",
-      "/study/mybatches",
-      "/study/donate-batch",
-      "/study/tests",
-      "/contact",
-    ].forEach((href) => router.prefetch(href));
-  }, [router]);
-
-  const loadBatches = useCallback(async ({ targetPage, query, append }: { targetPage: number; query: string; append: boolean }) => {
+  const loadBatches = useCallback(async ({
+    targetPage,
+    query,
+    append,
+  }: {
+    targetPage: number;
+    query: string;
+    append: boolean;
+  }) => {
     batchControllerRef.current?.abort();
+
+    const normalizedQuery = query.trim().replace(/\s+/g, " ");
+    const cached = readBatchClientCache(targetPage, normalizedQuery);
+    const hasCached = Boolean(cached?.items?.length);
+
+    if (cached) {
+      if (append) {
+        setBatches((current) =>
+          rankBatchesForSearch(
+            uniqueBatches([...current, ...cached.items]),
+            normalizedQuery
+          )
+        );
+      } else {
+        setBatches(rankBatchesForSearch(cached.items, normalizedQuery));
+      }
+
+      setPage(cached.page);
+      setTotal(cached.total);
+      setNextPage(cached.nextPage);
+      preloadBatchImages(cached.items);
+    }
+
     const controller = new AbortController();
     batchControllerRef.current = controller;
     const requestId = ++batchRequestIdRef.current;
 
     if (append) {
       setLoadingMore(true);
-    } else {
+    } else if (!hasCached) {
       setLoading(true);
-      loadedBatchIdsRef.current = new Set();
+    } else {
+      setLoading(false);
     }
 
     setError("");
 
     try {
-      const normalizedQuery = query.trim().replace(/\s+/g, " ");
-      const params = new URLSearchParams({ page: String(targetPage), limit: String(PAGE_SIZE) });
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(PAGE_SIZE),
+      });
+
       if (normalizedQuery) params.set("q", normalizedQuery);
 
       const response = await fetch(`/api/batches?${params.toString()}`, {
         method: "GET",
         credentials: "include",
-        cache: "no-store",
+        cache: "default",
         signal: controller.signal,
         headers: { accept: "application/json" },
       });
+
       const payload = (await response.json().catch(() => ({}))) as BatchResponse;
+
       if (!response.ok || payload.success === false) {
-        throw new Error(payload.message || payload.error || `Unable to load batches (${response.status})`);
+        throw new Error(
+          payload.message ||
+            payload.error ||
+            `Unable to load batches (${response.status})`
+        );
       }
+
       if (requestId !== batchRequestIdRef.current) return;
 
-      const rawIncoming = Array.isArray(payload.items)
+      const incoming = Array.isArray(payload.items)
         ? payload.items
         : Array.isArray(payload.data)
           ? payload.data
           : [];
 
-      const incoming = uniqueBatches(rawIncoming);
       const currentPage = Number(
         payload.page ?? payload.pagination?.page ?? targetPage
       );
+
       const reportedTotal = payload.total ?? payload.pagination?.total;
       const hasReportedTotal =
         reportedTotal !== undefined && reportedTotal !== null;
+
       const currentTotal = Number(
         hasReportedTotal ? reportedTotal : incoming.length
       );
-
-      const freshIncoming = append
-        ? incoming.filter((batch) => {
-            const id = batchIdOf(batch);
-            return id && !loadedBatchIdsRef.current.has(id);
-          })
-        : incoming;
 
       let resolvedNextPage: number | null = null;
 
       if (typeof payload.nextPage === "number") {
         resolvedNextPage = payload.nextPage;
+      } else if (payload.nextPage === null) {
+        resolvedNextPage = null;
       } else if (hasReportedTotal) {
         resolvedNextPage =
-          currentPage * PAGE_SIZE < currentTotal
-            ? currentPage + 1
-            : null;
-      } else if (rawIncoming.length >= PAGE_SIZE) {
+          currentPage * PAGE_SIZE < currentTotal ? currentPage + 1 : null;
+      } else if (incoming.length >= PAGE_SIZE) {
         resolvedNextPage = currentPage + 1;
       }
 
-      // Search Load More always continues the same active search,
-      // 30 batches per API page, just like normal Load More.
-      if (
-        normalizedQuery &&
-        payload.nextPage === null &&
-        rawIncoming.length >= PAGE_SIZE
-      ) {
-        resolvedNextPage = currentPage + 1;
-      }
+      const fresh = rankBatchesForSearch(
+        uniqueBatches(incoming),
+        normalizedQuery
+      );
 
-      // Stop if the backend repeats an already-loaded page.
-      if (append && freshIncoming.length === 0) {
-        resolvedNextPage = null;
-      }
+      const cacheEntry: BatchCacheEntry = {
+        at: Date.now(),
+        items: fresh,
+        page: currentPage,
+        total: Number.isFinite(currentTotal) ? currentTotal : fresh.length,
+        nextPage: resolvedNextPage,
+      };
 
-      setBatches((current) => {
-        const merged = append
-          ? [...current, ...freshIncoming]
-          : freshIncoming;
+      writeBatchClientCache(targetPage, normalizedQuery, cacheEntry);
+      preloadBatchImages(fresh);
 
-        const nextBatches = rankBatchesForSearch(
-          merged,
+      setBatches((current) =>
+        rankBatchesForSearch(
+          append ? uniqueBatches([...current, ...fresh]) : fresh,
           normalizedQuery
-        );
-
-        loadedBatchIdsRef.current = new Set(
-          nextBatches.map(batchIdOf).filter(Boolean)
-        );
-
-        return nextBatches;
-      });
+        )
+      );
 
       setPage(currentPage);
-      setTotal(
-        Number.isFinite(currentTotal)
-          ? currentTotal
-          : freshIncoming.length
-      );
+      setTotal(cacheEntry.total);
       setNextPage(resolvedNextPage);
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === "AbortError") return;
       if (requestId !== batchRequestIdRef.current) return;
-      setError(caught instanceof Error ? caught.message : "Unable to load batches.");
-      if (!append) setBatches([]);
+
+      // Cached cards stay visible if refresh/network fails.
+      if (!hasCached && !append) {
+        setError(
+          caught instanceof Error ? caught.message : "Unable to load batches."
+        );
+      }
     } finally {
       if (requestId === batchRequestIdRef.current) {
         setLoading(false);
         setLoadingMore(false);
       }
     }
-  }, []);
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    const initial: ThemeMode =
-      saved === "light" || saved === "dark" || saved === "system"
-        ? saved
-        : "system";
-
-    setThemeMode(initial);
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-
-    const applyTheme = () => {
-      const resolved =
-        themeMode === "system"
-          ? media.matches
-            ? "dark"
-            : "light"
-          : themeMode;
-
-      document.documentElement.dataset.pwTheme = resolved;
-      document.documentElement.style.colorScheme = resolved;
-      window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
-    };
-
-    applyTheme();
-
-    if (themeMode !== "system") return;
-
-    media.addEventListener("change", applyTheme);
-    return () => media.removeEventListener("change", applyTheme);
-  }, [themeMode]);
-
-  useEffect(() => {
-    if (!themeMenuOpen) return;
-
-    const closeOutside = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && themeMenuRef.current?.contains(target)) return;
-      setThemeMenuOpen(false);
-    };
-
-    const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setThemeMenuOpen(false);
-    };
-
-    document.addEventListener("pointerdown", closeOutside, true);
-    document.addEventListener("keydown", closeEscape);
-
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside, true);
-      document.removeEventListener("keydown", closeEscape);
-    };
-  }, [themeMenuOpen]);
-
-  useEffect(() => {
-    if (!profileOpen) return;
-
-    const closeOutside = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && profileMenuRef.current?.contains(target)) return;
-      setProfileOpen(false);
-    };
-
-    const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setProfileOpen(false);
-    };
-
-    document.addEventListener("pointerdown", closeOutside, true);
-    document.addEventListener("keydown", closeEscape);
-
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside, true);
-      document.removeEventListener("keydown", closeEscape);
-    };
-  }, [profileOpen]);
-
-  const chooseTheme = useCallback((mode: ThemeMode) => {
-    setThemeMode(mode);
-    setThemeMenuOpen(false);
   }, []);
 
   useEffect(() => {
@@ -1847,14 +1592,24 @@ export default function BatchesPage() {
         const response = await fetch("/api/banners", {
           method: "GET",
           credentials: "include",
-          cache: "no-store",
+          cache: "default",
           signal: controller.signal,
           headers: { accept: "application/json" },
         });
         const payload = (await response.json().catch(() => ({}))) as BannerResponse;
         if (!response.ok || payload.success === false) return;
-        const items = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
-        setBanners(items.filter((item) => Boolean(firstText(item.url, item.imageUrl))));
+        const items = Array.isArray(payload.items)
+          ? payload.items
+          : Array.isArray(payload.data)
+            ? payload.data
+            : [];
+
+        const visibleBanners = items.filter((item) =>
+          Boolean(firstText(item.url, item.imageUrl))
+        );
+
+        // Banner #1 intentionally removed. Keep Banner #2+ unchanged.
+        setBanners(visibleBanners.slice(1));
       } catch (caught) {
         if (caught instanceof DOMException && caught.name === "AbortError") return;
       }
@@ -1885,7 +1640,7 @@ export default function BatchesPage() {
     const timer = window.setTimeout(() => {
       setAppliedQuery(query);
       void loadBatches({ targetPage: 1, query, append: false });
-    }, 350);
+    }, 180);
 
     return () => window.clearTimeout(timer);
   }, [appliedQuery, loadBatches, queryInput]);
@@ -1958,31 +1713,22 @@ export default function BatchesPage() {
       window.localStorage.setItem(SELECTED_BATCH_SUMMARY_KEY, JSON.stringify(summary));
     } catch {}
     document.cookie = `selected_batch=${encodeURIComponent(id)}; Path=/; Max-Age=7776000; SameSite=Lax; Secure`;
-
-    const destination = `/study/batches/${encodeURIComponent(id)}`;
-    router.prefetch(destination);
-    router.push(destination, { scroll: false });
+    router.push(`/study/batches/${encodeURIComponent(id)}`);
   }, [router]);
 
-  const toggleProfile = useCallback(async () => {
-    const next = !profileOpen;
-    setProfileOpen(next);
-    if (!next || profileLoadedRef.current || profileLoading) return;
-    setProfileLoading(true);
-    try {
-      const response = await fetch("/api/profile", { method: "GET", credentials: "include", cache: "no-store", headers: { accept: "application/json" } });
-      const payload = (await response.json().catch(() => ({}))) as { success?: boolean; profile?: Partial<Profile> };
-      if (response.ok && payload.success !== false && payload.profile) {
-        const name = firstText(payload.profile.name) || "PW MAX User";
-        setProfile({ name, mobile: firstText(payload.profile.mobile), avatarText: firstText(payload.profile.avatarText) || initials(name) });
-      }
-      profileLoadedRef.current = true;
-    } catch {
-      profileLoadedRef.current = true;
-    } finally {
-      setProfileLoading(false);
-    }
-  }, [profileLoading, profileOpen]);
+
+
+  useEffect(() => {
+    const syncNetwork = () => setIsOnline(navigator.onLine);
+    syncNetwork();
+    window.addEventListener("online", syncNetwork);
+    window.addEventListener("offline", syncNetwork);
+
+    return () => {
+      window.removeEventListener("online", syncNetwork);
+      window.removeEventListener("offline", syncNetwork);
+    };
+  }, []);
 
   const visibleCountText = useMemo(() => {
     if (loading || !appliedQuery) return "";
@@ -1991,7 +1737,7 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root" data-pw-version="batches-page-limit-30-default-scroll-final">
+    <div className="pwb-root" data-pw-version="batches-v1-thor-fast-banner1-removed">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
@@ -2008,59 +1754,15 @@ export default function BatchesPage() {
             </div>
 
             <div className="pwb-header-right">
-              <div className="pwb-theme-wrap" ref={themeMenuRef}>
-              <button
-                type="button"
-                aria-label="Open theme menu"
-                title={`Theme: ${themeMode}`}
-                className="pwb-icon-button"
-                onClick={() => {
-                  setProfileOpen(false);
-                  setThemeMenuOpen((value) => !value);
-                }}
-              >
-                {themeMode === "light" ? "☀" : themeMode === "dark" ? "☾" : "◐"}
+              <button type="button" aria-label="Theme" className="pwb-icon-button pwb-theme-button">
+                {Icons.moon({ size: 21 })}
               </button>
-
-              {themeMenuOpen && (
-                <div className="pwb-theme-menu">
-                  <button type="button" className={themeMode === "light" ? "active" : ""} onClick={() => chooseTheme("light")}>
-                    <span>☀</span><b>Light</b>
-                  </button>
-                  <button type="button" className={themeMode === "dark" ? "active" : ""} onClick={() => chooseTheme("dark")}>
-                    <span>☾</span><b>Dark</b>
-                  </button>
-                  <button type="button" className={themeMode === "system" ? "active" : ""} onClick={() => chooseTheme("system")}>
-                    <span>◐</span><b>System</b>
-                  </button>
-                </div>
-              )}
-            </div>
-              <span className="pwb-greeting">Hi, {profile.name}</span>
-              <div className="pwb-profile-wrap" ref={profileMenuRef}>
-              <button
-                type="button"
-                aria-label="Open profile"
-                className="pwb-avatar"
-                onClick={() => {
-                  setThemeMenuOpen(false);
-                  void toggleProfile();
-                }}
-              >
-                {profile.avatarText || initials(profile.name)}
-              </button>
-              {profileOpen && (
-                <div className="pwb-profile-popover">
-                  {profileLoading ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#64748b", fontSize: 13 }}>
-                      <span className="pwb-spin">{Icons.loader({ size: 16 })}</span> Loading profile…
-                    </div>
-                  ) : (
-                    <><div className="pwb-profile-name">{profile.name}</div><div className="pwb-profile-mobile">{profile.mobile || "PW MAX Student"}</div></>
-                  )}
-                </div>
-              )}
-              </div>
+              <span className={`pwb-network ${isOnline ? "online" : "offline"}`}>
+                <span className="pwb-network-dot" />
+                {isOnline ? "Online" : "Offline"}
+              </span>
+              <span className="pwb-greeting">PW MAX</span>
+              <span className="pwb-avatar" aria-label="PW MAX profile">PM</span>
             </div>
           </header>
 
@@ -2094,9 +1796,11 @@ export default function BatchesPage() {
               )}
 
               <div className="pwb-grid">
-                {loading
-                  ? Array.from({ length: 9 }, (_, index) => <BatchSkeleton key={index} />)
-                  : batches.map((batch) => {
+                {loading && batches.length === 0
+                  ? Array.from({ length: 6 }, (_, index) => (
+                      <BatchSkeleton key={index} />
+                    ))
+                  : batches.map((batch, index) => {
                       const id = batchIdOf(batch);
                       return (
                         <BatchCard
@@ -2104,6 +1808,7 @@ export default function BatchesPage() {
                           batch={batch}
                           enrolled={enrolledIds.has(id)}
                           enrollmentBusy={enrollmentBusyIds.has(id)}
+                          priority={index < 8}
                           onOpen={() => openBatch(batch)}
                           onToggleEnrollment={() => void toggleEnrollment(batch)}
                         />
@@ -2132,17 +1837,13 @@ export default function BatchesPage() {
                     {loadingMore ? (
                       <><span className="pwb-spin">{Icons.loader({ size: 16 })}</span> Loading…</>
                     ) : (
-                      <>{appliedQuery ? "Load More Search Results" : "Load More"} {Icons.right({ size: 15 })}</>
+                      <>Load More {Icons.right({ size: 15 })}</>
                     )}
                   </button>
                 </div>
               )}
 
-              {!loading && batches.length > 0 && nextPage === null && page > 1 && (
-                <div className="pwb-end">
-                  {appliedQuery ? "All matching batches loaded" : "All batches loaded"}
-                </div>
-              )}
+              {!loading && batches.length > 0 && nextPage === null && page > 1 && <div className="pwb-end">All batches loaded</div>}
             </section>
           </main>
         </div>
