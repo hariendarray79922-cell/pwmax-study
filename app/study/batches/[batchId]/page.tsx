@@ -67,6 +67,8 @@ type TestItem = {
   endTime?: string;
   status?: string;
   attempted?: boolean;
+  categoryLabel?: string;
+  categoryKey?: string;
   raw?: unknown;
 };
 
@@ -700,6 +702,17 @@ function normalizeTest(raw: any, index: number): TestItem {
       raw?.completed ||
       nested?.isAttempted
     ),
+    categoryLabel: firstText(
+      raw?.categoryLabel,
+      raw?.categoryName,
+      raw?.testCategoryName,
+      raw?.categorySectionName,
+      raw?.categorySection?.name,
+      raw?.category?.name,
+      nested?.categoryLabel,
+      nested?.categoryName
+    ).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim(),
+    categoryKey: firstText(raw?.categoryKey),
     raw,
   };
 }
@@ -820,15 +833,67 @@ function announcementAuthor(raw: any) {
 }
 
 function normalizeAnnouncement(raw: any, index: number): Announcement {
-  const author = announcementAuthor(raw);
+  const nested =
+    raw?.announcement ||
+    raw?.notification ||
+    raw?.data ||
+    raw ||
+    {};
+
+  const merged = { ...nested, ...raw };
+  const author = announcementAuthor(merged);
+
+  const imageUrls = Array.from(
+    new Set([
+      ...announcementImages(merged),
+      ...announcementImages(nested),
+    ])
+  );
+
   return {
-    id: firstText(raw?._id, raw?.id, raw?.announcementId, String(index)),
-    title: firstText(raw?.title, raw?.subject, raw?.name, "Announcement"),
-    message: firstText(raw?.message, raw?.description, raw?.content, raw?.body, raw?.text),
-    createdAt: firstText(raw?.createdAt, raw?.date, raw?.publishedAt, raw?.updatedAt),
+    id: firstText(
+      raw?._id,
+      raw?.id,
+      raw?.announcementId,
+      nested?._id,
+      nested?.id,
+      nested?.announcementId,
+      String(index)
+    ),
+    title: firstText(
+      raw?.title,
+      raw?.subject,
+      raw?.name,
+      nested?.title,
+      nested?.subject,
+      nested?.name,
+      "Announcement"
+    ),
+    message: firstText(
+      raw?.message,
+      raw?.description,
+      raw?.content,
+      raw?.body,
+      raw?.text,
+      nested?.message,
+      nested?.description,
+      nested?.content,
+      nested?.body,
+      nested?.text
+    ),
+    createdAt: firstText(
+      raw?.createdAt,
+      raw?.date,
+      raw?.publishedAt,
+      raw?.updatedAt,
+      nested?.createdAt,
+      nested?.date,
+      nested?.publishedAt,
+      nested?.updatedAt
+    ),
     authorName: author.name,
     authorImageUrl: author.imageUrl,
-    imageUrls: announcementImages(raw),
+    imageUrls,
     raw,
   };
 }
@@ -1325,6 +1390,105 @@ html[data-pw-theme="dark"] .pw-network.offline{background:#450a0a;border-color:#
   .subjects-grid{
     grid-template-columns:1fr!important;
     gap:9px!important;
+  }
+}
+
+
+/* =========================================================
+   Batch Detail v3 — THOR Tests + Announcements data/UI fix
+   ========================================================= */
+
+.test-filter-block{
+  display:grid!important;
+  gap:10px!important;
+  margin:4px 0 18px!important;
+}
+
+.test-filter-block>.batch-name-filter{
+  width:max-content!important;
+  margin:0!important;
+}
+
+.test-filters{
+  margin:0!important;
+  gap:7px!important;
+}
+
+.test-filter{
+  min-height:32px!important;
+  padding:0 13px!important;
+  border:0!important;
+  border-radius:5px!important;
+  background:#f1f5f9!important;
+  color:#334155!important;
+  font-size:10.5px!important;
+  font-weight:600!important;
+  cursor:pointer!important;
+}
+
+.test-filter.active,
+.batch-name-filter{
+  background:#111827!important;
+  color:#fff!important;
+}
+
+html[data-pw-theme="dark"] .test-filter{
+  background:#172033!important;
+  color:#e5e7eb!important;
+}
+
+html[data-pw-theme="dark"] .test-filter.active,
+html[data-pw-theme="dark"] .batch-name-filter{
+  background:#e5e7eb!important;
+  color:#111827!important;
+}
+
+/* THOR announcement cards: clean 3-column content with larger media */
+.announcement-grid{
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  gap:14px!important;
+}
+
+.announcement-card{
+  padding:13px!important;
+  border-radius:8px!important;
+}
+
+.announcement-author{
+  margin-bottom:13px!important;
+}
+
+.announcement-message{
+  min-height:42px!important;
+  font-size:11px!important;
+  line-height:1.5!important;
+}
+
+.announcement-media-button{
+  border:0!important;
+  background:var(--soft)!important;
+}
+
+.announcement-media-button img{
+  height:168px!important;
+  object-fit:contain!important;
+  background:var(--panel2)!important;
+}
+
+@media(max-width:1050px){
+  .announcement-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+}
+
+@media(max-width:650px){
+  .announcement-grid{
+    grid-template-columns:1fr!important;
+  }
+
+  .announcement-media-button img{
+    height:auto!important;
+    max-height:300px!important;
   }
 }
 
@@ -1835,7 +1999,7 @@ export default function BatchDetailPage() {
 
         const [scheduleResult, subjectsResult] = await Promise.allSettled([
           fetchJson(
-            `/api/study/fast-schedule?batchId=${encoded}&candidateBatchIds=${encodeURIComponent(candidateBatchIds.join(","))}&batchSubjectId=&date=${date}&startDate=${date}&endDate=${date}&page=1`,
+            `/api/study/fast-schedule?batchId=${encoded}&candidateBatchIds=${encodeURIComponent(candidateBatchIds.join(","))}&batchSubjectId=&date=${date}&startDate=${date}&endDate=${date}&page=1&includeAll=1`,
             controller.signal,
             force
           ),
@@ -1993,8 +2157,13 @@ export default function BatchDetailPage() {
       void loadTab("classes");
     }, 140);
 
+    const announcementWarmTimer = window.setTimeout(() => {
+      void loadTab("announcements");
+    }, 320);
+
     return () => {
       window.clearTimeout(classWarmTimer);
+      window.clearTimeout(announcementWarmTimer);
       controllers.current.description?.abort();
     };
   }, [hydratedRoute, routeId, loadTab]);
@@ -2060,8 +2229,56 @@ export default function BatchDetailPage() {
   }
 
   function openClass(item: ClassItem) {
+    const raw: any = item.raw || {};
+    const detail =
+      raw?.data ||
+      raw?.schedule ||
+      raw?.scheduleDetails ||
+      raw?.raw ||
+      raw ||
+      {};
+
+    const externalUrl = firstText(
+      raw?.externalUrl,
+      raw?.url,
+      raw?.link,
+      raw?.webUrl,
+      detail?.externalUrl,
+      detail?.url,
+      detail?.link,
+      detail?.webUrl
+    );
+
+    if (/^https?:\/\//i.test(externalUrl)) {
+      window.open(externalUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    const typeText = firstText(
+      raw?.contentType,
+      raw?.type,
+      detail?.contentType,
+      detail?.type
+    ).toLowerCase();
+
+    const videoLike =
+      /video|lecture|class|live/.test(typeText) ||
+      Boolean(
+        raw?.videoId ||
+        raw?.videoDetails ||
+        detail?.videoId ||
+        detail?.videoDetails
+      );
+
+    if (!videoLike) {
+      setToast(`${item.title || "Schedule item"} is available in this batch schedule.`);
+      window.setTimeout(() => setToast(""), 2200);
+      return;
+    }
+
     const childId = item.childId || item.id;
     if (!childId) return;
+
     const query = new URLSearchParams({
       batchId: apiBatchId,
       SubjectId: item.subjectId || "",
@@ -2073,6 +2290,7 @@ export default function BatchDetailPage() {
       type: "penpencilvdo",
       isLocked: "false",
     });
+
     router.push(`/watch?${query.toString()}`, { scroll: false });
   }
 
@@ -2312,9 +2530,11 @@ export default function BatchDetailPage() {
           </div>
 
           {!state.loading && tests.length > 0 ? (
-            <div className="test-filters">
-              <span className="test-filter">{batch.name || "Selected Batch"}</span>
-              <span className="test-filter">All Tests</span>
+            <div className="test-filter-block">
+              <span className="test-filter batch-name-filter">
+                {batch.name || "Selected Batch"}
+              </span>
+              <span className="test-filter active">All Tests</span>
             </div>
           ) : null}
 
@@ -2561,7 +2781,9 @@ export default function BatchDetailPage() {
                           <img
                             src={src}
                             alt={item.title || "Announcement"}
-                            loading="lazy"
+                            loading={index < 6 ? "eager" : "lazy"}
+                            decoding="async"
+                            fetchPriority={index < 6 ? "high" : "auto"}
                             onError={(event) => {
                               event.currentTarget.parentElement?.remove();
                             }}
@@ -2605,7 +2827,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v2-build-fix-no-schedule-filter-thor">
+      <div className="pw-page" data-pw-version="batch-detail-v4-allclasses-unfiltered-announcements-alltests">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -2624,7 +2846,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v2-build-fix-no-schedule-filter-thor">
+    <div className="pw-page" data-pw-version="batch-detail-v3-tests-announcements-data-fix">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
