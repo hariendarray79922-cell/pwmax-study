@@ -977,15 +977,9 @@ function announcementPagination(payload: any, requestedPage: number, rowCount: n
       ? page + 1
       : Math.max(page + 1, Number(rawNext) || page + 1);
 
-  const explicitHasMore =
-    payload?.hasMore ??
-    payload?.pagination?.hasMore ??
-    payload?.data?.hasMore;
-
-  const hasMore =
-    typeof explicitHasMore === "boolean"
-      ? explicitHasMore
-      : rowCount >= 10;
+  // Keep paging through old announcements until an actual empty page.
+  // Some PW announcement responses do not expose reliable hasMore metadata.
+  const hasMore = rowCount > 0;
 
   return {
     page,
@@ -2388,6 +2382,170 @@ html[data-pw-theme="dark"] .announcement-media-button img{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v9 — THOR final geometry/status
+   ========================================================= */
+
+/*
+  THOR geometry on a 1440px desktop:
+  sidebar ~206px, outer batch shell ~1200px,
+  inner tab content ~1134px centered.
+*/
+.pw-wrap{
+  width:100%!important;
+  max-width:1200px!important;
+  margin:0 auto!important;
+  padding:18px 0 34px!important;
+  box-sizing:border-box!important;
+}
+
+.batch-shell{
+  width:100%!important;
+  max-width:1200px!important;
+  margin:0 auto!important;
+}
+
+.content-grid{
+  width:100%!important;
+  max-width:1134px!important;
+  margin:18px auto 0!important;
+}
+
+.description-layout,
+.announcement-page{
+  width:100%!important;
+  max-width:1134px!important;
+  margin-left:auto!important;
+  margin-right:auto!important;
+}
+
+/* 6 x 178px cards + 5 x 13px gaps = 1133px */
+.today-scroll{
+  width:100%!important;
+  gap:13px!important;
+}
+
+.class-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  height:168px!important;
+  min-height:168px!important;
+}
+
+.class-image{
+  height:92px!important;
+  min-height:92px!important;
+}
+
+/* THOR-style strong solid status pills */
+.status{
+  min-height:20px!important;
+  padding:4px 7px!important;
+  border-radius:5px!important;
+  color:#fff!important;
+  font-size:9.3px!important;
+  line-height:1!important;
+  font-weight:700!important;
+  box-shadow:none!important;
+}
+
+.status.upcoming{
+  background:#9333ea!important;
+  color:#fff!important;
+}
+
+.status.live{
+  background:#dc2626!important;
+  color:#fff!important;
+}
+
+.status.ended{
+  background:#10b981!important;
+  color:#fff!important;
+}
+
+/* Keep Subject icons exactly from v8: API image first, subject fallback icon. */
+.subject-icon{
+  overflow:hidden!important;
+}
+
+.subject-icon img{
+  width:25px!important;
+  height:25px!important;
+  object-fit:contain!important;
+}
+
+/* Test group buttons */
+.test-filters{
+  gap:7px!important;
+}
+
+.test-filter{
+  width:auto!important;
+  max-width:220px!important;
+  min-height:33px!important;
+  padding:0 13px!important;
+  border-radius:5px!important;
+  font-size:10.5px!important;
+  font-weight:650!important;
+}
+
+.test-filter.active{
+  background:#111827!important;
+  color:#fff!important;
+}
+
+/* Announcement paging can continue through all old pages. */
+.announcement-end-note{
+  color:var(--muted);
+  font-size:10px;
+  font-weight:600;
+}
+
+@media(max-width:1235px){
+  .pw-wrap{
+    max-width:calc(100% - 18px)!important;
+    padding-left:0!important;
+    padding-right:0!important;
+  }
+
+  .content-grid,
+  .description-layout,
+  .announcement-page{
+    max-width:calc(100% - 34px)!important;
+  }
+}
+
+@media(max-width:900px){
+  .pw-wrap{
+    max-width:100%!important;
+    padding:12px 9px 26px!important;
+  }
+
+  .content-grid,
+  .description-layout,
+  .announcement-page{
+    max-width:100%!important;
+  }
+}
+
+@media(max-width:560px){
+  .class-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .class-image{
+    height:90px!important;
+    min-height:90px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -2679,60 +2837,7 @@ function subjectVisual(name: string) {
   return { icon: "📘", tone: "default" };
 }
 
-function cleanTestGroupCandidate(value: unknown) {
-  const output = String(value || "")
-    .replace(/[_]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  if (!output) return "";
-  if (/^[a-f0-9]{18,32}$/i.test(output)) return "";
-
-  const lower = output.toLowerCase();
-
-  // Generic transport/type values are not useful as visible group labels.
-  if (
-    [
-      "all",
-      "all test",
-      "all tests",
-      "test",
-      "tests",
-      "regular",
-      "mock",
-      "mockandregular",
-      "online",
-      "batch test series",
-    ].includes(lower)
-  ) {
-    return "";
-  }
-
-  return output;
-}
-
-function titleSeriesLabel(title: string) {
-  let output = String(title || "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  if (!output) return "";
-
-  // Strip only trailing sequence/date-like numbering.
-  // Examples:
-  // "XYZ - 1" -> "XYZ"
-  // "XYZ Test-04" -> "XYZ Test"
-  // Works for any batch-specific series name without knowing that name.
-  output = output
-    .replace(/\s*[-:#]?\s*(?:no\.?\s*)?\d{1,4}\s*$/i, "")
-    .replace(/\s*\(\s*\d+\s*\)\s*$/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  return cleanTestGroupCandidate(output);
-}
-
-function testGroupLabel(item: TestItem) {
+function testGroupingText(item: TestItem) {
   const raw: any = item.raw || {};
   const nested =
     raw?.test ||
@@ -2741,8 +2846,11 @@ function testGroupLabel(item: TestItem) {
     raw?.data ||
     {};
 
-  const explicitCandidates = [
+  const values = [
+    item.title,
     item.categoryLabel,
+    raw?.name,
+    raw?.title,
     raw?.categoryName,
     raw?.testCategoryName,
     raw?.categorySectionName,
@@ -2755,6 +2863,8 @@ function testGroupLabel(item: TestItem) {
     raw?.category?.name,
     raw?.categorySection?.name,
     raw?.series?.name,
+    nested?.name,
+    nested?.title,
     nested?.categoryName,
     nested?.testCategoryName,
     nested?.categorySectionName,
@@ -2769,25 +2879,30 @@ function testGroupLabel(item: TestItem) {
     nested?.series?.name,
   ];
 
-  for (const candidate of explicitCandidates) {
-    const clean = cleanTestGroupCandidate(candidate);
-    if (clean) return clean;
+  return values
+    .filter(Boolean)
+    .map((value) => String(value))
+    .join(" ")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function testGroupLabel(item: TestItem, batchName: string) {
+  const haystack = testGroupingText(item);
+
+  // Generic series buckets requested by the UI.
+  // Matching is based on each test's API metadata/title, never a batch ID.
+  if (/\baits\b|all\s+india\s+test\s+series/i.test(haystack)) {
+    const year = String(batchName || "").match(/\b20\d{2}\b/)?.[0] || "";
+    return year ? `AITS ${year}` : "AITS";
   }
 
-  const fromTitle = titleSeriesLabel(item.title);
-  if (fromTitle) return fromTitle;
+  if (/\bmilestone\b/i.test(haystack)) {
+    return "Milestone";
+  }
 
-  // Last fallback comes from API values rather than a batch-specific name.
-  return (
-    cleanTestGroupCandidate(
-      firstText(
-        raw?.currentType,
-        nested?.currentType,
-        raw?.type,
-        nested?.type
-      )
-    ) || "Tests"
-  );
+  return "Other Tests";
 }
 
 function testPresentation(item: TestItem) {
@@ -3606,17 +3721,23 @@ export default function BatchDetailPage() {
     const seen = new Set<string>();
 
     for (const item of tests) {
-      const label = testGroupLabel(item);
-      if (!label) continue;
-
+      const label = testGroupLabel(item, batch.name);
       const key = label.toLowerCase();
+
       if (seen.has(key)) continue;
       seen.add(key);
       labels.push(label);
     }
 
-    return labels;
-  }, [tests]);
+    const rank = (label: string) => {
+      if (/^aits(?:\s|$)/i.test(label)) return 0;
+      if (/^milestone$/i.test(label)) return 1;
+      if (/^other tests$/i.test(label)) return 2;
+      return 3;
+    };
+
+    return labels.sort((a, b) => rank(a) - rank(b));
+  }, [batch.name, tests]);
 
   const visibleTests = useMemo(() => {
     const selected =
@@ -3627,9 +3748,9 @@ export default function BatchDetailPage() {
     if (!selected) return tests;
 
     return tests.filter(
-      (item) => testGroupLabel(item) === selected
+      (item) => testGroupLabel(item, batch.name) === selected
     );
-  }, [testGroup, testGroups, tests]);
+  }, [batch.name, testGroup, testGroups, tests]);
 
   useEffect(() => {
     if (!testGroups.length) {
@@ -4183,7 +4304,7 @@ export default function BatchDetailPage() {
               })}
             </div>
 
-            {(announcementHasMore || announcementLoadingMore || announcementLoadMoreError) ? (
+            {(announcements.length > 0 || announcementLoadingMore || announcementLoadMoreError) ? (
               <div className="announcement-load-more-wrap">
                 <span className="announcement-loaded-count">
                   {announcements.length} announcements loaded
@@ -4205,7 +4326,11 @@ export default function BatchDetailPage() {
                       ? "Loading 10..."
                       : "Load 10 More"}
                   </button>
-                ) : null}
+                ) : (
+                  <span className="announcement-end-note">
+                    You reached the oldest available announcement.
+                  </span>
+                )}
               </div>
             ) : null}
           </>
@@ -4216,7 +4341,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v8-final-dynamic-tests-announcement-thor">
+      <div className="pw-page" data-pw-version="batch-detail-v9-final-thor-groups-status-old-announcements">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
