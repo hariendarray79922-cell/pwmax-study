@@ -147,6 +147,12 @@ function apiUrl(path: string) {
   return `${API_BASE.replace(/\/+$/, "")}${cleanPath}`;
 }
 
+const SCHEDULE_CACHE_TTL = 30_000;
+const scheduleMemoryCache = new Map<
+  string,
+  { at: number; items: Lecture[]; message: string }
+>();
+
 async function fastJson(path: string, signal?: AbortSignal) {
   const res = await fetch(apiUrl(path), {
     credentials: "include",
@@ -4334,6 +4340,135 @@ html[data-pw-theme="dark"] .teacher-name-clean{
   color:#e5e7eb!important;
 }
 
+
+/* =========================================================
+   PW MAX Study v42 — popup 5 sec + mouse drag schedule
+   ========================================================= */
+
+.lecture-row{
+  cursor:grab!important;
+  user-select:none!important;
+  touch-action:pan-y!important;
+}
+
+.lecture-row.is-dragging{
+  cursor:grabbing!important;
+  scroll-snap-type:none!important;
+  scroll-behavior:auto!important;
+}
+
+.lecture-row.is-dragging .lecture-card{
+  pointer-events:none!important;
+}
+
+@media (hover:none), (pointer:coarse){
+  .lecture-row{
+    cursor:auto!important;
+    touch-action:pan-x pan-y!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v43 — bold status/title + full batch + fast feel
+   ========================================================= */
+
+/* Selected batch shows more of its real/full name. */
+.select-box{
+  width:auto!important;
+  max-width:min(420px,48vw)!important;
+}
+
+.select-box select{
+  width:auto!important;
+  min-width:220px!important;
+  max-width:min(420px,48vw)!important;
+  height:42px!important;
+  padding:0 38px 0 14px!important;
+  color:#111827!important;
+  font-size:12px!important;
+  line-height:42px!important;
+  font-weight:800!important;
+  white-space:nowrap!important;
+  text-overflow:clip!important;
+  overflow:visible!important;
+}
+
+/* Status is intentionally strong and easy to scan. */
+.status-tag{
+  min-height:20px!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  padding:4px 8px!important;
+  border-radius:999px!important;
+  color:#fff!important;
+  font-size:8.5px!important;
+  line-height:1!important;
+  font-weight:950!important;
+  letter-spacing:.025em!important;
+  text-transform:uppercase!important;
+}
+
+.status-tag.ended{
+  background:#16a34a!important;
+  border-color:#16a34a!important;
+}
+
+.status-tag.live{
+  background:#ef4444!important;
+  border-color:#ef4444!important;
+}
+
+.status-tag.upcoming{
+  background:#8b35ea!important;
+  border-color:#8b35ea!important;
+}
+
+/* Schedule/lecture title is bold but still clamps cleanly. */
+.lecture-card p{
+  color:#0f172a!important;
+  font-size:9.7px!important;
+  line-height:13px!important;
+  font-weight:900!important;
+  letter-spacing:-.005em!important;
+  -webkit-line-clamp:2!important;
+}
+
+.section-title{
+  color:#0f172a!important;
+  font-weight:900!important;
+}
+
+/* Teacher box never shows fallback letters/names. */
+.teacher-fallback{
+  display:none!important;
+}
+
+/* Prevent loading flash when cached schedule is already available. */
+.schedule-loading{
+  transition:opacity .12s ease!important;
+}
+
+@media(max-width:900px){
+  .select-box{
+    width:100%!important;
+    max-width:100%!important;
+  }
+
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+    font-size:12px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#f8fafc!important;
+}
+
 `;
 
 function Logo() {
@@ -4482,6 +4617,75 @@ function NavItem({
 
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const scheduleDragRef = useRef<HTMLDivElement | null>(null);
+  const scheduleDragState = useRef({
+    active: false,
+    startX: 0,
+    startScrollLeft: 0,
+    moved: false,
+  });
+
+  const beginScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") return;
+
+    const row = scheduleDragRef.current;
+    if (!row) return;
+
+    scheduleDragState.current = {
+      active: true,
+      startX: event.clientX,
+      startScrollLeft: row.scrollLeft,
+      moved: false,
+    };
+
+    row.setPointerCapture?.(event.pointerId);
+    row.classList.add("is-dragging");
+  };
+
+  const moveScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") return;
+    if (!scheduleDragState.current.active) return;
+
+    const row = scheduleDragRef.current;
+    if (!row) return;
+
+    const delta = event.clientX - scheduleDragState.current.startX;
+
+    if (Math.abs(delta) > 3) {
+      scheduleDragState.current.moved = true;
+    }
+
+    row.scrollLeft =
+      scheduleDragState.current.startScrollLeft - delta;
+
+    if (scheduleDragState.current.moved) {
+      event.preventDefault();
+    }
+  };
+
+  const endScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") return;
+
+    const row = scheduleDragRef.current;
+
+    scheduleDragState.current.active = false;
+
+    if (row) {
+      row.classList.remove("is-dragging");
+      try {
+        row.releasePointerCapture?.(event.pointerId);
+      } catch {}
+    }
+  };
+
+  const blockClickAfterDrag = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!scheduleDragState.current.moved) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    scheduleDragState.current.moved = false;
+  };
+
   const [isOnline, setIsOnline] = useState(true);
   const [sideOpen, setSideOpen] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
@@ -4557,7 +4761,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v41-scroll-ended-teacherbox-clean">
+    <div className="pw-page" data-pw-version="study-v43-bold-fullbatch-fast">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -4682,7 +4886,7 @@ export default function StudyPage() {
 
       closeTimer = window.setTimeout(() => {
         setTgPopup(false);
-      }, 8000);
+      }, 5000);
     }, 2000);
 
     return () => {
@@ -4752,11 +4956,25 @@ export default function StudyPage() {
     const requestId = ++scheduleRequestRef.current;
 
     async function loadSchedule() {
-      setLoading(true);
-      setScheduleMessage("");
-      setLectures([]);
-
       const batchId = scheduleId(selectedBatch);
+
+      const cacheKey = `${batchId || ""}|${date}`;
+      const cached = scheduleMemoryCache.get(cacheKey);
+      const cacheFresh =
+        cached && Date.now() - cached.at < SCHEDULE_CACHE_TTL;
+
+      if (cacheFresh && cached) {
+        // Render immediately, then refresh silently in background.
+        setLectures(cached.items);
+        setScheduleMessage(cached.message);
+        preloadTeacherImages(cached.items);
+        setLoading(false);
+      } else {
+        setLoading(true);
+        setScheduleMessage("");
+        // Keep previous cards until fresh response arrives to avoid UI flash.
+      }
+
 
       if (!batchId) {
         setScheduleMessage("Batch ID is missing.");
@@ -4810,14 +5028,19 @@ export default function StudyPage() {
           itemsFromSchedulePayload(data).filter(isVideoLectureItem)
         );
 
-        setLectures(items);
-        preloadTeacherImages(items);
+        const nextMessage = !items.length
+          ? String(data?.message || "Classes are not available yet.")
+          : "";
 
-        if (!items.length) {
-          setScheduleMessage(
-            String(data?.message || "Classes are not available yet.")
-          );
-        }
+        scheduleMemoryCache.set(cacheKey, {
+          at: Date.now(),
+          items,
+          message: nextMessage,
+        });
+
+        setLectures(items);
+        setScheduleMessage(nextMessage);
+        preloadTeacherImages(items);
       } catch (error: any) {
         if (
           error?.name !== "AbortError" &&
@@ -4966,6 +5189,12 @@ export default function StudyPage() {
                   <label>Select Batch</label>
                   <select
                     value={selectedId}
+                    title={selectedBatch ? batchName(selectedBatch) : "Select Batch"}
+                    aria-label={
+                      selectedBatch
+                        ? `Selected batch: ${batchName(selectedBatch)}`
+                        : "Select Batch"
+                    }
                     onChange={(e) => selectBatch(e.target.value)}
                     disabled={batches.length === 0}
                   >
@@ -5039,13 +5268,23 @@ export default function StudyPage() {
                   </div>
                 </div>
               ) : (
-                <div className="lecture-row">
+                <div
+                    className="lecture-row"
+                    ref={scheduleDragRef}
+                    onPointerDown={beginScheduleDrag}
+                    onPointerMove={moveScheduleDrag}
+                    onPointerUp={endScheduleDrag}
+                    onPointerCancel={endScheduleDrag}
+                    onPointerLeave={(event) => {
+                      if (scheduleDragState.current.active) {
+                        endScheduleDrag(event);
+                      }
+                    }}
+                    onClickCapture={blockClickAfterDrag}
+                  >
                   {lectures.map((lecture, index) => (
                     <button className="lecture-card" key={lectureReactKey(lecture, index)} onClick={() => openLecture(lecture)}>
                       <div className="teacher-img">
-                        <span className="teacher-fallback">
-                          {(lecture.teacherName || "PW").slice(0, 1).toUpperCase()}
-                        </span>
                         {lectureCardImageSrc(lecture) ? (
                           <img
                             src={lectureCardImageSrc(lecture)}
