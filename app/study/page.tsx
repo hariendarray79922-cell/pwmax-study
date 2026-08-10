@@ -4469,6 +4469,227 @@ html[data-pw-theme="dark"] .section-title{
   color:#f8fafc!important;
 }
 
+
+/* =========================================================
+   PW MAX Study v45 FINAL
+   ========================================================= */
+
+.select-box{
+  width:auto!important;
+  max-width:min(460px,52vw)!important;
+}
+
+.select-box select{
+  width:auto!important;
+  min-width:290px!important;
+  max-width:min(460px,52vw)!important;
+  height:42px!important;
+  padding:0 38px 0 14px!important;
+  border:1px solid #d6dde7!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  color:#0f172a!important;
+  font-size:12px!important;
+  font-weight:900!important;
+  letter-spacing:-.005em!important;
+}
+
+.section-title{
+  color:#0f172a!important;
+  font-size:14px!important;
+  font-weight:900!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  color:#0f172a!important;
+  font-size:10px!important;
+  line-height:14px!important;
+  font-weight:900!important;
+}
+
+.lecture-card p{
+  color:#0f172a!important;
+  font-size:9.8px!important;
+  line-height:13px!important;
+  font-weight:900!important;
+}
+
+.status-tag{
+  font-weight:950!important;
+  letter-spacing:.025em!important;
+}
+
+.status-tag.ended{background:#16a34a!important;color:#fff!important}
+.status-tag.live{background:#ef2b2b!important;color:#fff!important}
+.status-tag.upcoming{background:#8b35ea!important;color:#fff!important}
+
+.schedule-section{
+  position:relative!important;
+  min-width:0!important;
+}
+
+.lecture-row{
+  width:100%!important;
+  max-width:100%!important;
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  gap:12px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  padding:4px 26px 10px 0!important;
+  scroll-snap-type:x proximity!important;
+  scroll-behavior:smooth!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+  cursor:grab!important;
+  user-select:none!important;
+  -webkit-overflow-scrolling:touch!important;
+  outline:none!important;
+}
+
+.lecture-row::-webkit-scrollbar{
+  display:none!important;
+  width:0!important;
+  height:0!important;
+}
+
+.lecture-row:focus-visible{
+  border-radius:10px!important;
+  box-shadow:0 0 0 2px rgba(37,99,235,.16)!important;
+}
+
+.lecture-row.is-dragging{
+  cursor:grabbing!important;
+  scroll-behavior:auto!important;
+  scroll-snap-type:none!important;
+}
+
+.lecture-row.is-dragging .lecture-card{
+  pointer-events:none!important;
+}
+
+.lecture-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  scroll-snap-align:start!important;
+}
+
+.schedule-section::after{
+  content:"";
+  position:absolute;
+  right:-1px;
+  top:26px;
+  bottom:10px;
+  width:24px;
+  pointer-events:none;
+  z-index:3;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.94));
+}
+
+.pw-network-toast{
+  position:fixed;
+  top:74px;
+  right:18px;
+  z-index:150;
+  min-width:220px;
+  max-width:min(330px,calc(100vw - 28px));
+  min-height:44px;
+  padding:0 14px;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  border:1px solid;
+  border-radius:9px;
+  box-shadow:0 8px 25px rgba(15,23,42,.14);
+  font-size:12px;
+  font-weight:850;
+  animation:pwNetworkToastIn .18s ease-out;
+}
+
+.pw-network-toast.offline{
+  border-color:#fecaca;
+  background:#fff1f2;
+  color:#dc2626;
+}
+
+.pw-network-toast.online{
+  border-color:#bbf7d0;
+  background:#f0fdf4;
+  color:#15803d;
+}
+
+.pw-network-toast-icon{
+  width:20px;
+  height:20px;
+  display:grid;
+  place-items:center;
+  flex:0 0 20px;
+  border-radius:999px;
+  background:currentColor;
+  color:#fff;
+  font-size:11px;
+  font-weight:950;
+}
+
+@keyframes pwNetworkToastIn{
+  from{opacity:0;transform:translateY(-7px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+html[data-pw-theme="dark"] .schedule-section::after{
+  background:linear-gradient(90deg,rgba(11,18,32,0),rgba(11,18,32,.94));
+}
+
+html[data-pw-theme="dark"] .select-box select{
+  background:#0b1220!important;
+  color:#f8fafc!important;
+  border-color:#293548!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean,
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#f8fafc!important;
+}
+
+@media(max-width:900px){
+  .select-box,
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+  }
+
+  .lecture-row{
+    padding-right:18px!important;
+    scroll-snap-type:x mandatory!important;
+    cursor:auto!important;
+    touch-action:pan-x pan-y!important;
+  }
+
+  .schedule-section::after{
+    width:16px!important;
+  }
+
+  .pw-network-toast{
+    top:66px;
+    right:10px;
+  }
+}
+
+@media(max-width:560px){
+  .pw-network-toast{
+    left:10px;
+    right:10px;
+    min-width:0;
+    max-width:none;
+  }
+}
+
 `;
 
 function Logo() {
@@ -4618,6 +4839,9 @@ function NavItem({
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [isOnline, setIsOnline] = useState(true);
+  const [networkToast, setNetworkToast] = useState<"online" | "offline" | null>(null);
+  const networkReadyRef = useRef(false);
+  const networkToastTimerRef = useRef<number | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
   const [theme, setTheme] = useState("system");
@@ -4625,8 +4849,32 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [profileMobile, setProfileMobile] = useState("");
 
   useEffect(() => {
+    const clearTimer = () => {
+      if (networkToastTimerRef.current !== null) {
+        window.clearTimeout(networkToastTimerRef.current);
+        networkToastTimerRef.current = null;
+      }
+    };
+
+    const showToast = (status: "online" | "offline") => {
+      clearTimer();
+      setNetworkToast(status);
+      networkToastTimerRef.current = window.setTimeout(() => {
+        setNetworkToast(null);
+        networkToastTimerRef.current = null;
+      }, status === "offline" ? 4200 : 2200);
+    };
+
     const syncNetworkStatus = () => {
-      setIsOnline(typeof navigator === "undefined" ? true : navigator.onLine);
+      const nextOnline =
+        typeof navigator === "undefined" ? true : navigator.onLine;
+      setIsOnline(nextOnline);
+
+      if (networkReadyRef.current) {
+        showToast(nextOnline ? "online" : "offline");
+      } else {
+        networkReadyRef.current = true;
+      }
     };
 
     syncNetworkStatus();
@@ -4634,6 +4882,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     window.addEventListener("offline", syncNetworkStatus);
 
     return () => {
+      clearTimer();
       window.removeEventListener("online", syncNetworkStatus);
       window.removeEventListener("offline", syncNetworkStatus);
     };
@@ -4692,7 +4941,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v44-build-fix">
+    <div className="pw-page" data-pw-version="study-v45-final-thor-bold-scroll-network">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -4757,6 +5006,21 @@ function Shell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
+
+        {networkToast ? (
+          <div
+            className={`pw-network-toast ${networkToast}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="pw-network-toast-icon" aria-hidden="true">
+              {networkToast === "offline" ? "!" : "✓"}
+            </span>
+            <span>
+              {networkToast === "offline" ? "You are offline" : "Back online"}
+            </span>
+          </div>
+        ) : null}
 
         {children}
       </div>
@@ -5272,6 +5536,9 @@ export default function StudyPage() {
                 <div
                     className="lecture-row"
                     ref={scheduleDragRef}
+                    role="region"
+                    aria-label="Weekly schedule. Drag or scroll horizontally to view more classes."
+                    tabIndex={0}
                     onPointerDown={beginScheduleDrag}
                     onPointerMove={moveScheduleDrag}
                     onPointerUp={endScheduleDrag}
