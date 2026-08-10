@@ -875,11 +875,18 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
       raw?.content,
       raw?.body,
       raw?.text,
+      raw?.notice,
+      raw?.topic,
+      raw?.caption,
       nested?.message,
       nested?.description,
       nested?.content,
       nested?.body,
-      nested?.text
+      nested?.text,
+      nested?.notice,
+      nested?.topic,
+      nested?.caption,
+      announcementTopicFromRaw(raw)
     ),
     createdAt: firstText(
       raw?.createdAt,
@@ -1661,6 +1668,558 @@ html[data-pw-theme="dark"] .class-time{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v7 — FINAL THOR POLISH
+   ========================================================= */
+
+/* Description = THOR two-column layout */
+.description-layout{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 364px;
+  align-items:start;
+  gap:20px;
+  margin-top:18px;
+}
+
+.description-layout .simple-description-card{
+  margin:0!important;
+  min-height:410px;
+}
+
+.batch-side-card{
+  overflow:hidden;
+  border:1px solid var(--border);
+  border-radius:8px;
+  background:var(--panel);
+  box-shadow:0 2px 7px rgba(15,23,42,.10);
+}
+
+.batch-side-image{
+  width:100%;
+  aspect-ratio:16/8.7;
+  overflow:hidden;
+  background:linear-gradient(135deg,#d1fae5,#ecfdf5);
+}
+
+.batch-side-image img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+}
+
+.batch-side-image-fallback{
+  width:100%;
+  height:100%;
+  padding:22px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  text-align:center;
+  color:#166534;
+}
+
+.batch-side-image-fallback strong{
+  font-size:20px;
+}
+
+.batch-side-image-fallback span{
+  font-size:11px;
+}
+
+.batch-side-body{
+  padding:12px 13px 13px;
+}
+
+.batch-side-meta{
+  min-height:31px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+
+.batch-side-subtitle{
+  min-width:0;
+  color:var(--muted);
+  font-size:11px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+.batch-language{
+  flex:0 0 auto;
+  padding:3px 7px;
+  border-radius:5px;
+  background:#fff1f2;
+  color:#be185d;
+  font-size:9px;
+  font-weight:600;
+}
+
+.batch-enroll-note{
+  min-height:40px;
+  margin-top:8px;
+  padding:0 10px;
+  display:flex;
+  align-items:center;
+  gap:7px;
+  border-radius:7px;
+  background:#eefbf3;
+  color:#111827;
+  font-size:10.5px;
+  font-weight:600;
+}
+
+.batch-enroll-note.enrolled{
+  background:#ecfdf5;
+  color:#166534;
+}
+
+.batch-enroll-button{
+  width:100%;
+  height:34px;
+  margin-top:11px;
+  border:1px solid #111827;
+  border-radius:5px;
+  background:#111827;
+  color:#fff;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  font-size:10.5px;
+  font-weight:700;
+  cursor:pointer;
+}
+
+.batch-enroll-button:hover{
+  background:#1f2937;
+}
+
+.batch-enroll-button.unenroll{
+  background:#fff;
+  color:#b91c1c;
+  border-color:#fecaca;
+}
+
+.batch-enroll-button.unenroll:hover{
+  background:#fff1f2;
+}
+
+/* Today's Class — THOR exact compact look, same Study family */
+.content-card:first-child .section-heading{
+  margin-bottom:13px!important;
+}
+
+.today-scroll{
+  gap:13px!important;
+  padding:3px 2px 8px!important;
+  scrollbar-width:none!important;
+}
+
+.today-scroll::-webkit-scrollbar{
+  display:none!important;
+}
+
+.class-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  height:168px!important;
+  min-height:168px!important;
+  padding:6px!important;
+  border:1px solid #d8e0e9!important;
+  border-radius:6px!important;
+  background:var(--panel)!important;
+  box-shadow:0 1px 3px rgba(15,23,42,.04)!important;
+}
+
+.class-image{
+  height:92px!important;
+  min-height:92px!important;
+  border-radius:3px 3px 0 0!important;
+  background:
+    radial-gradient(circle at 14% 22%,#d1d5db 0 5px,transparent 5.5px),
+    radial-gradient(circle at 50% 42%,#d1d5db 0 22px,transparent 22.5px),
+    radial-gradient(circle at 92% 68%,#d1d5db 0 5px,transparent 5.5px),
+    #e5e7eb!important;
+}
+
+.class-image img{
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.class-image .class-teacher{
+  height:22px!important;
+  min-height:22px!important;
+  padding:3px 5px!important;
+  background:#111820!important;
+  color:#fff!important;
+  font-size:10.5px!important;
+  line-height:16px!important;
+  font-weight:650!important;
+}
+
+.class-body{
+  padding:5px 0 0!important;
+}
+
+.class-meta{
+  min-height:21px!important;
+  gap:4px!important;
+}
+
+.status{
+  min-height:20px!important;
+  padding:4px 7px!important;
+  border-radius:5px!important;
+  font-size:9.3px!important;
+  line-height:1!important;
+  font-weight:650!important;
+}
+
+.class-time{
+  gap:3px!important;
+  color:#64748b!important;
+  font-size:9.1px!important;
+  font-weight:500!important;
+}
+
+.class-title{
+  height:20px!important;
+  min-height:20px!important;
+  margin-top:4px!important;
+  font-size:10.7px!important;
+  line-height:15px!important;
+  font-weight:650!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Subject cards = THOR-specific icons */
+.subjects-grid{
+  grid-template-columns:repeat(5,minmax(0,1fr))!important;
+  gap:12px 20px!important;
+}
+
+.subject-card{
+  min-height:63px!important;
+  padding:9px 12px!important;
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  gap:10px!important;
+  border-radius:7px!important;
+  background:var(--panel)!important;
+  box-shadow:0 2px 6px rgba(15,23,42,.06)!important;
+}
+
+.subject-icon{
+  width:34px!important;
+  height:34px!important;
+  flex:0 0 34px!important;
+  border-radius:8px!important;
+  font-size:19px!important;
+  line-height:1!important;
+  background:#f5f3ff!important;
+}
+
+.subject-icon.notice{background:#eff6ff!important}
+.subject-icon.physics{background:#eef2ff!important}
+.subject-icon.botany{background:#f0fdf4!important}
+.subject-icon.zoology{background:#fdf2f8!important}
+.subject-icon.physical-chemistry{background:#faf5ff!important}
+.subject-icon.organic{background:#fff1f2!important}
+.subject-icon.inorganic{background:#f5f3ff!important}
+.subject-icon.chemistry{background:#fefce8!important}
+.subject-icon.math{background:#ecfeff!important}
+
+.subject-copy{
+  min-width:0;
+}
+
+.subject-card h4{
+  margin:0 0 3px!important;
+  font-size:11.6px!important;
+  line-height:15px!important;
+  font-weight:650!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.subject-card p{
+  margin:0!important;
+  color:#64748b!important;
+  font-size:8.7px!important;
+  line-height:11px!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Tests = THOR grouping and API status */
+.tests-head{
+  margin-bottom:15px!important;
+}
+
+.tests-title-icon{
+  font-size:24px;
+}
+
+.tests-head h2{
+  font-size:22px!important;
+}
+
+.test-filter-block{
+  display:grid!important;
+  justify-items:start!important;
+  gap:11px!important;
+  margin:4px 0 18px!important;
+}
+
+.test-filters{
+  display:flex!important;
+  flex-wrap:wrap!important;
+  gap:7px!important;
+  margin:0!important;
+}
+
+.test-filter{
+  width:auto!important;
+  min-width:0!important;
+  min-height:32px!important;
+  padding:0 13px!important;
+  border:0!important;
+  border-radius:5px!important;
+  background:#f1f5f9!important;
+  color:#334155!important;
+  font-size:10.4px!important;
+  font-weight:650!important;
+  cursor:pointer!important;
+}
+
+.test-filter.active,
+.batch-name-filter{
+  background:#111827!important;
+  color:#fff!important;
+}
+
+.batch-name-filter{
+  display:inline-flex!important;
+  width:max-content!important;
+}
+
+.tests-grid{
+  gap:18px!important;
+}
+
+.test-card{
+  min-height:178px!important;
+  padding:16px!important;
+  border-radius:8px!important;
+}
+
+.test-card h3{
+  font-size:15px!important;
+  margin-bottom:10px!important;
+}
+
+.test-badge{
+  padding:5px 8px!important;
+  font-size:9.5px!important;
+  font-weight:650!important;
+  text-transform:none!important;
+}
+
+.test-badge.awaiting{
+  background:#eef2f7!important;
+  color:#64748b!important;
+}
+
+.test-badge.result{
+  background:#e0f2fe!important;
+  color:#0369a1!important;
+}
+
+.test-api-message{
+  margin-top:1px;
+  padding:1px 0 3px;
+  color:#ea580c;
+  font-size:10.5px;
+  line-height:1.45;
+}
+
+.test-info{
+  gap:6px!important;
+  font-size:11px!important;
+}
+
+.test-action{
+  font-weight:650!important;
+}
+
+/* Announcement = THOR card: author/date -> topic -> media */
+.announcement-page{
+  padding:19px!important;
+}
+
+.announcement-page-head{
+  margin-bottom:22px!important;
+}
+
+.announcement-grid{
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  gap:14px!important;
+}
+
+.announcement-card{
+  padding:13px!important;
+  min-height:0!important;
+  border-radius:8px!important;
+}
+
+.announcement-author{
+  margin-bottom:12px!important;
+}
+
+.announcement-title{
+  margin:0 0 7px!important;
+  font-size:11.5px!important;
+  line-height:1.45!important;
+  font-weight:650!important;
+}
+
+.announcement-message{
+  min-height:0!important;
+  margin:0 0 11px!important;
+  font-size:10.8px!important;
+  line-height:1.48!important;
+  color:var(--text)!important;
+}
+
+.announcement-media-grid{
+  margin-top:9px!important;
+}
+
+.announcement-media-button img{
+  height:168px!important;
+  object-fit:contain!important;
+  background:#f8fafc!important;
+}
+
+.announcement-load-more-wrap{
+  margin-top:20px!important;
+}
+
+.announcement-loaded-count{
+  color:var(--muted);
+  font-size:10px;
+  font-weight:600;
+}
+
+.announcement-load-more{
+  min-width:144px!important;
+  height:35px!important;
+  font-size:10.5px!important;
+  font-weight:650!important;
+}
+
+/* Dark theme */
+html[data-pw-theme="dark"] .batch-enroll-button.unenroll{
+  background:#0f172a;
+  color:#fca5a5;
+  border-color:#7f1d1d;
+}
+
+html[data-pw-theme="dark"] .batch-enroll-note{
+  background:#052e16;
+  color:#bbf7d0;
+}
+
+html[data-pw-theme="dark"] .announcement-media-button img{
+  background:#111827!important;
+}
+
+/* Responsive */
+@media(max-width:1120px){
+  .description-layout{
+    grid-template-columns:minmax(0,1fr) 320px;
+  }
+
+  .subjects-grid{
+    grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  }
+}
+
+@media(max-width:900px){
+  .description-layout{
+    grid-template-columns:1fr;
+    gap:13px;
+  }
+
+  .batch-side-card{
+    width:min(430px,100%);
+  }
+
+  .subjects-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+
+  .announcement-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+}
+
+@media(max-width:560px){
+  .description-layout{
+    margin-top:12px;
+  }
+
+  .batch-side-card{
+    width:100%;
+  }
+
+  .class-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .class-image{
+    height:90px!important;
+    min-height:90px!important;
+  }
+
+  .subjects-grid{
+    grid-template-columns:1fr!important;
+    gap:9px!important;
+  }
+
+  .subject-card{
+    min-height:58px!important;
+  }
+
+  .tests-grid,
+  .announcement-grid{
+    grid-template-columns:1fr!important;
+  }
+
+  .announcement-media-button img{
+    height:auto!important;
+    max-height:300px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -1918,6 +2477,241 @@ function testBadgeText(status: TestBadgeStatus) {
   return "Upcoming";
 }
 
+
+function subjectVisual(name: string) {
+  const value = String(name || "").toLowerCase();
+
+  if (/notice|announcement/.test(value)) {
+    return { icon: "📣", tone: "notice" };
+  }
+  if (/zoology/.test(value)) {
+    return { icon: "🦋", tone: "zoology" };
+  }
+  if (/botany|plant/.test(value)) {
+    return { icon: "🌿", tone: "botany" };
+  }
+  if (/organic/.test(value)) {
+    return { icon: "🧪", tone: "organic" };
+  }
+  if (/inorganic/.test(value)) {
+    return { icon: "⚗️", tone: "inorganic" };
+  }
+  if (/physical chemistry/.test(value)) {
+    return { icon: "⚛️", tone: "physical-chemistry" };
+  }
+  if (/chemistry/.test(value)) {
+    return { icon: "🧬", tone: "chemistry" };
+  }
+  if (/physics/.test(value)) {
+    return { icon: "📐", tone: "physics" };
+  }
+  if (/math/.test(value)) {
+    return { icon: "∑", tone: "math" };
+  }
+  return { icon: "📘", tone: "default" };
+}
+
+function batchYearFromName(name: string) {
+  return String(name || "").match(/\b20\d{2}\b/)?.[0] || "";
+}
+
+function testGroupLabel(item: TestItem, batchName: string) {
+  const raw: any = item.raw || {};
+  const nested = raw?.test || raw?.testDetails || raw?.testData || {};
+
+  const explicit = firstText(
+    item.categoryLabel,
+    raw?.categoryName,
+    raw?.testCategoryName,
+    raw?.categorySectionName,
+    raw?.categorySection?.name,
+    raw?.category?.name,
+    nested?.categoryName,
+    nested?.categorySectionName
+  )
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const title = String(item.title || "");
+  const currentType = firstText(
+    raw?.currentType,
+    nested?.currentType,
+    raw?.type,
+    nested?.type
+  ).toLowerCase();
+
+  const year = batchYearFromName(batchName);
+
+  if (
+    /aits/i.test(title) ||
+    /aits/i.test(explicit) ||
+    currentType === "mock"
+  ) {
+    return year ? `AITS ${year}` : "AITS";
+  }
+
+  if (
+    explicit &&
+    !/^[a-f0-9]{18,32}$/i.test(explicit) &&
+    !/^all tests?$/i.test(explicit) &&
+    !/^mockandregular$/i.test(explicit)
+  ) {
+    if (/other/i.test(explicit)) return "Other Tests";
+    return explicit;
+  }
+
+  return "Other Tests";
+}
+
+function testPresentation(item: TestItem) {
+  const raw: any = item.raw || {};
+  const nested = raw?.test || raw?.testDetails || raw?.testData || {};
+
+  const tag1 = firstText(raw?.tag1, nested?.tag1);
+  const tag2 = firstText(raw?.tag2, nested?.tag2);
+  const activity = firstText(
+    raw?.testActivityStatus,
+    raw?.status,
+    item.status,
+    nested?.testActivityStatus
+  );
+  const toastMessage = firstText(
+    raw?.toastMessage,
+    nested?.toastMessage,
+    raw?.infoMessage,
+    nested?.infoMessage
+  );
+
+  const normalizedTag = tag1.toLowerCase();
+  const normalizedAction = tag2.toLowerCase();
+  const awaiting = Boolean(
+    raw?.isResultAwaiting ||
+    nested?.isResultAwaiting ||
+    /resultawaiting|result awaiting/.test(normalizedTag)
+  );
+
+  if (awaiting) {
+    return {
+      badgeText: tag1 || "ResultAwaiting",
+      badgeClass: "awaiting",
+      actionText: /startdisabled/.test(normalizedAction)
+        ? "Upcoming"
+        : "Upcoming",
+      disabled: true,
+      message: toastMessage,
+    };
+  }
+
+  if (/resultdeclared|result declared/.test(normalizedTag)) {
+    return {
+      badgeText: tag1 || "ResultDeclared",
+      badgeClass: "result",
+      actionText: /reattempt/.test(normalizedAction)
+        ? "Reattempt"
+        : "View Result",
+      disabled: false,
+      message: toastMessage,
+    };
+  }
+
+  if (/missed/.test(normalizedTag)) {
+    return {
+      badgeText: tag1 || "Missed",
+      badgeClass: "missed",
+      actionText: /reattempt/.test(normalizedAction)
+        ? "Reattempt"
+        : "Start Test",
+      disabled: false,
+      message: toastMessage,
+    };
+  }
+
+  if (/live|ongoing|active/.test(activity.toLowerCase())) {
+    return {
+      badgeText: "Live",
+      badgeClass: "live",
+      actionText: "Start Test",
+      disabled: false,
+      message: toastMessage,
+    };
+  }
+
+  const fallback = testBadgeStatus(item);
+
+  return {
+    badgeText: testBadgeText(fallback),
+    badgeClass: fallback,
+    actionText:
+      fallback === "upcoming"
+        ? "Upcoming"
+        : /reattempt/.test(normalizedAction)
+          ? "Reattempt"
+          : "Start Test",
+    disabled: fallback === "upcoming",
+    message: toastMessage,
+  };
+}
+
+function announcementTopicFromRaw(raw: any): string {
+  const seen = new Set<any>();
+  const wanted = new Set([
+    "message",
+    "description",
+    "content",
+    "body",
+    "text",
+    "notice",
+    "topic",
+    "caption",
+    "announcementtext",
+    "notificationtext",
+    "messagehtml",
+    "descriptionhtml",
+    "subject",
+    "title",
+  ]);
+
+  function walk(value: any, depth = 0): string {
+    if (depth > 5 || value == null) return "";
+
+    if (typeof value === "string") {
+      const output = value.trim();
+      if (!output || /^https?:\/\/\S+$/i.test(output)) return "";
+      return output;
+    }
+
+    if (typeof value !== "object" || seen.has(value)) return "";
+    seen.add(value);
+
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = walk(item, depth + 1);
+        if (found) return found;
+      }
+      return "";
+    }
+
+    for (const [key, child] of Object.entries(value)) {
+      if (wanted.has(String(key).toLowerCase())) {
+        const found = walk(child, depth + 1);
+        if (found) return found;
+      }
+    }
+
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") {
+        const found = walk(child, depth + 1);
+        if (found) return found;
+      }
+    }
+
+    return "";
+  }
+
+  return walk(raw);
+}
+
 function syllabusValue(value: any): string {
   if (!value) return "";
   if (typeof value === "string") return value;
@@ -1946,7 +2740,7 @@ export default function BatchDetailPage() {
   );
 
   const [sideOpen, setSideOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabKey>("description");
+  const [activeTab, setActiveTab] = useState<TabKey>("classes");
   const [batch, setBatch] = useState<Batch>(() => normalizeBatch({}, ""));
   const [resolvedBatchId, setResolvedBatchId] = useState("");
   const [hydratedRoute, setHydratedRoute] = useState("");
@@ -1956,6 +2750,7 @@ export default function BatchDetailPage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [tests, setTests] = useState<TestItem[]>([]);
+  const [testGroup, setTestGroup] = useState("");
   const [infinityItems, setInfinityItems] = useState<InfinityItem[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [announcementPage, setAnnouncementPage] = useState(1);
@@ -2301,6 +3096,7 @@ export default function BatchDetailPage() {
     setClasses([]);
     setSubjects([]);
     setTests([]);
+    setTestGroup("");
     setInfinityItems([]);
     setAnnouncements([]);
     setAnnouncementPage(1);
@@ -2314,26 +3110,28 @@ export default function BatchDetailPage() {
     syllabusController.current = null;
     syllabusCache.current = {};
     setSyllabusModal({ open: false, testId: "", title: "", loading: false, html: "", error: "" });
-    setActiveTab("description");
+    setActiveTab("classes");
   }, [routeId]);
 
   useEffect(() => {
     if (!routeId || hydratedRoute !== routeId) return;
 
-    void loadTab("description");
+    // All Classes is the default view, so its schedule starts immediately.
+    void loadTab("classes");
 
-    const classWarmTimer = window.setTimeout(() => {
-      void loadTab("classes");
-    }, 140);
+    // Warm the next most-used tabs quietly without blocking the first paint.
+    const descriptionWarmTimer = window.setTimeout(() => {
+      void loadTab("description");
+    }, 220);
 
     const announcementWarmTimer = window.setTimeout(() => {
       void loadTab("announcements");
-    }, 320);
+    }, 520);
 
     return () => {
-      window.clearTimeout(classWarmTimer);
+      window.clearTimeout(descriptionWarmTimer);
       window.clearTimeout(announcementWarmTimer);
-      controllers.current.description?.abort();
+      controllers.current.classes?.abort();
     };
   }, [hydratedRoute, routeId, loadTab]);
 
@@ -2464,10 +3262,14 @@ export default function BatchDetailPage() {
   }
 
   function openTest(item: TestItem) {
-    const status = testBadgeStatus(item);
-    if (status === "upcoming") {
-      setToast("This test is upcoming and has not started yet.");
-      window.setTimeout(() => setToast(""), 2600);
+    const presentation = testPresentation(item);
+
+    if (presentation.disabled) {
+      setToast(
+        presentation.message ||
+        "This test is not available to start yet."
+      );
+      window.setTimeout(() => setToast(""), 3000);
       return;
     }
 
@@ -2475,6 +3277,7 @@ export default function BatchDetailPage() {
       batchId: apiBatchId,
       testId: item.id,
     });
+
     router.push(
       `/study/tests/${encodeURIComponent(item.id)}?${query.toString()}`,
       { scroll: false }
@@ -2551,6 +3354,49 @@ export default function BatchDetailPage() {
     syllabusController.current = null;
     setSyllabusModal((current) => ({ ...current, open: false, loading: false }));
   }
+
+  const testGroups = useMemo(() => {
+    const labels = Array.from(
+      new Set(
+        tests
+          .map((item) => testGroupLabel(item, batch.name))
+          .filter(Boolean)
+      )
+    );
+
+    return labels.sort((a, b) => {
+      const aAits = /^aits/i.test(a) ? 0 : 1;
+      const bAits = /^aits/i.test(b) ? 0 : 1;
+      if (aAits !== bAits) return aAits - bAits;
+      if (a === "Other Tests") return 1;
+      if (b === "Other Tests") return -1;
+      return a.localeCompare(b);
+    });
+  }, [batch.name, tests]);
+
+  const visibleTests = useMemo(() => {
+    const selected =
+      testGroup && testGroups.includes(testGroup)
+        ? testGroup
+        : testGroups[0] || "";
+
+    if (!selected) return tests;
+
+    return tests.filter(
+      (item) => testGroupLabel(item, batch.name) === selected
+    );
+  }, [batch.name, testGroup, testGroups, tests]);
+
+  useEffect(() => {
+    if (!testGroups.length) {
+      if (testGroup) setTestGroup("");
+      return;
+    }
+
+    if (!testGroup || !testGroups.includes(testGroup)) {
+      setTestGroup(testGroups[0]);
+    }
+  }, [testGroup, testGroups]);
 
   const activeState = loadStates[activeTab];
 
@@ -2639,15 +3485,25 @@ export default function BatchDetailPage() {
             <div className="empty-box">Subjects are not available yet.</div>
           ) : (
             <div className="subjects-grid">
-              {subjects.map((subject) => (
-                <article className="subject-card" key={subject.id}>
-                  <span className="subject-icon"><Icon name="book" /></span>
-                  <div>
-                    <h4>{subject.name}</h4>
-                    <p>{subject.teacherNames?.join(", ") || "Classes, notes and practice"}</p>
-                  </div>
-                </article>
-              ))}
+              {subjects.map((subject) => {
+                const visual = subjectVisual(subject.name);
+
+                return (
+                  <article className="subject-card" key={subject.id}>
+                    <span className={`subject-icon ${visual.tone}`}>
+                      <span aria-hidden="true">{visual.icon}</span>
+                    </span>
+                    <div className="subject-copy">
+                      <h4>{subject.name}</h4>
+                      <p>
+                        {subject.teacherNames?.length
+                          ? `${subject.teacherNames.length} Faculty`
+                          : "Classes, notes and practice"}
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
@@ -2657,9 +3513,16 @@ export default function BatchDetailPage() {
 
   function renderDescription() {
     const state = loadStates.description;
+    const batchImage = firstText(batch.imageUrl, batch.image_url);
+    const batchSubtitle = firstText(
+      batch.exam,
+      batch.subtitle,
+      batch.shortDescription,
+      "PW MAX Learning Batch"
+    );
 
     return (
-      <div className="content-grid">
+      <div className="description-layout">
         <section className="content-card simple-description-card">
           <h2 className="simple-description-title">This Batch Includes</h2>
 
@@ -2684,17 +3547,69 @@ export default function BatchDetailPage() {
             </div>
           )}
         </section>
+
+        <aside className="batch-side-card">
+          <div className="batch-side-image">
+            {batchImage ? (
+              <img
+                src={batchImage}
+                alt={batch.name || "Batch"}
+                loading="eager"
+                decoding="async"
+                fetchPriority="high"
+                onError={(event) => {
+                  event.currentTarget.style.display = "none";
+                }}
+              />
+            ) : (
+              <div className="batch-side-image-fallback">
+                <strong>{batch.name || "PW MAX"}</strong>
+                <span>{batchSubtitle}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="batch-side-body">
+            <div className="batch-side-meta">
+              <span className="batch-side-subtitle">{batchSubtitle}</span>
+              <span className="batch-language">
+                {batch.language || "Hinglish"}
+              </span>
+            </div>
+
+            <div className={`batch-enroll-note ${enrolled ? "enrolled" : ""}`}>
+              <span>{enrolled ? "✓" : "🎯"}</span>
+              {enrolled
+                ? "Added to My Batches"
+                : "Enroll Now, To Ease Access"}
+            </div>
+
+            <button
+              type="button"
+              className={`batch-enroll-button ${enrolled ? "unenroll" : ""}`}
+              onClick={toggleEnrollment}
+            >
+              {enrolled ? "UNENROLL" : "ENROLL NOW"}
+              <span aria-hidden="true">▣</span>
+            </button>
+          </div>
+        </aside>
       </div>
     );
   }
 
   function renderTests() {
     const state = loadStates.tests;
+    const selectedGroup =
+      testGroup && testGroups.includes(testGroup)
+        ? testGroup
+        : testGroups[0] || "";
+
     return (
       <div className="content-grid">
         <section className="content-card">
           <div className="tests-head">
-            <span style={{ fontSize: 25 }}>📝</span>
+            <span className="tests-title-icon">📝</span>
             <h2>Tests</h2>
           </div>
 
@@ -2703,38 +3618,75 @@ export default function BatchDetailPage() {
               <span className="test-filter batch-name-filter">
                 {batch.name || "Selected Batch"}
               </span>
-              <span className="test-filter active">All Tests</span>
+
+              <div className="test-filters">
+                {testGroups.map((label) => (
+                  <button
+                    type="button"
+                    key={label}
+                    className={`test-filter ${
+                      selectedGroup === label ? "active" : ""
+                    }`}
+                    onClick={() => setTestGroup(label)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : null}
 
-          {state.loading ? <LoadingCards count={6} /> : tests.length === 0 ? (
+          {state.loading ? (
+            <LoadingCards count={6} />
+          ) : tests.length === 0 ? (
             <div className="empty-box">Tests are not available yet.</div>
+          ) : visibleTests.length === 0 ? (
+            <div className="empty-box">No tests in this section.</div>
           ) : (
             <div className="tests-grid">
-              {tests.map((item) => {
-                const badge = testBadgeStatus(item);
+              {visibleTests.map((item) => {
+                const presentation = testPresentation(item);
+
                 return (
                   <article className="test-card" key={item.id}>
                     <div className="test-card-top">
                       <h3>{item.title}</h3>
-                      <span className={`test-badge ${badge}`}>{testBadgeText(badge)}</span>
+                      <span
+                        className={`test-badge ${presentation.badgeClass}`}
+                      >
+                        {presentation.badgeText}
+                      </span>
                     </div>
 
                     <div className="test-info">
                       <span>⌛ Duration: {item.durationMinutes || 0} mins</span>
                       <span>📄 Questions: {item.totalQuestions || 0}</span>
                       <span>🎯 Marks: {item.totalMarks || 0}</span>
-                      {item.startTime ? <span>🗓 Starts: {formatDate(item.startTime)} {formatTime(item.startTime)}</span> : null}
+
+                      {presentation.message ? (
+                        <div className="test-api-message">
+                          {presentation.message}
+                        </div>
+                      ) : null}
+
+                      {item.startTime ? (
+                        <span>
+                          🗓 Starts: {formatDate(item.startTime)}{" "}
+                          {formatTime(item.startTime)}
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="test-actions">
                       <button
                         className="test-action primary"
                         type="button"
+                        disabled={presentation.disabled}
                         onClick={() => openTest(item)}
                       >
-                        {badge === "upcoming" ? "Upcoming" : "Start Test"}
+                        {presentation.actionText}
                       </button>
+
                       <button
                         className="test-action secondary"
                         type="button"
@@ -2968,6 +3920,9 @@ export default function BatchDetailPage() {
 
             {(announcementHasMore || announcementLoadingMore || announcementLoadMoreError) ? (
               <div className="announcement-load-more-wrap">
+                <span className="announcement-loaded-count">
+                  {announcements.length} announcements loaded
+                </span>
                 {announcementLoadMoreError ? (
                   <div className="announcement-load-more-error">
                     {announcementLoadMoreError}
@@ -2982,8 +3937,8 @@ export default function BatchDetailPage() {
                     onClick={() => void loadMoreAnnouncements()}
                   >
                     {announcementLoadingMore
-                      ? "Loading..."
-                      : "Load More Announcements"}
+                      ? "Loading 10..."
+                      : "Load 10 More"}
                   </button>
                 ) : null}
               </div>
@@ -2996,7 +3951,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v6-exact-test-announcement-api">
+      <div className="pw-page" data-pw-version="batch-detail-v7-final-thor-polish">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
