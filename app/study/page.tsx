@@ -5511,6 +5511,92 @@ html[data-pw-theme="dark"] .lecture-card .lecture-topic{
   color:#f8fafc!important;
 }
 
+
+/* =========================================================
+   PW MAX Study v52 — exact requested text sizes
+   ========================================================= */
+
+/* Selected batch name */
+.select-box select{
+  font-size:14px!important;
+  font-weight:950!important;
+  letter-spacing:-.012em!important;
+}
+
+/* Teacher name */
+.teacher-img .teacher-name{
+  font-size:12.5px!important;
+  line-height:17px!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+}
+
+/* LIVE / ENDED / UPCOMING */
+.status-tag{
+  min-height:22px!important;
+  padding:5px 9px!important;
+  font-size:10.2px!important;
+  line-height:1!important;
+  font-weight:950!important;
+  letter-spacing:.015em!important;
+}
+
+/* Topic */
+.lecture-card .lecture-topic{
+  height:22px!important;
+  min-height:22px!important;
+  margin-top:5px!important;
+  font-size:14px!important;
+  line-height:17px!important;
+  font-weight:950!important;
+  letter-spacing:-.015em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Give the larger text a little breathing room without changing layout much */
+.lecture-card{
+  height:178px!important;
+  min-height:178px!important;
+}
+
+@media(max-width:900px){
+  .select-box select{
+    font-size:13px!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:12px!important;
+  }
+
+  .status-tag{
+    font-size:9.8px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:13px!important;
+  }
+}
+
+@media(max-width:480px){
+  .select-box select{
+    font-size:12.5px!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:11.8px!important;
+  }
+
+  .status-tag{
+    font-size:9.6px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:12.5px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -5738,7 +5824,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v51-makhan-mobile-row-bigger-text">
+    <div className="pw-page" data-pw-version="study-v52-final-text-size">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
