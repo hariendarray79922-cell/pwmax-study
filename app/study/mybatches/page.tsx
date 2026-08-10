@@ -936,6 +936,32 @@ const PAGE_CSS = String.raw`
     }
   }
 
+
+  /* My Batches v2 — white Study button, enrolled count removed */
+  .pwm-study{
+    background:#ffffff!important;
+    color:#111827!important;
+    border:1px solid #d7dee8!important;
+    box-shadow:none!important;
+  }
+
+  .pwm-study:hover{
+    background:#f8fafc!important;
+    color:#111827!important;
+    border-color:#cbd5e1!important;
+  }
+
+  html[data-pw-theme="dark"] .pwm-study{
+    background:#ffffff!important;
+    color:#111827!important;
+    border-color:#d7dee8!important;
+  }
+
+  html[data-pw-theme="dark"] .pwm-study:hover{
+    background:#f1f5f9!important;
+    color:#111827!important;
+  }
+
 `;
 
 function SvgIcon({
@@ -1313,11 +1339,6 @@ export default function MyBatchesPage() {
     };
   }, []);
 
-  const countLabel = useMemo(
-    () => `${batches.length} enrolled`,
-    [batches.length]
-  );
-
   const chooseTheme = useCallback((mode: ThemeMode) => {
     setThemeMode(mode);
     setThemeMenuOpen(false);
@@ -1365,7 +1386,7 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-v1-thor-fast-theme">
+    <div className="pwm-root" data-pw-version="mybatches-v2-white-study-no-count">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
 
       <button
@@ -1561,9 +1582,6 @@ export default function MyBatchesPage() {
             <div className="pwm-panel">
               <div className="pwm-title-row">
                 <h1 className="pwm-title">My Batches</h1>
-                {ready && batches.length > 0 && (
-                  <span className="pwm-count">{countLabel}</span>
-                )}
               </div>
 
               {!ready ? null : batches.length > 0 ? (
