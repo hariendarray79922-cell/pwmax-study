@@ -383,7 +383,7 @@ function preloadTeacherImages(items: Lecture[]) {
   try {
     const urls = Array.from(
       new Set(items.map(lectureCardImageSrc).filter(Boolean))
-    ).slice(0, 32);
+    ).slice(0, 48);
 
     for (const url of urls) {
       if (teacherImageWarmCache.has(url)) continue;
@@ -5230,6 +5230,77 @@ html[data-pw-theme="dark"] .lecture-card .lecture-topic{
   color:#f8fafc!important;
 }
 
+
+/* =========================================================
+   PW MAX Study v49 FINAL POLISH
+   ========================================================= */
+
+.select-box select{
+  color:#0f172a!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+}
+
+.teacher-img .teacher-name{
+  height:24px!important;
+  min-height:24px!important;
+  padding:4px 6px!important;
+  background:#0f1720!important;
+  color:#fff!important;
+  font-size:9.8px!important;
+  line-height:16px!important;
+  font-weight:950!important;
+  letter-spacing:-.008em!important;
+}
+
+.lecture-card small{
+  color:#475569!important;
+  font-size:8.4px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  letter-spacing:-.005em!important;
+}
+
+.lecture-card .lecture-topic{
+  width:100%!important;
+  height:19px!important;
+  min-height:19px!important;
+  margin:5px 0 0!important;
+  padding:0!important;
+  display:block!important;
+  color:#0b1220!important;
+  font-size:9.9px!important;
+  line-height:14px!important;
+  font-weight:950!important;
+  letter-spacing:-.012em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.teacher-img{
+  contain:layout paint!important;
+  content-visibility:auto!important;
+  contain-intrinsic-size:178px 92px!important;
+}
+
+.teacher-img img{
+  backface-visibility:hidden!important;
+  transform:translateZ(0)!important;
+}
+
+html[data-pw-theme="dark"] .select-box select{
+  color:#f8fafc!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card small{
+  color:#cbd5e1!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
 `;
 
 function Logo() {
@@ -5457,7 +5528,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v48-final-fast-no-profile-check">
+    <div className="pw-page" data-pw-version="study-v49-final-polish">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -5787,7 +5858,7 @@ export default function StudyPage() {
         if (!res.ok || !data?.success) {
           setLectures([]);
           setScheduleMessage(
-            String(data?.message || data?.detail || "Classes not Scheduled yet")
+            String(data?.message || data?.detail || "Schedule API failed")
           );
           return;
         }
@@ -6025,7 +6096,7 @@ export default function StudyPage() {
               <h3 className="section-title">Weekly Schedule</h3>
 
               {!ready || loading ? (
-                <div className="empty-schedule schedule-loading"><span className="loading-dot" /> Loading classes…</div>
+                <div className="empty-schedule schedule-loading"><span className="loading-dot" /> Loading video classes…</div>
               ) : lectures.length === 0 ? (
                 <div className="empty-schedule">
                   <div>
@@ -6062,7 +6133,7 @@ export default function StudyPage() {
                             alt={lecture.teacherName || "PW Faculty"}
                             loading="eager"
                             decoding="async"
-                            fetchPriority={index < 6 ? "high" : "auto"}
+                            fetchPriority={index < 8 ? "high" : "auto"}
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
