@@ -41,6 +41,7 @@ type Subject = {
   slug?: string;
   imageUrl?: string;
   teacherNames?: string[];
+  chapterCount?: number;
   raw?: unknown;
 };
 
@@ -518,12 +519,33 @@ function normalizeSubject(raw: any, index: number): Subject {
     firstText(item?.name, item?.teacherName, item)
   ).filter(Boolean);
 
+  const chapterCount = Math.max(
+    0,
+    Number(
+      raw?.chapterCount ??
+      raw?.chaptersCount ??
+      raw?.totalChapters ??
+      raw?.numberOfChapters ??
+      raw?.chapters?.length ??
+      raw?.chapterList?.length ??
+      0
+    ) || 0
+  );
+
   return {
     id: firstText(raw?._id, raw?.id, raw?.subjectId, raw?.batchSubjectId, raw?.slug, String(index)),
     name,
     slug: firstText(raw?.slug, raw?.subjectSlug),
-    imageUrl: firstText(raw?.imageUrl, raw?.image, raw?.thumbnail, raw?.icon),
+    imageUrl: firstText(
+      raw?.imageUrl,
+      raw?.image,
+      raw?.thumbnail,
+      raw?.icon,
+      raw?.subjectImage,
+      raw?.subjectIcon
+    ),
     teacherNames: teachers,
+    chapterCount,
     raw,
   };
 }
@@ -866,8 +888,7 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
       raw?.name,
       nested?.title,
       nested?.subject,
-      nested?.name,
-      "Announcement"
+      nested?.name
     ),
     message: firstText(
       raw?.message,
@@ -886,7 +907,8 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
       nested?.notice,
       nested?.topic,
       nested?.caption,
-      announcementTopicFromRaw(raw)
+      announcementTopicFromRaw(raw),
+      announcementTopicFromRaw(nested)
     ),
     createdAt: firstText(
       raw?.createdAt,
@@ -963,7 +985,7 @@ function announcementPagination(payload: any, requestedPage: number, rowCount: n
   const hasMore =
     typeof explicitHasMore === "boolean"
       ? explicitHasMore
-      : rowCount > 0;
+      : rowCount >= 10;
 
   return {
     page,
@@ -2220,6 +2242,152 @@ html[data-pw-theme="dark"] .announcement-media-button img{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v8 — THOR WIDTH + DYNAMIC DATA FINAL
+   ========================================================= */
+
+/* THOR uses almost the full area after sidebar. */
+.pw-wrap{
+  width:100%!important;
+  max-width:none!important;
+  margin:0!important;
+  padding:18px 18px 34px!important;
+  box-sizing:border-box!important;
+}
+
+.batch-shell{
+  width:100%!important;
+}
+
+.content-grid{
+  width:100%!important;
+  margin-top:18px!important;
+}
+
+.content-card,
+.announcement-page{
+  width:100%!important;
+}
+
+/* All Classes spacing closer to THOR screenshot */
+.content-grid .content-card{
+  padding:19px!important;
+}
+
+.today-scroll{
+  width:100%!important;
+  gap:13px!important;
+  overflow-x:auto!important;
+  overscroll-behavior-x:contain!important;
+}
+
+.class-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  height:168px!important;
+  min-height:168px!important;
+}
+
+.class-image{
+  height:92px!important;
+  min-height:92px!important;
+}
+
+.class-image .class-teacher{
+  height:22px!important;
+  min-height:22px!important;
+  font-size:10.5px!important;
+}
+
+.status{
+  font-size:9.3px!important;
+}
+
+.class-time{
+  font-size:9.1px!important;
+}
+
+.class-title{
+  font-size:10.7px!important;
+}
+
+/* Subject cards: real API icon/image where supplied */
+.subject-icon{
+  overflow:hidden!important;
+}
+
+.subject-icon img{
+  width:25px!important;
+  height:25px!important;
+  object-fit:contain!important;
+  display:block!important;
+}
+
+/* Dynamic Test groups — no special label receives hardcoded styling/order */
+.test-filters{
+  align-items:center!important;
+}
+
+.test-filter{
+  max-width:230px!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Announcement readable copy above image like THOR */
+.announcement-card{
+  display:flex!important;
+  flex-direction:column!important;
+}
+
+.announcement-title{
+  color:var(--text)!important;
+}
+
+.announcement-message{
+  display:block!important;
+  max-height:none!important;
+  overflow:visible!important;
+  word-break:break-word!important;
+}
+
+.announcement-message a{
+  color:#2563eb!important;
+  text-decoration:none!important;
+}
+
+.announcement-message a:hover{
+  text-decoration:underline!important;
+}
+
+.announcement-media-grid{
+  margin-top:auto!important;
+  padding-top:8px!important;
+}
+
+@media(max-width:900px){
+  .pw-wrap{
+    padding:12px 9px 26px!important;
+  }
+}
+
+@media(max-width:560px){
+  .content-grid .content-card{
+    padding:14px!important;
+  }
+
+  .class-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -2511,57 +2679,115 @@ function subjectVisual(name: string) {
   return { icon: "📘", tone: "default" };
 }
 
-function batchYearFromName(name: string) {
-  return String(name || "").match(/\b20\d{2}\b/)?.[0] || "";
+function cleanTestGroupCandidate(value: unknown) {
+  const output = String(value || "")
+    .replace(/[_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!output) return "";
+  if (/^[a-f0-9]{18,32}$/i.test(output)) return "";
+
+  const lower = output.toLowerCase();
+
+  // Generic transport/type values are not useful as visible group labels.
+  if (
+    [
+      "all",
+      "all test",
+      "all tests",
+      "test",
+      "tests",
+      "regular",
+      "mock",
+      "mockandregular",
+      "online",
+      "batch test series",
+    ].includes(lower)
+  ) {
+    return "";
+  }
+
+  return output;
 }
 
-function testGroupLabel(item: TestItem, batchName: string) {
-  const raw: any = item.raw || {};
-  const nested = raw?.test || raw?.testDetails || raw?.testData || {};
+function titleSeriesLabel(title: string) {
+  let output = String(title || "")
+    .replace(/\s+/g, " ")
+    .trim();
 
-  const explicit = firstText(
+  if (!output) return "";
+
+  // Strip only trailing sequence/date-like numbering.
+  // Examples:
+  // "XYZ - 1" -> "XYZ"
+  // "XYZ Test-04" -> "XYZ Test"
+  // Works for any batch-specific series name without knowing that name.
+  output = output
+    .replace(/\s*[-:#]?\s*(?:no\.?\s*)?\d{1,4}\s*$/i, "")
+    .replace(/\s*\(\s*\d+\s*\)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return cleanTestGroupCandidate(output);
+}
+
+function testGroupLabel(item: TestItem) {
+  const raw: any = item.raw || {};
+  const nested =
+    raw?.test ||
+    raw?.testDetails ||
+    raw?.testData ||
+    raw?.data ||
+    {};
+
+  const explicitCandidates = [
     item.categoryLabel,
     raw?.categoryName,
     raw?.testCategoryName,
     raw?.categorySectionName,
-    raw?.categorySection?.name,
+    raw?.sectionName,
+    raw?.seriesName,
+    raw?.testSeriesName,
+    raw?.testSeries,
+    raw?.groupName,
+    raw?.testGroupName,
     raw?.category?.name,
+    raw?.categorySection?.name,
+    raw?.series?.name,
     nested?.categoryName,
-    nested?.categorySectionName
-  )
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+    nested?.testCategoryName,
+    nested?.categorySectionName,
+    nested?.sectionName,
+    nested?.seriesName,
+    nested?.testSeriesName,
+    nested?.testSeries,
+    nested?.groupName,
+    nested?.testGroupName,
+    nested?.category?.name,
+    nested?.categorySection?.name,
+    nested?.series?.name,
+  ];
 
-  const title = String(item.title || "");
-  const currentType = firstText(
-    raw?.currentType,
-    nested?.currentType,
-    raw?.type,
-    nested?.type
-  ).toLowerCase();
-
-  const year = batchYearFromName(batchName);
-
-  if (
-    /aits/i.test(title) ||
-    /aits/i.test(explicit) ||
-    currentType === "mock"
-  ) {
-    return year ? `AITS ${year}` : "AITS";
+  for (const candidate of explicitCandidates) {
+    const clean = cleanTestGroupCandidate(candidate);
+    if (clean) return clean;
   }
 
-  if (
-    explicit &&
-    !/^[a-f0-9]{18,32}$/i.test(explicit) &&
-    !/^all tests?$/i.test(explicit) &&
-    !/^mockandregular$/i.test(explicit)
-  ) {
-    if (/other/i.test(explicit)) return "Other Tests";
-    return explicit;
-  }
+  const fromTitle = titleSeriesLabel(item.title);
+  if (fromTitle) return fromTitle;
 
-  return "Other Tests";
+  // Last fallback comes from API values rather than a batch-specific name.
+  return (
+    cleanTestGroupCandidate(
+      firstText(
+        raw?.currentType,
+        nested?.currentType,
+        raw?.type,
+        nested?.type
+      )
+    ) || "Tests"
+  );
 }
 
 function testPresentation(item: TestItem) {
@@ -2655,61 +2881,81 @@ function testPresentation(item: TestItem) {
 
 function announcementTopicFromRaw(raw: any): string {
   const seen = new Set<any>();
-  const wanted = new Set([
-    "message",
-    "description",
-    "content",
-    "body",
-    "text",
-    "notice",
-    "topic",
-    "caption",
-    "announcementtext",
-    "notificationtext",
-    "messagehtml",
-    "descriptionhtml",
-    "subject",
-    "title",
+  const candidates: Array<{ score: number; value: string }> = [];
+
+  const priorityKeys = new Map<string, number>([
+    ["message", 100],
+    ["description", 96],
+    ["content", 94],
+    ["body", 92],
+    ["text", 90],
+    ["notice", 88],
+    ["topic", 86],
+    ["caption", 84],
+    ["announcementtext", 82],
+    ["notificationtext", 80],
+    ["messagehtml", 78],
+    ["descriptionhtml", 76],
+    ["subject", 70],
+    ["title", 68],
   ]);
 
-  function walk(value: any, depth = 0): string {
-    if (depth > 5 || value == null) return "";
+  function meaningful(value: string) {
+    const output = value.trim();
+    if (!output) return "";
+    if (/^https?:\/\/\S+$/i.test(output)) return "";
+    if (/^[a-f0-9]{18,40}$/i.test(output)) return "";
+    if (/^\d{4}-\d{2}-\d{2}t/i.test(output)) return "";
+    if (/\.(?:png|jpe?g|webp|gif|svg)(?:\?.*)?$/i.test(output)) return "";
+    if (output.length < 4) return "";
+    return output;
+  }
+
+  function add(value: unknown, score: number) {
+    if (typeof value !== "string") return;
+    const clean = meaningful(value);
+    if (!clean) return;
+
+    // Prefer actual readable announcement copy over tiny labels.
+    const lengthBoost = Math.min(35, Math.floor(clean.length / 18));
+    candidates.push({
+      score: score + lengthBoost,
+      value: clean,
+    });
+  }
+
+  function walk(value: any, depth = 0, parentKey = "") {
+    if (depth > 7 || value == null) return;
 
     if (typeof value === "string") {
-      const output = value.trim();
-      if (!output || /^https?:\/\/\S+$/i.test(output)) return "";
-      return output;
+      add(value, priorityKeys.get(parentKey.toLowerCase()) || 8);
+      return;
     }
 
-    if (typeof value !== "object" || seen.has(value)) return "";
+    if (typeof value !== "object" || seen.has(value)) return;
     seen.add(value);
 
     if (Array.isArray(value)) {
-      for (const item of value) {
-        const found = walk(item, depth + 1);
-        if (found) return found;
-      }
-      return "";
+      value.forEach((item) => walk(item, depth + 1, parentKey));
+      return;
     }
 
     for (const [key, child] of Object.entries(value)) {
-      if (wanted.has(String(key).toLowerCase())) {
-        const found = walk(child, depth + 1);
-        if (found) return found;
+      const lower = key.toLowerCase();
+
+      if (typeof child === "string") {
+        add(child, priorityKeys.get(lower) || 8);
+      } else {
+        walk(child, depth + 1, lower);
       }
     }
-
-    for (const child of Object.values(value)) {
-      if (child && typeof child === "object") {
-        const found = walk(child, depth + 1);
-        if (found) return found;
-      }
-    }
-
-    return "";
   }
 
-  return walk(raw);
+  walk(raw);
+
+  candidates.sort((a, b) => b.score - a.score);
+
+  return candidates[0]?.value || "";
 }
 
 function syllabusValue(value: any): string {
@@ -3356,23 +3602,21 @@ export default function BatchDetailPage() {
   }
 
   const testGroups = useMemo(() => {
-    const labels = Array.from(
-      new Set(
-        tests
-          .map((item) => testGroupLabel(item, batch.name))
-          .filter(Boolean)
-      )
-    );
+    const labels: string[] = [];
+    const seen = new Set<string>();
 
-    return labels.sort((a, b) => {
-      const aAits = /^aits/i.test(a) ? 0 : 1;
-      const bAits = /^aits/i.test(b) ? 0 : 1;
-      if (aAits !== bAits) return aAits - bAits;
-      if (a === "Other Tests") return 1;
-      if (b === "Other Tests") return -1;
-      return a.localeCompare(b);
-    });
-  }, [batch.name, tests]);
+    for (const item of tests) {
+      const label = testGroupLabel(item);
+      if (!label) continue;
+
+      const key = label.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      labels.push(label);
+    }
+
+    return labels;
+  }, [tests]);
 
   const visibleTests = useMemo(() => {
     const selected =
@@ -3383,9 +3627,9 @@ export default function BatchDetailPage() {
     if (!selected) return tests;
 
     return tests.filter(
-      (item) => testGroupLabel(item, batch.name) === selected
+      (item) => testGroupLabel(item) === selected
     );
-  }, [batch.name, testGroup, testGroups, tests]);
+  }, [testGroup, testGroups, tests]);
 
   useEffect(() => {
     if (!testGroups.length) {
@@ -3491,14 +3735,28 @@ export default function BatchDetailPage() {
                 return (
                   <article className="subject-card" key={subject.id}>
                     <span className={`subject-icon ${visual.tone}`}>
-                      <span aria-hidden="true">{visual.icon}</span>
+                      {subject.imageUrl ? (
+                        <img
+                          src={subject.imageUrl}
+                          alt=""
+                          loading="eager"
+                          decoding="async"
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        <span aria-hidden="true">{visual.icon}</span>
+                      )}
                     </span>
                     <div className="subject-copy">
                       <h4>{subject.name}</h4>
                       <p>
-                        {subject.teacherNames?.length
-                          ? `${subject.teacherNames.length} Faculty`
-                          : "Classes, notes and practice"}
+                        {subject.chapterCount
+                          ? `${subject.chapterCount} Chapters`
+                          : subject.teacherNames?.length
+                            ? `${subject.teacherNames.length} Faculty`
+                            : "Classes, notes and practice"}
                       </p>
                     </div>
                   </article>
@@ -3849,7 +4107,11 @@ export default function BatchDetailPage() {
           <>
             <div className="announcement-grid">
               {announcements.map((item) => {
-              const messageHtml = announcementMessageHtml(item.message);
+              const liveCopy =
+                item.message ||
+                announcementTopicFromRaw(item.raw) ||
+                "";
+              const messageHtml = announcementMessageHtml(liveCopy);
               const images = item.imageUrls || [];
 
               return (
@@ -3875,7 +4137,10 @@ export default function BatchDetailPage() {
                     </div>
                   </div>
 
-                  {item.title && item.title !== "Announcement" ? (
+                  {item.title &&
+                  (!liveCopy ||
+                    item.title.trim().toLowerCase() !==
+                      liveCopy.trim().toLowerCase()) ? (
                     <h3 className="announcement-title">{item.title}</h3>
                   ) : null}
 
@@ -3951,7 +4216,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v7-final-thor-polish">
+      <div className="pw-page" data-pw-version="batch-detail-v8-final-dynamic-tests-announcement-thor">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
