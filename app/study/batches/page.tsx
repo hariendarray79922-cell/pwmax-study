@@ -96,6 +96,30 @@ const ENROLLED_BATCH_IDS_KEY = "pwmax:enrolled-batch-ids";
 const LEGACY_ENROLLED_BATCHES_KEY = "enrolled_batches";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
 
+const THEME_KEY = "pwmax:theme";
+const LEGACY_THEME_KEY = "pwmax_theme";
+
+function applyTheme(theme: string) {
+  if (typeof window === "undefined") return;
+
+  const resolved =
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme;
+
+  document.documentElement.setAttribute("data-pw-theme", resolved);
+  document.documentElement.setAttribute("data-theme", resolved);
+}
+
+function getThemeIcon(theme: string) {
+  if (theme === "light") return "☼";
+  if (theme === "dark") return "☾";
+  return "▤";
+}
+
+
 const BATCH_CLIENT_CACHE_TTL = 5 * 60 * 1000;
 const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v2:";
 const batchMemoryCache = new Map<string, BatchCacheEntry>();
@@ -860,6 +884,168 @@ const PAGE_CSS = String.raw`
     }
   }
 
+
+  /* ========================================================
+     PW MAX Batches v2 — shared Light / Dark / System theme
+     ======================================================== */
+
+  .pwb-theme-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .pwb-theme-button {
+    width: 36px;
+    height: 36px;
+    color: #0f172a;
+    font-size: 25px;
+    font-weight: 800;
+  }
+
+  .pwb-theme-symbol {
+    display: block;
+    line-height: 1;
+    transform: translateY(-1px);
+  }
+
+  .pwb-theme-menu {
+    position: absolute;
+    top: 43px;
+    right: 0;
+    z-index: 180;
+    width: 164px;
+    padding: 6px;
+    border: 1px solid #dfe5ed;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 16px 34px rgba(15,23,42,.16);
+  }
+
+  .pwb-theme-menu button {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #0f172a;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .pwb-theme-menu button:hover {
+    background: #f1f5f9;
+  }
+
+  .pwb-theme-menu button.active {
+    background: #e9eef5;
+    color: #111827;
+  }
+
+  .pwb-theme-menu button span {
+    width: 20px;
+    text-align: center;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  /* Full page dark theme */
+  html[data-pw-theme="dark"] .pwb-root {
+    background: #020617;
+    color: #e5e7eb;
+  }
+
+  html[data-pw-theme="dark"] .pwb-sidebar,
+  html[data-pw-theme="dark"] .pwb-brand,
+  html[data-pw-theme="dark"] .pwb-header,
+  html[data-pw-theme="dark"] .pwb-panel,
+  html[data-pw-theme="dark"] .pwb-card,
+  html[data-pw-theme="dark"] .pwb-open-button,
+  html[data-pw-theme="dark"] .pwb-theme-menu {
+    background: #0b1220;
+    border-color: #263247;
+    color: #e5e7eb;
+  }
+
+  html[data-pw-theme="dark"] .pwb-brand-name,
+  html[data-pw-theme="dark"] .pwb-title,
+  html[data-pw-theme="dark"] .pwb-card-title,
+  html[data-pw-theme="dark"] .pwb-detail-row,
+  html[data-pw-theme="dark"] .pwb-date-row b,
+  html[data-pw-theme="dark"] .pwb-price-paid,
+  html[data-pw-theme="dark"] .pwb-back,
+  html[data-pw-theme="dark"] .pwb-theme-button,
+  html[data-pw-theme="dark"] .pwb-theme-menu button {
+    color: #f8fafc;
+  }
+
+  html[data-pw-theme="dark"] .pwb-nav-item {
+    color: #dbe3ee;
+  }
+
+  html[data-pw-theme="dark"] .pwb-nav-item:hover,
+  html[data-pw-theme="dark"] .pwb-icon-button:hover,
+  html[data-pw-theme="dark"] .pwb-theme-menu button:hover,
+  html[data-pw-theme="dark"] .pwb-theme-menu button.active {
+    background: #172033;
+  }
+
+  html[data-pw-theme="dark"] .pwb-nav-item.active {
+    background: #e5e7eb;
+    color: #111827;
+  }
+
+  html[data-pw-theme="dark"] .pwb-search {
+    background: #111827;
+    border-color: #293548;
+  }
+
+  html[data-pw-theme="dark"] .pwb-search:focus-within {
+    background: #0f172a;
+    border-color: #475569;
+  }
+
+  html[data-pw-theme="dark"] .pwb-search-input {
+    color: #f8fafc;
+  }
+
+  html[data-pw-theme="dark"] .pwb-card-image-wrap,
+  html[data-pw-theme="dark"] .pwb-banner,
+  html[data-pw-theme="dark"] .pwb-skeleton-line,
+  html[data-pw-theme="dark"] .pwb-skeleton-image {
+    background: #172033;
+  }
+
+  html[data-pw-theme="dark"] .pwb-detail-icon,
+  html[data-pw-theme="dark"] .pwb-date-row,
+  html[data-pw-theme="dark"] .pwb-count,
+  html[data-pw-theme="dark"] .pwb-old-price {
+    color: #94a3b8;
+  }
+
+  html[data-pw-theme="dark"] .pwb-empty {
+    background: #0f172a;
+    border-color: #334155;
+  }
+
+  @media(max-width:560px) {
+    .pwb-theme-menu {
+      right: -56px;
+      width: 154px;
+    }
+
+    .pwb-theme-button {
+      width: 32px;
+      height: 32px;
+      font-size: 23px;
+    }
+  }
+
 `;
 
 function SvgIcon({ children, size = 19, className }: IconProps & { children?: ReactNode }) {
@@ -1425,6 +1611,8 @@ export default function BatchesPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [isOnline, setIsOnline] = useState(true);
+  const [themeMenu, setThemeMenu] = useState(false);
+  const [theme, setTheme] = useState("system");
 
   const batchControllerRef = useRef<AbortController | null>(null);
   const batchRequestIdRef = useRef(0);
@@ -1730,6 +1918,40 @@ export default function BatchesPage() {
     };
   }, []);
 
+  useEffect(() => {
+    const saved =
+      localStorage.getItem(THEME_KEY) ||
+      localStorage.getItem(LEGACY_THEME_KEY) ||
+      "system";
+
+    setTheme(saved);
+    applyTheme(saved);
+
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncSystemTheme = () => {
+      const current =
+        localStorage.getItem(THEME_KEY) ||
+        localStorage.getItem(LEGACY_THEME_KEY) ||
+        "system";
+
+      if (current === "system") applyTheme("system");
+    };
+
+    media.addEventListener?.("change", syncSystemTheme);
+
+    return () => {
+      media.removeEventListener?.("change", syncSystemTheme);
+    };
+  }, []);
+
+  const chooseTheme = useCallback((nextTheme: string) => {
+    setTheme(nextTheme);
+    localStorage.setItem(THEME_KEY, nextTheme);
+    localStorage.setItem(LEGACY_THEME_KEY, nextTheme);
+    applyTheme(nextTheme);
+    setThemeMenu(false);
+  }, []);
+
   const visibleCountText = useMemo(() => {
     if (loading || !appliedQuery) return "";
     const count = total || batches.length;
@@ -1737,12 +1959,12 @@ export default function BatchesPage() {
   }, [appliedQuery, batches.length, loading, total]);
 
   return (
-    <div className="pwb-root" data-pw-version="batches-v1-thor-fast-banner1-removed">
+    <div className="pwb-root" data-pw-version="batches-v2-thor-fast-theme">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       <div className="pwb-shell">
         <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} logoUrl={logoUrl} />
 
-        <div className="pwb-main-column">
+        <div className="pwb-main-column" onClick={() => setThemeMenu(false)}>
           <header className="pwb-header">
             <div className="pwb-header-left">
               <button type="button" aria-label="Open menu" className="pwb-icon-button pwb-menu-button" onClick={() => setMenuOpen(true)}>
@@ -1753,10 +1975,49 @@ export default function BatchesPage() {
               </button>
             </div>
 
-            <div className="pwb-header-right">
-              <button type="button" aria-label="Theme" className="pwb-icon-button pwb-theme-button">
-                {Icons.moon({ size: 21 })}
-              </button>
+            <div className="pwb-header-right" onClick={(event) => event.stopPropagation()}>
+              <div className="pwb-theme-wrap">
+                <button
+                  type="button"
+                  aria-label="Choose theme"
+                  className="pwb-icon-button pwb-theme-button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setThemeMenu((current) => !current);
+                  }}
+                >
+                  <span className="pwb-theme-symbol">{getThemeIcon(theme)}</span>
+                </button>
+
+                {themeMenu ? (
+                  <div
+                    className="pwb-theme-menu"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className={theme === "light" ? "active" : ""}
+                      onClick={() => chooseTheme("light")}
+                    >
+                      <span>☼</span> Light
+                    </button>
+                    <button
+                      type="button"
+                      className={theme === "dark" ? "active" : ""}
+                      onClick={() => chooseTheme("dark")}
+                    >
+                      <span>☾</span> Dark
+                    </button>
+                    <button
+                      type="button"
+                      className={theme === "system" ? "active" : ""}
+                      onClick={() => chooseTheme("system")}
+                    >
+                      <span>▤</span> System
+                    </button>
+                  </div>
+                ) : null}
+              </div>
               <span className={`pwb-network ${isOnline ? "online" : "offline"}`}>
                 <span className="pwb-network-dot" />
                 {isOnline ? "Online" : "Offline"}
