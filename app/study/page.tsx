@@ -5301,6 +5301,43 @@ html[data-pw-theme="dark"] .lecture-card .lecture-topic{
   color:#f8fafc!important;
 }
 
+
+/* PW MAX Study v50 — bigger readable schedule text */
+.select-box select{
+  font-size:12.5px!important;
+  font-weight:950!important;
+}
+
+.teacher-img .teacher-name{
+  font-size:11px!important;
+  line-height:16px!important;
+  font-weight:950!important;
+}
+
+.lecture-card small{
+  font-size:9.3px!important;
+  line-height:1.1!important;
+  font-weight:900!important;
+}
+
+.lecture-card .lecture-topic{
+  font-size:11px!important;
+  line-height:15px!important;
+  height:20px!important;
+  min-height:20px!important;
+  font-weight:950!important;
+}
+
+.status-tag{
+  font-size:8.7px!important;
+  font-weight:950!important;
+}
+
+.lecture-row + .view-all-btn,
+.view-all-btn{
+  font-size:11px!important;
+}
+
 `;
 
 function Logo() {
@@ -5528,7 +5565,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v49-final-polish">
+    <div className="pw-page" data-pw-version="study-v50-final-bigger-text">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
