@@ -5675,6 +5675,68 @@ html[data-pw-theme="dark"] .lecture-card .lecture-topic{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v54 — normal click + intentional drag
+   + stronger theme selector icon
+   ========================================================= */
+
+/* Row can still be dragged on desktop, but lecture cards remain normal clicks
+   until the pointer has actually moved beyond the drag threshold. */
+.lecture-row{
+  cursor:grab!important;
+}
+
+.lecture-card{
+  cursor:pointer!important;
+}
+
+.lecture-row.is-dragging{
+  cursor:grabbing!important;
+}
+
+.lecture-row.is-dragging .lecture-card{
+  cursor:grabbing!important;
+  pointer-events:none!important;
+}
+
+/* Theme selector: larger and darker for clearer visibility. */
+.pw-theme{
+  width:36px!important;
+  height:36px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border-radius:9px!important;
+  color:#0f172a!important;
+  font-size:27px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  opacity:1!important;
+}
+
+.pw-theme:hover{
+  background:#eef2f7!important;
+  color:#020617!important;
+}
+
+html[data-pw-theme="dark"] .pw-theme{
+  color:#f8fafc!important;
+}
+
+html[data-pw-theme="dark"] .pw-theme:hover{
+  background:#1e293b!important;
+  color:#fff!important;
+}
+
+@media(max-width:560px){
+  .pw-theme{
+    width:32px!important;
+    height:32px!important;
+    font-size:24px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -5902,7 +5964,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v53-plus05-no-bold">
+    <div className="pw-page" data-pw-version="study-v54-click-drag-theme-icon-fix">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -6018,15 +6080,14 @@ export default function StudyPage() {
     const row = scheduleDragRef.current;
     if (!row) return;
 
+    // Do NOT capture the pointer or disable card clicks yet.
+    // A normal mouse click must open the lecture immediately.
     scheduleDragState.current = {
       active: true,
       startX: event.clientX,
       startScrollLeft: row.scrollLeft,
       moved: false,
     };
-
-    row.setPointerCapture?.(event.pointerId);
-    row.classList.add("is-dragging");
   };
 
   const moveScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -6038,30 +6099,49 @@ export default function StudyPage() {
 
     const delta = event.clientX - scheduleDragState.current.startX;
 
-    if (Math.abs(delta) > 3) {
+    // Small mouse movement is still treated as a normal lecture click.
+    // Drag mode starts only after a clear horizontal gesture.
+    if (!scheduleDragState.current.moved && Math.abs(delta) > 6) {
       scheduleDragState.current.moved = true;
+      row.classList.add("is-dragging");
+
+      try {
+        row.setPointerCapture?.(event.pointerId);
+      } catch {}
     }
+
+    if (!scheduleDragState.current.moved) return;
 
     row.scrollLeft =
       scheduleDragState.current.startScrollLeft - delta;
 
-    if (scheduleDragState.current.moved) {
-      event.preventDefault();
-    }
+    event.preventDefault();
   };
 
   const endScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "touch") return;
 
     const row = scheduleDragRef.current;
+    const wasDragging = scheduleDragState.current.moved;
 
     scheduleDragState.current.active = false;
 
     if (row) {
       row.classList.remove("is-dragging");
-      try {
-        row.releasePointerCapture?.(event.pointerId);
-      } catch {}
+
+      if (wasDragging) {
+        try {
+          row.releasePointerCapture?.(event.pointerId);
+        } catch {}
+      }
+    }
+
+    // Keep moved=true through the immediate click event so a completed
+    // drag cannot accidentally open a lecture, then reset for next click.
+    if (wasDragging) {
+      window.setTimeout(() => {
+        scheduleDragState.current.moved = false;
+      }, 0);
     }
   };
 
