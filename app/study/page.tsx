@@ -4617,75 +4617,6 @@ function NavItem({
 
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const scheduleDragRef = useRef<HTMLDivElement | null>(null);
-  const scheduleDragState = useRef({
-    active: false,
-    startX: 0,
-    startScrollLeft: 0,
-    moved: false,
-  });
-
-  const beginScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "touch") return;
-
-    const row = scheduleDragRef.current;
-    if (!row) return;
-
-    scheduleDragState.current = {
-      active: true,
-      startX: event.clientX,
-      startScrollLeft: row.scrollLeft,
-      moved: false,
-    };
-
-    row.setPointerCapture?.(event.pointerId);
-    row.classList.add("is-dragging");
-  };
-
-  const moveScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "touch") return;
-    if (!scheduleDragState.current.active) return;
-
-    const row = scheduleDragRef.current;
-    if (!row) return;
-
-    const delta = event.clientX - scheduleDragState.current.startX;
-
-    if (Math.abs(delta) > 3) {
-      scheduleDragState.current.moved = true;
-    }
-
-    row.scrollLeft =
-      scheduleDragState.current.startScrollLeft - delta;
-
-    if (scheduleDragState.current.moved) {
-      event.preventDefault();
-    }
-  };
-
-  const endScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "touch") return;
-
-    const row = scheduleDragRef.current;
-
-    scheduleDragState.current.active = false;
-
-    if (row) {
-      row.classList.remove("is-dragging");
-      try {
-        row.releasePointerCapture?.(event.pointerId);
-      } catch {}
-    }
-  };
-
-  const blockClickAfterDrag = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!scheduleDragState.current.moved) return;
-
-    event.preventDefault();
-    event.stopPropagation();
-    scheduleDragState.current.moved = false;
-  };
-
   const [isOnline, setIsOnline] = useState(true);
   const [sideOpen, setSideOpen] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
@@ -4761,7 +4692,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v43-bold-fullbatch-fast">
+    <div className="pw-page" data-pw-version="study-v44-build-fix">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -4847,6 +4778,76 @@ export default function StudyPage() {
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const popupStartedRef = useRef(false);
   const scheduleRequestRef = useRef(0);
+
+  const scheduleDragRef = useRef<HTMLDivElement | null>(null);
+  const scheduleDragState = useRef({
+    active: false,
+    startX: 0,
+    startScrollLeft: 0,
+    moved: false,
+  });
+
+  const beginScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") return;
+
+    const row = scheduleDragRef.current;
+    if (!row) return;
+
+    scheduleDragState.current = {
+      active: true,
+      startX: event.clientX,
+      startScrollLeft: row.scrollLeft,
+      moved: false,
+    };
+
+    row.setPointerCapture?.(event.pointerId);
+    row.classList.add("is-dragging");
+  };
+
+  const moveScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") return;
+    if (!scheduleDragState.current.active) return;
+
+    const row = scheduleDragRef.current;
+    if (!row) return;
+
+    const delta = event.clientX - scheduleDragState.current.startX;
+
+    if (Math.abs(delta) > 3) {
+      scheduleDragState.current.moved = true;
+    }
+
+    row.scrollLeft =
+      scheduleDragState.current.startScrollLeft - delta;
+
+    if (scheduleDragState.current.moved) {
+      event.preventDefault();
+    }
+  };
+
+  const endScheduleDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") return;
+
+    const row = scheduleDragRef.current;
+
+    scheduleDragState.current.active = false;
+
+    if (row) {
+      row.classList.remove("is-dragging");
+      try {
+        row.releasePointerCapture?.(event.pointerId);
+      } catch {}
+    }
+  };
+
+  const blockClickAfterDrag = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!scheduleDragState.current.moved) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    scheduleDragState.current.moved = false;
+  };
+
 
   const selectedBatch = useMemo(
     () => batches.find((b) => String(b.id) === String(selectedId)),
