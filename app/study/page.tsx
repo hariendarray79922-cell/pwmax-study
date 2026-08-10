@@ -377,14 +377,29 @@ function itemsFromSchedulePayload(data: any): Lecture[] {
   return arr.map(normalizeLectureForCard);
 }
 
+const teacherImageWarmCache = new Set<string>();
+
 function preloadTeacherImages(items: Lecture[]) {
   try {
-    const urls = Array.from(new Set(items.map(lectureCardImageSrc).filter(Boolean))).slice(0, 24);
+    const urls = Array.from(
+      new Set(items.map(lectureCardImageSrc).filter(Boolean))
+    ).slice(0, 32);
+
     for (const url of urls) {
+      if (teacherImageWarmCache.has(url)) continue;
+      teacherImageWarmCache.add(url);
+
       const img = new Image();
       img.decoding = "async";
       img.loading = "eager";
+      try {
+        (img as any).fetchPriority = "high";
+      } catch {}
       img.src = url;
+
+      if (typeof img.decode === "function") {
+        void img.decode().catch(() => undefined);
+      }
     }
   } catch {}
 }
@@ -5163,6 +5178,58 @@ html[data-pw-theme="dark"] .lecture-card .lecture-topic{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v48 FINAL
+   Short bold topic + fast teacher images + display-only profile
+   ========================================================= */
+
+/* THOR-like topic: one compact bold line only. */
+.lecture-card .lecture-topic{
+  width:100%!important;
+  height:19px!important;
+  min-height:19px!important;
+  margin:5px 0 0!important;
+  padding:0!important;
+  display:block!important;
+  color:#0f172a!important;
+  font-size:9.7px!important;
+  line-height:14px!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  -webkit-line-clamp:unset!important;
+}
+
+/* Teacher name stays exactly THOR-like and strong. */
+.teacher-img .teacher-name{
+  font-weight:950!important;
+  letter-spacing:-.005em!important;
+}
+
+/* Avoid image-area layout movement while image is decoding. */
+.teacher-img{
+  contain:layout paint!important;
+}
+
+.teacher-img img{
+  will-change:auto!important;
+  transform:translateZ(0)!important;
+}
+
+/* Profile is intentionally visual-only: no hover/click affordance. */
+.pw-profile-static{
+  pointer-events:none!important;
+  cursor:default!important;
+  user-select:none!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
 `;
 
 function Logo() {
@@ -5319,7 +5386,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [themeMenu, setThemeMenu] = useState(false);
   const [theme, setTheme] = useState("system");
   const [profileName, setProfileName] = useState("PW MAX User");
-  const [profileMobile, setProfileMobile] = useState("");
 
   useEffect(() => {
     const clearTimer = () => {
@@ -5382,29 +5448,6 @@ function Shell({ children }: { children: React.ReactNode }) {
     applyTheme(saved);
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    void fetch(apiUrl("/api/profile"), {
-      credentials: "include",
-      cache: "no-store",
-      signal: controller.signal,
-      headers: { accept: "application/json" },
-    })
-      .then((response) => response.json().catch(() => null))
-      .then((payload) => {
-        const source = payload?.profile || payload?.data || payload;
-        const name = String(source?.name || source?.fullName || "").trim();
-        const mobile = String(source?.mobile || source?.phone || "").trim();
-
-        if (name) setProfileName(name);
-        if (mobile) setProfileMobile(mobile);
-      })
-      .catch(() => undefined);
-
-    return () => controller.abort();
-  }, []);
-
   function chooseTheme(t: string) {
     setTheme(t);
     localStorage.setItem(THEME_KEY, t);
@@ -5414,7 +5457,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v47-thor-teacher-topic-live-test">
+    <div className="pw-page" data-pw-version="study-v48-final-fast-no-profile-check">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -5503,7 +5546,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function StudyPage() {
   const router = useRouter();
-  const [ready, setReady] = useState(false);
+  const [ready] = useState(true);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [date, setDate] = useState(localToday());
@@ -5597,19 +5640,6 @@ export default function StudyPage() {
       router.prefetch(`/study/batches/${encodeURIComponent(id)}`);
     }
   }, [router, selectedBatch]);
-
-
-  useEffect(() => {
-    fetch(apiUrl("/api/auth/me"), { credentials: "include", cache: "no-store" })
-      .then((res) => {
-        if (!res.ok) {
-          window.location.replace("/auth?next=/study");
-          return;
-        }
-        setReady(true);
-      })
-      .catch(() => window.location.replace("/auth?next=/study"));
-  }, []);
 
 
   useEffect(() => {
@@ -6030,6 +6060,9 @@ export default function StudyPage() {
                           <img
                             src={lectureCardImageSrc(lecture)}
                             alt={lecture.teacherName || "PW Faculty"}
+                            loading="eager"
+                            decoding="async"
+                            fetchPriority={index < 6 ? "high" : "auto"}
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
