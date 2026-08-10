@@ -527,24 +527,106 @@ function normalizeSubject(raw: any, index: number): Subject {
 }
 
 function normalizeClass(raw: any, index: number): ClassItem {
-  const teacher = raw?.teacher || raw?.faculty || raw?.teacherDetails || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+
+  const teacher =
+    raw?.teacher ||
+    raw?.faculty ||
+    raw?.teacherDetails ||
+    detail?.teacher ||
+    detail?.faculty ||
+    detail?.teacherDetails ||
+    {};
+
   return {
-    id: firstText(raw?.id, raw?._id, raw?.childId, raw?.scheduleId, String(index)),
-    childId: firstText(raw?.childId, raw?.videoId, raw?.videoDetails?._id, raw?.id, raw?._id),
-    subjectId: firstText(raw?.subjectId, raw?.batchSubjectId, raw?.subject?._id),
-    title: firstText(raw?.title, raw?.topic, raw?.name, raw?.videoDetails?.name, "Class"),
-    teacherName: firstText(raw?.teacherName, raw?.facultyName, teacher?.name, "PW Faculty"),
+    id: firstText(
+      raw?.id,
+      raw?._id,
+      raw?.childId,
+      raw?.scheduleId,
+      detail?.id,
+      detail?._id,
+      detail?.childId,
+      detail?.scheduleId,
+      String(index)
+    ),
+    childId: firstText(
+      raw?.childId,
+      raw?.videoId,
+      raw?.videoDetails?._id,
+      detail?.childId,
+      detail?.videoId,
+      detail?.videoDetails?._id
+    ),
+    subjectId: firstText(
+      raw?.subjectId,
+      raw?.batchSubjectId,
+      raw?.subject?._id,
+      detail?.subjectId,
+      detail?.batchSubjectId,
+      detail?.subject?._id
+    ),
+    title: firstText(
+      raw?.title,
+      raw?.topic,
+      raw?.name,
+      raw?.videoDetails?.name,
+      detail?.title,
+      detail?.topic,
+      detail?.name,
+      detail?.videoDetails?.name,
+      detail?.testName,
+      detail?.noteTitle,
+      detail?.description,
+      "Schedule"
+    ),
+    teacherName: firstText(
+      raw?.teacherName,
+      raw?.facultyName,
+      detail?.teacherName,
+      detail?.facultyName,
+      teacher?.name,
+      "PW Faculty"
+    ),
     teacherImageUrl: firstText(
       raw?.teacherImageUrl,
       raw?.teacher_image_url,
       raw?.facultyImage,
+      detail?.teacherImageUrl,
+      detail?.teacher_image_url,
+      detail?.facultyImage,
       teacher?.imageUrl,
       teacher?.image,
       teacher?.profilePic
     ),
-    startTime: firstText(raw?.startTime, raw?.date, raw?.scheduledAt),
-    endTime: firstText(raw?.endTime, raw?.endsAt, raw?.endDate),
-    status: firstText(raw?.status, raw?.tag),
+    startTime: firstText(
+      raw?.startTime,
+      raw?.date,
+      raw?.scheduledAt,
+      detail?.startTime,
+      detail?.date,
+      detail?.scheduledAt
+    ),
+    endTime: firstText(
+      raw?.endTime,
+      raw?.endsAt,
+      raw?.endDate,
+      detail?.endTime,
+      detail?.endsAt,
+      detail?.endDate
+    ),
+    status: firstText(
+      raw?.status,
+      raw?.tag,
+      detail?.status,
+      detail?.tag
+    ),
     raw,
   };
 }
@@ -1069,6 +1151,183 @@ html[data-pw-theme="dark"] .pw-network.offline{background:#450a0a;border-color:#
   .class-image{height:90px}
 }
 
+
+/* =========================================================
+   Batch Detail v2 — THOR exact Today Schedule card polish
+   ========================================================= */
+
+.today-scroll{
+  gap:13px!important;
+  padding:2px 2px 8px!important;
+}
+
+.class-card{
+  width:178px!important;
+  min-width:178px!important;
+  height:170px!important;
+  min-height:170px!important;
+  border-radius:7px!important;
+  background:var(--panel)!important;
+  overflow:hidden!important;
+  box-shadow:0 1px 4px rgba(15,23,42,.06)!important;
+}
+
+.class-image{
+  position:relative!important;
+  height:100px!important;
+  padding:0!important;
+  background:
+    radial-gradient(circle at 18% 30%,#d2d5d9 0 5px,transparent 5.5px),
+    radial-gradient(circle at 50% 42%,#d2d5d9 0 22px,transparent 22.5px),
+    radial-gradient(circle at 90% 72%,#d2d5d9 0 5px,transparent 5.5px),
+    #e5e7e9!important;
+  align-items:flex-end!important;
+}
+
+.class-image img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.class-avatar{
+  margin-bottom:26px!important;
+}
+
+.class-image .class-teacher{
+  position:absolute!important;
+  left:0!important;
+  right:0!important;
+  bottom:0!important;
+  z-index:2!important;
+  height:21px!important;
+  padding:3px 5px!important;
+  display:block!important;
+  margin:0!important;
+  background:#111820!important;
+  color:#fff!important;
+  font-size:10px!important;
+  line-height:15px!important;
+  font-weight:600!important;
+  text-align:center!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.class-body{
+  padding:7px 7px 6px!important;
+}
+
+.class-meta{
+  margin:0!important;
+  min-height:22px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:5px!important;
+  color:#64748b!important;
+  font-size:9px!important;
+}
+
+.status{
+  min-height:20px!important;
+  padding:4px 7px!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  border-radius:5px!important;
+  font-size:9px!important;
+  line-height:1!important;
+  font-weight:650!important;
+}
+
+.class-time{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:3px!important;
+  white-space:nowrap!important;
+  font-size:9px!important;
+  font-weight:500!important;
+}
+
+.class-title{
+  width:100%!important;
+  height:29px!important;
+  margin-top:4px!important;
+  display:block!important;
+  color:var(--text)!important;
+  font-size:10.5px!important;
+  line-height:15px!important;
+  font-weight:600!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Subject section closer to THOR screenshot */
+.subjects-grid{
+  grid-template-columns:repeat(5,minmax(0,1fr))!important;
+  gap:12px 20px!important;
+}
+
+.subject-card{
+  min-height:64px!important;
+  padding:10px 12px!important;
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:flex-start!important;
+  gap:10px!important;
+  background:var(--panel)!important;
+  box-shadow:0 2px 7px rgba(15,23,42,.06)!important;
+}
+
+.subject-icon{
+  width:34px!important;
+  height:34px!important;
+  flex:0 0 34px!important;
+}
+
+.subject-card h4{
+  margin:0 0 3px!important;
+  font-size:12px!important;
+  line-height:15px!important;
+  font-weight:650!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.subject-card p{
+  font-size:9px!important;
+  line-height:12px!important;
+}
+
+@media(max-width:1200px){
+  .subjects-grid{
+    grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  }
+}
+
+@media(max-width:900px){
+  .subjects-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+}
+
+@media(max-width:560px){
+  .class-card{
+    width:174px!important;
+    min-width:174px!important;
+  }
+
+  .subjects-grid{
+    grid-template-columns:1fr!important;
+    gap:9px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -1346,7 +1605,7 @@ function syllabusValue(value: any): string {
 
 export default function BatchDetailPage() {
   const router = useRouter();
-  const params = useParams<Record<string, string | string[] | undefined>>();
+  const params = useParams<Record<string, string | string[]>>();
   const pathname = usePathname();
   const routeId = useMemo(
     () => routeIdFromNavigation(params, pathname),
@@ -1576,7 +1835,7 @@ export default function BatchDetailPage() {
 
         const [scheduleResult, subjectsResult] = await Promise.allSettled([
           fetchJson(
-            `/api/study/fast-schedule?batchId=${encoded}&candidateBatchIds=${encodeURIComponent(candidateBatchIds.join(","))}&batchSubjectId=&date=${date}&startDate=${date}&endDate=${date}&type=video&page=1`,
+            `/api/study/fast-schedule?batchId=${encoded}&candidateBatchIds=${encodeURIComponent(candidateBatchIds.join(","))}&batchSubjectId=&date=${date}&startDate=${date}&endDate=${date}&page=1`,
             controller.signal,
             force
           ),
@@ -1602,7 +1861,7 @@ export default function BatchDetailPage() {
         if (!classRows.length && !controller.signal.aborted) {
           try {
             const weekly = await fetchJson(
-              `/api/weekly-schedules?batchId=${encoded}&batchSubjectId=&startDate=${date}&endDate=${date}&type=video&page=1`,
+              `/api/weekly-schedules?batchId=${encoded}&batchSubjectId=&startDate=${date}&endDate=${date}&page=1`,
               controller.signal,
               force
             );
@@ -1935,27 +2194,47 @@ export default function BatchDetailPage() {
               {classes.map((item, index) => {
                 const status = classStatus(item);
                 return (
-                  <button className="class-card" key={`${item.id}-${index}`} onClick={() => openClass(item)}>
+                  <button
+                    className="class-card"
+                    key={`${item.id}-${index}`}
+                    onClick={() => openClass(item)}
+                  >
                     <div className="class-image">
                       {item.teacherImageUrl ? (
                         <img
-                            src={item.teacherImageUrl}
-                            alt={item.teacherName || "Teacher"}
-                            loading={index < 6 ? "eager" : "lazy"}
-                            decoding="async"
-                            fetchPriority={index < 6 ? "high" : "auto"}
-                            onError={(event) => { event.currentTarget.style.display = "none"; }}
-                          />
+                          src={item.teacherImageUrl}
+                          alt={item.teacherName || "Teacher"}
+                          loading={index < 6 ? "eager" : "lazy"}
+                          decoding="async"
+                          fetchPriority={index < 6 ? "high" : "auto"}
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                          }}
+                        />
                       ) : (
-                        <span className="class-avatar">{(item.teacherName || "PW").slice(0, 1).toUpperCase()}</span>
+                        <span className="class-avatar">
+                          {(item.teacherName || "PW").slice(0, 1).toUpperCase()}
+                        </span>
                       )}
+
+                      <span className="class-teacher">
+                        {item.teacherName || "PW Faculty"}
+                      </span>
                     </div>
+
                     <div className="class-body">
-                      <div className="class-teacher">{item.teacherName || "PW Faculty"}</div>
-                      <div className="class-title">{item.title}</div>
                       <div className="class-meta">
-                        <span className={`status ${status}`}>{status.toUpperCase()}</span>
-                        <span>{formatTime(item.startTime)}</span>
+                        <span className={`status ${status}`}>
+                          {status.toUpperCase()}
+                        </span>
+                        <span className="class-time">
+                          <Icon name="clock" size={12} />
+                          {formatTime(item.startTime)}
+                        </span>
+                      </div>
+
+                      <div className="class-title" title={item.title}>
+                        {item.title}
                       </div>
                     </div>
                   </button>
@@ -2326,7 +2605,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v1-thor-fast-theme-cache">
+      <div className="pw-page" data-pw-version="batch-detail-v2-build-fix-no-schedule-filter-thor">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -2345,7 +2624,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v1-thor-fast-theme-cache">
+    <div className="pw-page" data-pw-version="batch-detail-v2-build-fix-no-schedule-filter-thor">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
