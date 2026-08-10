@@ -679,32 +679,6 @@ function isVideoLectureItem(item: Lecture) {
 
   if (!title || lower === "class" || lower === "null") return false;
 
-  // Never show non-video study materials on Study schedule.
-  const hardReject = [
-    "notes",
-    "note",
-    "pdf",
-    "document",
-    "doc",
-    "dpp",
-    "quiz",
-    "test",
-    "notice",
-    "announcement",
-    "homework",
-    "assignment",
-    "practice sheet",
-    "worksheet",
-    "exercise",
-    "question bank",
-    "digital book",
-    "ebook",
-    "solution pdf",
-    "material",
-  ];
-
-  if (hardReject.some((word) => contentType.includes(word))) return false;
-
   const mime = String(
     rawSource?.mimeType ||
       rawSource?.contentMimeType ||
@@ -721,7 +695,6 @@ function isVideoLectureItem(item: Lecture) {
     return false;
   }
 
-  // Strong video identities coming from PW schedule/video payloads.
   const hasVideoIdentity = Boolean(
     item.childId ||
       rawSource?.videoId ||
@@ -737,6 +710,61 @@ function isVideoLectureItem(item: Lecture) {
       rawSource?.dash_url
   );
 
+  const rawStatus = String(
+    item.status ||
+      rawSource?.status ||
+      rawSource?.tag ||
+      rawSource?.state ||
+      ""
+  ).toLowerCase();
+
+  const liveLike =
+    rawStatus.includes("live") ||
+    contentType.includes("live") ||
+    lower.includes("live test") ||
+    lower.includes("live class");
+
+  const testLike =
+    contentType.includes("test") ||
+    contentType.includes("quiz") ||
+    lower.includes("live test");
+
+  // User wants LIVE TEST cards in Study when they are genuine live/video items.
+  // Ordinary static tests/quizzes are still filtered out.
+  if (testLike && !(liveLike || hasVideoIdentity)) {
+    return false;
+  }
+
+  const hardReject = [
+    "notes",
+    "note",
+    "pdf",
+    "document",
+    "doc",
+    "dpp",
+    "notice",
+    "announcement",
+    "homework",
+    "assignment",
+    "practice sheet",
+    "worksheet",
+    "exercise",
+    "question bank",
+    "digital book",
+    "ebook",
+    "solution pdf",
+    "material",
+  ];
+
+  if (hardReject.some((word) => contentType.includes(word))) return false;
+
+  if (
+    !hasVideoIdentity &&
+    hardReject.some((word) => lower.includes(word))
+  ) {
+    return false;
+  }
+
   const explicitVideoType = [
     "video",
     "lecture",
@@ -745,6 +773,7 @@ function isVideoLectureItem(item: Lecture) {
     "recorded",
     "penpencilvdo",
     "batchschedule",
+    "test",
   ].some((word) => contentType.includes(word));
 
   const lectureShape = Boolean(
@@ -752,16 +781,7 @@ function isVideoLectureItem(item: Lecture) {
       (item.teacherName || item.teacherId || item.subjectName)
   );
 
-  // If title itself is clearly a non-video asset and there is no real
-  // video identity, do not let it leak through as a schedule card.
-  if (
-    !hasVideoIdentity &&
-    hardReject.some((word) => lower.includes(word))
-  ) {
-    return false;
-  }
-
-  return hasVideoIdentity || explicitVideoType || lectureShape;
+  return hasVideoIdentity || liveLike || explicitVideoType || lectureShape;
 }
 
 function normalizeLectureText(value?: string) {
@@ -4990,6 +5010,159 @@ html[data-pw-theme="dark"] .teacher-name-clean{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v47 — final THOR teacher/topic/live-test match
+   ========================================================= */
+
+/* Card proportion: keep same compact THOR footprint. */
+.lecture-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  height:168px!important;
+  min-height:168px!important;
+  padding:6px!important;
+  border:1px solid #d9e0e8!important;
+  border-radius:6px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+  overflow:hidden!important;
+}
+
+/* Teacher portrait exact compact height. */
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:92px!important;
+  min-height:92px!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:3px 3px 0 0!important;
+  background:
+    radial-gradient(circle at 12% 18%,rgba(148,163,184,.24) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 32% 28%,rgba(148,163,184,.17) 0 4px,transparent 4.5px),
+    radial-gradient(circle at 79% 20%,rgba(148,163,184,.19) 0 6px,transparent 6.5px),
+    linear-gradient(145deg,#ededed,#e5e7eb)!important;
+}
+
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:1!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+  filter:none!important;
+}
+
+/* REAL overlay — teacher name is literally inside image box now. */
+.teacher-img .teacher-name{
+  position:absolute!important;
+  left:0!important;
+  right:0!important;
+  bottom:0!important;
+  z-index:5!important;
+  width:100%!important;
+  height:23px!important;
+  min-height:23px!important;
+  margin:0!important;
+  padding:4px 5px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#101820!important;
+  color:#fff!important;
+  font-size:9.5px!important;
+  line-height:15px!important;
+  font-weight:900!important;
+  text-align:center!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  box-shadow:none!important;
+}
+
+/* Status/time follows immediately after image strip. */
+.meta-row{
+  min-height:29px!important;
+  margin:0!important;
+  padding:6px 0 5px!important;
+  border-bottom:1px solid #e1e6ed!important;
+}
+
+.status-tag{
+  min-height:19px!important;
+  padding:4px 7px!important;
+  border-radius:4px!important;
+  font-size:7.8px!important;
+  font-weight:900!important;
+}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:650!important;
+}
+
+/* THOR-like SHORT topic: one bold line, cut cleanly. */
+.lecture-card .lecture-topic{
+  width:100%!important;
+  min-height:20px!important;
+  height:20px!important;
+  margin:5px 0 0!important;
+  padding:0!important;
+  display:block!important;
+  color:#111827!important;
+  font-size:9.4px!important;
+  line-height:14px!important;
+  font-weight:900!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  -webkit-line-clamp:unset!important;
+}
+
+/* Rail gap same compact feel. */
+.lecture-row{
+  gap:12px!important;
+}
+
+/* Keep selected batch readable but not oversized. */
+.select-box select{
+  min-width:180px!important;
+  max-width:340px!important;
+  font-weight:900!important;
+}
+
+html[data-pw-theme="dark"] .teacher-img .teacher-name{
+  background:#020617!important;
+  color:#fff!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
+@media(max-width:900px){
+  .lecture-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .teacher-img{
+    height:90px!important;
+    min-height:90px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -5241,7 +5414,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v46-thor-screenshot-match">
+    <div className="pw-page" data-pw-version="study-v47-thor-teacher-topic-live-test">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -5880,22 +6053,25 @@ export default function StudyPage() {
                                 return;
                               }
 
-                              // If all image sources fail, keep the teacher box
-                              // clean. No initials/name are drawn inside it.
                               image.style.display = "none";
                             }}
                           />
                         ) : null}
-                      </div>
 
-                      <b className="teacher-name">{lecture.teacherName || "PW Faculty"}</b>
+                        <b
+                          className="teacher-name"
+                          title={lecture.teacherName || "PW Faculty"}
+                        >
+                          {lecture.teacherName || "PW Faculty"}
+                        </b>
+                      </div>
                       <div className="meta-row">
                         <span className={`status-tag ${lectureStatus(lecture)}`}>
                           {statusText(lecture)}
                         </span>
                         <small>◷ {scheduleTimeText(lecture)}</small>
                       </div>
-                      <p>{lecture.title}</p>
+                      <p className="lecture-topic" title={lecture.title}>{lecture.title}</p>
                     </button>
                   ))}
                 </div>
