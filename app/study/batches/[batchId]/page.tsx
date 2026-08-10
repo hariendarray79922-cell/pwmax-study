@@ -2244,7 +2244,7 @@ export default function BatchDetailPage() {
       if (tab === "announcements") {
         const requestedPage = 1;
         const payload = await fetchJson(
-          `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}`,
+          `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}&limit=10`,
           controller.signal,
           force
         );
@@ -2812,7 +2812,7 @@ export default function BatchDetailPage() {
       const payload = await fetchJson(
         `/api/batch-announcements?batchId=${encodeURIComponent(
           apiBatchId
-        )}&page=${requestedPage}`,
+        )}&page=${requestedPage}&limit=10`,
         controller.signal
       );
 
@@ -2996,7 +2996,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v5-existing-api-study-card-size">
+      <div className="pw-page" data-pw-version="batch-detail-v6-exact-test-announcement-api">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
