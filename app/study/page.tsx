@@ -5787,7 +5787,7 @@ export default function StudyPage() {
         if (!res.ok || !data?.success) {
           setLectures([]);
           setScheduleMessage(
-            String(data?.message || data?.detail || "Schedule API failed")
+            String(data?.message || data?.detail || "Classes not Scheduled yet")
           );
           return;
         }
@@ -6025,7 +6025,7 @@ export default function StudyPage() {
               <h3 className="section-title">Weekly Schedule</h3>
 
               {!ready || loading ? (
-                <div className="empty-schedule schedule-loading"><span className="loading-dot" /> Loading video classes…</div>
+                <div className="empty-schedule schedule-loading"><span className="loading-dot" /> Loading classes…</div>
               ) : lectures.length === 0 ? (
                 <div className="empty-schedule">
                   <div>
