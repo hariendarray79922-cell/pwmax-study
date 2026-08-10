@@ -1492,6 +1492,175 @@ html[data-pw-theme="dark"] .batch-name-filter{
   }
 }
 
+
+/* =========================================================
+   Batch Detail v5 — Today's Class = Study page card size
+   ========================================================= */
+
+.today-scroll{
+  gap:12px!important;
+  padding:2px 2px 8px!important;
+}
+
+/* Same desktop card footprint as Study page */
+.class-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  height:178px!important;
+  min-height:178px!important;
+  padding:6px!important;
+  border:1px solid #d9e0e8!important;
+  border-radius:6px!important;
+  background:var(--panel)!important;
+  box-shadow:none!important;
+  overflow:hidden!important;
+}
+
+/* Same teacher image height as Study page */
+.class-image{
+  width:100%!important;
+  height:92px!important;
+  min-height:92px!important;
+  border:0!important;
+  border-radius:3px 3px 0 0!important;
+  overflow:hidden!important;
+  position:relative!important;
+  background:
+    radial-gradient(circle at 12% 18%,rgba(148,163,184,.24) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 32% 28%,rgba(148,163,184,.17) 0 4px,transparent 4.5px),
+    radial-gradient(circle at 79% 20%,rgba(148,163,184,.19) 0 6px,transparent 6.5px),
+    linear-gradient(145deg,#ededed,#e5e7eb)!important;
+}
+
+.class-image img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+/* Same black teacher strip typography as current Study page */
+.class-image .class-teacher{
+  height:24px!important;
+  min-height:24px!important;
+  padding:4px 6px!important;
+  background:#0f1720!important;
+  color:#fff!important;
+  font-size:13px!important;
+  line-height:17.5px!important;
+  font-weight:500!important;
+  letter-spacing:0!important;
+  text-align:center!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.class-body{
+  padding:5px 0 0!important;
+}
+
+.class-meta{
+  min-height:22px!important;
+  margin:0!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:4px!important;
+}
+
+.status{
+  min-height:22px!important;
+  padding:5px 7px!important;
+  font-size:10.7px!important;
+  line-height:1!important;
+  font-weight:500!important;
+}
+
+.class-time{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:3px!important;
+  color:#475569!important;
+  font-size:10.2px!important;
+  line-height:1.1!important;
+  font-weight:500!important;
+  white-space:nowrap!important;
+}
+
+.class-title{
+  width:100%!important;
+  height:22px!important;
+  min-height:22px!important;
+  margin-top:5px!important;
+  padding:0!important;
+  color:var(--text)!important;
+  font-size:14.5px!important;
+  line-height:17.5px!important;
+  font-weight:500!important;
+  letter-spacing:-.01em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+html[data-pw-theme="dark"] .class-time{
+  color:#cbd5e1!important;
+}
+
+@media(max-width:900px){
+  .class-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .class-image{
+    height:90px!important;
+    min-height:90px!important;
+  }
+
+  .class-image .class-teacher{
+    font-size:12.5px!important;
+  }
+
+  .status{
+    font-size:10.3px!important;
+  }
+
+  .class-time{
+    font-size:9.8px!important;
+  }
+
+  .class-title{
+    font-size:13.5px!important;
+  }
+}
+
+@media(max-width:480px){
+  .class-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .class-image .class-teacher{
+    font-size:12.3px!important;
+  }
+
+  .status{
+    font-size:10.1px!important;
+  }
+
+  .class-title{
+    font-size:13px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -2827,7 +2996,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v4-allclasses-unfiltered-announcements-alltests">
+      <div className="pw-page" data-pw-version="batch-detail-v5-existing-api-study-card-size">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
