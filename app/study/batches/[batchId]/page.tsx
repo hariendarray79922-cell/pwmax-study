@@ -1488,18 +1488,53 @@ function announcementPagination(payload: any, requestedPage: number, rowCount: n
   };
 }
 
+function announcementDateValue(value?: string) {
+  const input = String(value || "").trim();
+  if (!input) return null;
+
+  // Support ISO strings plus common numeric second/millisecond timestamps.
+  if (/^\d{10,13}$/.test(input)) {
+    const numeric = Number(input);
+    const millis = input.length <= 10 ? numeric * 1000 : numeric;
+    const date = new Date(millis);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+
+  const date = new Date(input);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
 function formatAnnouncementDate(value?: string) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return value;
-  return date.toLocaleString("en-GB", {
+  const date = announcementDateValue(value);
+  if (!date) return String(value || "");
+
+  const day = date.toLocaleDateString("en-IN", {
     day: "2-digit",
-    month: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
+  const time = date.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+
+  return `${day} • ${time}`;
+}
+
+function announcementDateTitle(value?: string) {
+  const date = announcementDateValue(value);
+  if (!date) return String(value || "");
+
+  return date.toLocaleString("en-IN", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
+    hour12: true,
   });
 }
 
@@ -4308,6 +4343,287 @@ html[data-pw-theme="dark"] .class-attachment-btn.dpp{
     padding-right:6px!important;
   }
 }
+
+
+/* =========================================================
+   PW MAX Batch Detail v21
+   Mobile Subjects + Announcement Date/Card polish
+   ========================================================= */
+
+/* Announcements: cleaner, richer feed while keeping it lightweight. */
+.announcement-page{
+  border-radius:12px!important;
+  padding:18px!important;
+}
+
+.announcement-grid{
+  gap:16px!important;
+}
+
+.announcement-card{
+  position:relative!important;
+  padding:15px!important;
+  border:1px solid var(--border)!important;
+  border-radius:11px!important;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb,var(--panel) 97%,#eef2ff),
+      var(--panel)
+    )!important;
+  box-shadow:
+    0 1px 2px rgba(15,23,42,.04),
+    0 5px 16px rgba(15,23,42,.045)!important;
+}
+
+.announcement-card:before{
+  content:""!important;
+  position:absolute!important;
+  left:0!important;
+  top:15px!important;
+  bottom:15px!important;
+  width:3px!important;
+  border-radius:0 4px 4px 0!important;
+  background:linear-gradient(180deg,#6366f1,#8b5cf6)!important;
+  opacity:.82!important;
+}
+
+.announcement-author{
+  margin-bottom:12px!important;
+  padding-left:4px!important;
+}
+
+.announcement-avatar,
+.announcement-avatar-fallback{
+  width:38px!important;
+  height:38px!important;
+  flex-basis:38px!important;
+}
+
+.announcement-author-copy{
+  gap:4px!important;
+}
+
+.announcement-author-copy strong{
+  font-size:12.5px!important;
+  line-height:16px!important;
+  font-weight:650!important;
+}
+
+.announcement-date{
+  width:max-content!important;
+  max-width:100%!important;
+  min-height:20px!important;
+  padding:2px 7px!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:4px!important;
+  border:1px solid var(--border)!important;
+  border-radius:999px!important;
+  background:var(--panel2)!important;
+  color:#64748b!important;
+  font-size:9.5px!important;
+  line-height:14px!important;
+  font-weight:550!important;
+  white-space:nowrap!important;
+}
+
+.announcement-date svg{
+  flex:0 0 auto!important;
+}
+
+.announcement-title{
+  margin:0 0 8px 4px!important;
+  font-size:14px!important;
+  line-height:19px!important;
+  font-weight:700!important;
+}
+
+.announcement-message{
+  margin-left:4px!important;
+  font-size:12.2px!important;
+  line-height:1.62!important;
+}
+
+.announcement-media-grid{
+  margin-left:4px!important;
+}
+
+.announcement-media-button{
+  border:1px solid var(--border)!important;
+  border-radius:7px!important;
+  background:var(--panel2)!important;
+}
+
+.announcement-media-button img{
+  border-radius:6px!important;
+}
+
+html[data-pw-theme="dark"] .announcement-card{
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb,var(--panel) 96%,#312e81),
+      var(--panel)
+    )!important;
+}
+
+html[data-pw-theme="dark"] .announcement-date{
+  color:#cbd5e1!important;
+}
+
+/* Mobile Subjects:
+   icon left, full usable name area, arrow right, no ugly clipping. */
+@media(max-width:560px){
+  .subjects-grid{
+    grid-template-columns:1fr!important;
+    gap:9px!important;
+  }
+
+  .subject-card.subject-card-link{
+    min-height:72px!important;
+    height:auto!important;
+    padding:10px 38px 10px 10px!important;
+    display:grid!important;
+    grid-template-columns:44px minmax(0,1fr)!important;
+    align-items:center!important;
+    column-gap:11px!important;
+  }
+
+  .subject-icon{
+    width:44px!important;
+    height:44px!important;
+    min-width:44px!important;
+    flex:0 0 44px!important;
+    align-self:center!important;
+  }
+
+  .subject-fallback-svg{
+    width:32px!important;
+    height:32px!important;
+  }
+
+  .subject-api-icon{
+    width:34px!important;
+    height:34px!important;
+    inset:5px!important;
+  }
+
+  .subject-copy{
+    width:100%!important;
+    min-width:0!important;
+    display:grid!important;
+    align-content:center!important;
+    gap:3px!important;
+  }
+
+  .subject-copy h4,
+  .subject-card h4{
+    width:100%!important;
+    max-width:none!important;
+    margin:0!important;
+    padding:0!important;
+    display:-webkit-box!important;
+    -webkit-box-orient:vertical!important;
+    -webkit-line-clamp:2!important;
+    overflow:hidden!important;
+    white-space:normal!important;
+    text-overflow:ellipsis!important;
+    overflow-wrap:anywhere!important;
+    font-size:17px!important;
+    line-height:20px!important;
+    font-weight:800!important;
+    letter-spacing:-.018em!important;
+  }
+
+  .subject-card p{
+    margin:0!important;
+    font-size:10px!important;
+    line-height:13px!important;
+    white-space:nowrap!important;
+    overflow:hidden!important;
+    text-overflow:ellipsis!important;
+  }
+
+  .subject-open-arrow{
+    right:12px!important;
+    font-size:22px!important;
+  }
+
+  .announcement-page{
+    padding:10px!important;
+    border-radius:10px!important;
+  }
+
+  .announcement-grid{
+    grid-template-columns:1fr!important;
+    gap:11px!important;
+  }
+
+  .announcement-card{
+    padding:13px!important;
+    border-radius:9px!important;
+  }
+
+  .announcement-card:before{
+    top:12px!important;
+    bottom:12px!important;
+  }
+
+  .announcement-author{
+    gap:9px!important;
+    margin-bottom:10px!important;
+  }
+
+  .announcement-avatar,
+  .announcement-avatar-fallback{
+    width:36px!important;
+    height:36px!important;
+    flex-basis:36px!important;
+  }
+
+  .announcement-date{
+    min-height:19px!important;
+    padding:2px 6px!important;
+    font-size:9px!important;
+  }
+
+  .announcement-title{
+    font-size:13.5px!important;
+    line-height:18px!important;
+  }
+
+  .announcement-message{
+    font-size:12px!important;
+    line-height:1.58!important;
+  }
+
+  .announcement-media-button img{
+    height:auto!important;
+    max-height:330px!important;
+    object-fit:contain!important;
+  }
+}
+
+@media(max-width:380px){
+  .subject-copy h4,
+  .subject-card h4{
+    font-size:16px!important;
+    line-height:19px!important;
+  }
+
+  .subject-card.subject-card-link{
+    grid-template-columns:42px minmax(0,1fr)!important;
+    padding-left:9px!important;
+  }
+
+  .subject-icon{
+    width:42px!important;
+    height:42px!important;
+    min-width:42px!important;
+    flex-basis:42px!important;
+  }
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -6654,7 +6970,13 @@ export default function BatchDetailPage() {
                     <div className="announcement-author-copy">
                       <strong>{item.authorName || "PW Team"}</strong>
                       {item.createdAt ? (
-                        <span className="announcement-date">{formatAnnouncementDate(item.createdAt)}</span>
+                        <span
+                          className="announcement-date"
+                          title={announcementDateTitle(item.createdAt)}
+                        >
+                          <Icon name="clock" size={10} />
+                          <span>{formatAnnouncementDate(item.createdAt)}</span>
+                        </span>
                       ) : null}
                     </div>
                   </div>
@@ -6742,7 +7064,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v20-video-attachments-mobile-sidebar">
+      <div className="pw-page" data-pw-version="batch-detail-v21-mobile-subject-announcement-date-polish">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -6761,7 +7083,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v20-video-attachments-mobile-sidebar">
+    <div className="pw-page" data-pw-version="batch-detail-v21-mobile-subject-announcement-date-polish">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
