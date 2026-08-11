@@ -1354,6 +1354,76 @@ function announcementAuthor(raw: any) {
   };
 }
 
+function announcementRawDateValue(value: any): string {
+  if (value == null) return "";
+
+  if (typeof value === "string" || typeof value === "number") {
+    return String(value).trim();
+  }
+
+  if (typeof value === "object") {
+    return firstText(
+      value?.$date,
+      value?.date,
+      value?.value,
+      value?.timestamp,
+      value?.time,
+      value?.iso,
+      value?.isoDate
+    );
+  }
+
+  return "";
+}
+
+function announcementCreatedAt(raw: any, nested: any) {
+  // Use true publish/create/send time first.
+  // updatedAt is intentionally LAST because wrapper updatedAt can differ
+  // from the actual announcement creation time.
+  const primary = [
+    raw?.createdAt,
+    raw?.created_at,
+    nested?.createdAt,
+    nested?.created_at,
+
+    raw?.publishedAt,
+    raw?.published_at,
+    nested?.publishedAt,
+    nested?.published_at,
+
+    raw?.sentAt,
+    raw?.sent_at,
+    nested?.sentAt,
+    nested?.sent_at,
+
+    raw?.announcementDate,
+    raw?.announcement_date,
+    nested?.announcementDate,
+    nested?.announcement_date,
+
+    raw?.notificationDate,
+    raw?.notification_date,
+    nested?.notificationDate,
+    nested?.notification_date,
+
+    raw?.date,
+    nested?.date,
+
+    // Last fallback only:
+    raw?.updatedAt,
+    raw?.updated_at,
+    nested?.updatedAt,
+    nested?.updated_at,
+  ];
+
+  for (const value of primary) {
+    const resolved = announcementRawDateValue(value);
+    if (resolved) return resolved;
+  }
+
+  return "";
+}
+
 function normalizeAnnouncement(raw: any, index: number): Announcement {
   const nested =
     raw?.announcement ||
@@ -1410,23 +1480,13 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
       announcementTopicFromRaw(raw),
       announcementTopicFromRaw(nested)
     ),
-    createdAt: firstText(
-      raw?.createdAt,
-      raw?.date,
-      raw?.publishedAt,
-      raw?.updatedAt,
-      nested?.createdAt,
-      nested?.date,
-      nested?.publishedAt,
-      nested?.updatedAt
-    ),
+    createdAt: announcementCreatedAt(raw, nested),
     authorName: author.name,
     authorImageUrl: author.imageUrl,
     imageUrls,
     raw,
   };
 }
-
 
 function announcementUniqueKey(item: Announcement) {
   return [
@@ -1492,11 +1552,38 @@ function announcementDateValue(value?: string) {
   const input = String(value || "").trim();
   if (!input) return null;
 
-  // Support ISO strings plus common numeric second/millisecond timestamps.
-  if (/^\d{10,13}$/.test(input)) {
-    const numeric = Number(input);
-    const millis = input.length <= 10 ? numeric * 1000 : numeric;
-    const date = new Date(millis);
+  // Unix seconds / milliseconds / microseconds.
+  if (/^\d+$/.test(input)) {
+    let numeric = Number(input);
+    if (!Number.isFinite(numeric)) return null;
+
+    if (input.length <= 10) {
+      numeric *= 1000;
+    } else if (input.length >= 16) {
+      numeric = Math.floor(numeric / 1000);
+    }
+
+    const date = new Date(numeric);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+
+  // Common DD/MM/YYYY or DD-MM-YYYY payloads.
+  const dayFirst = input.match(
+    /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+  );
+
+  if (dayFirst) {
+    const [, dd, mm, yyyy, hh = "0", min = "0", sec = "0"] = dayFirst;
+
+    const date = new Date(
+      Number(yyyy),
+      Number(mm) - 1,
+      Number(dd),
+      Number(hh),
+      Number(min),
+      Number(sec)
+    );
+
     return Number.isFinite(date.getTime()) ? date : null;
   }
 
@@ -1506,34 +1593,34 @@ function announcementDateValue(value?: string) {
 
 function formatAnnouncementDate(value?: string) {
   const date = announcementDateValue(value);
-  if (!date) return String(value || "");
+  if (!date) return "";
 
-  const day = date.toLocaleDateString("en-IN", {
+  // Force India timezone so the same API value renders consistently
+  // on Chromebook/mobile/desktop regardless of device timezone.
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
     day: "2-digit",
     month: "short",
     year: "numeric",
-  });
-
-  const time = date.toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
   });
-
-  return `${day} • ${time}`;
 }
 
 function announcementDateTitle(value?: string) {
   const date = announcementDateValue(value);
-  if (!date) return String(value || "");
+  if (!date) return "";
 
   return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
     weekday: "long",
     day: "2-digit",
     month: "long",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hour12: true,
   });
 }
@@ -4624,6 +4711,23 @@ html[data-pw-theme="dark"] .announcement-date{
     flex-basis:42px!important;
   }
 }
+
+
+/* =========================================================
+   PW MAX Batch Detail v22 — Announcement date FIX
+   ========================================================= */
+
+.announcement-date{
+  font-variant-numeric:tabular-nums!important;
+}
+
+@media(max-width:420px){
+  .announcement-date{
+    max-width:100%!important;
+    white-space:normal!important;
+    line-height:13px!important;
+  }
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -6969,7 +7073,7 @@ export default function BatchDetailPage() {
                     )}
                     <div className="announcement-author-copy">
                       <strong>{item.authorName || "PW Team"}</strong>
-                      {item.createdAt ? (
+                      {announcementDateValue(item.createdAt) ? (
                         <span
                           className="announcement-date"
                           title={announcementDateTitle(item.createdAt)}
@@ -7064,7 +7168,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v21-mobile-subject-announcement-date-polish">
+      <div className="pw-page" data-pw-version="batch-detail-v22-announcement-date-fix">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -7083,7 +7187,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v21-mobile-subject-announcement-date-polish">
+    <div className="pw-page" data-pw-version="batch-detail-v22-announcement-date-fix">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
