@@ -440,7 +440,7 @@ function extractArray(payload: any, keys: string[] = []) {
   return [];
 }
 
-const DETAIL_API_CACHE_TTL = 45_000;
+const DETAIL_API_CACHE_TTL = 30 * 60 * 1000;
 const detailApiMemoryCache = new Map<string, { at: number; payload: any }>();
 const batchDetailImageWarmCache = new Set<string>();
 
@@ -3069,6 +3069,161 @@ html[data-pw-theme="dark"] .syllabus-spinner{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v15 — Study text + fast Tests + 30m cache
+   ========================================================= */
+
+/* Study v54 sizing */
+.class-image .class-teacher{
+  font-size:13px!important;
+  line-height:17.5px!important;
+  font-weight:650!important;
+}
+
+.status{
+  font-size:10.7px!important;
+  font-weight:600!important;
+}
+
+.class-time{
+  font-size:10.2px!important;
+  font-weight:550!important;
+}
+
+.class-title{
+  height:22px!important;
+  min-height:22px!important;
+  font-size:14.5px!important;
+  line-height:17.5px!important;
+  font-weight:650!important;
+}
+
+/* Attempted is final state; no Reattempt button. */
+.test-badge.attempted{
+  background:#e0f2fe!important;
+  color:#0369a1!important;
+}
+
+.test-card:has(.test-badge.attempted) .test-action.primary{
+  background:#e2e8f0!important;
+  border-color:#e2e8f0!important;
+  color:#475569!important;
+  opacity:1!important;
+  cursor:default!important;
+}
+
+/* Test skeletons mimic the final cards so a ~1s wait feels intentional. */
+.tests-loading-wrap{
+  display:grid!important;
+  gap:14px!important;
+}
+
+.test-loading-filter-row{
+  display:flex!important;
+  flex-wrap:wrap!important;
+  gap:8px!important;
+}
+
+.test-loading-chip{
+  width:78px!important;
+  height:33px!important;
+  border-radius:5px!important;
+}
+
+.test-loading-chip.wide{
+  width:130px!important;
+}
+
+.test-card-skeleton{
+  min-height:178px!important;
+  padding:16px!important;
+  pointer-events:none!important;
+}
+
+.test-skeleton-top{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:14px!important;
+}
+
+.test-skeleton-title{
+  width:46%!important;
+  height:15px!important;
+  border-radius:4px!important;
+}
+
+.test-skeleton-badge{
+  width:58px!important;
+  height:20px!important;
+  border-radius:999px!important;
+}
+
+.test-skeleton-info{
+  display:grid!important;
+  gap:7px!important;
+  margin-top:14px!important;
+}
+
+.test-skeleton-line{
+  height:10px!important;
+  border-radius:4px!important;
+}
+
+.test-skeleton-line.line-1{width:42%!important}
+.test-skeleton-line.line-2{width:38%!important}
+.test-skeleton-line.line-3{width:34%!important}
+.test-skeleton-line.line-4{width:54%!important}
+
+.test-skeleton-actions{
+  display:grid!important;
+  grid-template-columns:1fr 1fr!important;
+  gap:9px!important;
+  margin-top:15px!important;
+  padding-top:12px!important;
+  border-top:1px solid var(--border)!important;
+}
+
+.test-skeleton-button{
+  height:34px!important;
+  border-radius:5px!important;
+}
+
+@media(max-width:900px){
+  .class-image .class-teacher{
+    font-size:12.5px!important;
+    font-weight:650!important;
+  }
+
+  .status{
+    font-size:10.3px!important;
+  }
+
+  .class-time{
+    font-size:9.8px!important;
+  }
+
+  .class-title{
+    font-size:13.5px!important;
+    font-weight:650!important;
+  }
+}
+
+@media(max-width:480px){
+  .class-image .class-teacher{
+    font-size:12.3px!important;
+  }
+
+  .status{
+    font-size:10.1px!important;
+  }
+
+  .class-title{
+    font-size:13px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -3643,12 +3798,8 @@ function testPresentation(item: TestItem) {
     return {
       badgeText: "Attempted",
       badgeClass: "attempted",
-      actionText: /reattempt/.test(normalizedAction)
-        ? "Reattempt"
-        : /resultdeclared|result declared/.test(normalizedTag)
-          ? "View Result"
-          : "Reattempt",
-      disabled: false,
+      actionText: "Attempted",
+      disabled: true,
       message: toastMessage,
     };
   }
@@ -3657,9 +3808,7 @@ function testPresentation(item: TestItem) {
     return {
       badgeText: tag1 || "Missed",
       badgeClass: "missed",
-      actionText: /reattempt/.test(normalizedAction)
-        ? "Reattempt"
-        : "Start Test",
+      actionText: "Start Test",
       disabled: false,
       message: toastMessage,
     };
@@ -3683,9 +3832,7 @@ function testPresentation(item: TestItem) {
     actionText:
       fallback === "upcoming"
         ? "Upcoming"
-        : /reattempt/.test(normalizedAction)
-          ? "Reattempt"
-          : "Start Test",
+        : "Start Test",
     disabled: fallback === "upcoming",
     message: toastMessage,
   };
@@ -4214,6 +4361,31 @@ export default function BatchDetailPage() {
       syllabusController.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      !routeId ||
+      !apiBatchId ||
+      !loadStates.classes.loaded ||
+      loadStates.tests.loaded ||
+      loadStates.tests.loading
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void loadTab("tests");
+    }, 280);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    apiBatchId,
+    loadStates.classes.loaded,
+    loadStates.tests.loaded,
+    loadStates.tests.loading,
+    loadTab,
+    routeId,
+  ]);
 
   const infinityUnavailable =
     loadStates.infinity.loaded &&
@@ -4824,8 +4996,37 @@ export default function BatchDetailPage() {
             </div>
           ) : null}
 
-          {state.loading ? (
-            <LoadingCards count={6} />
+          {state.loading || !state.loaded ? (
+            <div className="tests-loading-wrap">
+              <div className="test-loading-filter-row">
+                <div className="skeleton test-loading-chip wide" />
+                <div className="skeleton test-loading-chip" />
+                <div className="skeleton test-loading-chip" />
+              </div>
+
+              <div className="tests-grid test-skeleton-grid">
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <div className="test-card test-card-skeleton" key={index}>
+                    <div className="test-skeleton-top">
+                      <div className="skeleton test-skeleton-title" />
+                      <div className="skeleton test-skeleton-badge" />
+                    </div>
+
+                    <div className="test-skeleton-info">
+                      <div className="skeleton test-skeleton-line line-1" />
+                      <div className="skeleton test-skeleton-line line-2" />
+                      <div className="skeleton test-skeleton-line line-3" />
+                      <div className="skeleton test-skeleton-line line-4" />
+                    </div>
+
+                    <div className="test-skeleton-actions">
+                      <div className="skeleton test-skeleton-button" />
+                      <div className="skeleton test-skeleton-button" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : tests.length === 0 ? (
             <div className="empty-box">Tests are not available yet.</div>
           ) : visibleTests.length === 0 ? (
@@ -5200,7 +5401,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v14-final-load-test-syllabus-subject">
+      <div className="pw-page" data-pw-version="batch-detail-v15-final-study-text-fast-tests-30min-cache">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -5219,7 +5420,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v14-final-load-test-syllabus-subject-loading">
+    <div className="pw-page" data-pw-version="batch-detail-v15-final-study-text-fast-tests-30min-cache-loading">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
