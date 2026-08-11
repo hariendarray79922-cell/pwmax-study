@@ -730,6 +730,32 @@ function mergeScheduleRows(...groups: any[][]) {
   return merged;
 }
 
+function scheduleContentType(item: ClassItem) {
+  const raw: any = item.raw || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+
+  return firstText(
+    raw?.contentType,
+    raw?.content_type,
+    raw?.type,
+    raw?.scheduleType,
+    raw?.resourceType,
+    raw?.label,
+    detail?.contentType,
+    detail?.content_type,
+    detail?.type,
+    detail?.scheduleType,
+    detail?.resourceType,
+    detail?.label
+  ).toUpperCase();
+}
+
 function scheduleVisual(item: ClassItem): {
   kind: ScheduleVisualKind;
   label: string;
@@ -745,18 +771,59 @@ function scheduleVisual(item: ClassItem): {
     raw ||
     {};
 
+  const exactType = scheduleContentType(item);
+
+  // Worker already exposes these canonical content types.
+  if (exactType === "NOTES") {
+    return {
+      kind: "notes",
+      label: "NOTES",
+      icon: "book",
+      isVideo: false,
+    };
+  }
+
+  if (exactType === "DPP_PDF") {
+    return {
+      kind: "dpp",
+      label: "DPP",
+      icon: "test",
+      isVideo: false,
+    };
+  }
+
+  if (
+    exactType === "DPP_QUIZ" ||
+    exactType === "TEST" ||
+    exactType === "QUIZ"
+  ) {
+    return {
+      kind: exactType === "DPP_QUIZ" ? "dpp" : "test",
+      label: exactType === "DPP_QUIZ" ? "DPP" : "TEST",
+      icon: "test",
+      isVideo: false,
+    };
+  }
+
+  if (
+    exactType === "DPP_VIDEOS" ||
+    exactType === "LECTURES" ||
+    exactType === "VIDEO" ||
+    exactType === "VIDEOS"
+  ) {
+    return {
+      kind: "class",
+      label: exactType === "DPP_VIDEOS" ? "DPP VIDEO" : "CLASS",
+      icon: "study",
+      isVideo: true,
+    };
+  }
+
   const haystack = [
-    raw?.contentType,
-    raw?.type,
-    raw?.scheduleType,
-    raw?.resourceType,
+    exactType,
     raw?.category,
     raw?.tag,
     raw?.content?.type,
-    detail?.contentType,
-    detail?.type,
-    detail?.scheduleType,
-    detail?.resourceType,
     detail?.category,
     detail?.tag,
     detail?.content?.type,
@@ -784,11 +851,14 @@ function scheduleVisual(item: ClassItem): {
   if (
     /\bdpp\b|daily\s*practice|practice\s*problem/.test(haystack)
   ) {
+    const dppVideo =
+      /video/.test(haystack) && hasVideoIdentity;
+
     return {
       kind: "dpp",
-      label: "DPP",
+      label: dppVideo ? "DPP VIDEO" : "DPP",
       icon: "test",
-      isVideo: false,
+      isVideo: dppVideo,
     };
   }
 
@@ -854,29 +924,79 @@ function scheduleDirectUrl(item: ClassItem) {
     {};
 
   return firstText(
+    raw?.noteUrl,
+    raw?.pdfUrl,
+    raw?.pdf_url,
+    raw?.fileUrl,
+    raw?.file_url,
+    raw?.downloadUrl,
+    raw?.download_url,
+    raw?.documentUrl,
     raw?.externalUrl,
     raw?.url,
     raw?.link,
     raw?.webUrl,
-    raw?.fileUrl,
-    raw?.file_url,
-    raw?.pdfUrl,
-    raw?.pdf_url,
-    raw?.downloadUrl,
-    raw?.download_url,
-    raw?.documentUrl,
+    raw?.attachmentUrl,
+    raw?.attachment?.url,
+    raw?.homework?.url,
+    raw?.homework?.pdfUrl,
+    detail?.noteUrl,
+    detail?.pdfUrl,
+    detail?.pdf_url,
+    detail?.fileUrl,
+    detail?.file_url,
+    detail?.downloadUrl,
+    detail?.download_url,
+    detail?.documentUrl,
     detail?.externalUrl,
     detail?.url,
     detail?.link,
     detail?.webUrl,
-    detail?.fileUrl,
-    detail?.file_url,
-    detail?.pdfUrl,
-    detail?.pdf_url,
-    detail?.downloadUrl,
-    detail?.download_url,
-    detail?.documentUrl
+    detail?.attachmentUrl,
+    detail?.attachment?.url,
+    detail?.homework?.url,
+    detail?.homework?.pdfUrl
   );
+}
+
+function scheduleTestId(item: ClassItem) {
+  const raw: any = item.raw || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+
+  const exercise =
+    raw?.exercise ||
+    raw?.raw?.exercise ||
+    detail?.exercise ||
+    raw?.exerciseIds?.[0] ||
+    detail?.exerciseIds?.[0] ||
+    {};
+
+  return firstText(
+    raw?.testId,
+    raw?.dppTestId,
+    raw?.dppId,
+    raw?.exerciseId,
+    detail?.testId,
+    detail?.dppTestId,
+    detail?.dppId,
+    detail?.exerciseId,
+    exercise?._id,
+    exercise?.id,
+    exercise?.dppId,
+    scheduleContentType(item) === "DPP_QUIZ" ? item.id : ""
+  );
+}
+
+function scheduleWatchType(item: ClassItem) {
+  const type = scheduleContentType(item);
+  if (type === "DPP_VIDEOS") return "penpencilvdo";
+  return "penpencilvdo";
 }
 
 function testDurationMinutes(raw: any) {
@@ -3718,6 +3838,30 @@ html[data-pw-theme="dark"] .schedule-resource-visual{
     font-size:12px!important;
   }
 }
+
+
+/* v19 direct content routing polish */
+.schedule-mini-type{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  min-height:20px!important;
+  padding:0 6px!important;
+  border-radius:999px!important;
+  font-size:8.5px!important;
+  line-height:1!important;
+  font-weight:700!important;
+}
+
+.schedule-mini-type.dpp{
+  background:#ede9fe!important;
+  color:#6d28d9!important;
+}
+
+html[data-pw-theme="dark"] .schedule-mini-type.dpp{
+  background:#4c1d95!important;
+  color:#ede9fe!important;
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -4666,10 +4810,7 @@ export default function BatchDetailPage() {
       if (tab === "classes") {
         const date = localToday();
 
-        // Important: do not treat Today's Class as video-only.
-        // Pull both available schedule feeds and merge every returned item:
-        // videos/classes + notes + DPP + tests/material/etc.
-        const [fastResult, weeklyResult, subjectsResult] =
+        const [fastResult, subjectsResult] =
           await Promise.allSettled([
             fetchJson(
               `/api/study/fast-schedule?batchId=${encoded}` +
@@ -4683,13 +4824,6 @@ export default function BatchDetailPage() {
               force
             ),
             fetchJson(
-              `/api/weekly-schedules?batchId=${encoded}` +
-                `&batchSubjectId=&startDate=${date}&endDate=${date}` +
-                `&page=1&limit=200&includeAll=1`,
-              controller.signal,
-              force
-            ),
-            fetchJson(
               `/api/batch-subjects?batchId=${encoded}`,
               controller.signal,
               force
@@ -4698,7 +4832,7 @@ export default function BatchDetailPage() {
 
         if (requestSequence.current[tab] !== sequence) return;
 
-        const fastRows =
+        let classRows =
           fastResult.status === "fulfilled"
             ? extractArray(fastResult.value, [
                 "classes",
@@ -4709,26 +4843,37 @@ export default function BatchDetailPage() {
               ])
             : [];
 
-        const weeklyRows =
-          weeklyResult.status === "fulfilled"
-            ? extractArray(weeklyResult.value, [
-                "classes",
-                "schedules",
-                "lectures",
-                "items",
-                "content",
-              ])
-            : [];
+        // Weekly schedule is only a fallback. Do not merge it with a
+        // successful fast-schedule response, otherwise duplicated/wrong
+        // content can appear.
+        if (classRows.length === 0) {
+          try {
+            const weeklyPayload = await fetchJson(
+              `/api/weekly-schedules?batchId=${encoded}` +
+                `&batchSubjectId=&startDate=${date}&endDate=${date}` +
+                `&page=1&limit=200&includeAll=1`,
+              controller.signal,
+              force
+            );
 
-        // Merge without filtering any schedule content type.
-        const classRows = mergeScheduleRows(
-          fastRows,
-          weeklyRows
-        );
+            if (requestSequence.current[tab] !== sequence) return;
+
+            classRows = extractArray(weeklyPayload, [
+              "classes",
+              "schedules",
+              "lectures",
+              "items",
+              "content",
+            ]);
+          } catch {}
+        }
 
         const normalizedClasses = classRows.map(normalizeClass);
 
+        // No frontend content-type filter: render exactly what the chosen
+        // schedule source returned.
         setClasses(normalizedClasses);
+
         preloadBatchDetailImages(
           normalizedClasses.filter(
             (item) => scheduleVisual(item).isVideo
@@ -4747,23 +4892,20 @@ export default function BatchDetailPage() {
 
         if (
           fastResult.status === "rejected" &&
-          weeklyResult.status === "rejected" &&
           subjectsResult.status === "rejected" &&
           classRows.length === 0
         ) {
           const reason =
             fastResult.status === "rejected"
               ? fastResult.reason
-              : weeklyResult.status === "rejected"
-                ? weeklyResult.reason
-                : subjectsResult.status === "rejected"
-                  ? subjectsResult.reason
-                  : null;
+              : subjectsResult.status === "rejected"
+                ? subjectsResult.reason
+                : null;
 
           throw reason instanceof Error
             ? reason
             : new Error(
-                "Classes, schedule items and subjects could not be loaded"
+                "Schedule and subjects could not be loaded"
               );
         }
       }
@@ -5023,55 +5165,114 @@ export default function BatchDetailPage() {
 
   function openClass(item: ClassItem) {
     const visual = scheduleVisual(item);
+    const exactType = scheduleContentType(item);
     const status = classStatus(item);
 
-    // Countdown belongs only to an actual video/live class.
-    if (visual.isVideo && status === "upcoming") {
-      setToast(upcomingClassCountdownMessage(item.startTime));
-      window.setTimeout(() => setToast(""), 4300);
+    // Actual video / lecture / DPP video.
+    if (visual.isVideo) {
+      if (status === "upcoming") {
+        setToast(
+          upcomingClassCountdownMessage(item.startTime)
+        );
+        window.setTimeout(() => setToast(""), 4300);
+        return;
+      }
+
+      const childId = item.childId || item.id;
+      if (!childId) return;
+
+      const watchType = scheduleWatchType(item);
+
+      const query = new URLSearchParams({
+        batchId: apiBatchId,
+        SubjectId: item.subjectId || "",
+        subjectId: item.subjectId || "",
+        ChildId: childId,
+        childId,
+        parentId: apiBatchId,
+        scheduleId: childId,
+        startTime: item.startTime || "",
+        Type: watchType,
+        type: watchType,
+        vType: "BATCHES",
+        isLocked: "false",
+      });
+
+      router.push(
+        `/watch?${query.toString()}`,
+        { scroll: false }
+      );
       return;
     }
 
+    // Notes and DPP PDFs: Worker returns direct url/pdfUrl/fileUrl.
+    if (
+      exactType === "NOTES" ||
+      exactType === "DPP_PDF" ||
+      visual.kind === "notes"
+    ) {
+      const noteUrl = scheduleDirectUrl(item);
+
+      if (noteUrl) {
+        if (/^https?:\/\//i.test(noteUrl)) {
+          window.open(
+            noteUrl,
+            "_blank",
+            "noopener,noreferrer"
+          );
+        } else {
+          window.location.href = noteUrl;
+        }
+        return;
+      }
+    }
+
+    // DPP quiz / schedule test goes to the same test page used by Tests tab.
+    if (
+      exactType === "DPP_QUIZ" ||
+      exactType === "TEST" ||
+      exactType === "QUIZ" ||
+      visual.kind === "test" ||
+      visual.kind === "dpp"
+    ) {
+      const testId = scheduleTestId(item);
+
+      if (testId) {
+        const query = new URLSearchParams({
+          batchId: apiBatchId,
+          testId,
+        });
+
+        router.push(
+          `/study/tests/${encodeURIComponent(testId)}?${query.toString()}`,
+          { scroll: false }
+        );
+        return;
+      }
+    }
+
+    // Any other API-provided direct resource link.
     const directUrl = scheduleDirectUrl(item);
 
-    if (/^https?:\/\//i.test(directUrl)) {
-      window.open(
-        directUrl,
-        "_blank",
-        "noopener,noreferrer"
-      );
+    if (directUrl) {
+      if (/^https?:\/\//i.test(directUrl)) {
+        window.open(
+          directUrl,
+          "_blank",
+          "noopener,noreferrer"
+        );
+      } else {
+        window.location.href = directUrl;
+      }
       return;
     }
 
-    if (!visual.isVideo) {
-      setToast(
-        `${visual.label}: ${
-          item.title || "Schedule item"
-        }`
-      );
-      window.setTimeout(() => setToast(""), 2400);
-      return;
-    }
-
-    const childId = item.childId || item.id;
-    if (!childId) return;
-
-    const query = new URLSearchParams({
-      batchId: apiBatchId,
-      SubjectId: item.subjectId || "",
-      subjectId: item.subjectId || "",
-      ChildId: childId,
-      childId,
-      startTime: item.startTime || "",
-      Type: "penpencilvdo",
-      type: "penpencilvdo",
-      isLocked: "false",
-    });
-
-    router.push(
-      `/watch?${query.toString()}`,
-      { scroll: false }
+    setToast(
+      `${visual.label}: ${
+        item.title || "Content"
+      }`
     );
+    window.setTimeout(() => setToast(""), 2200);
   }
 
   function openTest(item: TestItem) {
@@ -5322,9 +5523,16 @@ export default function BatchDetailPage() {
                     <div className="class-body">
                       <div className="class-meta">
                         {visual.isVideo ? (
-                          <span className={`status ${status}`}>
-                            {status.toUpperCase()}
-                          </span>
+                          <>
+                            <span className={`status ${status}`}>
+                              {status.toUpperCase()}
+                            </span>
+                            {visual.label === "DPP VIDEO" ? (
+                              <span className="schedule-mini-type dpp">
+                                DPP
+                              </span>
+                            ) : null}
+                          </>
                         ) : (
                           <span
                             className={`status resource-status ${visual.kind}`}
@@ -5960,7 +6168,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v18-all-schedule-subject-bold-gap-fix">
+      <div className="pw-page" data-pw-version="batch-detail-v19-correct-fetch-direct-notes-dpp-test">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
