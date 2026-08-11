@@ -979,8 +979,6 @@ function announcementPagination(payload: any, requestedPage: number, rowCount: n
 
   // Keep paging through old announcements until an actual empty page.
   // Some PW announcement responses do not expose reliable hasMore metadata.
-  // Unlimited paging: keep the button alive after every non-empty page.
-  // Stop only when the upstream actually returns an empty page.
   const hasMore = rowCount > 0;
 
   return {
@@ -2550,13 +2548,94 @@ html[data-pw-theme="dark"] .announcement-media-button img{
 
 
 /* =========================================================
-   PW MAX Batch Detail v10
-   Upcoming countdown + unlimited announcement history
+   PW MAX Batch Detail v11 — WALK FINAL CLEANUP
    ========================================================= */
 
+/* Cleaner, tighter desktop sidebar */
+.pw-side{
+  width:218px!important;
+  min-width:218px!important;
+}
+
+.pw-brand{
+  height:56px!important;
+  min-height:56px!important;
+  padding:0 14px!important;
+  gap:9px!important;
+  font-size:14.5px!important;
+}
+
+.pw-brand .pw-logo{
+  width:32px!important;
+  height:32px!important;
+}
+
+.pw-nav{
+  padding:9px 6px!important;
+  gap:2px!important;
+}
+
+.pw-nav a{
+  min-height:38px!important;
+  padding:0 12px!important;
+  gap:10px!important;
+  border-radius:7px!important;
+  font-size:12.5px!important;
+  font-weight:500!important;
+}
+
+.pw-nav a svg{
+  width:18px!important;
+  height:18px!important;
+  flex:0 0 18px!important;
+}
+
+/* THOR-like subject fallback vector icons.
+   API icon remains first priority and sits above this fallback. */
+.subject-icon{
+  position:relative!important;
+  overflow:hidden!important;
+  width:36px!important;
+  height:36px!important;
+  flex:0 0 36px!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:8px!important;
+  background:#fff!important;
+}
+
+.subject-fallback-svg{
+  width:28px!important;
+  height:28px!important;
+  display:block!important;
+}
+
+.subject-icon.notice{color:#2563eb!important}
+.subject-icon.physics{color:#315f9d!important}
+.subject-icon.botany{color:#d65bb0!important}
+.subject-icon.zoology{color:#d96db8!important}
+.subject-icon.physical-chemistry{color:#3565a8!important}
+.subject-icon.organic{color:#cf62ae!important}
+.subject-icon.inorganic{color:#ba68c8!important}
+.subject-icon.chemistry{color:#9c5ec6!important}
+.subject-icon.math{color:#3565a8!important}
+.subject-icon.default{color:#6d5dfc!important}
+
+.subject-api-icon{
+  position:absolute!important;
+  inset:4px!important;
+  width:28px!important;
+  height:28px!important;
+  object-fit:contain!important;
+  background:var(--panel)!important;
+  z-index:2!important;
+}
+
+/* Screenshot-like upcoming countdown toast */
 .toast{
   top:12px!important;
   min-height:46px!important;
+  max-width:min(520px,calc(100vw - 28px))!important;
   padding:0 14px!important;
   display:flex!important;
   align-items:center!important;
@@ -2564,15 +2643,16 @@ html[data-pw-theme="dark"] .announcement-media-button img{
   color:#fff!important;
   border-radius:4px!important;
   font-size:12px!important;
+  line-height:1.35!important;
   font-weight:500!important;
   box-shadow:0 8px 24px rgba(15,23,42,.24)!important;
-  white-space:nowrap!important;
 }
 
 .toast::before{
   content:"!"!important;
   width:16px!important;
   height:16px!important;
+  min-width:16px!important;
   margin-right:8px!important;
   display:inline-grid!important;
   place-items:center!important;
@@ -2580,16 +2660,36 @@ html[data-pw-theme="dark"] .announcement-media-button img{
   background:#fecaca!important;
   color:#b91c1c!important;
   font-size:10px!important;
+  line-height:1!important;
   font-weight:800!important;
 }
 
 .announcement-load-more{
-  min-width:156px!important;
+  min-width:150px!important;
+}
+
+/* Match compact sidebar on tablet drawer too */
+@media(max-width:900px){
+  .pw-side{
+    width:min(250px,82vw)!important;
+    min-width:min(250px,82vw)!important;
+  }
+
+  .pw-brand{
+    height:56px!important;
+  }
+
+  .pw-nav{
+    padding-top:8px!important;
+  }
 }
 
 @media(max-width:560px){
+  .pw-nav a{
+    min-height:39px!important;
+  }
+
   .toast{
-    max-width:calc(100vw - 28px)!important;
     white-space:normal!important;
     text-align:left!important;
   }
@@ -2822,8 +2922,8 @@ function upcomingClassCountdownMessage(startTime?: string) {
   }
 
   const totalMinutes = Math.max(1, Math.ceil(diff / 60_000));
-  const days = Math.floor(totalMinutes / (24 * 60));
-  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
   const minutes = totalMinutes % 60;
 
   const parts: string[] = [];
@@ -2919,6 +3019,124 @@ function subjectVisual(name: string) {
     return { icon: "∑", tone: "math" };
   }
   return { icon: "📘", tone: "default" };
+}
+
+function SubjectFallbackIcon({ tone }: { tone: string }) {
+  const common = {
+    width: 28,
+    height: 28,
+    viewBox: "0 0 32 32",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.6,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+    className: "subject-fallback-svg",
+  };
+
+  if (tone === "notice") {
+    return (
+      <svg {...common}>
+        <path d="M5 14h5l10-5v14l-10-5H5z" />
+        <path d="M10 18l2 7H8l-2-7" />
+        <path d="M24 12l3-2M24 16h4M24 20l3 2" />
+      </svg>
+    );
+  }
+
+  if (tone === "physics") {
+    return (
+      <svg {...common}>
+        <rect x="4" y="6" width="24" height="17" rx="2" />
+        <path d="M8 26h16M11 23l-2 3M21 23l2 3" />
+        <text
+          x="16"
+          y="17"
+          textAnchor="middle"
+          fill="currentColor"
+          stroke="none"
+          fontSize="7"
+          fontWeight="700"
+        >
+          E=mc²
+        </text>
+      </svg>
+    );
+  }
+
+  if (tone === "botany") {
+    return (
+      <svg {...common}>
+        <path d="M16 27V13" />
+        <path d="M16 18c-6 0-9-3-9-8 6 0 9 3 9 8Z" />
+        <path d="M16 15c5 0 8-3 8-8-5 0-8 3-8 8Z" />
+        <path d="M10 27h12" />
+      </svg>
+    );
+  }
+
+  if (tone === "zoology") {
+    return (
+      <svg {...common}>
+        <path d="M16 16c-3-6-9-7-10-2-1 4 4 7 10 4" />
+        <path d="M16 16c3-6 9-7 10-2 1 4-4 7-10 4" />
+        <path d="M16 17c-3 2-7 6-4 9 3 2 5-2 4-9" />
+        <path d="M16 17c3 2 7 6 4 9-3 2-5-2-4-9" />
+        <path d="M16 10v13" />
+        <path d="m14 9-2-3M18 9l2-3" />
+      </svg>
+    );
+  }
+
+  if (tone === "physical-chemistry") {
+    return (
+      <svg {...common}>
+        <circle cx="16" cy="16" r="2.4" />
+        <ellipse cx="16" cy="16" rx="12" ry="5" />
+        <ellipse cx="16" cy="16" rx="12" ry="5" transform="rotate(60 16 16)" />
+        <ellipse cx="16" cy="16" rx="12" ry="5" transform="rotate(120 16 16)" />
+      </svg>
+    );
+  }
+
+  if (tone === "organic" || tone === "chemistry") {
+    return (
+      <svg {...common}>
+        <path d="M12 5h8M14 5v7l-7 12a2 2 0 0 0 2 3h14a2 2 0 0 0 2-3l-7-12V5" />
+        <path d="M10 21h12" />
+        <circle cx="14" cy="18" r="1" />
+        <circle cx="19" cy="23" r="1" />
+      </svg>
+    );
+  }
+
+  if (tone === "inorganic") {
+    return (
+      <svg {...common}>
+        <circle cx="8" cy="16" r="3" />
+        <circle cx="16" cy="8" r="3" />
+        <circle cx="24" cy="16" r="3" />
+        <circle cx="16" cy="24" r="3" />
+        <path d="m10 14 4-4M18 10l4 4M22 18l-4 4M14 22l-4-4" />
+      </svg>
+    );
+  }
+
+  if (tone === "math") {
+    return (
+      <svg {...common}>
+        <path d="M23 6H10l7 10-7 10h13" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg {...common}>
+      <path d="M5 7h9a4 4 0 0 1 4 4v15H9a4 4 0 0 0-4 4z" />
+      <path d="M27 7h-5a4 4 0 0 0-4 4v15h5a4 4 0 0 1 4 4z" />
+    </svg>
+  );
 }
 
 function testGroupingText(item: TestItem) {
@@ -3503,7 +3721,8 @@ export default function BatchDetailPage() {
         setAnnouncements(mergeAnnouncements([], rows).merged);
         setAnnouncementPage(pagination.page);
         setAnnouncementNextPage(pagination.nextPage);
-        // Unlimited history: any non-empty first page keeps Load More active.
+        // Keep old-history pagination alive after every non-empty page.
+        // The button stops only when upstream returns an empty page.
         setAnnouncementHasMore(rawRows.length > 0);
         setAnnouncementLoadingMore(false);
         setAnnouncementLoadMoreError("");
@@ -3644,7 +3863,7 @@ export default function BatchDetailPage() {
 
     if (status === "upcoming") {
       setToast(upcomingClassCountdownMessage(item.startTime));
-      window.setTimeout(() => setToast(""), 4200);
+      window.setTimeout(() => setToast(""), 4300);
       return;
     }
 
@@ -3690,7 +3909,9 @@ export default function BatchDetailPage() {
       );
 
     if (!videoLike) {
-      setToast(`${item.title || "Schedule item"} is available in this batch schedule.`);
+      setToast(
+        `${item.title || "Schedule item"} is available in this batch schedule.`
+      );
       window.setTimeout(() => setToast(""), 2200);
       return;
     }
@@ -3947,19 +4168,20 @@ export default function BatchDetailPage() {
                 return (
                   <article className="subject-card" key={subject.id}>
                     <span className={`subject-icon ${visual.tone}`}>
+                      <SubjectFallbackIcon tone={visual.tone} />
+
                       {subject.imageUrl ? (
                         <img
+                          className="subject-api-icon"
                           src={subject.imageUrl}
                           alt=""
                           loading="eager"
                           decoding="async"
                           onError={(event) => {
-                            event.currentTarget.style.display = "none";
+                            event.currentTarget.remove();
                           }}
                         />
-                      ) : (
-                        <span aria-hidden="true">{visual.icon}</span>
-                      )}
+                      ) : null}
                     </span>
                     <div className="subject-copy">
                       <h4>{subject.name}</h4>
@@ -4231,15 +4453,16 @@ export default function BatchDetailPage() {
         announcementNextPage
       );
 
-      let foundRows: Announcement[] = [];
-      let foundRawCount = 0;
       let finalPage = requestedPage;
       let finalNextPage = requestedPage + 1;
       let hitEmptyPage = false;
+      let newRows: Announcement[] = [];
+      let repeatedOnly = false;
 
-      // Usually one request. If an upstream/cache layer repeats the previous
-      // page, advance a few pages in the same click instead of falsely ending.
-      for (let attempt = 0; attempt < 4; attempt += 1) {
+      // Normally this does one request. If an API/cache layer gives us the
+      // previous page again, automatically skip forward a few pages instead
+      // of treating page 2 as the end of history.
+      for (let attempt = 0; attempt < 5; attempt += 1) {
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encodeURIComponent(
             apiBatchId
@@ -4250,11 +4473,11 @@ export default function BatchDetailPage() {
 
         const rawRows = extractArray(payload, ["announcements"]);
         finalPage = requestedPage;
-        foundRawCount = rawRows.length;
+        finalNextPage = requestedPage + 1;
 
         if (rawRows.length === 0) {
           hitEmptyPage = true;
-          finalNextPage = requestedPage + 1;
+          repeatedOnly = false;
           break;
         }
 
@@ -4265,39 +4488,35 @@ export default function BatchDetailPage() {
           )
         );
 
-        const previewMerge = mergeAnnouncements(announcements, rows);
+        const preview = mergeAnnouncements(announcements, rows);
 
-        if (previewMerge.added > 0) {
-          foundRows = rows;
-          finalNextPage = requestedPage + 1;
+        if (preview.added > 0) {
+          newRows = rows;
+          repeatedOnly = false;
           break;
         }
 
-        // Repeated page: automatically continue to the next one.
+        // This page only repeated already-loaded announcements.
+        // Keep walking back automatically.
+        repeatedOnly = true;
         requestedPage += 1;
-        finalNextPage = requestedPage;
       }
 
-      let added = 0;
-
-      if (foundRows.length) {
-        setAnnouncements((current) => {
-          const result = mergeAnnouncements(current, foundRows);
-          added = result.added;
-          return result.merged;
-        });
+      if (newRows.length > 0) {
+        setAnnouncements((current) =>
+          mergeAnnouncements(current, newRows).merged
+        );
       }
 
       setAnnouncementPage(finalPage);
       setAnnouncementNextPage(finalNextPage);
 
-      // Truly unlimited: only an EMPTY upstream page ends pagination.
-      // A repeated response does not permanently disable the button.
+      // No artificial 2-page limit. Only a real empty page ends history.
       setAnnouncementHasMore(!hitEmptyPage);
 
-      if (!hitEmptyPage && foundRawCount > 0 && foundRows.length === 0) {
+      if (!hitEmptyPage && repeatedOnly && newRows.length === 0) {
         setAnnouncementLoadMoreError(
-          "This page repeated old announcements. Tap Load 10 More again to continue further back."
+          "Old pages repeated cached announcements. Tap Load More again to continue further back."
         );
       }
     } catch (error: any) {
@@ -4308,7 +4527,8 @@ export default function BatchDetailPage() {
             "More announcements could not be loaded."
           )
         );
-        // Keep button available after a transient error.
+
+        // A temporary error must not permanently kill Load More.
         setAnnouncementHasMore(true);
       }
     } finally {
@@ -4317,6 +4537,7 @@ export default function BatchDetailPage() {
       ) {
         announcementMoreController.current = null;
       }
+
       setAnnouncementLoadingMore(false);
     }
   }
@@ -4450,7 +4671,7 @@ export default function BatchDetailPage() {
                   >
                     {announcementLoadingMore
                       ? "Loading 10..."
-                      : "Load 10 More Old"}
+                      : "Load 10 More"}
                   </button>
                 ) : (
                   <span className="announcement-end-note">
@@ -4467,7 +4688,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v10-unlimited-announcements-upcoming-countdown">
+      <div className="pw-page" data-pw-version="batch-detail-v11-walk-final">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -4486,7 +4707,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v3-tests-announcements-data-fix">
+    <div className="pw-page" data-pw-version="batch-detail-v11-walk-final-loading">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
