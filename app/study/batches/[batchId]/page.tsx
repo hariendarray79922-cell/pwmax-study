@@ -3099,20 +3099,6 @@ html[data-pw-theme="dark"] .syllabus-spinner{
   font-weight:650!important;
 }
 
-/* Attempted is final state; no Reattempt button. */
-.test-badge.attempted{
-  background:#e0f2fe!important;
-  color:#0369a1!important;
-}
-
-.test-card:has(.test-badge.attempted) .test-action.primary{
-  background:#e2e8f0!important;
-  border-color:#e2e8f0!important;
-  color:#475569!important;
-  opacity:1!important;
-  cursor:default!important;
-}
-
 /* Test skeletons mimic the final cards so a ~1s wait feels intentional. */
 .tests-loading-wrap{
   display:grid!important;
@@ -3796,10 +3782,10 @@ function testPresentation(item: TestItem) {
 
   if (attempted) {
     return {
-      badgeText: "Attempted",
-      badgeClass: "attempted",
-      actionText: "Attempted",
-      disabled: true,
+      badgeText: "Missed",
+      badgeClass: "missed",
+      actionText: "Start Test",
+      disabled: false,
       message: toastMessage,
     };
   }
@@ -5401,7 +5387,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v15-final-study-text-fast-tests-30min-cache">
+      <div className="pw-page" data-pw-version="batch-detail-v16-attempted-as-missed-start-test">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -5420,7 +5406,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v15-final-study-text-fast-tests-30min-cache-loading">
+    <div className="pw-page" data-pw-version="batch-detail-v16-attempted-as-missed-start-test-loading">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
