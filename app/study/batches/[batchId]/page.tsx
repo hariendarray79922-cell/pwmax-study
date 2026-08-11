@@ -2815,6 +2815,260 @@ html[data-pw-theme="dark"] .subject-card-link:hover{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v13 — LOAD FIX
+   Teacher/Today content always wins over subject decoration.
+   ========================================================= */
+
+.subject-api-icon{
+  content-visibility:auto!important;
+}
+
+/* Avoid expensive paint work while subject cards are off-screen. */
+.subject-card-link{
+  content-visibility:auto!important;
+  contain-intrinsic-size:220px 63px!important;
+}
+
+/* Today Class stays GPU-cheap and immediately visible. */
+.today-scroll{
+  content-visibility:visible!important;
+}
+
+.class-card{
+  content-visibility:visible!important;
+}
+
+
+/* =========================================================
+   PW MAX Batch Detail v14 — FINAL polish / navigation race fix
+   ========================================================= */
+
+/* Enroll stays black. Unenroll also stays black, but red is used as the
+   destructive action cue instead of turning the whole button white. */
+.batch-enroll-button.unenroll{
+  background:#111827!important;
+  border-color:#111827!important;
+  color:#f87171!important;
+}
+
+.batch-enroll-button.unenroll:hover{
+  background:#1f2937!important;
+  border-color:#1f2937!important;
+  color:#fca5a5!important;
+}
+
+html[data-pw-theme="dark"] .batch-enroll-button.unenroll{
+  background:#020617!important;
+  border-color:#334155!important;
+  color:#f87171!important;
+}
+
+html[data-pw-theme="dark"] .batch-enroll-button.unenroll:hover{
+  background:#0f172a!important;
+  color:#fca5a5!important;
+}
+
+/* First-load skeletons have exactly the final layout footprint.
+   No false "not scheduled yet" flash on client navigation. */
+.class-card-skeleton{
+  pointer-events:none!important;
+}
+
+.class-skeleton-image{
+  width:100%!important;
+  height:92px!important;
+  border-radius:3px!important;
+}
+
+.class-skeleton-meta{
+  width:84%!important;
+  height:18px!important;
+  margin-top:7px!important;
+  border-radius:5px!important;
+}
+
+.class-skeleton-title{
+  width:94%!important;
+  height:13px!important;
+  margin-top:7px!important;
+  border-radius:4px!important;
+}
+
+.subject-loading-card{
+  pointer-events:none!important;
+}
+
+.subject-loading-icon{
+  width:39px!important;
+  height:39px!important;
+  min-width:39px!important;
+  border-radius:8px!important;
+}
+
+.subject-loading-copy{
+  flex:1!important;
+  min-width:0!important;
+}
+
+.subject-loading-name{
+  width:76%!important;
+  height:13px!important;
+  border-radius:4px!important;
+}
+
+.subject-loading-meta{
+  width:45%!important;
+  height:9px!important;
+  margin-top:7px!important;
+  border-radius:4px!important;
+}
+
+/* Stronger THOR-like subject hierarchy */
+.subject-icon{
+  width:39px!important;
+  height:39px!important;
+  flex:0 0 39px!important;
+  border-color:rgba(100,116,139,.22)!important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.65),
+    0 1px 2px rgba(15,23,42,.04)!important;
+}
+
+.subject-fallback-svg{
+  width:30px!important;
+  height:30px!important;
+  stroke-width:1.9!important;
+}
+
+.subject-api-icon{
+  inset:4px!important;
+  width:31px!important;
+  height:31px!important;
+}
+
+.subject-copy h4,
+.subject-card h4{
+  font-size:13.2px!important;
+  line-height:16px!important;
+  font-weight:750!important;
+  letter-spacing:-.012em!important;
+}
+
+.subject-card p{
+  margin-top:2px!important;
+  font-size:9.2px!important;
+  font-weight:500!important;
+}
+
+/* Reattempted tests are visually Attempted, not Missed/ResultDeclared. */
+.test-badge.attempted{
+  background:#e0f2fe!important;
+  color:#0369a1!important;
+}
+
+/* Syllabus loading acknowledgement */
+.syllabus-button-loading{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:6px!important;
+  background:#fff!important;
+  color:#64748b!important;
+  cursor:wait!important;
+}
+
+.button-mini-spinner,
+.syllabus-spinner{
+  display:inline-block!important;
+  border-radius:50%!important;
+  border-style:solid!important;
+  animation:pwmax-spin .72s linear infinite!important;
+}
+
+.button-mini-spinner{
+  width:11px!important;
+  height:11px!important;
+  border-width:2px!important;
+  border-color:#cbd5e1!important;
+  border-top-color:#334155!important;
+}
+
+.syllabus-loading-visible{
+  min-height:220px!important;
+  padding-top:4px!important;
+}
+
+.syllabus-loading-head{
+  min-height:48px!important;
+  margin-bottom:16px!important;
+  display:flex!important;
+  align-items:center!important;
+  gap:11px!important;
+  color:var(--text)!important;
+}
+
+.syllabus-loading-head>div{
+  display:grid!important;
+  gap:3px!important;
+}
+
+.syllabus-loading-head strong{
+  font-size:12.5px!important;
+  font-weight:700!important;
+}
+
+.syllabus-loading-head span:not(.syllabus-spinner){
+  color:var(--muted)!important;
+  font-size:10px!important;
+}
+
+.syllabus-spinner{
+  width:25px!important;
+  height:25px!important;
+  border-width:3px!important;
+  border-color:#e2e8f0!important;
+  border-top-color:#111827!important;
+}
+
+@keyframes pwmax-spin{
+  to{transform:rotate(360deg)}
+}
+
+html[data-pw-theme="dark"] .syllabus-button-loading{
+  background:#111827!important;
+  color:#cbd5e1!important;
+}
+
+html[data-pw-theme="dark"] .syllabus-spinner{
+  border-color:#334155!important;
+  border-top-color:#f8fafc!important;
+}
+
+@media(max-width:560px){
+  .subject-icon{
+    width:37px!important;
+    height:37px!important;
+    flex-basis:37px!important;
+  }
+
+  .subject-fallback-svg{
+    width:29px!important;
+    height:29px!important;
+  }
+
+  .subject-api-icon{
+    width:29px!important;
+    height:29px!important;
+  }
+
+  .subject-copy h4,
+  .subject-card h4{
+    font-size:12.7px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -3348,6 +3602,25 @@ function testPresentation(item: TestItem) {
 
   const normalizedTag = tag1.toLowerCase();
   const normalizedAction = tag2.toLowerCase();
+
+  const attemptCount = Math.max(
+    0,
+    Number(
+      raw?.attempts ??
+      nested?.attempts ??
+      raw?.attemptCount ??
+      nested?.attemptCount ??
+      0
+    ) || 0
+  );
+
+  const attempted = Boolean(
+    item.attempted ||
+    attemptCount > 0 ||
+    /reattempt/.test(normalizedAction) ||
+    /finished|completed|attempted/.test(activity.toLowerCase())
+  );
+
   const awaiting = Boolean(
     raw?.isResultAwaiting ||
     nested?.isResultAwaiting ||
@@ -3366,13 +3639,15 @@ function testPresentation(item: TestItem) {
     };
   }
 
-  if (/resultdeclared|result declared/.test(normalizedTag)) {
+  if (attempted) {
     return {
-      badgeText: tag1 || "ResultDeclared",
-      badgeClass: "result",
+      badgeText: "Attempted",
+      badgeClass: "attempted",
       actionText: /reattempt/.test(normalizedAction)
         ? "Reattempt"
-        : "View Result",
+        : /resultdeclared|result declared/.test(normalizedTag)
+          ? "View Result"
+          : "Reattempt",
       disabled: false,
       message: toastMessage,
     };
@@ -3567,10 +3842,16 @@ export default function BatchDetailPage() {
   const controllers = useRef<Partial<Record<TabKey, AbortController>>>({});
   const requestSequence = useRef<Partial<Record<TabKey, number>>>({});
 
-  const apiBatchId = useMemo(
-    () => resolvedBatchId || routeId,
-    [resolvedBatchId, routeId]
-  );
+  const apiBatchId = useMemo(() => {
+    if (!routeId) return "";
+
+    // Before metadata for THIS route has hydrated, always use the URL route ID.
+    // This prevents a resolved ID from the previous batch/page being reused
+    // during client-side navigation.
+    if (hydratedRoute !== routeId) return routeId;
+
+    return resolvedBatchId || routeId;
+  }, [hydratedRoute, resolvedBatchId, routeId]);
 
   useEffect(() => {
     [
@@ -3897,12 +4178,21 @@ export default function BatchDetailPage() {
   }, [routeId]);
 
   useEffect(() => {
+    if (!routeId || !apiBatchId) return;
+
+    // Start All Classes immediately on client navigation.
+    // force=true also replaces a request that may have started with a stale ID.
+    void loadTab("classes", true);
+    // loadTab intentionally excluded from dependencies: it changes when batch
+    // metadata/candidate IDs change, while this fetch should key only by route
+    // and the effective API batch ID.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeId, apiBatchId]);
+
+  useEffect(() => {
     if (!routeId || hydratedRoute !== routeId) return;
 
-    // All Classes is the default view, so its schedule starts immediately.
-    void loadTab("classes");
-
-    // Warm the next most-used tabs quietly without blocking the first paint.
+    // Warm secondary tabs only after metadata is ready.
     const descriptionWarmTimer = window.setTimeout(() => {
       void loadTab("description");
     }, 220);
@@ -3914,7 +4204,6 @@ export default function BatchDetailPage() {
     return () => {
       window.clearTimeout(descriptionWarmTimer);
       window.clearTimeout(announcementWarmTimer);
-      controllers.current.classes?.abort();
     };
   }, [hydratedRoute, routeId, loadTab]);
 
@@ -4154,6 +4443,8 @@ export default function BatchDetailPage() {
     });
 
     try {
+      const startedAt = Date.now();
+
       const payload = await fetchJson(
         `/api/test-instructions?testId=${encodeURIComponent(item.id)}&batchId=${encodeURIComponent(apiBatchId)}`,
         controller.signal
@@ -4169,6 +4460,14 @@ export default function BatchDetailPage() {
       );
       const html = sanitizeDescription(rawHtml);
       syllabusCache.current[item.id] = html;
+
+      // Keep the visible loading acknowledgement long enough to be understood.
+      const remaining = 420 - (Date.now() - startedAt);
+      if (remaining > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, remaining));
+      }
+
+      if (controller.signal.aborted) return;
 
       setSyllabusModal({
         open: true,
@@ -4262,9 +4561,15 @@ export default function BatchDetailPage() {
       <div className="content-grid">
         <section className="content-card">
           <h3 className="section-heading">Today&apos;s Class</h3>
-          {state.loading ? (
+          {state.loading || !state.loaded ? (
             <div className="today-scroll">
-              {Array.from({ length: 3 }).map((_, index) => <div key={index} className="skeleton" style={{ width: 248, minWidth: 248, height: 210 }} />)}
+              {Array.from({ length: 5 }).map((_, index) => (
+                <div key={index} className="class-card class-card-skeleton">
+                  <div className="skeleton class-skeleton-image" />
+                  <div className="skeleton class-skeleton-meta" />
+                  <div className="skeleton class-skeleton-title" />
+                </div>
+              ))}
             </div>
           ) : classes.length === 0 ? (
             <div className="empty-box">Classes not Scheduled yet</div>
@@ -4325,8 +4630,18 @@ export default function BatchDetailPage() {
 
         <section className="content-card">
           <h2 className="big-heading">Subjects</h2>
-          {state.loading ? (
-            <LoadingCards count={8} />
+          {state.loading || !state.loaded ? (
+            <div className="subjects-grid">
+              {Array.from({ length: 10 }).map((_, index) => (
+                <div className="subject-card subject-loading-card" key={index}>
+                  <div className="skeleton subject-loading-icon" />
+                  <div className="subject-loading-copy">
+                    <div className="skeleton subject-loading-name" />
+                    <div className="skeleton subject-loading-meta" />
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : subjects.length === 0 ? (
             <div className="empty-box">Subjects are not available yet.</div>
           ) : (
@@ -4339,8 +4654,6 @@ export default function BatchDetailPage() {
                     type="button"
                     className="subject-card subject-card-link"
                     key={subject.id}
-                    onPointerEnter={() => router.prefetch(subjectHref(subject))}
-                    onFocus={() => router.prefetch(subjectHref(subject))}
                     onClick={() => openSubject(subject)}
                     aria-label={`Open ${subject.name}`}
                   >
@@ -4352,9 +4665,9 @@ export default function BatchDetailPage() {
                           className="subject-api-icon"
                           src={subject.imageUrl}
                           alt=""
-                          loading="eager"
+                          loading="lazy"
                           decoding="async"
-                          fetchPriority="high"
+                          fetchPriority="low"
                           onError={(event) => {
                             event.currentTarget.remove();
                           }}
@@ -4563,11 +4876,27 @@ export default function BatchDetailPage() {
                       </button>
 
                       <button
-                        className="test-action secondary"
+                        className={`test-action secondary ${
+                          syllabusModal.loading && syllabusModal.testId === item.id
+                            ? "syllabus-button-loading"
+                            : ""
+                        }`}
                         type="button"
+                        disabled={
+                          syllabusModal.loading &&
+                          syllabusModal.testId === item.id
+                        }
                         onClick={() => openSyllabus(item)}
                       >
-                        View Syllabus
+                        {syllabusModal.loading &&
+                        syllabusModal.testId === item.id ? (
+                          <>
+                            <span className="button-mini-spinner" />
+                            Loading...
+                          </>
+                        ) : (
+                          "View Syllabus"
+                        )}
                       </button>
                     </div>
                   </article>
@@ -4871,7 +5200,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v12-final-clickable-subjects">
+      <div className="pw-page" data-pw-version="batch-detail-v14-final-load-test-syllabus-subject">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -4890,7 +5219,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v12-final-clickable-subjects-loading">
+    <div className="pw-page" data-pw-version="batch-detail-v14-final-load-test-syllabus-subject-loading">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
@@ -4909,9 +5238,21 @@ export default function BatchDetailPage() {
               </header>
               <div className="syllabus-body">
                 {syllabusModal.loading ? (
-                  <div className="syllabus-loading">
+                  <div className="syllabus-loading syllabus-loading-visible">
+                    <div className="syllabus-loading-head">
+                      <span className="syllabus-spinner" />
+                      <div>
+                        <strong>Loading syllabus...</strong>
+                        <span>Please wait a moment</span>
+                      </div>
+                    </div>
+
                     {Array.from({ length: 7 }).map((_, index) => (
-                      <div key={index} className="skeleton skeleton-line" style={{ width: `${96 - index * 6}%` }} />
+                      <div
+                        key={index}
+                        className="skeleton skeleton-line"
+                        style={{ width: `${96 - index * 6}%` }}
+                      />
                     ))}
                   </div>
                 ) : syllabusModal.html ? (
