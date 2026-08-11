@@ -3210,6 +3210,61 @@ html[data-pw-theme="dark"] .syllabus-spinner{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v17 — Subject final polish
+   ========================================================= */
+
+.subject-copy h4,
+.subject-card h4{
+  font-size:14px!important;
+  line-height:17px!important;
+  font-weight:750!important;
+  letter-spacing:-.012em!important;
+}
+
+.subject-icon{
+  width:40px!important;
+  height:40px!important;
+  flex:0 0 40px!important;
+}
+
+.subject-fallback-svg{
+  width:31px!important;
+  height:31px!important;
+  stroke-width:2!important;
+}
+
+.subject-api-icon{
+  width:32px!important;
+  height:32px!important;
+  inset:4px!important;
+}
+
+@media(max-width:560px){
+  .subject-copy h4,
+  .subject-card h4{
+    font-size:14px!important;
+    line-height:17px!important;
+  }
+
+  .subject-icon{
+    width:39px!important;
+    height:39px!important;
+    flex-basis:39px!important;
+  }
+
+  .subject-fallback-svg{
+    width:30px!important;
+    height:30px!important;
+  }
+
+  .subject-api-icon{
+    width:31px!important;
+    height:31px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -5387,7 +5442,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v16-attempted-as-missed-start-test">
+      <div className="pw-page" data-pw-version="batch-detail-v17-subject-name-14px-icon-polish">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -5406,7 +5461,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v16-attempted-as-missed-start-test-loading">
+    <div className="pw-page" data-pw-version="batch-detail-v17-subject-name-14px-icon-polish-loading">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
