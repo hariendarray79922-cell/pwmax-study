@@ -979,6 +979,8 @@ function announcementPagination(payload: any, requestedPage: number, rowCount: n
 
   // Keep paging through old announcements until an actual empty page.
   // Some PW announcement responses do not expose reliable hasMore metadata.
+  // Unlimited paging: keep the button alive after every non-empty page.
+  // Stop only when the upstream actually returns an empty page.
   const hasMore = rowCount > 0;
 
   return {
@@ -2546,6 +2548,53 @@ html[data-pw-theme="dark"] .announcement-media-button img{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v10
+   Upcoming countdown + unlimited announcement history
+   ========================================================= */
+
+.toast{
+  top:12px!important;
+  min-height:46px!important;
+  padding:0 14px!important;
+  display:flex!important;
+  align-items:center!important;
+  background:#242a31!important;
+  color:#fff!important;
+  border-radius:4px!important;
+  font-size:12px!important;
+  font-weight:500!important;
+  box-shadow:0 8px 24px rgba(15,23,42,.24)!important;
+  white-space:nowrap!important;
+}
+
+.toast::before{
+  content:"!"!important;
+  width:16px!important;
+  height:16px!important;
+  margin-right:8px!important;
+  display:inline-grid!important;
+  place-items:center!important;
+  border-radius:50%!important;
+  background:#fecaca!important;
+  color:#b91c1c!important;
+  font-size:10px!important;
+  font-weight:800!important;
+}
+
+.announcement-load-more{
+  min-width:156px!important;
+}
+
+@media(max-width:560px){
+  .toast{
+    max-width:calc(100vw - 28px)!important;
+    white-space:normal!important;
+    text-align:left!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -2757,6 +2806,41 @@ function classStatus(item: ClassItem) {
   if (raw.includes("live") || (Number.isFinite(start) && now >= start && (!Number.isFinite(end) || now < end))) return "live";
   if (raw.includes("end") || raw.includes("complete") || (Number.isFinite(end) && now >= end)) return "ended";
   return "upcoming";
+}
+
+function upcomingClassCountdownMessage(startTime?: string) {
+  const start = new Date(startTime || "").getTime();
+
+  if (!Number.isFinite(start)) {
+    return "Class Will be live soon";
+  }
+
+  const diff = start - Date.now();
+
+  if (diff <= 0) {
+    return "Class is starting now";
+  }
+
+  const totalMinutes = Math.max(1, Math.ceil(diff / 60_000));
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+
+  const parts: string[] = [];
+
+  if (days > 0) {
+    parts.push(`${days} ${days === 1 ? "day" : "days"}`);
+  }
+
+  if (hours > 0) {
+    parts.push(`${hours} ${hours === 1 ? "hour" : "hours"}`);
+  }
+
+  if (minutes > 0 || parts.length === 0) {
+    parts.push(`${minutes} ${minutes === 1 ? "minute" : "minutes"}`);
+  }
+
+  return `Class Will be live after ${parts.join(" ")}`;
 }
 
 
@@ -3419,9 +3503,8 @@ export default function BatchDetailPage() {
         setAnnouncements(mergeAnnouncements([], rows).merged);
         setAnnouncementPage(pagination.page);
         setAnnouncementNextPage(pagination.nextPage);
-        setAnnouncementHasMore(
-          pagination.hasMore && rawRows.length > 0
-        );
+        // Unlimited history: any non-empty first page keeps Load More active.
+        setAnnouncementHasMore(rawRows.length > 0);
         setAnnouncementLoadingMore(false);
         setAnnouncementLoadMoreError("");
       }
@@ -3557,6 +3640,14 @@ export default function BatchDetailPage() {
   }
 
   function openClass(item: ClassItem) {
+    const status = classStatus(item);
+
+    if (status === "upcoming") {
+      setToast(upcomingClassCountdownMessage(item.startTime));
+      window.setTimeout(() => setToast(""), 4200);
+      return;
+    }
+
     const raw: any = item.raw || {};
     const detail =
       raw?.data ||
@@ -4131,51 +4222,84 @@ export default function BatchDetailPage() {
     const controller = new AbortController();
     announcementMoreController.current = controller;
 
-    const requestedPage = Math.max(
-      announcementPage + 1,
-      announcementNextPage
-    );
-
     setAnnouncementLoadingMore(true);
     setAnnouncementLoadMoreError("");
 
     try {
-      const payload = await fetchJson(
-        `/api/batch-announcements?batchId=${encodeURIComponent(
-          apiBatchId
-        )}&page=${requestedPage}&limit=10`,
-        controller.signal
+      let requestedPage = Math.max(
+        announcementPage + 1,
+        announcementNextPage
       );
 
-      const rawRows = extractArray(payload, ["announcements"]);
-      const rows = rawRows.map((row, index) =>
-        normalizeAnnouncement(
-          row,
-          announcements.length + index
-        )
-      );
-      const pagination = announcementPagination(
-        payload,
-        requestedPage,
-        rawRows.length
-      );
+      let foundRows: Announcement[] = [];
+      let foundRawCount = 0;
+      let finalPage = requestedPage;
+      let finalNextPage = requestedPage + 1;
+      let hitEmptyPage = false;
+
+      // Usually one request. If an upstream/cache layer repeats the previous
+      // page, advance a few pages in the same click instead of falsely ending.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const payload = await fetchJson(
+          `/api/batch-announcements?batchId=${encodeURIComponent(
+            apiBatchId
+          )}&page=${requestedPage}&limit=10`,
+          controller.signal,
+          true
+        );
+
+        const rawRows = extractArray(payload, ["announcements"]);
+        finalPage = requestedPage;
+        foundRawCount = rawRows.length;
+
+        if (rawRows.length === 0) {
+          hitEmptyPage = true;
+          finalNextPage = requestedPage + 1;
+          break;
+        }
+
+        const rows = rawRows.map((row, index) =>
+          normalizeAnnouncement(
+            row,
+            announcements.length + index
+          )
+        );
+
+        const previewMerge = mergeAnnouncements(announcements, rows);
+
+        if (previewMerge.added > 0) {
+          foundRows = rows;
+          finalNextPage = requestedPage + 1;
+          break;
+        }
+
+        // Repeated page: automatically continue to the next one.
+        requestedPage += 1;
+        finalNextPage = requestedPage;
+      }
 
       let added = 0;
-      setAnnouncements((current) => {
-        const result = mergeAnnouncements(current, rows);
-        added = result.added;
-        return result.merged;
-      });
 
-      setAnnouncementPage(pagination.page);
-      setAnnouncementNextPage(pagination.nextPage);
+      if (foundRows.length) {
+        setAnnouncements((current) => {
+          const result = mergeAnnouncements(current, foundRows);
+          added = result.added;
+          return result.merged;
+        });
+      }
 
-      // Stop when the upstream page is empty or repeats old announcements.
-      setAnnouncementHasMore(
-        pagination.hasMore &&
-        rawRows.length > 0 &&
-        added > 0
-      );
+      setAnnouncementPage(finalPage);
+      setAnnouncementNextPage(finalNextPage);
+
+      // Truly unlimited: only an EMPTY upstream page ends pagination.
+      // A repeated response does not permanently disable the button.
+      setAnnouncementHasMore(!hitEmptyPage);
+
+      if (!hitEmptyPage && foundRawCount > 0 && foundRows.length === 0) {
+        setAnnouncementLoadMoreError(
+          "This page repeated old announcements. Tap Load 10 More again to continue further back."
+        );
+      }
     } catch (error: any) {
       if (error?.name !== "AbortError") {
         setAnnouncementLoadMoreError(
@@ -4184,14 +4308,16 @@ export default function BatchDetailPage() {
             "More announcements could not be loaded."
           )
         );
+        // Keep button available after a transient error.
+        setAnnouncementHasMore(true);
       }
     } finally {
       if (
         announcementMoreController.current === controller
       ) {
         announcementMoreController.current = null;
-        setAnnouncementLoadingMore(false);
       }
+      setAnnouncementLoadingMore(false);
     }
   }
 
@@ -4324,11 +4450,11 @@ export default function BatchDetailPage() {
                   >
                     {announcementLoadingMore
                       ? "Loading 10..."
-                      : "Load 10 More"}
+                      : "Load 10 More Old"}
                   </button>
                 ) : (
                   <span className="announcement-end-note">
-                    You reached the oldest available announcement.
+                    No older announcements are available.
                   </span>
                 )}
               </div>
@@ -4341,7 +4467,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v9-final-thor-groups-status-old-announcements">
+      <div className="pw-page" data-pw-version="batch-detail-v10-unlimited-announcements-upcoming-countdown">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
