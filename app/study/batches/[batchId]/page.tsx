@@ -999,6 +999,162 @@ function scheduleWatchType(item: ClassItem) {
   return "penpencilvdo";
 }
 
+
+type VideoScheduleAttachment = {
+  kind: "notes" | "dpp";
+  title: string;
+  url?: string;
+  testId?: string;
+};
+
+function normalizeComparableUrl(value: string) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+
+  try {
+    const url = new URL(input, "https://pwmax.local");
+    return `${url.origin}${url.pathname}${url.search}`;
+  } catch {
+    return input;
+  }
+}
+
+function videoScheduleAttachments(item: ClassItem): VideoScheduleAttachment[] {
+  const raw: any = item.raw || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+
+  const exercise =
+    raw?.exercise ||
+    raw?.raw?.exercise ||
+    detail?.exercise ||
+    raw?.exerciseIds?.[0] ||
+    detail?.exerciseIds?.[0] ||
+    {};
+
+  const noteUrl = firstText(
+    raw?.noteUrl,
+    raw?.notesUrl,
+    raw?.note?.url,
+    raw?.note?.pdfUrl,
+    raw?.homework?.url,
+    raw?.homework?.pdfUrl,
+    detail?.noteUrl,
+    detail?.notesUrl,
+    detail?.note?.url,
+    detail?.note?.pdfUrl,
+    detail?.homework?.url,
+    detail?.homework?.pdfUrl
+  );
+
+  const noteTitle = firstText(
+    raw?.noteTitle,
+    raw?.notesTitle,
+    raw?.note?.title,
+    raw?.note?.name,
+    raw?.homework?.title,
+    raw?.homework?.topic,
+    detail?.noteTitle,
+    detail?.notesTitle,
+    detail?.note?.title,
+    detail?.note?.name,
+    detail?.homework?.title,
+    detail?.homework?.topic,
+    noteUrl ? "Notes" : ""
+  );
+
+  const dppTestId = firstText(
+    raw?.dppTestId,
+    raw?.dppId,
+    raw?.exerciseId,
+    detail?.dppTestId,
+    detail?.dppId,
+    detail?.exerciseId,
+    exercise?._id,
+    exercise?.id,
+    exercise?.dppId
+  );
+
+  const dppTitle = firstText(
+    raw?.dppTitle,
+    raw?.dppName,
+    detail?.dppTitle,
+    detail?.dppName,
+    exercise?.title,
+    exercise?.name,
+    dppTestId ? "DPP" : ""
+  );
+
+  const attachments: VideoScheduleAttachment[] = [];
+
+  if (noteUrl) {
+    attachments.push({
+      kind: "notes",
+      title: noteTitle || "Notes",
+      url: noteUrl,
+    });
+  }
+
+  if (dppTestId) {
+    attachments.push({
+      kind: "dpp",
+      title: dppTitle || "DPP",
+      testId: dppTestId,
+    });
+  }
+
+  return attachments;
+}
+
+function removeScheduleAttachmentDuplicates(items: ClassItem[]) {
+  const noteUrls = new Set<string>();
+  const dppIds = new Set<string>();
+
+  for (const item of items) {
+    if (!scheduleVisual(item).isVideo) continue;
+
+    for (const attachment of videoScheduleAttachments(item)) {
+      if (attachment.kind === "notes" && attachment.url) {
+        noteUrls.add(normalizeComparableUrl(attachment.url));
+      }
+
+      if (attachment.kind === "dpp" && attachment.testId) {
+        dppIds.add(String(attachment.testId));
+      }
+    }
+  }
+
+  if (!noteUrls.size && !dppIds.size) return items;
+
+  return items.filter((item) => {
+    const visual = scheduleVisual(item);
+    if (visual.isVideo) return true;
+
+    const exactType = scheduleContentType(item);
+
+    if (exactType === "NOTES" || exactType === "DPP_PDF") {
+      const url = normalizeComparableUrl(scheduleDirectUrl(item));
+      if (url && noteUrls.has(url)) return false;
+    }
+
+    if (
+      exactType === "DPP_QUIZ" ||
+      exactType === "TEST" ||
+      exactType === "QUIZ"
+    ) {
+      const id = scheduleTestId(item);
+      if (id && dppIds.has(String(id))) return false;
+    }
+
+    return true;
+  });
+}
+
 function testDurationMinutes(raw: any) {
   const direct = numberValue(
     raw?.durationMinutes,
@@ -3862,6 +4018,296 @@ html[data-pw-theme="dark"] .schedule-mini-type.dpp{
   background:#4c1d95!important;
   color:#ede9fe!important;
 }
+
+
+/* =========================================================
+   PW MAX Batch Detail v20
+   Video attachments + final mobile sidebar
+   ========================================================= */
+
+/* Card remains fully clickable, but attachment buttons are independent. */
+.class-card{
+  display:block!important;
+  position:relative!important;
+  outline:none!important;
+}
+
+.class-card:focus-visible{
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px #6366f1!important;
+}
+
+.class-card.has-attachments{
+  height:198px!important;
+  min-height:198px!important;
+}
+
+.class-card.has-attachments .class-body{
+  padding-top:5px!important;
+}
+
+.class-attachments{
+  width:100%!important;
+  margin-top:5px!important;
+  display:grid!important;
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  gap:5px!important;
+}
+
+.class-attachment-btn{
+  min-width:0!important;
+  height:26px!important;
+  padding:0 6px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:4px!important;
+  border:1px solid var(--border)!important;
+  border-radius:5px!important;
+  background:var(--panel2)!important;
+  color:var(--text)!important;
+  font-size:9px!important;
+  line-height:1!important;
+  font-weight:650!important;
+  cursor:pointer!important;
+  overflow:hidden!important;
+  white-space:nowrap!important;
+}
+
+.class-attachment-btn span{
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.class-attachment-btn.notes{
+  border-color:#bfdbfe!important;
+  background:#eff6ff!important;
+  color:#1d4ed8!important;
+}
+
+.class-attachment-btn.dpp{
+  border-color:#ddd6fe!important;
+  background:#f5f3ff!important;
+  color:#6d28d9!important;
+}
+
+.class-attachment-btn:hover{
+  filter:brightness(.98)!important;
+}
+
+html[data-pw-theme="dark"] .class-attachment-btn.notes{
+  border-color:#1e40af!important;
+  background:#172554!important;
+  color:#bfdbfe!important;
+}
+
+html[data-pw-theme="dark"] .class-attachment-btn.dpp{
+  border-color:#5b21b6!important;
+  background:#2e1065!important;
+  color:#ddd6fe!important;
+}
+
+/* ===== Mobile sidebar final override ===== */
+@media(max-width:900px){
+  .pw-page{
+    width:100%!important;
+    min-width:0!important;
+    overflow-x:hidden!important;
+  }
+
+  .pw-main{
+    width:100%!important;
+    min-width:0!important;
+    margin-left:0!important;
+    padding-left:0!important;
+  }
+
+  .pw-side{
+    position:fixed!important;
+    top:0!important;
+    bottom:0!important;
+    left:0!important;
+    width:min(286px,86vw)!important;
+    min-width:0!important;
+    max-width:86vw!important;
+    height:100dvh!important;
+    max-height:100dvh!important;
+    overflow-y:auto!important;
+    overscroll-behavior:contain!important;
+    -webkit-overflow-scrolling:touch!important;
+    transform:translate3d(-102%,0,0)!important;
+    transition:transform .20s ease!important;
+    z-index:1200!important;
+    box-shadow:12px 0 32px rgba(15,23,42,.18)!important;
+    padding-bottom:env(safe-area-inset-bottom)!important;
+  }
+
+  .pw-side.open{
+    transform:translate3d(0,0,0)!important;
+  }
+
+  .mobile-overlay{
+    display:none!important;
+  }
+
+  .mobile-overlay.show{
+    display:block!important;
+    position:fixed!important;
+    inset:0!important;
+    z-index:1190!important;
+    background:rgba(2,6,23,.48)!important;
+    backdrop-filter:blur(1.5px)!important;
+    touch-action:none!important;
+  }
+
+  .pw-brand{
+    position:sticky!important;
+    top:0!important;
+    z-index:2!important;
+    width:100%!important;
+    height:58px!important;
+    min-height:58px!important;
+    padding:0 15px!important;
+    background:var(--panel)!important;
+    border-bottom:1px solid var(--border)!important;
+  }
+
+  .pw-nav{
+    padding:10px 7px 16px!important;
+    gap:3px!important;
+  }
+
+  .pw-nav a{
+    width:100%!important;
+    min-height:44px!important;
+    padding:0 13px!important;
+    gap:12px!important;
+    border-radius:7px!important;
+    font-size:14px!important;
+    line-height:20px!important;
+    font-weight:500!important;
+  }
+
+  .pw-nav a svg{
+    width:20px!important;
+    height:20px!important;
+    flex:0 0 20px!important;
+  }
+
+  .pw-head{
+    width:100%!important;
+    min-width:0!important;
+    padding-left:8px!important;
+    padding-right:8px!important;
+    gap:6px!important;
+  }
+
+  .pw-head-left,
+  .pw-right{
+    min-width:0!important;
+    gap:6px!important;
+  }
+
+  .pw-mobile-menu{
+    display:flex!important;
+    flex:0 0 34px!important;
+  }
+
+  .pw-back{
+    min-width:0!important;
+    gap:4px!important;
+    padding:0 4px!important;
+    font-size:12.5px!important;
+    white-space:nowrap!important;
+  }
+
+  .pw-theme-btn{
+    flex:0 0 32px!important;
+    width:32px!important;
+    height:32px!important;
+  }
+
+  .pw-network{
+    flex:0 0 26px!important;
+    width:26px!important;
+    min-width:26px!important;
+    height:26px!important;
+    min-height:26px!important;
+    padding:0!important;
+    justify-content:center!important;
+    font-size:0!important;
+  }
+
+  .pw-avatar{
+    width:31px!important;
+    height:31px!important;
+    min-width:31px!important;
+    font-size:10px!important;
+  }
+
+  .pw-user-name{
+    display:none!important;
+  }
+
+  .pw-wrap{
+    width:100%!important;
+    max-width:none!important;
+    margin:0!important;
+    padding:10px 8px 26px!important;
+  }
+
+  .content-grid,
+  .description-layout,
+  .announcement-page{
+    width:100%!important;
+    max-width:none!important;
+    margin-left:0!important;
+    margin-right:0!important;
+  }
+}
+
+@media(max-width:560px){
+  .pw-side{
+    width:min(278px,88vw)!important;
+    max-width:88vw!important;
+  }
+
+  .class-card.has-attachments{
+    height:194px!important;
+    min-height:194px!important;
+  }
+
+  .class-attachments{
+    gap:4px!important;
+  }
+
+  .class-attachment-btn{
+    height:25px!important;
+    padding:0 5px!important;
+    font-size:8.7px!important;
+  }
+
+  .content-grid .content-card{
+    padding:12px!important;
+  }
+
+  .today-scroll{
+    margin-right:-4px!important;
+    padding-right:8px!important;
+  }
+}
+
+@media(max-width:380px){
+  .pw-back span{
+    display:none!important;
+  }
+
+  .pw-head{
+    padding-left:6px!important;
+    padding-right:6px!important;
+  }
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -4584,6 +5030,21 @@ export default function BatchDetailPage() {
 
   const [sideOpen, setSideOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("classes");
+
+  useEffect(() => {
+    if (!sideOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    const previousTouchAction = document.body.style.touchAction;
+
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "none";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.touchAction = previousTouchAction;
+    };
+  }, [sideOpen]);
   const [batch, setBatch] = useState<Batch>(() => normalizeBatch({}, ""));
   const [resolvedBatchId, setResolvedBatchId] = useState("");
   const [hydratedRoute, setHydratedRoute] = useState("");
@@ -4870,12 +5331,16 @@ export default function BatchDetailPage() {
 
         const normalizedClasses = classRows.map(normalizeClass);
 
-        // No frontend content-type filter: render exactly what the chosen
-        // schedule source returned.
-        setClasses(normalizedClasses);
+        // Video rows can already carry noteUrl/noteTitle and
+        // dppTestId/dppTitle from the worker. Keep those as attachments
+        // on the lecture card and remove only the exact duplicate row.
+        const displayClasses =
+          removeScheduleAttachmentDuplicates(normalizedClasses);
+
+        setClasses(displayClasses);
 
         preloadBatchDetailImages(
-          normalizedClasses.filter(
+          displayClasses.filter(
             (item) => scheduleVisual(item).isVideo
           )
         );
@@ -5161,6 +5626,41 @@ export default function BatchDetailPage() {
     const href = subjectHref(subject);
     if (!href) return;
     router.push(href, { scroll: false });
+  }
+
+  function openVideoScheduleAttachment(
+    event: React.MouseEvent<HTMLButtonElement>,
+    attachment: VideoScheduleAttachment
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (attachment.kind === "notes" && attachment.url) {
+      if (/^https?:\/\//i.test(attachment.url)) {
+        window.open(
+          attachment.url,
+          "_blank",
+          "noopener,noreferrer"
+        );
+      } else {
+        window.location.href = attachment.url;
+      }
+      return;
+    }
+
+    if (attachment.kind === "dpp" && attachment.testId) {
+      const query = new URLSearchParams({
+        batchId: apiBatchId,
+        testId: attachment.testId,
+      });
+
+      router.push(
+        `/study/tests/${encodeURIComponent(
+          attachment.testId
+        )}?${query.toString()}`,
+        { scroll: false }
+      );
+    }
   }
 
   function openClass(item: ClassItem) {
@@ -5461,12 +5961,39 @@ export default function BatchDetailPage() {
               {classes.map((item, index) => {
                 const status = classStatus(item);
                 const visual = scheduleVisual(item);
+                const attachments = visual.isVideo
+                  ? videoScheduleAttachments(item)
+                  : [];
+
+                const hasAttachments = attachments.length > 0;
 
                 return (
-                  <button
-                    className={`class-card schedule-${visual.kind}`}
+                  <article
+                    role="button"
+                    tabIndex={0}
+                    className={
+                      `class-card schedule-${visual.kind}` +
+                      (hasAttachments ? " has-attachments" : "")
+                    }
                     key={`${item.id}-${index}`}
                     onClick={() => openClass(item)}
+                    onKeyDown={(event) => {
+                      const target = event.target as HTMLElement;
+
+                      if (
+                        target.closest(".class-attachment-btn")
+                      ) {
+                        return;
+                      }
+
+                      if (
+                        event.key === "Enter" ||
+                        event.key === " "
+                      ) {
+                        event.preventDefault();
+                        openClass(item);
+                      }
+                    }}
                   >
                     <div
                       className={`class-image ${
@@ -5515,6 +6042,7 @@ export default function BatchDetailPage() {
                               size={31}
                             />
                           </span>
+
                           <strong>{visual.label}</strong>
                         </div>
                       )}
@@ -5527,6 +6055,7 @@ export default function BatchDetailPage() {
                             <span className={`status ${status}`}>
                               {status.toUpperCase()}
                             </span>
+
                             {visual.label === "DPP VIDEO" ? (
                               <span className="schedule-mini-type dpp">
                                 DPP
@@ -5559,8 +6088,53 @@ export default function BatchDetailPage() {
                       >
                         {item.title}
                       </div>
+
+                      {hasAttachments ? (
+                        <div
+                          className="class-attachments"
+                          aria-label="Class attachments"
+                        >
+                          {attachments.map(
+                            (attachment, attachmentIndex) => (
+                              <button
+                                type="button"
+                                key={
+                                  `${attachment.kind}-` +
+                                  `${attachment.testId || attachment.url || attachmentIndex}`
+                                }
+                                className={
+                                  `class-attachment-btn ` +
+                                  attachment.kind
+                                }
+                                title={attachment.title}
+                                onClick={(event) =>
+                                  openVideoScheduleAttachment(
+                                    event,
+                                    attachment
+                                  )
+                                }
+                              >
+                                <Icon
+                                  name={
+                                    attachment.kind === "notes"
+                                      ? "book"
+                                      : "test"
+                                  }
+                                  size={12}
+                                />
+
+                                <span>
+                                  {attachment.kind === "notes"
+                                    ? "Notes"
+                                    : "DPP"}
+                                </span>
+                              </button>
+                            )
+                          )}
+                        </div>
+                      ) : null}
                     </div>
-                  </button>
+                  </article>
                 );
               })}
             </div>
@@ -6168,7 +6742,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v19-correct-fetch-direct-notes-dpp-test">
+      <div className="pw-page" data-pw-version="batch-detail-v20-video-attachments-mobile-sidebar">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -6187,7 +6761,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v17-subject-name-14px-icon-polish-loading">
+    <div className="pw-page" data-pw-version="batch-detail-v20-video-attachments-mobile-sidebar">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
