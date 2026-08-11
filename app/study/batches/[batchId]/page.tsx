@@ -2695,6 +2695,126 @@ html[data-pw-theme="dark"] .announcement-media-button img{
   }
 }
 
+
+/* =========================================================
+   PW MAX Batch Detail v12 — clickable THOR subjects
+   ========================================================= */
+
+.subject-card-link{
+  appearance:none!important;
+  -webkit-appearance:none!important;
+  width:100%!important;
+  border:1px solid #dbe3ec!important;
+  color:var(--text)!important;
+  font-family:inherit!important;
+  text-align:left!important;
+  cursor:pointer!important;
+  position:relative!important;
+  padding-right:34px!important;
+  transition:
+    transform .14s ease,
+    border-color .14s ease,
+    box-shadow .14s ease,
+    background .14s ease!important;
+}
+
+.subject-card-link:hover{
+  transform:translateY(-1px)!important;
+  border-color:#c8d2df!important;
+  box-shadow:0 5px 13px rgba(15,23,42,.075)!important;
+  background:var(--panel)!important;
+}
+
+.subject-card-link:active{
+  transform:translateY(0)!important;
+  box-shadow:0 2px 6px rgba(15,23,42,.06)!important;
+}
+
+.subject-card-link:focus-visible{
+  outline:2px solid #7c3aed!important;
+  outline-offset:2px!important;
+}
+
+/* Slightly cleaner THOR-like icon tile */
+.subject-icon{
+  width:38px!important;
+  height:38px!important;
+  flex:0 0 38px!important;
+  border:1px solid rgba(148,163,184,.16)!important;
+  border-radius:9px!important;
+  background:#fbfcfe!important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.55)!important;
+}
+
+.subject-fallback-svg{
+  width:29px!important;
+  height:29px!important;
+  stroke-width:1.55!important;
+}
+
+.subject-api-icon{
+  inset:4px!important;
+  width:30px!important;
+  height:30px!important;
+  border-radius:5px!important;
+  background:var(--panel)!important;
+}
+
+.subject-copy{
+  min-width:0!important;
+  flex:1 1 auto!important;
+}
+
+.subject-copy h4{
+  max-width:100%!important;
+  padding-right:2px!important;
+}
+
+.subject-open-arrow{
+  position:absolute!important;
+  right:12px!important;
+  top:50%!important;
+  transform:translateY(-50%)!important;
+  color:#94a3b8!important;
+  font-size:20px!important;
+  line-height:1!important;
+  font-weight:500!important;
+  transition:transform .14s ease,color .14s ease!important;
+}
+
+.subject-card-link:hover .subject-open-arrow{
+  transform:translate(2px,-50%)!important;
+  color:#64748b!important;
+}
+
+html[data-pw-theme="dark"] .subject-icon{
+  border-color:#293548!important;
+  background:#111827!important;
+}
+
+html[data-pw-theme="dark"] .subject-card-link:hover{
+  border-color:#3a465a!important;
+}
+
+@media(max-width:560px){
+  .subject-card-link{
+    min-height:60px!important;
+    padding-right:32px!important;
+  }
+
+  .subject-icon{
+    width:36px!important;
+    height:36px!important;
+    flex-basis:36px!important;
+  }
+
+  .subject-fallback-svg,
+  .subject-api-icon{
+    width:28px!important;
+    height:28px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -3858,6 +3978,55 @@ export default function BatchDetailPage() {
     } catch {}
   }
 
+  function subjectHref(subject: Subject) {
+    const raw: any = subject.raw || {};
+
+    const subjectSlug = firstText(
+      subject.slug,
+      raw?.slug,
+      raw?.subjectSlug,
+      raw?.subject_slug,
+      raw?.displaySlug,
+      subject.id
+    );
+
+    const query = new URLSearchParams();
+
+    const realSubjectId = firstText(
+      subject.id,
+      raw?._id,
+      raw?.id,
+      raw?.subjectId,
+      raw?.batchSubjectId
+    );
+
+    const batchSubjectId = firstText(
+      raw?.batchSubjectId,
+      raw?._id,
+      raw?.id,
+      subject.id
+    );
+
+    if (apiBatchId) query.set("batchId", apiBatchId);
+    if (realSubjectId) query.set("subjectId", realSubjectId);
+    if (batchSubjectId) query.set("batchSubjectId", batchSubjectId);
+    if (subject.name) query.set("subjectName", subject.name);
+
+    const qs = query.toString();
+
+    return (
+      `/study/batches/${encodeURIComponent(routeId)}` +
+      `/subjects/${encodeURIComponent(subjectSlug || subject.id)}` +
+      (qs ? `?${qs}` : "")
+    );
+  }
+
+  function openSubject(subject: Subject) {
+    const href = subjectHref(subject);
+    if (!href) return;
+    router.push(href, { scroll: false });
+  }
+
   function openClass(item: ClassItem) {
     const status = classStatus(item);
 
@@ -4166,7 +4335,15 @@ export default function BatchDetailPage() {
                 const visual = subjectVisual(subject.name);
 
                 return (
-                  <article className="subject-card" key={subject.id}>
+                  <button
+                    type="button"
+                    className="subject-card subject-card-link"
+                    key={subject.id}
+                    onPointerEnter={() => router.prefetch(subjectHref(subject))}
+                    onFocus={() => router.prefetch(subjectHref(subject))}
+                    onClick={() => openSubject(subject)}
+                    aria-label={`Open ${subject.name}`}
+                  >
                     <span className={`subject-icon ${visual.tone}`}>
                       <SubjectFallbackIcon tone={visual.tone} />
 
@@ -4177,14 +4354,16 @@ export default function BatchDetailPage() {
                           alt=""
                           loading="eager"
                           decoding="async"
+                          fetchPriority="high"
                           onError={(event) => {
                             event.currentTarget.remove();
                           }}
                         />
                       ) : null}
                     </span>
+
                     <div className="subject-copy">
-                      <h4>{subject.name}</h4>
+                      <h4 title={subject.name}>{subject.name}</h4>
                       <p>
                         {subject.chapterCount
                           ? `${subject.chapterCount} Chapters`
@@ -4193,7 +4372,11 @@ export default function BatchDetailPage() {
                             : "Classes, notes and practice"}
                       </p>
                     </div>
-                  </article>
+
+                    <span className="subject-open-arrow" aria-hidden="true">
+                      ›
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -4688,7 +4871,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v11-walk-final">
+      <div className="pw-page" data-pw-version="batch-detail-v12-final-clickable-subjects">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -4707,7 +4890,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v11-walk-final-loading">
+    <div className="pw-page" data-pw-version="batch-detail-v12-final-clickable-subjects-loading">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
