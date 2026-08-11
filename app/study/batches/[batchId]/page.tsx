@@ -655,6 +655,230 @@ function normalizeClass(raw: any, index: number): ClassItem {
   };
 }
 
+
+type ScheduleVisualKind =
+  | "class"
+  | "notes"
+  | "dpp"
+  | "test"
+  | "assignment"
+  | "material";
+
+function rawScheduleKey(raw: any, index: number) {
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+
+  return firstText(
+    raw?._id,
+    raw?.id,
+    raw?.scheduleId,
+    raw?.childId,
+    detail?._id,
+    detail?.id,
+    detail?.scheduleId,
+    detail?.childId,
+    [
+      firstText(
+        raw?.title,
+        raw?.topic,
+        raw?.name,
+        detail?.title,
+        detail?.topic,
+        detail?.name
+      ),
+      firstText(
+        raw?.startTime,
+        raw?.date,
+        raw?.scheduledAt,
+        detail?.startTime,
+        detail?.date,
+        detail?.scheduledAt
+      ),
+      firstText(
+        raw?.subjectId,
+        raw?.batchSubjectId,
+        detail?.subjectId,
+        detail?.batchSubjectId
+      ),
+    ]
+      .filter(Boolean)
+      .join("|"),
+    `schedule-${index}`
+  );
+}
+
+function mergeScheduleRows(...groups: any[][]) {
+  const seen = new Set<string>();
+  const merged: any[] = [];
+
+  for (const group of groups) {
+    for (const row of Array.isArray(group) ? group : []) {
+      const key = rawScheduleKey(row, merged.length);
+
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+
+      merged.push(row);
+    }
+  }
+
+  return merged;
+}
+
+function scheduleVisual(item: ClassItem): {
+  kind: ScheduleVisualKind;
+  label: string;
+  icon: string;
+  isVideo: boolean;
+} {
+  const raw: any = item.raw || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+
+  const haystack = [
+    raw?.contentType,
+    raw?.type,
+    raw?.scheduleType,
+    raw?.resourceType,
+    raw?.category,
+    raw?.tag,
+    raw?.content?.type,
+    detail?.contentType,
+    detail?.type,
+    detail?.scheduleType,
+    detail?.resourceType,
+    detail?.category,
+    detail?.tag,
+    detail?.content?.type,
+    raw?.noteTitle,
+    detail?.noteTitle,
+    raw?.testName,
+    detail?.testName,
+    item.title,
+  ]
+    .filter(Boolean)
+    .map((value) => String(value).toLowerCase())
+    .join(" ");
+
+  const hasVideoIdentity = Boolean(
+    raw?.videoId ||
+      raw?.videoDetails ||
+      raw?.videoUrl ||
+      raw?.video_url ||
+      detail?.videoId ||
+      detail?.videoDetails ||
+      detail?.videoUrl ||
+      detail?.video_url
+  );
+
+  if (
+    /\bdpp\b|daily\s*practice|practice\s*problem/.test(haystack)
+  ) {
+    return {
+      kind: "dpp",
+      label: "DPP",
+      icon: "test",
+      isVideo: false,
+    };
+  }
+
+  if (
+    /\bnote\b|\bnotes\b|\bpdf\b|document|handout/.test(haystack)
+  ) {
+    return {
+      kind: "notes",
+      label: "NOTES",
+      icon: "book",
+      isVideo: false,
+    };
+  }
+
+  if (/\btest\b|\bquiz\b|mock/.test(haystack)) {
+    return {
+      kind: "test",
+      label: "TEST",
+      icon: "test",
+      isVideo: false,
+    };
+  }
+
+  if (/assignment|homework|worksheet/.test(haystack)) {
+    return {
+      kind: "assignment",
+      label: "ASSIGNMENT",
+      icon: "test",
+      isVideo: false,
+    };
+  }
+
+  if (
+    hasVideoIdentity ||
+    /video|lecture|live\s*class|recorded\s*class|\bclass\b/.test(
+      haystack
+    )
+  ) {
+    return {
+      kind: "class",
+      label: "CLASS",
+      icon: "study",
+      isVideo: true,
+    };
+  }
+
+  return {
+    kind: "material",
+    label: "MATERIAL",
+    icon: "book",
+    isVideo: false,
+  };
+}
+
+function scheduleDirectUrl(item: ClassItem) {
+  const raw: any = item.raw || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+
+  return firstText(
+    raw?.externalUrl,
+    raw?.url,
+    raw?.link,
+    raw?.webUrl,
+    raw?.fileUrl,
+    raw?.file_url,
+    raw?.pdfUrl,
+    raw?.pdf_url,
+    raw?.downloadUrl,
+    raw?.download_url,
+    raw?.documentUrl,
+    detail?.externalUrl,
+    detail?.url,
+    detail?.link,
+    detail?.webUrl,
+    detail?.fileUrl,
+    detail?.file_url,
+    detail?.pdfUrl,
+    detail?.pdf_url,
+    detail?.downloadUrl,
+    detail?.download_url,
+    detail?.documentUrl
+  );
+}
+
 function testDurationMinutes(raw: any) {
   const direct = numberValue(
     raw?.durationMinutes,
@@ -3265,6 +3489,235 @@ html[data-pw-theme="dark"] .syllabus-spinner{
   }
 }
 
+
+
+/* =========================================================
+   PW MAX Batch Detail v18
+   ALL schedule items + larger Subjects + sidebar gap fix
+   ========================================================= */
+
+/* Sidebar -> page: no centered dead-space. */
+.pw-wrap{
+  width:100%!important;
+  max-width:none!important;
+  margin:0!important;
+  padding:16px 16px 34px!important;
+}
+
+.batch-shell{
+  width:100%!important;
+  max-width:none!important;
+  margin:0!important;
+}
+
+.content-grid,
+.description-layout,
+.announcement-page{
+  width:100%!important;
+  max-width:none!important;
+  margin-left:0!important;
+  margin-right:0!important;
+}
+
+/* Keep a clean consistent gap from the sidebar edge. */
+@media(min-width:901px){
+  .pw-main{
+    padding-left:0!important;
+  }
+
+  .pw-wrap{
+    padding-left:16px!important;
+    padding-right:16px!important;
+  }
+}
+
+/* Subjects: noticeably larger + bold, but still fits cards. */
+.subject-card{
+  min-height:72px!important;
+}
+
+.subject-copy h4,
+.subject-card h4{
+  margin:0 0 4px!important;
+  font-size:18px!important;
+  line-height:21px!important;
+  font-weight:800!important;
+  letter-spacing:-.018em!important;
+}
+
+.subject-card p{
+  font-size:10px!important;
+  line-height:13px!important;
+}
+
+.subject-icon{
+  width:44px!important;
+  height:44px!important;
+  flex:0 0 44px!important;
+}
+
+.subject-fallback-svg{
+  width:33px!important;
+  height:33px!important;
+  stroke-width:2.1!important;
+}
+
+.subject-api-icon{
+  width:34px!important;
+  height:34px!important;
+  inset:5px!important;
+}
+
+/* Today's Class now represents the entire day's schedule. */
+.class-image-resource{
+  position:relative!important;
+  display:grid!important;
+  place-items:center!important;
+  background:
+    radial-gradient(
+      circle at 82% 18%,
+      rgba(255,255,255,.75),
+      transparent 22%
+    ),
+    var(--panel2)!important;
+}
+
+.schedule-resource-visual{
+  width:100%!important;
+  height:100%!important;
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:8px!important;
+  color:#475569!important;
+}
+
+.schedule-resource-icon{
+  width:46px!important;
+  height:46px!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:12px!important;
+  background:#fff!important;
+  border:1px solid rgba(148,163,184,.28)!important;
+  box-shadow:0 2px 7px rgba(15,23,42,.06)!important;
+}
+
+.schedule-resource-visual strong{
+  font-size:13px!important;
+  line-height:16px!important;
+  font-weight:800!important;
+  letter-spacing:.035em!important;
+}
+
+.schedule-resource-visual.notes,
+.resource-status.notes{
+  color:#2563eb!important;
+}
+
+.schedule-resource-visual.dpp,
+.resource-status.dpp{
+  color:#7c3aed!important;
+}
+
+.schedule-resource-visual.test,
+.resource-status.test{
+  color:#dc2626!important;
+}
+
+.schedule-resource-visual.assignment,
+.resource-status.assignment{
+  color:#c2410c!important;
+}
+
+.schedule-resource-visual.material,
+.resource-status.material{
+  color:#0f766e!important;
+}
+
+.resource-status{
+  color:#fff!important;
+  font-weight:700!important;
+}
+
+.resource-status.notes{
+  background:#2563eb!important;
+  color:#fff!important;
+}
+
+.resource-status.dpp{
+  background:#7c3aed!important;
+  color:#fff!important;
+}
+
+.resource-status.test{
+  background:#dc2626!important;
+  color:#fff!important;
+}
+
+.resource-status.assignment{
+  background:#c2410c!important;
+  color:#fff!important;
+}
+
+.resource-status.material{
+  background:#0f766e!important;
+  color:#fff!important;
+}
+
+.resource-ready{
+  color:#64748b!important;
+  font-weight:600!important;
+}
+
+.schedule-notes .class-title,
+.schedule-dpp .class-title,
+.schedule-test .class-title,
+.schedule-assignment .class-title,
+.schedule-material .class-title{
+  font-weight:650!important;
+}
+
+/* Dark mode resources */
+html[data-pw-theme="dark"] .schedule-resource-icon{
+  background:#111827!important;
+  border-color:#334155!important;
+}
+
+html[data-pw-theme="dark"] .schedule-resource-visual{
+  color:#cbd5e1!important;
+}
+
+@media(max-width:900px){
+  .pw-wrap{
+    padding:12px 9px 28px!important;
+  }
+
+  .subject-copy h4,
+  .subject-card h4{
+    font-size:16.5px!important;
+    line-height:20px!important;
+  }
+
+  .subject-icon{
+    width:42px!important;
+    height:42px!important;
+    flex-basis:42px!important;
+  }
+}
+
+@media(max-width:560px){
+  .subject-copy h4,
+  .subject-card h4{
+    font-size:16px!important;
+    line-height:19px!important;
+  }
+
+  .schedule-resource-visual strong{
+    font-size:12px!important;
+  }
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -4213,66 +4666,105 @@ export default function BatchDetailPage() {
       if (tab === "classes") {
         const date = localToday();
 
-        const [scheduleResult, subjectsResult] = await Promise.allSettled([
-          fetchJson(
-            `/api/study/fast-schedule?batchId=${encoded}&candidateBatchIds=${encodeURIComponent(candidateBatchIds.join(","))}&batchSubjectId=&date=${date}&startDate=${date}&endDate=${date}&page=1&includeAll=1`,
-            controller.signal,
-            force
-          ),
-          fetchJson(
-            `/api/batch-subjects?batchId=${encoded}`,
-            controller.signal,
-            force
-          ),
-        ]);
-
-        if (requestSequence.current[tab] !== sequence) return;
-
-        let classRows: any[] = [];
-
-        if (scheduleResult.status === "fulfilled") {
-          classRows = extractArray(scheduleResult.value, [
-            "classes",
-            "schedules",
-            "lectures",
-          ]);
-        }
-
-        if (!classRows.length && !controller.signal.aborted) {
-          try {
-            const weekly = await fetchJson(
-              `/api/weekly-schedules?batchId=${encoded}&batchSubjectId=&startDate=${date}&endDate=${date}&page=1`,
+        // Important: do not treat Today's Class as video-only.
+        // Pull both available schedule feeds and merge every returned item:
+        // videos/classes + notes + DPP + tests/material/etc.
+        const [fastResult, weeklyResult, subjectsResult] =
+          await Promise.allSettled([
+            fetchJson(
+              `/api/study/fast-schedule?batchId=${encoded}` +
+                `&candidateBatchIds=${encodeURIComponent(
+                  candidateBatchIds.join(",")
+                )}` +
+                `&batchSubjectId=&date=${date}` +
+                `&startDate=${date}&endDate=${date}` +
+                `&page=1&limit=200&includeAll=1`,
               controller.signal,
               force
-            );
-            classRows = extractArray(weekly, [
-              "classes",
-              "schedules",
-              "lectures",
-            ]);
-          } catch {}
-        }
+            ),
+            fetchJson(
+              `/api/weekly-schedules?batchId=${encoded}` +
+                `&batchSubjectId=&startDate=${date}&endDate=${date}` +
+                `&page=1&limit=200&includeAll=1`,
+              controller.signal,
+              force
+            ),
+            fetchJson(
+              `/api/batch-subjects?batchId=${encoded}`,
+              controller.signal,
+              force
+            ),
+          ]);
 
         if (requestSequence.current[tab] !== sequence) return;
+
+        const fastRows =
+          fastResult.status === "fulfilled"
+            ? extractArray(fastResult.value, [
+                "classes",
+                "schedules",
+                "lectures",
+                "items",
+                "content",
+              ])
+            : [];
+
+        const weeklyRows =
+          weeklyResult.status === "fulfilled"
+            ? extractArray(weeklyResult.value, [
+                "classes",
+                "schedules",
+                "lectures",
+                "items",
+                "content",
+              ])
+            : [];
+
+        // Merge without filtering any schedule content type.
+        const classRows = mergeScheduleRows(
+          fastRows,
+          weeklyRows
+        );
+
         const normalizedClasses = classRows.map(normalizeClass);
+
         setClasses(normalizedClasses);
-        preloadBatchDetailImages(normalizedClasses);
+        preloadBatchDetailImages(
+          normalizedClasses.filter(
+            (item) => scheduleVisual(item).isVideo
+          )
+        );
 
         if (subjectsResult.status === "fulfilled") {
-          const rows = extractArray(subjectsResult.value, ["subjects"]);
+          const rows = extractArray(
+            subjectsResult.value,
+            ["subjects"]
+          );
           setSubjects(rows.map(normalizeSubject));
         } else {
           setSubjects([]);
         }
 
         if (
-          scheduleResult.status === "rejected" &&
+          fastResult.status === "rejected" &&
+          weeklyResult.status === "rejected" &&
           subjectsResult.status === "rejected" &&
           classRows.length === 0
         ) {
-          throw scheduleResult.reason instanceof Error
-            ? scheduleResult.reason
-            : new Error("Classes and subjects could not be loaded");
+          const reason =
+            fastResult.status === "rejected"
+              ? fastResult.reason
+              : weeklyResult.status === "rejected"
+                ? weeklyResult.reason
+                : subjectsResult.status === "rejected"
+                  ? subjectsResult.reason
+                  : null;
+
+          throw reason instanceof Error
+            ? reason
+            : new Error(
+                "Classes, schedule items and subjects could not be loaded"
+              );
         }
       }
 
@@ -4530,60 +5022,34 @@ export default function BatchDetailPage() {
   }
 
   function openClass(item: ClassItem) {
+    const visual = scheduleVisual(item);
     const status = classStatus(item);
 
-    if (status === "upcoming") {
+    // Countdown belongs only to an actual video/live class.
+    if (visual.isVideo && status === "upcoming") {
       setToast(upcomingClassCountdownMessage(item.startTime));
       window.setTimeout(() => setToast(""), 4300);
       return;
     }
 
-    const raw: any = item.raw || {};
-    const detail =
-      raw?.data ||
-      raw?.schedule ||
-      raw?.scheduleDetails ||
-      raw?.raw ||
-      raw ||
-      {};
+    const directUrl = scheduleDirectUrl(item);
 
-    const externalUrl = firstText(
-      raw?.externalUrl,
-      raw?.url,
-      raw?.link,
-      raw?.webUrl,
-      detail?.externalUrl,
-      detail?.url,
-      detail?.link,
-      detail?.webUrl
-    );
-
-    if (/^https?:\/\//i.test(externalUrl)) {
-      window.open(externalUrl, "_blank", "noopener,noreferrer");
+    if (/^https?:\/\//i.test(directUrl)) {
+      window.open(
+        directUrl,
+        "_blank",
+        "noopener,noreferrer"
+      );
       return;
     }
 
-    const typeText = firstText(
-      raw?.contentType,
-      raw?.type,
-      detail?.contentType,
-      detail?.type
-    ).toLowerCase();
-
-    const videoLike =
-      /video|lecture|class|live/.test(typeText) ||
-      Boolean(
-        raw?.videoId ||
-        raw?.videoDetails ||
-        detail?.videoId ||
-        detail?.videoDetails
-      );
-
-    if (!videoLike) {
+    if (!visual.isVideo) {
       setToast(
-        `${item.title || "Schedule item"} is available in this batch schedule.`
+        `${visual.label}: ${
+          item.title || "Schedule item"
+        }`
       );
-      window.setTimeout(() => setToast(""), 2200);
+      window.setTimeout(() => setToast(""), 2400);
       return;
     }
 
@@ -4602,7 +5068,10 @@ export default function BatchDetailPage() {
       isLocked: "false",
     });
 
-    router.push(`/watch?${query.toString()}`, { scroll: false });
+    router.push(
+      `/watch?${query.toString()}`,
+      { scroll: false }
+    );
   }
 
   function openTest(item: TestItem) {
@@ -4790,47 +5259,96 @@ export default function BatchDetailPage() {
             <div className="today-scroll">
               {classes.map((item, index) => {
                 const status = classStatus(item);
+                const visual = scheduleVisual(item);
+
                 return (
                   <button
-                    className="class-card"
+                    className={`class-card schedule-${visual.kind}`}
                     key={`${item.id}-${index}`}
                     onClick={() => openClass(item)}
                   >
-                    <div className="class-image">
-                      {item.teacherImageUrl ? (
-                        <img
-                          src={item.teacherImageUrl}
-                          alt={item.teacherName || "Teacher"}
-                          loading={index < 6 ? "eager" : "lazy"}
-                          decoding="async"
-                          fetchPriority={index < 6 ? "high" : "auto"}
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
-                      ) : (
-                        <span className="class-avatar">
-                          {(item.teacherName || "PW").slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
+                    <div
+                      className={`class-image ${
+                        visual.isVideo
+                          ? "class-image-video"
+                          : "class-image-resource"
+                      }`}
+                    >
+                      {visual.isVideo ? (
+                        <>
+                          {item.teacherImageUrl ? (
+                            <img
+                              src={item.teacherImageUrl}
+                              alt={item.teacherName || "Teacher"}
+                              loading={
+                                index < 6 ? "eager" : "lazy"
+                              }
+                              decoding="async"
+                              fetchPriority={
+                                index < 6 ? "high" : "auto"
+                              }
+                              onError={(event) => {
+                                event.currentTarget.style.display =
+                                  "none";
+                              }}
+                            />
+                          ) : (
+                            <span className="class-avatar">
+                              {(item.teacherName || "PW")
+                                .slice(0, 1)
+                                .toUpperCase()}
+                            </span>
+                          )}
 
-                      <span className="class-teacher">
-                        {item.teacherName || "PW Faculty"}
-                      </span>
+                          <span className="class-teacher">
+                            {item.teacherName || "PW Faculty"}
+                          </span>
+                        </>
+                      ) : (
+                        <div
+                          className={`schedule-resource-visual ${visual.kind}`}
+                        >
+                          <span className="schedule-resource-icon">
+                            <Icon
+                              name={visual.icon}
+                              size={31}
+                            />
+                          </span>
+                          <strong>{visual.label}</strong>
+                        </div>
+                      )}
                     </div>
 
                     <div className="class-body">
                       <div className="class-meta">
-                        <span className={`status ${status}`}>
-                          {status.toUpperCase()}
-                        </span>
-                        <span className="class-time">
-                          <Icon name="clock" size={12} />
-                          {formatTime(item.startTime)}
-                        </span>
+                        {visual.isVideo ? (
+                          <span className={`status ${status}`}>
+                            {status.toUpperCase()}
+                          </span>
+                        ) : (
+                          <span
+                            className={`status resource-status ${visual.kind}`}
+                          >
+                            {visual.label}
+                          </span>
+                        )}
+
+                        {item.startTime ? (
+                          <span className="class-time">
+                            <Icon name="clock" size={12} />
+                            {formatTime(item.startTime)}
+                          </span>
+                        ) : (
+                          <span className="class-time resource-ready">
+                            Available
+                          </span>
+                        )}
                       </div>
 
-                      <div className="class-title" title={item.title}>
+                      <div
+                        className="class-title"
+                        title={item.title}
+                      >
                         {item.title}
                       </div>
                     </div>
@@ -5442,7 +5960,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v17-subject-name-14px-icon-polish">
+      <div className="pw-page" data-pw-version="batch-detail-v18-all-schedule-subject-bold-gap-fix">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
