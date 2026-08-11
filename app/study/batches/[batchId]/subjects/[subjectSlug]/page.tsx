@@ -13,6 +13,26 @@ type CacheRow<T> = { at:number; data:T };
 const PAGE_CACHE_TTL = 30 * 60 * 1000;
 const topicCache = new Map<string, CacheRow<TopicItem[]>>();
 const bookCache = new Map<string, CacheRow<BookItem[]>>();
+const SESSION_CACHE_PREFIX = "pwmax_subject_v2";
+
+function readSessionCache<T>(key:string):CacheRow<T>|null{
+  if(typeof window==="undefined") return null;
+  try{
+    const storageKey=`${SESSION_CACHE_PREFIX}:${key}`;
+    const raw=window.sessionStorage.getItem(storageKey);
+    if(!raw) return null;
+    const parsed=JSON.parse(raw) as CacheRow<T>;
+    if(!parsed || !Number.isFinite(Number(parsed.at)) || Date.now()-Number(parsed.at)>=PAGE_CACHE_TTL){
+      window.sessionStorage.removeItem(storageKey);
+      return null;
+    }
+    return parsed;
+  }catch{return null}
+}
+function writeSessionCache<T>(key:string,data:T){
+  if(typeof window==="undefined") return;
+  try{window.sessionStorage.setItem(`${SESSION_CACHE_PREFIX}:${key}`,JSON.stringify({at:Date.now(),data}))}catch{}
+}
 
 function firstText(...values:any[]){
   for(const value of values){
@@ -69,13 +89,14 @@ async function fetchJson(url:string,signal?:AbortSignal){
 }
 
 function Icon({name}:{name:string}){
-  const c={width:18,height:18,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:1.8,strokeLinecap:"round" as const,strokeLinejoin:"round" as const,"aria-hidden":true};
+  const c={width:20,height:20,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round" as const,strokeLinejoin:"round" as const,"aria-hidden":true};
   if(name==="study") return <svg {...c}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5A2.5 2.5 0 0 1 20 21.5z"/></svg>;
   if(name==="batches") return <svg {...c}><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>;
   if(name==="my") return <svg {...c}><path d="m3 8 9-5 9 5-9 5z"/><path d="M7 11v5c3 2 7 2 10 0v-5"/></svg>;
   if(name==="telegram") return <svg {...c}><path d="M22 2 9.5 14.5"/><path d="m22 2-7 20-5.5-7.5L2 9z"/></svg>;
   if(name==="heart") return <svg {...c}><path d="M20.8 4.6a5.4 5.4 0 0 0-7.6 0L12 5.8l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 21l8.8-8.8a5.4 5.4 0 0 0 0-7.6Z"/></svg>;
   if(name==="test") return <svg {...c}><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3.5h6M8 9l1.5 1.5L12 8M8 15l1.5 1.5L12 14M14 9h2M14 15h2"/></svg>;
+  if(name==="cap") return <svg {...c}><path d="m3 8 9-5 9 5-9 5z"/><path d="M7 11v5c3 2 7 2 10 0v-5"/><path d="M21 8v6"/></svg>;
   return <svg {...c}><path d="M4 5h16v14H4z"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16c.8-2 4.2-2 5 0M14 9h3M14 13h3"/></svg>;
 }
 
@@ -85,7 +106,7 @@ function Sidebar({open,close}:{open:boolean;close:()=>void}){
     ["/study","Study","study"],["/study/batches","Batches","batches"],["/study/my-batches","My Batches","my"],
     ["https://t.me/pw_max_official","Join Telegram","telegram"],["/study/donate","Donate Batch","heart"],["/study/tests","Test Series","test"],["/study/contact","Contact Us","contact"]
   ];
-  return <><button className={`backdrop ${open?"show":""}`} onClick={close} aria-label="Close menu"/><aside className={`side ${open?"open":""}`}><div className="brand"><img src="/logo.png" alt="PW MAX"/><strong>PW MAX</strong><span>🎓</span></div><nav>{items.map(([href,label,icon])=>{
+  return <><button className={`backdrop ${open?"show":""}`} onClick={close} aria-label="Close menu"/><aside className={`side ${open?"open":""}`}><div className="brand"><img src="/logo.png" alt="PW MAX"/><strong>PW MAX</strong><span className="brand-cap"><Icon name="cap"/></span></div><nav>{items.map(([href,label,icon])=>{
     const ext=href.startsWith("http"); const active=!ext && (path===href || (href==="/study/batches"&&path.startsWith("/study/batches/")));
     return ext?<a key={label} href={href} target="_blank" rel="noreferrer"><Icon name={icon}/><span>{label}</span></a>:<Link key={label} href={href} className={active?"active":""} onClick={close}><Icon name={icon}/><span>{label}</span></Link>;
   })}</nav></aside></>;
@@ -107,28 +128,33 @@ export default function SubjectPage(){
   const patch=useCallback((k:TabKey,p:Partial<{loading:boolean;loaded:boolean;error:string}>)=>{if(p.loading!==undefined)setLoading(s=>({...s,[k]:p.loading!}));if(p.loaded!==undefined)setLoaded(s=>({...s,[k]:p.loaded!}));if(p.error!==undefined)setError(s=>({...s,[k]:p.error!}))},[]);
 
   const loadTopics=useCallback(async(k:"chapters"|"study-material",force=false)=>{
-    if(!batchId||!subjectSlug)return; const tag=k==="study-material"?"STUDY_MATERIAL":"UNITS"; const key=`${batchId}|${subjectSlug}|${tag}`; const c=topicCache.get(key);
-    if(!force&&c&&Date.now()-c.at<PAGE_CACHE_TTL){k==="chapters"?setTopics(c.data):setMaterials(c.data);patch(k,{loading:false,loaded:true,error:""});return}
+    if(!batchId||!subjectSlug)return; const tag=k==="study-material"?"STUDY_MATERIAL":"UNITS"; const key=`${batchId}|${subjectSlug}|${tag}`;
+    const memory=topicCache.get(key);
+    const c=!force && memory && Date.now()-memory.at<PAGE_CACHE_TTL ? memory : (!force ? readSessionCache<TopicItem[]>(`topics:${key}`) : null);
+    if(c){topicCache.set(key,c);k==="chapters"?setTopics(c.data):setMaterials(c.data);patch(k,{loading:false,loaded:true,error:""});return}
     ctrls.current[k]?.abort(); const ctl=new AbortController(); ctrls.current[k]=ctl; patch(k,{loading:true,error:""});
-    try{const q=new URLSearchParams({batchId,subjectSlug,batchTagType:tag,page:"1",limit:"100"}); const p=await fetchJson(`/api/subject-topics?${q}`,ctl.signal); const items=extractArray(p).map(normalizeTopic); topicCache.set(key,{at:Date.now(),data:items}); k==="chapters"?setTopics(items):setMaterials(items); patch(k,{loading:false,loaded:true,error:""})}
+    try{const q=new URLSearchParams({batchId,subjectSlug,batchTagType:tag,page:"1",limit:"100"}); const p=await fetchJson(`/api/subject-topics?${q}`,ctl.signal); const items=extractArray(p).map(normalizeTopic); topicCache.set(key,{at:Date.now(),data:items}); writeSessionCache(`topics:${key}`,items); k==="chapters"?setTopics(items):setMaterials(items); patch(k,{loading:false,loaded:true,error:""})}
     catch(e:any){if(e?.name!=="AbortError")patch(k,{loading:false,loaded:true,error:firstText(e?.message,"Could not load subject")})}
   },[batchId,subjectSlug,patch]);
 
   const loadBooks=useCallback(async(force=false)=>{
-    if(!batchId||!subjectSlug)return; const key=`${batchId}|${subjectSlug}|books`; const c=bookCache.get(key); if(!force&&c&&Date.now()-c.at<PAGE_CACHE_TTL){setBooks(c.data);patch("digital-books",{loading:false,loaded:true,error:""});return}
+    if(!batchId||!subjectSlug)return; const key=`${batchId}|${subjectSlug}|books`;
+    const memory=bookCache.get(key);
+    const c=!force && memory && Date.now()-memory.at<PAGE_CACHE_TTL ? memory : (!force ? readSessionCache<BookItem[]>(`books:${key}`) : null);
+    if(c){bookCache.set(key,c);setBooks(c.data);patch("digital-books",{loading:false,loaded:true,error:""});return}
     ctrls.current["digital-books"]?.abort(); const ctl=new AbortController(); ctrls.current["digital-books"]=ctl; patch("digital-books",{loading:true,error:""});
-    try{const q=new URLSearchParams({batchId,subjectSlug,page:"1",limit:"50"});const p=await fetchJson(`/api/digital-books?${q}`,ctl.signal);const items=extractArray(p).map(normalizeBook);bookCache.set(key,{at:Date.now(),data:items});setBooks(items);patch("digital-books",{loading:false,loaded:true,error:""})}
+    try{const q=new URLSearchParams({batchId,subjectSlug,page:"1",limit:"50"});const p=await fetchJson(`/api/digital-books?${q}`,ctl.signal);const items=extractArray(p).map(normalizeBook);bookCache.set(key,{at:Date.now(),data:items});writeSessionCache(`books:${key}`,items);setBooks(items);patch("digital-books",{loading:false,loaded:true,error:""})}
     catch(e:any){if(e?.name!=="AbortError")patch("digital-books",{loading:false,loaded:true,error:firstText(e?.message,"Could not load digital books")})}
   },[batchId,subjectSlug,patch]);
 
-  useEffect(()=>{if(!batchId||!subjectSlug)return;setTopics([]);setMaterials([]);setBooks([]);setLoaded({chapters:false,"study-material":false,"digital-books":false});setLoading({chapters:true,"study-material":false,"digital-books":false});setError({chapters:"","study-material":"","digital-books":""});void loadTopics("chapters",true);return()=>Object.values(ctrls.current).forEach(c=>c?.abort())},[batchId,subjectSlug,loadTopics]);
+  useEffect(()=>{if(!batchId||!subjectSlug)return;setTopics([]);setMaterials([]);setBooks([]);setLoaded({chapters:false,"study-material":false,"digital-books":false});setLoading({chapters:true,"study-material":false,"digital-books":false});setError({chapters:"","study-material":"","digital-books":""});void loadTopics("chapters",false);return()=>Object.values(ctrls.current).forEach(c=>c?.abort())},[batchId,subjectSlug,loadTopics]);
   useEffect(()=>{if(tab==="chapters"&&!loaded.chapters&&!loading.chapters)void loadTopics("chapters");if(tab==="study-material"&&!loaded["study-material"]&&!loading["study-material"])void loadTopics("study-material");if(tab==="digital-books"&&!loaded["digital-books"]&&!loading["digital-books"])void loadBooks()},[tab,loaded,loading,loadTopics,loadBooks]);
   useEffect(()=>{if(!loaded.chapters||loaded["study-material"])return;const t=window.setTimeout(()=>void loadTopics("study-material"),350);return()=>clearTimeout(t)},[loaded,loadTopics]);
 
   const openTopic=(item:TopicItem)=>router.push(`/study/batches/${encodeURIComponent(batchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}`,{scroll:false});
   const list=tab==="study-material"?materials:topics;
 
-  return <Shell onBack={()=>router.back()}><section className="subject-page" data-pw-version="subject-slug-v1-thor-chapters-material-books">
+  return <Shell onBack={()=>router.back()}><section className="subject-page" data-pw-version="subject-slug-v2-reload-sidebar-16px">
     <div className="subject-name"><span>Subject</span><h1>{subjectName}</h1></div>
     <div className="tabs"><button className={tab==="chapters"?"active":""} onClick={()=>setTab("chapters")}>Chapters</button><button className={tab==="study-material"?"active":""} onClick={()=>setTab("study-material")}>Study Material</button><button className={tab==="digital-books"?"active":""} onClick={()=>setTab("digital-books")}>Digital Books</button></div><div className="divider"/>
     {tab!=="digital-books"?<section className="area">{loading[tab]||!loaded[tab]?<div className="topic-grid">{Array.from({length:6}).map((_,i)=><TopicSkeleton key={i}/>)}</div>:error[tab]?<div className="state"><strong>Could not load.</strong><span>{error[tab]}</span><button onClick={()=>void loadTopics(tab as any,true)}>Retry</button></div>:list.length===0?<div className="state">No {tab==="chapters"?"chapters":"study material"} available yet.</div>:<div className="topic-grid">{list.map((item,i)=><button type="button" className="topic-card" key={`${item.id}-${i}`} onClick={()=>openTopic(item)}><span className="chapter-tag">CH - {String(i+1).padStart(2,"0")}</span><div className="topic-main"><h2 title={item.title}>{item.title}</h2><span className="arrow">›</span></div><p className="topic-meta">Lecture: <strong>{item.lectureDone}</strong>/{item.lectureTotal}<span>•</span>DPP: <strong>{item.dppDone}</strong>/{item.dppTotal}</p></button>)}</div>}</section>:<section className="area">{loading["digital-books"]||!loaded["digital-books"]?<div className="book-grid">{Array.from({length:6}).map((_,i)=><div className="book-card skeleton-card" key={i}><div className="sk book"/><div className="sk book-title"/></div>)}</div>:error["digital-books"]?<div className="state"><strong>Could not load digital books.</strong><span>{error["digital-books"]}</span><button onClick={()=>void loadBooks(true)}>Retry</button></div>:books.length===0?<div className="state">No digital books available yet.</div>:<div className="book-grid">{books.map(b=><a key={b.id} className="book-card" href={b.url||"#"} target={b.url?"_blank":undefined} rel={b.url?"noreferrer":undefined} onClick={e=>{if(!b.url)e.preventDefault()}}><div className="book-cover">{b.imageUrl?<img src={b.imageUrl} alt="" loading="lazy" decoding="async"/>:<span>📘</span>}</div><h2>{b.title}</h2></a>)}</div>}</section>}
@@ -142,5 +168,17 @@ export default function SubjectPage(){
     @media(max-width:900px){.side{transform:translateX(-102%);transition:transform .2s}.side.open{transform:translateX(0)}.backdrop.show{display:block}.main{margin-left:0}.hamb{display:block;margin-right:9px}.top{padding-left:11px}.content{padding:0 12px}.tabs{gap:24px}.area{padding-top:24px}}
     @media(max-width:680px){.right strong{display:none}.topic-grid{grid-template-columns:1fr}.book-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs{height:58px;gap:26px}.tabs button{height:58px;padding-bottom:17px;font-size:14px}.topic-card{min-height:108px;padding:13px}.topic-main h2{font-size:17px;line-height:22px}.topic-meta{font-size:12px}}
     @media(max-width:430px){.online{display:none}.content{padding:0 10px}.book-grid{gap:10px}}
+
+    /* v2: refresh-safe cache + 16px sidebar */
+    .brand{font-size:16px!important;font-weight:700!important}
+    .brand strong{font-size:16px!important;font-weight:750!important;letter-spacing:-.01em}
+    .brand-cap{margin-left:auto!important;display:grid!important;place-items:center!important;color:#111827!important}
+    .brand-cap svg{width:20px!important;height:20px!important;stroke-width:2!important}
+    .side nav{gap:3px!important;padding:10px 7px!important}
+    .side nav a{min-height:42px!important;padding:0 12px!important;gap:11px!important;font-size:16px!important;line-height:20px!important;font-weight:550!important}
+    .side nav a svg{width:20px!important;height:20px!important;min-width:20px!important;stroke-width:2!important}
+    .side nav a.active{font-weight:650!important}
+    .back{font-size:14px!important;font-weight:500!important}
+    @media(max-width:900px){.side nav a{min-height:43px!important;font-size:16px!important}.brand strong{font-size:16px!important}}
   `}</style></Shell>;
 }
