@@ -1,19 +1,50 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 type Params = Record<string, string | string[]>;
 type TabKey = "chapters" | "study-material" | "digital-books";
 type TopicItem = { id:string; title:string; lectureDone:number; lectureTotal:number; dppDone:number; dppTotal:number; raw:any };
 type BookItem = { id:string; title:string; imageUrl:string; url:string; raw:any };
+type NoticeItem = {
+  id:string;
+  title:string;
+  message:string;
+  createdAt:string;
+  authorName:string;
+  imageUrls:string[];
+  raw:any;
+};
+type NoticeCacheData = {
+  items:NoticeItem[];
+  page:number;
+  nextPage:number;
+  hasMore:boolean;
+};
+type SubjectPageMode = "detecting" | "academic" | "feed";
+
+type CapabilityCacheData = {
+  mode:"academic"|"feed";
+  topics:TopicItem[];
+  materials:TopicItem[];
+  books:BookItem[];
+  notices:NoticeItem[];
+  noticePage:number;
+  noticeNextPage:number;
+  noticeHasMore:boolean;
+};
+
 type CacheRow<T> = { at:number; data:T };
 
-const PAGE_CACHE_TTL = 30 * 60 * 1000;
+const PAGE_CACHE_TTL = 60 * 60 * 1000;
 const topicCache = new Map<string, CacheRow<TopicItem[]>>();
 const bookCache = new Map<string, CacheRow<BookItem[]>>();
-const SESSION_CACHE_PREFIX = "pwmax_subject_v2";
+const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
+const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
+const NOTICE_PAGE_SIZE = 20;
+const SESSION_CACHE_PREFIX = "pwmax_subject_v5";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 
@@ -85,6 +116,214 @@ function normalizeTopic(raw:any,index:number):TopicItem{
 function normalizeBook(raw:any,index:number):BookItem{
   return {id:cleanId(raw)||`book-${index+1}`,title:firstText(raw?.name,raw?.title,raw?.bookName,raw?.displayName,`Digital Book ${index+1}`),imageUrl:firstText(raw?.imageUrl,raw?.coverImageUrl,raw?.thumbnail,raw?.image,raw?.cover),url:firstText(raw?.url,raw?.bookUrl,raw?.pdfUrl,raw?.fileUrl,raw?.downloadUrl),raw};
 }
+
+function mediaUrl(value:any):string{
+  if(!value) return "";
+
+  if(typeof value==="string"){
+    const raw=value.trim();
+    if(!raw) return "";
+    if(/^https?:\/\//i.test(raw) || raw.startsWith("/")) return raw;
+
+    if(/\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(raw)){
+      const clean=raw.replace(/^\/+/,"");
+      if(clean.startsWith("ADMIN/")){
+        return `https://static.pw.live/5eb393ee95fab7468a79d189/${clean}`;
+      }
+      return `https://static.pw.live/5eb393ee95fab7468a79d189/ADMIN/${clean}`;
+    }
+    return "";
+  }
+
+  if(Array.isArray(value)){
+    for(const item of value){
+      const found=mediaUrl(item);
+      if(found) return found;
+    }
+    return "";
+  }
+
+  if(typeof value==="object"){
+    const direct=firstText(
+      value?.url,
+      value?.imageUrl,
+      value?.image_url,
+      value?.fileUrl,
+      value?.file_url,
+      value?.downloadUrl,
+      value?.download_url,
+      value?.src
+    );
+
+    const found=mediaUrl(direct);
+    if(found) return found;
+
+    const base=firstText(
+      value?.baseUrl,
+      value?.base_url,
+      value?.host,
+      value?.fileBaseUrl
+    );
+    const key=firstText(
+      value?.key,
+      value?.path,
+      value?.fileKey,
+      value?.file_key,
+      value?.name
+    );
+
+    if(base && key){
+      return `${base.replace(/\/+$/,"")}/${key.replace(/^\/+/,"")}`;
+    }
+
+    return mediaUrl(
+      value?.image ||
+      value?.file ||
+      value?.media ||
+      value?.attachment
+    );
+  }
+
+  return "";
+}
+
+function noticeImages(raw:any){
+  const nested=raw?.announcement || raw?.notification || raw?.data || raw || {};
+  const candidates=[
+    raw?.imageUrl,raw?.image_url,raw?.image,raw?.images,
+    raw?.banner,raw?.bannerUrl,raw?.thumbnail,raw?.thumbnailUrl,
+    raw?.noticeImage,raw?.notificationImage,raw?.attachment,
+    raw?.attachments,raw?.files,raw?.media,
+    nested?.imageUrl,nested?.image_url,nested?.image,nested?.images,
+    nested?.banner,nested?.bannerUrl,nested?.thumbnail,nested?.thumbnailUrl,
+    nested?.noticeImage,nested?.notificationImage,nested?.attachment,
+    nested?.attachments,nested?.files,nested?.media
+  ];
+
+  const urls:string[]=[];
+
+  const add=(value:any)=>{
+    if(Array.isArray(value)){
+      value.forEach(add);
+      return;
+    }
+    const url=mediaUrl(value);
+    if(url && !urls.includes(url)) urls.push(url);
+  };
+
+  candidates.forEach(add);
+  return urls;
+}
+
+function normalizeNotice(raw:any,index:number):NoticeItem{
+  const nested=raw?.announcement || raw?.notification || raw?.data || raw || {};
+  const author=raw?.createdBy || raw?.author || raw?.user || raw?.sender || nested?.createdBy || {};
+
+  return {
+    id:firstText(
+      raw?._id,raw?.id,raw?.announcementId,
+      nested?._id,nested?.id,nested?.announcementId,
+      String(index)
+    ),
+    title:firstText(
+      raw?.title,raw?.subject,raw?.name,
+      nested?.title,nested?.subject,nested?.name
+    ),
+    message:firstText(
+      raw?.message,raw?.description,raw?.content,raw?.body,raw?.text,
+      raw?.notice,raw?.topic,raw?.caption,
+      nested?.message,nested?.description,nested?.content,nested?.body,
+      nested?.text,nested?.notice,nested?.topic,nested?.caption
+    ),
+    createdAt:firstText(
+      raw?.createdAt,raw?.date,raw?.publishedAt,raw?.updatedAt,
+      nested?.createdAt,nested?.date,nested?.publishedAt,nested?.updatedAt
+    ),
+    authorName:firstText(
+      author?.name,
+      author?.displayName,
+      [author?.firstName,author?.lastName].filter(Boolean).join(" "),
+      raw?.authorName,
+      "PW Team"
+    ),
+    imageUrls:noticeImages(raw),
+    raw
+  };
+}
+
+function noticeKey(item:NoticeItem){
+  return [item.id,item.createdAt,item.title,item.message].join("|");
+}
+
+function mergeNotices(current:NoticeItem[],incoming:NoticeItem[]){
+  const seen=new Set(current.map(noticeKey));
+  const merged=[...current];
+
+  for(const item of incoming){
+    const key=noticeKey(item);
+    if(seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+
+  return merged;
+}
+
+function formatNoticeDate(value:string){
+  if(!value) return "";
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime())) return value;
+
+  return date.toLocaleString("en-GB",{
+    day:"2-digit",
+    month:"2-digit",
+    year:"numeric",
+    hour:"2-digit",
+    minute:"2-digit",
+    hour12:false
+  });
+}
+
+function BookFallbackIcon(){
+  return (
+    <svg
+      width="42"
+      height="42"
+      viewBox="0 0 48 48"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 9h13a6 6 0 0 1 6 6v25H14a6 6 0 0 0-6 6z"/>
+      <path d="M40 9H35a8 8 0 0 0-8 8v23h7a6 6 0 0 1 6 6z"/>
+      <path d="M14 16h7M14 22h7"/>
+    </svg>
+  );
+}
+
+function NoticeIcon(){
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 10h4l9-4v12l-9-4H4z"/>
+      <path d="m8 14 2 6H7l-2-6"/>
+      <path d="M20 8l2-1M20 12h2M20 16l2 1"/>
+    </svg>
+  );
+}
+
 async function fetchJson(url:string,signal?:AbortSignal){
   const r=await fetch(url,{credentials:"include",cache:"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
   if(!r.ok) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`)); return p;
@@ -125,7 +364,7 @@ function Sidebar({open,close}:{open:boolean;close:()=>void}){
   return <>
     <button className={`backdrop ${open?"show":""}`} onClick={close} aria-label="Close menu"/>
     <aside className={`side ${open?"open":""}`}>
-      <div className="brand"><img src="/logo.png" alt="PW MAX"/><span className="brand-name">PW MAX</span><span className="brand-cap"><Icon name="cap"/></span></div>
+      <div className="brand"><img src="/logo.png" alt="PW MAX" loading="eager" decoding="async" fetchPriority="high"/><span className="brand-name">PW MAX</span><span className="brand-cap"><Icon name="cap"/></span></div>
       <nav>{items.map(([href,label,icon])=>{
         const ext=href.startsWith("http");
         const active=!ext && (path===href || (href==="/study/batches"&&path.startsWith("/study/batches/")));
@@ -171,44 +410,898 @@ function Shell({children,onBack}:{children:ReactNode;onBack:()=>void}){
 function TopicSkeleton(){return <div className="topic-card skeleton-card"><div className="sk tag"/><div className="sk title"/><div className="sk meta"/></div>}
 
 export default function SubjectPage(){
-  const router=useRouter(); const params=useParams<Params>(); const batchId=param(params,"batchId"); const subjectSlug=param(params,"subjectSlug"); const subjectName=useMemo(()=>pretty(subjectSlug),[subjectSlug]);
-  const [tab,setTab]=useState<TabKey>("chapters"); const [topics,setTopics]=useState<TopicItem[]>([]); const [materials,setMaterials]=useState<TopicItem[]>([]); const [books,setBooks]=useState<BookItem[]>([]);
-  const [loading,setLoading]=useState<Record<TabKey,boolean>>({chapters:true,"study-material":false,"digital-books":false}); const [loaded,setLoaded]=useState<Record<TabKey,boolean>>({chapters:false,"study-material":false,"digital-books":false}); const [error,setError]=useState<Record<TabKey,string>>({chapters:"","study-material":"","digital-books":""});
-  const ctrls=useRef<Partial<Record<TabKey,AbortController>>>({});
-  const patch=useCallback((k:TabKey,p:Partial<{loading:boolean;loaded:boolean;error:string}>)=>{if(p.loading!==undefined)setLoading(s=>({...s,[k]:p.loading!}));if(p.loaded!==undefined)setLoaded(s=>({...s,[k]:p.loaded!}));if(p.error!==undefined)setError(s=>({...s,[k]:p.error!}))},[]);
+  const router=useRouter();
+  const params=useParams<Params>();
+  const searchParams=useSearchParams();
 
-  const loadTopics=useCallback(async(k:"chapters"|"study-material",force=false)=>{
-    if(!batchId||!subjectSlug)return; const tag=k==="study-material"?"STUDY_MATERIAL":"UNITS"; const key=`${batchId}|${subjectSlug}|${tag}`;
-    const memory=topicCache.get(key);
-    const c=!force && memory && Date.now()-memory.at<PAGE_CACHE_TTL ? memory : (!force ? readSessionCache<TopicItem[]>(`topics:${key}`) : null);
-    if(c){topicCache.set(key,c);k==="chapters"?setTopics(c.data):setMaterials(c.data);patch(k,{loading:false,loaded:true,error:""});return}
-    ctrls.current[k]?.abort(); const ctl=new AbortController(); ctrls.current[k]=ctl; patch(k,{loading:true,error:""});
-    try{const q=new URLSearchParams({batchId,subjectSlug,batchTagType:tag,page:"1",limit:"100"}); const p=await fetchJson(`/api/subject-topics?${q}`,ctl.signal); const items=extractArray(p).map(normalizeTopic); topicCache.set(key,{at:Date.now(),data:items}); writeSessionCache(`topics:${key}`,items); k==="chapters"?setTopics(items):setMaterials(items); patch(k,{loading:false,loaded:true,error:""})}
-    catch(e:any){if(e?.name!=="AbortError")patch(k,{loading:false,loaded:true,error:firstText(e?.message,"Could not load subject")})}
-  },[batchId,subjectSlug,patch]);
+  const routeBatchId=param(params,"batchId");
+  const subjectSlug=param(params,"subjectSlug");
 
-  const loadBooks=useCallback(async(force=false)=>{
-    if(!batchId||!subjectSlug)return; const key=`${batchId}|${subjectSlug}|books`;
-    const memory=bookCache.get(key);
-    const c=!force && memory && Date.now()-memory.at<PAGE_CACHE_TTL ? memory : (!force ? readSessionCache<BookItem[]>(`books:${key}`) : null);
-    if(c){bookCache.set(key,c);setBooks(c.data);patch("digital-books",{loading:false,loaded:true,error:""});return}
-    ctrls.current["digital-books"]?.abort(); const ctl=new AbortController(); ctrls.current["digital-books"]=ctl; patch("digital-books",{loading:true,error:""});
-    try{const q=new URLSearchParams({batchId,subjectSlug,page:"1",limit:"50"});const p=await fetchJson(`/api/digital-books?${q}`,ctl.signal);const items=extractArray(p).map(normalizeBook);bookCache.set(key,{at:Date.now(),data:items});writeSessionCache(`books:${key}`,items);setBooks(items);patch("digital-books",{loading:false,loaded:true,error:""})}
-    catch(e:any){if(e?.name!=="AbortError")patch("digital-books",{loading:false,loaded:true,error:firstText(e?.message,"Could not load digital books")})}
-  },[batchId,subjectSlug,patch]);
+  // These values come dynamically from the clicked subject card.
+  // No batch ID / subject ID / subject name is fixed in this page.
+  const apiBatchId=firstText(
+    searchParams.get("batchId"),
+    routeBatchId
+  );
 
-  useEffect(()=>{if(!batchId||!subjectSlug)return;setTopics([]);setMaterials([]);setBooks([]);setLoaded({chapters:false,"study-material":false,"digital-books":false});setLoading({chapters:true,"study-material":false,"digital-books":false});setError({chapters:"","study-material":"","digital-books":""});void loadTopics("chapters",false);return()=>Object.values(ctrls.current).forEach(c=>c?.abort())},[batchId,subjectSlug,loadTopics]);
-  useEffect(()=>{if(tab==="chapters"&&!loaded.chapters&&!loading.chapters)void loadTopics("chapters");if(tab==="study-material"&&!loaded["study-material"]&&!loading["study-material"])void loadTopics("study-material");if(tab==="digital-books"&&!loaded["digital-books"]&&!loading["digital-books"])void loadBooks()},[tab,loaded,loading,loadTopics,loadBooks]);
-  useEffect(()=>{if(!loaded.chapters||loaded["study-material"])return;const t=window.setTimeout(()=>void loadTopics("study-material"),350);return()=>clearTimeout(t)},[loaded,loadTopics]);
+  const subjectId=firstText(
+    searchParams.get("subjectId"),
+    searchParams.get("batchSubjectId")
+  );
 
-  const openTopic=(item:TopicItem)=>router.push(`/study/batches/${encodeURIComponent(batchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}`,{scroll:false});
-  const list=tab==="study-material"?materials:topics;
+  const batchSubjectId=firstText(
+    searchParams.get("batchSubjectId"),
+    subjectId
+  );
 
-  return <Shell onBack={()=>router.back()}><section className="subject-page" data-pw-version="subject-slug-v3-study-shell-theme-normal-weight">
-    <div className="subject-name"><span>Subject</span><h1>{subjectName}</h1></div>
-    <div className="tabs"><button className={tab==="chapters"?"active":""} onClick={()=>setTab("chapters")}>Chapters</button><button className={tab==="study-material"?"active":""} onClick={()=>setTab("study-material")}>Study Material</button><button className={tab==="digital-books"?"active":""} onClick={()=>setTab("digital-books")}>Digital Books</button></div><div className="divider"/>
-    {tab!=="digital-books"?<section className="area">{loading[tab]||!loaded[tab]?<div className="topic-grid">{Array.from({length:6}).map((_,i)=><TopicSkeleton key={i}/>)}</div>:error[tab]?<div className="state"><strong>Could not load.</strong><span>{error[tab]}</span><button onClick={()=>void loadTopics(tab as any,true)}>Retry</button></div>:list.length===0?<div className="state">No {tab==="chapters"?"chapters":"study material"} available yet.</div>:<div className="topic-grid">{list.map((item,i)=><button type="button" className="topic-card" key={`${item.id}-${i}`} onClick={()=>openTopic(item)}><span className="chapter-tag">CH - {String(i+1).padStart(2,"0")}</span><div className="topic-main"><h2 title={item.title}>{item.title}</h2><span className="arrow">›</span></div><p className="topic-meta">Lecture: <strong>{item.lectureDone}</strong>/{item.lectureTotal}<span>•</span>DPP: <strong>{item.dppDone}</strong>/{item.dppTotal}</p></button>)}</div>}</section>:<section className="area">{loading["digital-books"]||!loaded["digital-books"]?<div className="book-grid">{Array.from({length:6}).map((_,i)=><div className="book-card skeleton-card" key={i}><div className="sk book"/><div className="sk book-title"/></div>)}</div>:error["digital-books"]?<div className="state"><strong>Could not load digital books.</strong><span>{error["digital-books"]}</span><button onClick={()=>void loadBooks(true)}>Retry</button></div>:books.length===0?<div className="state">No digital books available yet.</div>:<div className="book-grid">{books.map(b=><a key={b.id} className="book-card" href={b.url||"#"} target={b.url?"_blank":undefined} rel={b.url?"noreferrer":undefined} onClick={e=>{if(!b.url)e.preventDefault()}}><div className="book-cover">{b.imageUrl?<img src={b.imageUrl} alt="" loading="lazy" decoding="async"/>:<span>📘</span>}</div><h2>{b.title}</h2></a>)}</div>}</section>}
-  </section><style jsx global>{`
+  const subjectName=useMemo(
+    ()=>firstText(
+      searchParams.get("subjectName"),
+      pretty(subjectSlug)
+    ),
+    [searchParams,subjectSlug]
+  );
+
+  const subjectIdentity=useMemo(
+    ()=>[
+      apiBatchId,
+      batchSubjectId || subjectId || subjectSlug
+    ].filter(Boolean).join("|"),
+    [apiBatchId,batchSubjectId,subjectId,subjectSlug]
+  );
+
+  const [mode,setMode]=useState<SubjectPageMode>("detecting");
+  const [tab,setTab]=useState<TabKey>("chapters");
+
+  const [topics,setTopics]=useState<TopicItem[]>([]);
+  const [materials,setMaterials]=useState<TopicItem[]>([]);
+  const [books,setBooks]=useState<BookItem[]>([]);
+
+  const [loading,setLoading]=useState<Record<TabKey,boolean>>({
+    chapters:true,
+    "study-material":true,
+    "digital-books":true
+  });
+
+  const [loaded,setLoaded]=useState<Record<TabKey,boolean>>({
+    chapters:false,
+    "study-material":false,
+    "digital-books":false
+  });
+
+  const [error,setError]=useState<Record<TabKey,string>>({
+    chapters:"",
+    "study-material":"",
+    "digital-books":""
+  });
+
+  const [notices,setNotices]=useState<NoticeItem[]>([]);
+  const [noticeLoading,setNoticeLoading]=useState(false);
+  const [noticeLoaded,setNoticeLoaded]=useState(false);
+  const [noticeError,setNoticeError]=useState("");
+  const [noticePage,setNoticePage]=useState(1);
+  const [noticeNextPage,setNoticeNextPage]=useState(2);
+  const [noticeHasMore,setNoticeHasMore]=useState(false);
+  const [noticeLoadingMore,setNoticeLoadingMore]=useState(false);
+
+  const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices",AbortController>>>({});
+
+  const patch=useCallback(
+    (k:TabKey,p:Partial<{loading:boolean;loaded:boolean;error:string}>)=>{
+      if(p.loading!==undefined)setLoading(s=>({...s,[k]:p.loading!}));
+      if(p.loaded!==undefined)setLoaded(s=>({...s,[k]:p.loaded!}));
+      if(p.error!==undefined)setError(s=>({...s,[k]:p.error!}));
+    },
+    []
+  );
+
+  const subjectQuery=useCallback(
+    (extra:Record<string,string>)=>{
+      const q=new URLSearchParams({
+        batchId:apiBatchId,
+        subjectSlug,
+        ...extra
+      });
+
+      if(subjectId) q.set("subjectId",subjectId);
+      if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+
+      return q;
+    },
+    [apiBatchId,batchSubjectId,subjectId,subjectSlug]
+  );
+
+  const hydrateCapability=useCallback((data:CapabilityCacheData)=>{
+    setMode(data.mode);
+    setTopics(data.topics);
+    setMaterials(data.materials);
+    setBooks(data.books);
+    setNotices(data.notices);
+
+    setLoaded({
+      chapters:true,
+      "study-material":true,
+      "digital-books":true
+    });
+
+    setLoading({
+      chapters:false,
+      "study-material":false,
+      "digital-books":false
+    });
+
+    setError({
+      chapters:"",
+      "study-material":"",
+      "digital-books":""
+    });
+
+    setNoticeLoaded(data.mode==="feed");
+    setNoticeLoading(false);
+    setNoticeError("");
+    setNoticePage(data.noticePage);
+    setNoticeNextPage(data.noticeNextPage);
+    setNoticeHasMore(data.noticeHasMore);
+
+    if(data.mode==="academic"){
+      if(data.topics.length){
+        setTab("chapters");
+      }else if(data.materials.length){
+        setTab("study-material");
+      }else if(data.books.length){
+        setTab("digital-books");
+      }else{
+        setTab("chapters");
+      }
+    }
+  },[]);
+
+  const detectAndLoad=useCallback(async(force=false)=>{
+    if(!apiBatchId || !subjectSlug)return;
+
+    const cacheKey=`capability:${subjectIdentity}`;
+    const memory=capabilityCache.get(cacheKey);
+    const cached=
+      !force && memory && Date.now()-memory.at<PAGE_CACHE_TTL
+        ? memory
+        : (!force
+            ? readSessionCache<CapabilityCacheData>(cacheKey)
+            : null);
+
+    if(cached){
+      capabilityCache.set(cacheKey,cached);
+      hydrateCapability(cached.data);
+      return;
+    }
+
+    ctrls.current.detect?.abort();
+    const ctl=new AbortController();
+    ctrls.current.detect=ctl;
+
+    setMode("detecting");
+    setLoading({
+      chapters:true,
+      "study-material":true,
+      "digital-books":true
+    });
+    setLoaded({
+      chapters:false,
+      "study-material":false,
+      "digital-books":false
+    });
+    setError({
+      chapters:"",
+      "study-material":"",
+      "digital-books":""
+    });
+    setNoticeLoading(true);
+    setNoticeLoaded(false);
+    setNoticeError("");
+
+    const chapterQuery=subjectQuery({
+      batchTagType:"UNITS",
+      page:"1",
+      limit:"100"
+    });
+
+    const materialQuery=subjectQuery({
+      batchTagType:"STUDY_MATERIAL",
+      page:"1",
+      limit:"100"
+    });
+
+    const bookQuery=subjectQuery({
+      page:"1",
+      limit:"50"
+    });
+
+    try{
+      // Capability-driven detection:
+      // academic endpoints + batch feed are requested in parallel.
+      // The returned data decides the layout; subject names/IDs never do.
+      const results=await Promise.allSettled([
+        fetchJson(
+          `/api/subject-topics?${chapterQuery}`,
+          ctl.signal
+        ),
+        fetchJson(
+          `/api/subject-topics?${materialQuery}`,
+          ctl.signal
+        ),
+        fetchJson(
+          `/api/digital-books?${bookQuery}`,
+          ctl.signal
+        ),
+        fetchJson(
+          `/api/batch-announcements?batchId=${encodeURIComponent(apiBatchId)}&page=1&limit=${NOTICE_PAGE_SIZE}`,
+          ctl.signal
+        )
+      ]);
+
+      if(ctl.signal.aborted)return;
+
+      const chapterPayload=
+        results[0].status==="fulfilled"
+          ? results[0].value
+          : null;
+
+      const materialPayload=
+        results[1].status==="fulfilled"
+          ? results[1].value
+          : null;
+
+      const bookPayload=
+        results[2].status==="fulfilled"
+          ? results[2].value
+          : null;
+
+      const noticePayload=
+        results[3].status==="fulfilled"
+          ? results[3].value
+          : null;
+
+      const chapterRows=extractArray(chapterPayload);
+      const materialRows=extractArray(materialPayload);
+      const bookRows=extractArray(bookPayload);
+      const noticeRows=extractArray(noticePayload);
+
+      const nextTopics=chapterRows.map(normalizeTopic);
+      const nextMaterials=materialRows.map(normalizeTopic);
+      const nextBooks=bookRows.map(normalizeBook);
+      const nextNotices=noticeRows.map(normalizeNotice);
+
+      const hasAcademicContent=
+        nextTopics.length>0 ||
+        nextMaterials.length>0 ||
+        nextBooks.length>0;
+
+      const nextMode:"academic"|"feed"=
+        hasAcademicContent
+          ? "academic"
+          : nextNotices.length>0
+            ? "feed"
+            : "academic";
+
+      const noticeHasMoreValue=
+        nextMode==="feed" &&
+        (
+          Boolean(noticePayload?.hasMore) ||
+          noticeRows.length>=NOTICE_PAGE_SIZE
+        );
+
+      const nextNoticePage=
+        Number(noticePayload?.nextPage || 2) || 2;
+
+      const data:CapabilityCacheData={
+        mode:nextMode,
+        topics:nextTopics,
+        materials:nextMaterials,
+        books:nextBooks,
+        notices:nextMode==="feed" ? nextNotices : [],
+        noticePage:1,
+        noticeNextPage:nextNoticePage,
+        noticeHasMore:noticeHasMoreValue
+      };
+
+      // Cache the resolved capabilities for one hour. Refresh in the same
+      // browser session is instant after the first successful detection.
+      const allResolved=results.every(result=>result.status==="fulfilled");
+      if(allResolved){
+        capabilityCache.set(cacheKey,{
+          at:Date.now(),
+          data
+        });
+        writeSessionCache(cacheKey,data);
+      }
+
+      // Also cache the individual academic datasets.
+      const chapterKey=`${apiBatchId}|${batchSubjectId||subjectId||subjectSlug}|UNITS`;
+      const materialKey=`${apiBatchId}|${batchSubjectId||subjectId||subjectSlug}|STUDY_MATERIAL`;
+      const bookKey=`${apiBatchId}|${batchSubjectId||subjectId||subjectSlug}|books`;
+
+      if(results[0].status==="fulfilled"){
+        const row={at:Date.now(),data:nextTopics};
+        topicCache.set(chapterKey,row);
+        writeSessionCache(`topics:${chapterKey}`,nextTopics);
+      }
+
+      if(results[1].status==="fulfilled"){
+        const row={at:Date.now(),data:nextMaterials};
+        topicCache.set(materialKey,row);
+        writeSessionCache(`topics:${materialKey}`,nextMaterials);
+      }
+
+      if(results[2].status==="fulfilled"){
+        const row={at:Date.now(),data:nextBooks};
+        bookCache.set(bookKey,row);
+        writeSessionCache(`books:${bookKey}`,nextBooks);
+      }
+
+      hydrateCapability(data);
+
+      // If an endpoint itself failed, keep its retry message available
+      // without changing the capability chosen by successful endpoints.
+      setError({
+        chapters:
+          results[0].status==="rejected"
+            ? firstText(
+                (results[0] as PromiseRejectedResult).reason?.message,
+                "Could not load chapters"
+              )
+            : "",
+        "study-material":
+          results[1].status==="rejected"
+            ? firstText(
+                (results[1] as PromiseRejectedResult).reason?.message,
+                "Could not load study material"
+              )
+            : "",
+        "digital-books":
+          results[2].status==="rejected"
+            ? firstText(
+                (results[2] as PromiseRejectedResult).reason?.message,
+                "Could not load digital books"
+              )
+            : ""
+      });
+
+      if(nextMode==="feed" && results[3].status==="rejected"){
+        setNoticeError(
+          firstText(
+            (results[3] as PromiseRejectedResult).reason?.message,
+            "Could not load updates"
+          )
+        );
+      }
+    }catch(e:any){
+      if(e?.name==="AbortError")return;
+
+      setMode("academic");
+      setLoading({
+        chapters:false,
+        "study-material":false,
+        "digital-books":false
+      });
+      setLoaded({
+        chapters:true,
+        "study-material":true,
+        "digital-books":true
+      });
+      setError({
+        chapters:firstText(e?.message,"Could not load subject"),
+        "study-material":"",
+        "digital-books":""
+      });
+      setNoticeLoading(false);
+    }
+  },[
+    apiBatchId,
+    batchSubjectId,
+    hydrateCapability,
+    subjectId,
+    subjectIdentity,
+    subjectQuery,
+    subjectSlug
+  ]);
+
+  const retryAcademic=useCallback(
+    async(target:TabKey)=>{
+      if(!apiBatchId || !subjectSlug)return;
+
+      patch(target,{
+        loading:true,
+        loaded:false,
+        error:""
+      });
+
+      const ctl=new AbortController();
+      ctrls.current[target]=ctl;
+
+      try{
+        if(target==="digital-books"){
+          const q=subjectQuery({
+            page:"1",
+            limit:"50"
+          });
+
+          const payload=await fetchJson(
+            `/api/digital-books?${q}`,
+            ctl.signal
+          );
+
+          const items=extractArray(payload).map(normalizeBook);
+          setBooks(items);
+        }else{
+          const q=subjectQuery({
+            batchTagType:
+              target==="study-material"
+                ? "STUDY_MATERIAL"
+                : "UNITS",
+            page:"1",
+            limit:"100"
+          });
+
+          const payload=await fetchJson(
+            `/api/subject-topics?${q}`,
+            ctl.signal
+          );
+
+          const items=extractArray(payload).map(normalizeTopic);
+
+          if(target==="chapters")setTopics(items);
+          else setMaterials(items);
+        }
+
+        patch(target,{
+          loading:false,
+          loaded:true,
+          error:""
+        });
+      }catch(e:any){
+        if(e?.name!=="AbortError"){
+          patch(target,{
+            loading:false,
+            loaded:true,
+            error:firstText(e?.message,"Could not load")
+          });
+        }
+      }
+    },
+    [apiBatchId,patch,subjectQuery,subjectSlug]
+  );
+
+  const retryFeed=useCallback(
+    ()=>detectAndLoad(true),
+    [detectAndLoad]
+  );
+
+  const loadOlderNotices=useCallback(async()=>{
+    if(
+      !apiBatchId ||
+      mode!=="feed" ||
+      noticeLoadingMore ||
+      !noticeHasMore
+    )return;
+
+    ctrls.current.notices?.abort();
+    const ctl=new AbortController();
+    ctrls.current.notices=ctl;
+
+    setNoticeLoadingMore(true);
+    setNoticeError("");
+
+    try{
+      const requestedPage=Math.max(
+        noticePage+1,
+        noticeNextPage
+      );
+
+      const payload=await fetchJson(
+        `/api/batch-announcements?batchId=${encodeURIComponent(apiBatchId)}&page=${requestedPage}&limit=${NOTICE_PAGE_SIZE}`,
+        ctl.signal
+      );
+
+      const rows=extractArray(payload);
+      const incoming=rows.map((row,index)=>
+        normalizeNotice(row,notices.length+index)
+      );
+
+      const merged=mergeNotices(notices,incoming);
+      const hasMore=
+        rows.length>0 &&
+        (
+          Boolean(payload?.hasMore) ||
+          rows.length>=NOTICE_PAGE_SIZE
+        );
+
+      const nextPage=
+        Number(payload?.nextPage || requestedPage+1) ||
+        requestedPage+1;
+
+      setNotices(merged);
+      setNoticePage(requestedPage);
+      setNoticeNextPage(nextPage);
+      setNoticeHasMore(hasMore);
+
+      const cacheKey=`capability:${subjectIdentity}`;
+      const data:CapabilityCacheData={
+        mode:"feed",
+        topics:[],
+        materials:[],
+        books:[],
+        notices:merged,
+        noticePage:requestedPage,
+        noticeNextPage:nextPage,
+        noticeHasMore:hasMore
+      };
+
+      capabilityCache.set(cacheKey,{
+        at:Date.now(),
+        data
+      });
+      writeSessionCache(cacheKey,data);
+    }catch(e:any){
+      if(e?.name!=="AbortError"){
+        setNoticeError(
+          firstText(
+            e?.message,
+            "Older updates could not be loaded"
+          )
+        );
+      }
+    }finally{
+      setNoticeLoadingMore(false);
+    }
+  },[
+    apiBatchId,
+    mode,
+    noticeHasMore,
+    noticeLoadingMore,
+    noticeNextPage,
+    noticePage,
+    notices,
+    subjectIdentity
+  ]);
+
+  useEffect(()=>{
+    if(!apiBatchId || !subjectSlug)return;
+
+    Object.values(ctrls.current).forEach(c=>c?.abort());
+
+    setMode("detecting");
+    setTab("chapters");
+    setTopics([]);
+    setMaterials([]);
+    setBooks([]);
+    setNotices([]);
+    setNoticeError("");
+    setNoticePage(1);
+    setNoticeNextPage(2);
+    setNoticeHasMore(false);
+
+    void detectAndLoad(false);
+
+    return()=>{
+      Object.values(ctrls.current).forEach(c=>c?.abort());
+    };
+  },[
+    apiBatchId,
+    batchSubjectId,
+    detectAndLoad,
+    subjectId,
+    subjectSlug
+  ]);
+
+  const openTopic=(item:TopicItem)=>{
+    router.push(
+      `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}`,
+      {scroll:false}
+    );
+  };
+
+  const list=
+    tab==="study-material"
+      ? materials
+      : topics;
+
+  return (
+    <Shell onBack={()=>router.back()}>
+      <section
+        className={`subject-page ${mode==="feed"?"feed-subject":""}`}
+        data-pw-version="subject-slug-v5-dynamic-no-hardcode-1h"
+      >
+        {mode==="detecting" ? (
+          <>
+            <div className="mode-detect-head">
+              <div className="sk mode-title-sk"/>
+              <div className="sk mode-subtitle-sk"/>
+            </div>
+
+            <div className="divider"/>
+
+            <section className="area">
+              <div className="topic-grid">
+                {Array.from({length:6}).map((_,i)=>(
+                  <TopicSkeleton key={i}/>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : mode==="feed" ? (
+          <>
+            <div className="notice-page-head">
+              <span className="notice-head-icon">
+                <NoticeIcon/>
+              </span>
+
+              <div>
+                <h1>{subjectName}</h1>
+                <p>Latest batch updates</p>
+              </div>
+            </div>
+
+            <div className="divider"/>
+
+            <section className="area notice-area">
+              {noticeLoading || !noticeLoaded ? (
+                <div className="notice-grid">
+                  {Array.from({length:6}).map((_,i)=>(
+                    <div className="notice-card skeleton-card" key={i}>
+                      <div className="notice-author-row">
+                        <div className="sk notice-avatar-sk"/>
+                        <div className="notice-author-sk">
+                          <div className="sk notice-name-sk"/>
+                          <div className="sk notice-date-sk"/>
+                        </div>
+                      </div>
+                      <div className="sk notice-text-sk one"/>
+                      <div className="sk notice-text-sk two"/>
+                      <div className="sk notice-image-sk"/>
+                    </div>
+                  ))}
+                </div>
+              ) : noticeError && notices.length===0 ? (
+                <div className="state">
+                  <strong>Could not load updates.</strong>
+                  <span>{noticeError}</span>
+                  <button onClick={retryFeed}>
+                    Retry
+                  </button>
+                </div>
+              ) : notices.length===0 ? (
+                <div className="state">
+                  No updates available yet.
+                </div>
+              ) : (
+                <>
+                  <div className="notice-grid">
+                    {notices.map((notice,index)=>(
+                      <article
+                        className="notice-card"
+                        key={`${notice.id}-${index}`}
+                      >
+                        <div className="notice-author-row">
+                          <span className="notice-avatar">
+                            PW
+                          </span>
+
+                          <div className="notice-author-copy">
+                            <strong>
+                              {notice.authorName || "PW Team"}
+                            </strong>
+
+                            {notice.createdAt ? (
+                              <span>
+                                {formatNoticeDate(notice.createdAt)}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {notice.title ? (
+                          <h2>{notice.title}</h2>
+                        ) : null}
+
+                        {notice.message ? (
+                          <p className="notice-message">
+                            {notice.message}
+                          </p>
+                        ) : null}
+
+                        {notice.imageUrls.length ? (
+                          <div className="notice-images">
+                            {notice.imageUrls.slice(0,3).map(
+                              (url,imageIndex)=>(
+                                <img
+                                  key={`${url}-${imageIndex}`}
+                                  src={url}
+                                  alt=""
+                                  loading="lazy"
+                                  decoding="async"
+                                  fetchPriority="low"
+                                />
+                              )
+                            )}
+                          </div>
+                        ) : null}
+                      </article>
+                    ))}
+                  </div>
+
+                  {noticeError ? (
+                    <div className="notice-inline-error">
+                      {noticeError}
+                    </div>
+                  ) : null}
+
+                  {noticeHasMore ? (
+                    <div className="notice-more-wrap">
+                      <button
+                        type="button"
+                        className="notice-more"
+                        disabled={noticeLoadingMore}
+                        onClick={()=>void loadOlderNotices()}
+                      >
+                        {noticeLoadingMore
+                          ? "Loading older updates..."
+                          : "Load older updates"}
+                      </button>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </section>
+          </>
+        ) : (
+          <>
+            <div className="subject-name">
+              <span>Subject</span>
+              <h1>{subjectName}</h1>
+            </div>
+
+            <div className="tabs">
+              <button
+                className={tab==="chapters"?"active":""}
+                onClick={()=>setTab("chapters")}
+              >
+                Chapters
+              </button>
+
+              <button
+                className={tab==="study-material"?"active":""}
+                onClick={()=>setTab("study-material")}
+              >
+                Study Material
+              </button>
+
+              <button
+                className={tab==="digital-books"?"active":""}
+                onClick={()=>setTab("digital-books")}
+              >
+                Digital Books
+              </button>
+            </div>
+
+            <div className="divider"/>
+
+            {tab!=="digital-books" ? (
+              <section className="area">
+                {loading[tab] || !loaded[tab] ? (
+                  <div className="topic-grid">
+                    {Array.from({length:6}).map((_,i)=>(
+                      <TopicSkeleton key={i}/>
+                    ))}
+                  </div>
+                ) : error[tab] ? (
+                  <div className="state">
+                    <strong>Could not load.</strong>
+                    <span>{error[tab]}</span>
+                    <button
+                      onClick={()=>void retryAcademic(tab)}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : list.length===0 ? (
+                  <div className="state">
+                    No {tab==="chapters"?"chapters":"study material"} available yet.
+                  </div>
+                ) : (
+                  <div className="topic-grid">
+                    {list.map((item,i)=>(
+                      <button
+                        type="button"
+                        className="topic-card"
+                        key={`${item.id}-${i}`}
+                        onClick={()=>openTopic(item)}
+                      >
+                        <span className="chapter-tag">
+                          CH - {String(i+1).padStart(2,"0")}
+                        </span>
+
+                        <div className="topic-main">
+                          <h2 title={item.title}>
+                            {item.title}
+                          </h2>
+                          <span className="arrow">›</span>
+                        </div>
+
+                        <p className="topic-meta">
+                          Lecture: <strong>{item.lectureDone}</strong>/{item.lectureTotal}
+                          <span>•</span>
+                          DPP: <strong>{item.dppDone}</strong>/{item.dppTotal}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section className="area">
+                {loading["digital-books"] || !loaded["digital-books"] ? (
+                  <div className="book-grid">
+                    {Array.from({length:6}).map((_,i)=>(
+                      <div
+                        className="book-card skeleton-card"
+                        key={i}
+                      >
+                        <div className="sk book"/>
+                        <div className="sk book-title"/>
+                      </div>
+                    ))}
+                  </div>
+                ) : error["digital-books"] ? (
+                  <div className="state">
+                    <strong>Could not load digital books.</strong>
+                    <span>{error["digital-books"]}</span>
+                    <button
+                      onClick={()=>void retryAcademic("digital-books")}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : books.length===0 ? (
+                  <div className="state">
+                    No digital books available yet.
+                  </div>
+                ) : (
+                  <div className="book-grid">
+                    {books.map(book=>(
+                      <a
+                        key={book.id}
+                        className="book-card"
+                        href={book.url||"#"}
+                        target={book.url?"_blank":undefined}
+                        rel={book.url?"noreferrer":undefined}
+                        onClick={event=>{
+                          if(!book.url)event.preventDefault();
+                        }}
+                      >
+                        <div className="book-cover">
+                          {book.imageUrl ? (
+                            <img
+                              src={book.imageUrl}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              fetchPriority="low"
+                            />
+                          ) : (
+                            <BookFallbackIcon/>
+                          )}
+                        </div>
+
+                        <h2>{book.title}</h2>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </section>
+<style jsx global>{`
 :root{--bg:#f6f8fc;--panel:#fff;--panel2:#f8fbff;--text:#0f172a;--muted:#64748b;--border:#d9e5f4;--soft:#f1f5f9;--active:#252a31;--activeText:#fff;--brand:#5b50f6}
 html[data-pw-theme="dark"]{--bg:#0b1220;--panel:#111827;--panel2:#172033;--text:#f8fafc;--muted:#94a3b8;--border:#2b3a52;--soft:#1e293b;--active:#252a31;--activeText:#fff}
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Arial,system-ui,sans-serif}button{font:inherit;color:inherit}a{color:inherit;text-decoration:none}
@@ -231,5 +1324,300 @@ html[data-pw-theme="dark"] .topic-card:hover{border-color:#475569;box-shadow:0 4
 @media(max-width:680px){.user-name{display:none}.topic-grid{grid-template-columns:1fr}.book-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs{height:58px;gap:26px}.tabs button{height:58px;padding-bottom:17px;font-size:14px}.topic-card{min-height:108px;padding:13px}.topic-main h2{font-size:17px;line-height:22px}.topic-meta{font-size:12px}}
 @media(max-width:560px){.theme{width:32px;height:32px;font-size:24px}.online-text{display:none}.online{width:28px;min-width:28px;height:28px;min-height:28px;justify-content:center;padding:0}.avatar{width:32px;height:32px}}
 @media(max-width:430px){.book-grid{grid-template-columns:1fr 1fr;gap:10px}}
-`}</style></Shell>;
+
+
+/* =========================================================
+   v4 — fast inline icons + Notices direct mode
+   ========================================================= */
+
+/* SVG icons are inline: zero network request. */
+.nav-icon svg,
+.brand-cap svg,
+.notice-head-icon svg,
+.book-cover svg{
+  display:block;
+  shape-rendering:geometricPrecision;
+}
+
+.nav-icon svg{
+  stroke-width:1.9!important;
+}
+
+.brand img{
+  content-visibility:auto;
+}
+
+/* Notices is a dedicated subject: no Chapters/SM/Books tabs. */
+.notice-page-head{
+  min-height:64px;
+  padding:0 4px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  background:var(--panel);
+}
+
+.notice-head-icon{
+  width:34px;
+  height:34px;
+  display:grid;
+  place-items:center;
+  color:#2563eb;
+  border-radius:8px;
+  background:color-mix(in srgb,#2563eb 8%,var(--panel));
+}
+
+.notice-page-head h1{
+  margin:0;
+  color:var(--text);
+  font-size:16px;
+  line-height:20px;
+  font-weight:500;
+}
+
+.notice-page-head p{
+  margin:2px 0 0;
+  color:var(--muted);
+  font-size:11px;
+  line-height:15px;
+  font-weight:400;
+}
+
+.notice-area{
+  padding-top:20px!important;
+}
+
+.notice-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:14px;
+}
+
+.notice-card{
+  min-width:0;
+  overflow:hidden;
+  padding:13px;
+  border:1px solid var(--border);
+  border-radius:9px;
+  background:var(--panel);
+  box-shadow:0 1px 3px rgba(15,23,42,.04);
+  content-visibility:auto;
+  contain-intrinsic-size:340px;
+}
+
+.notice-author-row{
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+
+.notice-avatar{
+  width:34px;
+  height:34px;
+  flex:0 0 34px;
+  display:grid;
+  place-items:center;
+  border:1px solid var(--border);
+  border-radius:50%;
+  background:var(--panel2);
+  color:#64748b;
+  font-size:10px;
+  font-weight:500;
+}
+
+.notice-author-copy{
+  min-width:0;
+  display:grid;
+  gap:2px;
+}
+
+.notice-author-copy strong{
+  overflow:hidden;
+  color:var(--text);
+  font-size:12px;
+  line-height:15px;
+  font-weight:500;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+
+.notice-author-copy span{
+  color:var(--muted);
+  font-size:9px;
+  line-height:12px;
+  font-weight:400;
+}
+
+.notice-card h2{
+  margin:12px 0 0;
+  color:var(--text);
+  font-size:13px;
+  line-height:18px;
+  font-weight:500;
+}
+
+.notice-message{
+  margin:10px 0 0;
+  color:var(--text);
+  font-size:12px;
+  line-height:18px;
+  font-weight:400;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+
+.notice-images{
+  margin-top:12px;
+  display:grid;
+  gap:8px;
+}
+
+.notice-images img{
+  width:100%;
+  max-height:310px;
+  display:block;
+  object-fit:contain;
+  border-radius:5px;
+  background:var(--panel2);
+}
+
+.notice-more-wrap{
+  padding:20px 0 4px;
+  display:flex;
+  justify-content:center;
+}
+
+.notice-more{
+  min-height:38px;
+  padding:0 16px;
+  border:0;
+  border-radius:6px;
+  background:#111827;
+  color:#fff;
+  font-size:11px;
+  font-weight:500;
+  cursor:pointer;
+}
+
+.notice-more:disabled{
+  opacity:.7;
+  cursor:wait;
+}
+
+.notice-inline-error{
+  margin-top:14px;
+  color:#b91c1c;
+  font-size:11px;
+  text-align:center;
+}
+
+/* Notice skeleton */
+.notice-avatar-sk{
+  width:34px;
+  height:34px;
+  flex:0 0 34px;
+  border-radius:50%;
+}
+
+.notice-author-sk{
+  flex:1;
+  display:grid;
+  gap:6px;
+}
+
+.notice-name-sk{
+  width:42%;
+  height:11px;
+}
+
+.notice-date-sk{
+  width:28%;
+  height:8px;
+}
+
+.notice-text-sk{
+  height:10px;
+}
+
+.notice-text-sk.one{
+  width:92%;
+  margin-top:15px;
+}
+
+.notice-text-sk.two{
+  width:76%;
+  margin-top:7px;
+}
+
+.notice-image-sk{
+  width:100%;
+  height:145px;
+  margin-top:14px;
+}
+
+/* Book fallback is also inline SVG, no emoji font fetch/render delay. */
+.book-cover{
+  color:#64748b;
+}
+
+html[data-pw-theme="dark"] .notice-head-icon{
+  color:#93c5fd;
+}
+
+html[data-pw-theme="dark"] .notice-card{
+  box-shadow:0 1px 3px rgba(0,0,0,.18);
+}
+
+@media(max-width:1100px){
+  .notice-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+
+@media(max-width:680px){
+  .notice-grid{
+    grid-template-columns:1fr;
+  }
+
+  .notice-page-head{
+    min-height:58px;
+  }
+
+  .notice-images img{
+    max-height:none;
+  }
+}
+
+
+/* =========================================================
+   v5 — dynamic capability mode, zero subject/batch hardcoding
+   ========================================================= */
+
+.mode-detect-head{
+  min-height:64px;
+  padding:13px 4px;
+  display:grid;
+  align-content:center;
+  gap:7px;
+  background:var(--panel);
+}
+
+.mode-title-sk{
+  width:150px;
+  height:14px;
+}
+
+.mode-subtitle-sk{
+  width:210px;
+  height:9px;
+}
+
+.feed-subject .notice-page-head h1{
+  max-width:min(580px,70vw);
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+
+`}</style></Shell>);
 }
