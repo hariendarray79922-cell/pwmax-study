@@ -31,6 +31,11 @@ type Lecture = {
   batchId: string;
   subjectId?: string;
   childId?: string;
+  scheduleId?: string;
+  subjectPath?: string;
+  subjectSlug?: string;
+  slug?: string;
+  topicSlug?: string;
   title: string;
   teacherName?: string;
   teacherImageUrl?: string;
@@ -48,6 +53,225 @@ type Lecture = {
   status?: "upcoming" | "live" | "ended";
   isLocked?: boolean;
 };
+
+
+type LectureAttachment = {
+  id: string;
+  kind: "note" | "dpp_pdf" | "dpp_test" | "file";
+  title: string;
+  url?: string;
+  testId?: string;
+  dppId?: string;
+};
+
+type AttachmentCacheEntry = {
+  at: number;
+  items: LectureAttachment[];
+};
+
+type AttachmentPanelState = {
+  key: string;
+  lectureTitle: string;
+  batchId: string;
+  scheduleId: string;
+  loading: boolean;
+  items: LectureAttachment[];
+  error: string;
+};
+
+const ATTACHMENT_CACHE_TTL = 60 * 60 * 1000;
+const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v59:";
+
+function safeString(value: any) {
+  return String(value ?? "").trim();
+}
+
+function directResourceUrl(value: any): string {
+  if (!value) return "";
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    if (s.startsWith("//")) return `https:${s}`;
+    return "";
+  }
+  if (typeof value !== "object") return "";
+
+  const candidates = [
+    value.url,
+    value.pdfUrl,
+    value.pdf_url,
+    value.fileUrl,
+    value.file_url,
+    value.downloadUrl,
+    value.download_url,
+    value.link,
+    value.src,
+    value.attachment,
+    value.file,
+  ];
+
+  for (const candidate of candidates) {
+    const found = directResourceUrl(candidate);
+    if (found) return found;
+  }
+
+  if (Array.isArray(value.attachmentIds)) {
+    for (const candidate of value.attachmentIds) {
+      const found = directResourceUrl(candidate);
+      if (found) return found;
+    }
+  }
+
+  return "";
+}
+
+function lectureContentKey(lecture: Lecture) {
+  const raw: any = lecture as any;
+  return safeString(
+    lecture.contentType ||
+      lecture.type ||
+      raw?.raw?.contentType ||
+      raw?.raw?.type ||
+      raw?.raw?.scheduleType ||
+      ""
+  ).toLowerCase();
+}
+
+function lectureDirectUrl(lecture: Lecture) {
+  const raw: any = lecture as any;
+  return (
+    directResourceUrl(raw) ||
+    directResourceUrl(raw?.raw) ||
+    directResourceUrl(raw?.raw?.data) ||
+    ""
+  );
+}
+
+function lectureTestId(lecture: Lecture) {
+  const raw: any = lecture as any;
+  return safeString(
+    raw?.testId ||
+      raw?.dppTestId ||
+      raw?.dppId ||
+      raw?.raw?.testId ||
+      raw?.raw?.dppTestId ||
+      raw?.raw?.dppId ||
+      raw?.raw?.test?._id ||
+      raw?.raw?.test?.id ||
+      ""
+  );
+}
+
+function lectureResourceKind(lecture: Lecture) {
+  const type = lectureContentKey(lecture);
+  const title = safeString(lecture.title).toLowerCase();
+
+  const explicitVideo =
+    type.includes("video") ||
+    type.includes("lecture") ||
+    type.includes("bulk_schedule") ||
+    type.includes("live");
+
+  if (explicitVideo) return "video";
+
+  if (
+    type.includes("dpp") &&
+    (type.includes("quiz") || type.includes("test"))
+  ) {
+    return "dpp_test";
+  }
+
+  if (type.includes("test") || type.includes("quiz")) return "dpp_test";
+
+  if (type.includes("dpp") && type.includes("pdf")) return "dpp_pdf";
+  if (type.includes("notes") || type === "note" || title.includes("notes")) {
+    return "note";
+  }
+
+  if (type.includes("pdf")) return "file";
+  return "video";
+}
+
+function subjectPathCandidatesForLecture(lecture: Lecture) {
+  const raw: any = (lecture as any)?.raw || {};
+  const d =
+    raw?.bulkScheduleDetails ||
+    raw?.scheduleDetails ||
+    raw?.videoDetails ||
+    raw?.lectureDetails ||
+    raw?.data?.bulkScheduleDetails ||
+    raw?.data?.scheduleDetails ||
+    raw?.data ||
+    raw ||
+    {};
+
+  const subject =
+    d?.subject ||
+    d?.subjectId ||
+    d?.batchSubject ||
+    raw?.subject ||
+    raw?.subjectId ||
+    {};
+
+  const values = [
+    (lecture as any).subjectPath,
+    (lecture as any).subjectSlug,
+    (lecture as any).slug,
+    (lecture as any).topicSlug,
+    d?.subjectPath,
+    d?.subjectSlug,
+    d?.topicSlug,
+    d?.scheduleSlug,
+    d?.contentSlug,
+    d?.slug,
+    raw?.subjectPath,
+    raw?.subjectSlug,
+    raw?.topicSlug,
+    raw?.scheduleSlug,
+    raw?.contentSlug,
+    raw?.slug,
+    subject?.slug,
+    subject?.subjectSlug,
+  ];
+
+  const out: string[] = [];
+  for (const value of values) {
+    const s = safeString(value);
+    if (s && !out.includes(s)) out.push(s);
+  }
+  return out.slice(0, 8);
+}
+
+function readAttachmentClientCache(key: string): LectureAttachment[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${ATTACHMENT_CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AttachmentCacheEntry;
+    if (
+      !parsed ||
+      !Array.isArray(parsed.items) ||
+      Date.now() - Number(parsed.at || 0) >= ATTACHMENT_CACHE_TTL
+    ) {
+      window.localStorage.removeItem(`${ATTACHMENT_CACHE_PREFIX}${key}`);
+      return null;
+    }
+    return parsed.items;
+  } catch {
+    return null;
+  }
+}
+
+function writeAttachmentClientCache(key: string, items: LectureAttachment[]) {
+  if (typeof window === "undefined") return;
+  try {
+    const entry: AttachmentCacheEntry = { at: Date.now(), items };
+    window.localStorage.setItem(
+      `${ATTACHMENT_CACHE_PREFIX}${key}`,
+      JSON.stringify(entry)
+    );
+  } catch {}
+}
 
 const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
@@ -78,7 +302,7 @@ function apiUrl(path: string) {
 }
 
 const SCHEDULE_CACHE_TTL = 10 * 60 * 1000;
-const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v57:";
+const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v59:";
 type ScheduleCacheEntry = {
   at: number;
   items: Lecture[];
@@ -143,7 +367,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-today-fix-cache-first-v57",
+      "x-pwmax-client": "study-v59-attachments-schedule-details",
     },
   });
 
@@ -309,6 +533,29 @@ function normalizeLectureForCard(item: any): Lecture {
         item?._id ||
         ""
     ),
+    scheduleId: String(
+      item?.scheduleId ||
+        item?.schedule_id ||
+        item?._id ||
+        item?.id ||
+        ""
+    ),
+    subjectPath: String(
+      item?.subjectPath ||
+        item?.subject_path ||
+        item?.topicSlug ||
+        item?.topic_slug ||
+        item?.slug ||
+        ""
+    ),
+    subjectSlug: String(
+      item?.subjectSlug ||
+        item?.subject_slug ||
+        item?.subject?.slug ||
+        ""
+    ),
+    slug: String(item?.slug || ""),
+    topicSlug: String(item?.topicSlug || item?.topic_slug || ""),
     title,
     teacherName,
     teacherImageUrl,
@@ -674,7 +921,6 @@ function isVideoLectureItem(item: Lecture) {
       rawSource?.material_type ||
       rawSource?.type ||
       rawSource?.fileType ||
-      rawSource?.mimeType ||
       ""
   ).toLowerCase();
 
@@ -690,55 +936,7 @@ function isVideoLectureItem(item: Lecture) {
       ""
   ).toLowerCase();
 
-  if (
-    mime.includes("pdf") ||
-    mime.includes("document") ||
-    mime.includes("msword") ||
-    mime.includes("sheet")
-  ) {
-    return false;
-  }
-
-  const hasVideoIdentity = Boolean(
-    item.childId ||
-      rawSource?.videoId ||
-      rawSource?.video_id ||
-      rawSource?.videoDetails?._id ||
-      rawSource?.videoDetails?.videoUrl ||
-      rawSource?.videoDetails?.url ||
-      rawSource?.videoUrl ||
-      rawSource?.video_url ||
-      rawSource?.hlsUrl ||
-      rawSource?.hls_url ||
-      rawSource?.dashUrl ||
-      rawSource?.dash_url
-  );
-
-  const rawStatus = String(
-    item.status ||
-      rawSource?.status ||
-      rawSource?.tag ||
-      rawSource?.state ||
-      ""
-  ).toLowerCase();
-
-  const liveLike =
-    rawStatus.includes("live") ||
-    contentType.includes("live") ||
-    lower.includes("live test") ||
-    lower.includes("live class");
-
-  const testLike =
-    contentType.includes("test") ||
-    contentType.includes("quiz") ||
-    lower.includes("live test");
-
-  // User wants LIVE TEST cards in Study when they are genuine live/video items.
-  // Ordinary static tests/quizzes are still filtered out.
-  if (testLike && !(liveLike || hasVideoIdentity)) {
-    return false;
-  }
-
+  // Never show document/material rows in the main Study schedule.
   const hardReject = [
     "notes",
     "note",
@@ -756,37 +954,93 @@ function isVideoLectureItem(item: Lecture) {
     "question bank",
     "digital book",
     "ebook",
-    "solution pdf",
+    "solution",
     "material",
   ];
 
-  if (hardReject.some((word) => contentType.includes(word))) return false;
-
   if (
-    !hasVideoIdentity &&
-    hardReject.some((word) => lower.includes(word))
+    mime.includes("pdf") ||
+    mime.includes("document") ||
+    mime.includes("msword") ||
+    mime.includes("sheet")
   ) {
     return false;
   }
 
+  if (hardReject.some((word) => contentType.includes(word))) return false;
+  if (hardReject.some((word) => lower.includes(word))) return false;
+
+  const rawStatus = String(
+    item.status ||
+      rawSource?.status ||
+      rawSource?.tag ||
+      rawSource?.state ||
+      ""
+  ).toLowerCase();
+
+  const testLike =
+    contentType.includes("test") ||
+    contentType.includes("quiz") ||
+    lower.includes("test") ||
+    lower.includes("quiz");
+
+  const liveTest =
+    testLike &&
+    (
+      contentType.includes("live") ||
+      lower.includes("live test") ||
+      lower.includes("live quiz") ||
+      rawStatus.includes("live") ||
+      rawSource?.isLive === true ||
+      rawSource?.is_live === true
+    );
+
+  // Tests/Quizzes are allowed ONLY when they are live-test rows.
+  if (testLike) return liveTest;
+
+  const hasVideoIdentity = Boolean(
+    item.childId ||
+      rawSource?.videoId ||
+      rawSource?.video_id ||
+      rawSource?.videoDetails?._id ||
+      rawSource?.videoDetails?.videoUrl ||
+      rawSource?.videoDetails?.url ||
+      rawSource?.videoUrl ||
+      rawSource?.video_url ||
+      rawSource?.hlsUrl ||
+      rawSource?.hls_url ||
+      rawSource?.dashUrl ||
+      rawSource?.dash_url ||
+      rawSource?.streamUrl ||
+      rawSource?.stream_url
+  );
+
   const explicitVideoType = [
     "video",
     "lecture",
-    "class",
-    "live",
     "recorded",
     "penpencilvdo",
     "batchschedule",
-    "test",
+    "live class",
+    "live_class",
   ].some((word) => contentType.includes(word));
 
-  const lectureShape = Boolean(
-    item.startTime &&
-      (item.teacherName || item.teacherId || item.subjectName)
-  );
+  const explicitLiveClass =
+    lower.includes("live class") ||
+    (
+      rawStatus.includes("live") &&
+      (
+        contentType.includes("class") ||
+        contentType.includes("lecture") ||
+        hasVideoIdentity
+      )
+    );
 
-  return hasVideoIdentity || liveLike || explicitVideoType || lectureShape;
+  // No generic lecture-shape fallback:
+  // an item must actually look like a video/lecture/live-class.
+  return hasVideoIdentity || explicitVideoType || explicitLiveClass;
 }
+
 
 function normalizeLectureText(value?: string) {
   return String(value || "")
@@ -852,33 +1106,53 @@ function getImageUrl(url?: string) {
   const src = String(url || "").trim();
   if (!src || src === "undefined" || src === "null") return "";
 
-  // LOW-API mode: do not proxy ordinary images through our Worker.
-  // Native <img> can load public HTTPS images directly.
-  if (src.startsWith("/api/image?url=")) {
-    try {
-      const query = src.split("?")[1] || "";
-      const original = new URLSearchParams(query).get("url");
-      if (original && /^https?:\/\//i.test(original)) return original;
-    } catch {}
-    return "";
+  if (src.startsWith("/api/teacher-avatar") || src.startsWith("/api/image")) {
+    return src;
   }
 
-  // Avoid a Worker request for generated teacher-avatar fallback.
-  if (src.startsWith("/api/teacher-avatar")) return "";
+  if (src.startsWith("//")) {
+    return `/api/image?url=${encodeURIComponent(`https:${src}`)}`;
+  }
 
-  if (src.startsWith("//")) return `https:${src}`;
-  if (src.startsWith("http://") || src.startsWith("https://")) return src;
+  if (
+    src.startsWith("https://static.pw.live") ||
+    src.startsWith("https://www.pw.live") ||
+    src.startsWith("https://pw.live")
+  ) {
+    return `/api/image?url=${encodeURIComponent(src)}`;
+  }
 
-  // PW often returns a static asset key/path.
-  return src.startsWith("/")
+  if (src.startsWith("http://") || src.startsWith("https://")) {
+    return src;
+  }
+
+  // PW APIs frequently return only a static asset path/key.
+  // Convert those values into a real PW static URL instead of dropping them.
+  const absolute = src.startsWith("/")
     ? `https://static.pw.live${src}`
     : `https://static.pw.live/${src}`;
+
+  return `/api/image?url=${encodeURIComponent(absolute)}`;
 }
 
 
 function teacherImageSrc(lecture: Lecture) {
   const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();
-  return rawSrc ? getImageUrl(rawSrc) : "";
+  const normalized = rawSrc ? getImageUrl(rawSrc) : "";
+
+  // Use the API supplied real teacher photo whenever it resolves.
+  if (normalized) return normalized;
+
+  const name = String((lecture as any)?.teacherName || "PW Faculty");
+  const ids = Array.isArray((lecture as any)?.teacherIds)
+    ? (lecture as any).teacherIds
+    : [];
+  const id = String((lecture as any)?.teacherId || ids[0] || "");
+  const batchId = String((lecture as any)?.batchId || "");
+
+  return `/api/teacher-avatar?name=${encodeURIComponent(
+    name
+  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
 }
 
 
@@ -894,8 +1168,7 @@ function scheduleImageSrc(lecture: Lecture) {
 }
 
 function lectureCardImageSrc(lecture: Lecture) {
-  // Prefer the real API teacher photo; otherwise use schedule image.
-  // No /api/teacher-avatar Worker fallback in LOW-API mode.
+  // Teacher photo stays primary for Upcoming, Live and Ended.
   return teacherImageSrc(lecture) || scheduleImageSrc(lecture);
 }
 
@@ -903,7 +1176,19 @@ function lectureCardFallbackSrc(lecture: Lecture) {
   const primary = lectureCardImageSrc(lecture);
   const schedule = scheduleImageSrc(lecture);
 
-  if (schedule && schedule !== primary) return schedule;
+  const name = String((lecture as any)?.teacherName || "PW Faculty");
+  const ids = Array.isArray((lecture as any)?.teacherIds)
+    ? (lecture as any).teacherIds
+    : [];
+  const id = String((lecture as any)?.teacherId || ids[0] || "");
+  const batchId = String((lecture as any)?.batchId || "");
+
+  const avatar = `/api/teacher-avatar?name=${encodeURIComponent(
+    name
+  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
+
+  if (primary !== avatar) return avatar;
+  if (primary !== schedule && schedule) return schedule;
   return "";
 }
 
@@ -5795,6 +6080,244 @@ html[data-pw-theme="dark"] .pw-theme:hover{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v59 — lecture attachment paperclip + panel
+   ========================================================= */
+
+.lecture-card{
+  position:relative!important;
+}
+
+.attachment-trigger{
+  position:absolute;
+  top:8px;
+  right:8px;
+  z-index:8;
+  width:34px;
+  height:34px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  border:1px solid #dbe3f3;
+  border-radius:9px;
+  background:rgba(255,255,255,.94);
+  color:#20242d;
+  box-shadow:0 5px 14px rgba(37,99,235,.10);
+  cursor:pointer;
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+
+.attachment-trigger:hover{
+  transform:translateY(-1px);
+  border-color:#c8d4ed;
+  box-shadow:0 7px 18px rgba(37,99,235,.16);
+}
+
+.attachment-trigger:active{
+  transform:scale(.96);
+}
+
+.attachment-trigger svg{
+  width:17px;
+  height:17px;
+}
+
+html[data-pw-theme="dark"] .attachment-trigger{
+  background:rgba(20,25,34,.94);
+  border-color:#354052;
+  color:#eef3ff;
+}
+
+.attachment-overlay{
+  position:fixed;
+  inset:0;
+  z-index:3000;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:18px;
+  background:rgba(15,23,42,.26);
+  backdrop-filter:blur(2px);
+}
+
+.attachment-panel{
+  width:min(360px,calc(100vw - 28px));
+  max-height:min(520px,calc(100dvh - 42px));
+  overflow:hidden;
+  border:1px solid var(--border);
+  border-radius:16px;
+  background:var(--panel);
+  color:var(--text);
+  box-shadow:0 26px 80px rgba(15,23,42,.24);
+}
+
+.attachment-panel-head{
+  min-height:68px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:14px 15px;
+  border-bottom:1px solid var(--border);
+}
+
+.attachment-panel-head>div{
+  min-width:0;
+  display:grid;
+  gap:4px;
+}
+
+.attachment-panel-head b{
+  font-size:15px;
+  line-height:1.2;
+  font-weight:800;
+}
+
+.attachment-panel-head small{
+  max-width:270px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:var(--muted);
+  font-size:11px;
+}
+
+.attachment-close{
+  width:32px;
+  height:32px;
+  flex:0 0 32px;
+  border:1px solid var(--border);
+  border-radius:9px;
+  background:var(--soft);
+  color:var(--text);
+  font-size:21px;
+  line-height:1;
+  cursor:pointer;
+}
+
+.attachment-panel-body{
+  max-height:420px;
+  overflow:auto;
+  padding:10px;
+}
+
+.attachment-loading,
+.attachment-empty{
+  min-height:86px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  padding:14px;
+  text-align:center;
+  color:var(--muted);
+  font-size:12px;
+}
+
+.attachment-spinner{
+  width:16px;
+  height:16px;
+  border:2px solid #dce5f5;
+  border-top-color:#5b6ee1;
+  border-radius:50%;
+  animation:pwAttachmentSpin .7s linear infinite;
+}
+
+@keyframes pwAttachmentSpin{
+  to{transform:rotate(360deg)}
+}
+
+.attachment-list{
+  display:grid;
+  gap:8px;
+}
+
+.attachment-item{
+  width:100%;
+  min-height:58px;
+  display:grid;
+  grid-template-columns:36px minmax(0,1fr) 20px;
+  align-items:center;
+  gap:10px;
+  padding:9px 10px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:var(--panel);
+  color:var(--text);
+  text-align:left;
+  cursor:pointer;
+}
+
+.attachment-item:hover{
+  background:var(--soft);
+}
+
+.attachment-item-icon{
+  width:34px;
+  height:34px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:9px;
+  background:var(--soft);
+  border:1px solid var(--border);
+  font-size:11px;
+  font-weight:900;
+}
+
+.attachment-item-copy{
+  min-width:0;
+  display:grid;
+  gap:3px;
+}
+
+.attachment-item-copy b{
+  font-size:12px;
+  font-weight:800;
+}
+
+.attachment-item-copy small{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:var(--muted);
+  font-size:10.5px;
+}
+
+.attachment-item-arrow{
+  justify-self:end;
+  font-size:22px;
+  color:var(--muted);
+}
+
+@media(max-width:560px){
+  .attachment-trigger{
+    width:32px;
+    height:32px;
+    top:7px;
+    right:7px;
+    border-radius:8px;
+  }
+
+  .attachment-trigger svg{
+    width:16px;
+    height:16px;
+  }
+
+  .attachment-overlay{
+    align-items:flex-end;
+    padding:10px;
+  }
+
+  .attachment-panel{
+    width:100%;
+    border-radius:16px 16px 12px 12px;
+  }
+}
+
+
 `;
 
 function Logo() {
@@ -6022,7 +6545,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v57-today-fix-cache-first">
+    <div className="pw-page" data-pw-version="study-v59-attachments-schedule-details">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -6118,6 +6641,8 @@ export default function StudyPage() {
   const [lectures, setLectures] = useState<Lecture[]>([]);
   const [loading, setLoading] = useState(false);
   const [scheduleMessage, setScheduleMessage] = useState("");
+  const [attachmentPanel, setAttachmentPanel] =
+    useState<AttachmentPanelState | null>(null);
   const [toast, setToast] = useState("");
   const [tgPopup, setTgPopup] = useState(false);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
@@ -6377,9 +6902,9 @@ export default function StudyPage() {
           return;
         }
 
-        const items = cleanVideoLectures(
-          itemsFromSchedulePayload(data).filter(isVideoLectureItem)
-        );
+        // v59: no frontend content filter.
+        // If the Worker returns an extra Notes/DPP/Test row, keep it.
+        const items = cleanVideoLectures(itemsFromSchedulePayload(data));
 
         const nextMessage = !items.length
           ? String(data?.message || "Classes are not available yet.")
@@ -6444,7 +6969,39 @@ export default function StudyPage() {
     window.setTimeout(() => setToast(""), 4200);
   }
 
+  function openDirectUrl(url: string) {
+    if (!url) {
+      showToast("File link not available yet.");
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
   function openLecture(lecture: Lecture) {
+    const kind = lectureResourceKind(lecture);
+    const sid = scheduleId(selectedBatch);
+    const batchId = lecture.batchId || sid;
+
+    if (kind === "note" || kind === "dpp_pdf" || kind === "file") {
+      openDirectUrl(lectureDirectUrl(lecture));
+      return;
+    }
+
+    if (kind === "dpp_test") {
+      const testId = lectureTestId(lecture);
+      if (!testId) {
+        showToast("DPP/Test ID not available.");
+        return;
+      }
+      router.push(
+        `/study/tests/${encodeURIComponent(testId)}?batchId=${encodeURIComponent(
+          batchId
+        )}&testId=${encodeURIComponent(testId)}`,
+        { scroll: false }
+      );
+      return;
+    }
+
     const status = lectureStatus(lecture);
 
     if (status === "upcoming") {
@@ -6452,8 +7009,6 @@ export default function StudyPage() {
       return;
     }
 
-    const sid = scheduleId(selectedBatch);
-    const batchId = lecture.batchId || sid;
     const subjectId = lecture.subjectId || "";
     const childId = lecture.childId || lecture.id || "";
 
@@ -6474,6 +7029,146 @@ export default function StudyPage() {
 
     router.push(`/watch?${params.toString()}`, { scroll: false });
   }
+
+  function openAttachmentItem(item: LectureAttachment, batchId: string) {
+    if (item.kind === "dpp_test") {
+      const testId = safeString(item.testId || item.dppId);
+      if (!testId) {
+        showToast("DPP/Test ID not available.");
+        return;
+      }
+
+      setAttachmentPanel(null);
+      router.push(
+        `/study/tests/${encodeURIComponent(testId)}?batchId=${encodeURIComponent(
+          batchId
+        )}&testId=${encodeURIComponent(testId)}`,
+        { scroll: false }
+      );
+      return;
+    }
+
+    if (item.url) {
+      openDirectUrl(item.url);
+      return;
+    }
+
+    showToast("Attachment link not available yet.");
+  }
+
+  async function openLectureAttachments(
+    event: React.MouseEvent<HTMLButtonElement>,
+    lecture: Lecture
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const sid = scheduleId(selectedBatch);
+    const batchId = safeString(lecture.batchId || sid);
+    const scheduleRowId = safeString(
+      (lecture as any).scheduleId || lecture.id || lecture.childId
+    );
+
+    if (!batchId || !scheduleRowId) {
+      showToast("Attachment details ID missing.");
+      return;
+    }
+
+    const key = `${batchId}|${scheduleRowId}`;
+
+    if (attachmentPanel?.key === key) {
+      setAttachmentPanel(null);
+      return;
+    }
+
+    const cached = readAttachmentClientCache(key);
+    if (cached) {
+      setAttachmentPanel({
+        key,
+        lectureTitle: lecture.title,
+        batchId,
+        scheduleId: scheduleRowId,
+        loading: false,
+        items: cached,
+        error: "",
+      });
+      return;
+    }
+
+    setAttachmentPanel({
+      key,
+      lectureTitle: lecture.title,
+      batchId,
+      scheduleId: scheduleRowId,
+      loading: true,
+      items: [],
+      error: "",
+    });
+
+    try {
+      const params = new URLSearchParams({
+        batchId,
+        scheduleId: scheduleRowId,
+        title: lecture.title || "",
+      });
+
+      for (const candidate of subjectPathCandidatesForLecture(lecture)) {
+        params.append("subjectPath", candidate);
+      }
+
+      const { res, data } = await fastJson(
+        `/api/schedule-details?${params.toString()}`
+      );
+
+      const items: LectureAttachment[] = Array.isArray(data?.items)
+        ? data.items
+        : [];
+
+      if (!res.ok || !data?.success) {
+        setAttachmentPanel({
+          key,
+          lectureTitle: lecture.title,
+          batchId,
+          scheduleId: scheduleRowId,
+          loading: false,
+          items: [],
+          error: String(
+            data?.message ||
+              data?.detail ||
+              "Attachments could not be loaded."
+          ),
+        });
+        return;
+      }
+
+      // Successful empty results are cached too: repeat clicks cost zero API calls.
+      writeAttachmentClientCache(key, items);
+
+      setAttachmentPanel({
+        key,
+        lectureTitle: lecture.title,
+        batchId,
+        scheduleId: scheduleRowId,
+        loading: false,
+        items,
+        error: "",
+      });
+    } catch (error: any) {
+      setAttachmentPanel({
+        key,
+        lectureTitle: lecture.title,
+        batchId,
+        scheduleId: scheduleRowId,
+        loading: false,
+        items: [],
+        error:
+          error?.name === "AbortError"
+            ? "Attachment request cancelled."
+            : "Attachments could not be loaded.",
+      });
+    }
+  }
+
 
 
   function openAllBatchClasses() {
@@ -6513,6 +7208,91 @@ export default function StudyPage() {
           <button onClick={() => setToast("")}>×</button>
         </div>
       )}
+
+      {attachmentPanel ? (
+        <div
+          className="attachment-overlay"
+          onClick={() => setAttachmentPanel(null)}
+        >
+          <div
+            className="attachment-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Attachments for ${attachmentPanel.lectureTitle}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="attachment-panel-head">
+              <div>
+                <b>Attachments</b>
+                <small title={attachmentPanel.lectureTitle}>
+                  {attachmentPanel.lectureTitle}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="attachment-close"
+                onClick={() => setAttachmentPanel(null)}
+                aria-label="Close attachments"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="attachment-panel-body">
+              {attachmentPanel.loading ? (
+                <div className="attachment-loading">
+                  <span className="attachment-spinner" />
+                  <span>Loading attachments…</span>
+                </div>
+              ) : attachmentPanel.error ? (
+                <div className="attachment-empty">
+                  {attachmentPanel.error}
+                </div>
+              ) : attachmentPanel.items.length ? (
+                <div className="attachment-list">
+                  {attachmentPanel.items.map((item) => (
+                    <button
+                      type="button"
+                      className="attachment-item"
+                      key={item.id}
+                      onClick={() =>
+                        openAttachmentItem(item, attachmentPanel.batchId)
+                      }
+                    >
+                      <span className="attachment-item-icon">
+                        {item.kind === "note"
+                          ? "N"
+                          : item.kind === "dpp_test"
+                          ? "T"
+                          : item.kind === "dpp_pdf"
+                          ? "D"
+                          : "F"}
+                      </span>
+                      <span className="attachment-item-copy">
+                        <b>
+                          {item.kind === "note"
+                            ? "Notes"
+                            : item.kind === "dpp_test"
+                            ? "DPP Test"
+                            : item.kind === "dpp_pdf"
+                            ? "DPP PDF"
+                            : "Attachment"}
+                        </b>
+                        <small>{item.title}</small>
+                      </span>
+                      <span className="attachment-item-arrow">›</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="attachment-empty">
+                  No attachments found for this lecture.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {tgPopup && (
         <div className="tg-pop-overlay" onClick={() => setTgPopup(false)}>
@@ -6645,16 +7425,52 @@ export default function StudyPage() {
                     }}
                     onClickCapture={blockClickAfterDrag}
                   >
-                  {lectures.map((lecture, index) => (
-                    <button className="lecture-card" key={lectureReactKey(lecture, index)} onClick={() => openLecture(lecture)}>
+                  {lectures.map((lecture, index) => {
+                    const resourceKind = lectureResourceKind(lecture);
+                    const showAttachments = resourceKind === "video";
+                    return (
+                    <div
+                      className="lecture-card"
+                      key={lectureReactKey(lecture, index)}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openLecture(lecture)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          openLecture(lecture);
+                        }
+                      }}
+                    >
+                      {showAttachments ? (
+                        <button
+                          type="button"
+                          className="attachment-trigger"
+                          aria-label={`Attachments for ${lecture.title}`}
+                          title="Attachments"
+                          onClick={(event) => void openLectureAttachments(event, lecture)}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="m20.5 11.5-8.1 8.1a5 5 0 0 1-7.1-7.1l9-9a3.5 3.5 0 0 1 5 5l-9.1 9.1a2 2 0 0 1-2.8-2.8l8.4-8.4" />
+                          </svg>
+                        </button>
+                      ) : null}
                       <div className="teacher-img">
                         {lectureCardImageSrc(lecture) ? (
                           <img
                             src={lectureCardImageSrc(lecture)}
                             alt={lecture.teacherName || "PW Faculty"}
-                            loading={index < 3 ? "eager" : "lazy"}
+                            loading="eager"
                             decoding="async"
-                            fetchPriority={index < 3 ? "high" : "auto"}
+                            fetchPriority={index < 8 ? "high" : "auto"}
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
@@ -6697,8 +7513,9 @@ export default function StudyPage() {
                         <small>◷ {scheduleTimeText(lecture)}</small>
                       </div>
                       <p className="lecture-topic" title={lecture.title}>{lecture.title}</p>
-                    </button>
-                  ))}
+                    </div>
+                    );
+                  })}
                 </div>
               )}
 
