@@ -54,6 +54,7 @@ const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
 const ENROLLED_BATCH_IDS_KEY = "pwmax:enrolled-batch-ids";
 const LEGACY_ENROLLED_BATCHES_KEY = "enrolled_batches";
 const LEGACY_UNDERSCORE_ENROLLED_KEY = "pwmax_enrolled_batches";
+const SELECTED_BATCH_ID_KEY = "pwmax_selected_batch_id_v1";
 const SELECTED_KEY = "selected_batch";
 const SELECTED_OBJECT_KEY = "pwmax:selected-batch-summary";
 const LEGACY_SELECTED_KEY = "pwmax_selected_batch";
@@ -70,88 +71,70 @@ const API_BASE =
   "";
 
 
-type ResolvedDbBatch = {
-  batchId: string;
-  batch: Batch;
-  tokenFound: boolean;
-};
-
-async function resolveSelectedBatchFromDb(
-  batch: Batch,
-  signal: AbortSignal
-): Promise<ResolvedDbBatch> {
-  const requestedId = scheduleId(batch);
-
-  if (!requestedId) {
-    return {
-      batchId: "",
-      batch,
-      tokenFound: false,
-    };
-  }
-
-  try {
-    const { res, data } = await fastJson(
-      `/api/db-batch?batchId=${encodeURIComponent(requestedId)}`,
-      signal
-    );
-
-    if (!res.ok || !data?.success) {
-      return {
-        batchId: requestedId,
-        batch,
-        tokenFound: false,
-      };
-    }
-
-    const dbBatch =
-      data?.data && typeof data.data === "object"
-        ? (data.data as Batch)
-        : ({} as Batch);
-
-    const realBatchId = String(
-      data?.batchId ||
-        dbBatch.scheduleBatchId ||
-        dbBatch.batchId ||
-        dbBatch.externalId ||
-        dbBatch.id ||
-        requestedId
-    ).trim();
-
-    return {
-      batchId: realBatchId || requestedId,
-      batch: {
-        ...batch,
-        ...dbBatch,
-        id: batch.id || dbBatch.id || requestedId,
-        batchId: realBatchId || requestedId,
-        scheduleBatchId: realBatchId || requestedId,
-        externalId: realBatchId || requestedId,
-      },
-      tokenFound: Boolean(data?.tokenFound),
-    };
-  } catch (error: any) {
-    if (error?.name === "AbortError") throw error;
-
-    return {
-      batchId: requestedId,
-      batch,
-      tokenFound: false,
-    };
-  }
-}
-
 function apiUrl(path: string) {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
   if (!API_BASE) return cleanPath;
   return `${API_BASE.replace(/\/+$/, "")}${cleanPath}`;
 }
 
-const SCHEDULE_CACHE_TTL = 30_000;
-const scheduleMemoryCache = new Map<
-  string,
-  { at: number; items: Lecture[]; message: string }
->();
+const SCHEDULE_CACHE_TTL = 10 * 60 * 1000;
+const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v56:";
+type ScheduleCacheEntry = {
+  at: number;
+  items: Lecture[];
+  message: string;
+};
+
+const scheduleMemoryCache = new Map<string, ScheduleCacheEntry>();
+
+function readScheduleClientCache(cacheKey: string): ScheduleCacheEntry | null {
+  const memory = scheduleMemoryCache.get(cacheKey);
+  if (memory && Date.now() - memory.at < SCHEDULE_CACHE_TTL) {
+    return memory;
+  }
+
+  if (typeof window === "undefined") return null;
+
+  try {
+    const raw = window.localStorage.getItem(
+      `${SCHEDULE_LOCAL_CACHE_PREFIX}${cacheKey}`
+    );
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as ScheduleCacheEntry;
+    if (
+      !parsed ||
+      !Array.isArray(parsed.items) ||
+      Date.now() - Number(parsed.at || 0) >= SCHEDULE_CACHE_TTL
+    ) {
+      window.localStorage.removeItem(
+        `${SCHEDULE_LOCAL_CACHE_PREFIX}${cacheKey}`
+      );
+      return null;
+    }
+
+    scheduleMemoryCache.set(cacheKey, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeScheduleClientCache(
+  cacheKey: string,
+  entry: ScheduleCacheEntry
+) {
+  scheduleMemoryCache.set(cacheKey, entry);
+
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(
+      `${SCHEDULE_LOCAL_CACHE_PREFIX}${cacheKey}`,
+      JSON.stringify(entry)
+    );
+  } catch {}
+}
 
 async function fastJson(path: string, signal?: AbortSignal) {
   const res = await fetch(apiUrl(path), {
@@ -160,7 +143,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-d1-batch-token-fallback-v2",
+      "x-pwmax-client": "study-local-batch-id-low-api-v56",
     },
   });
 
@@ -557,7 +540,9 @@ function readEnrolled(): Batch[] {
 
 function readSelectedValue() {
   return (
+    localStorage.getItem(SELECTED_BATCH_ID_KEY) ||
     localStorage.getItem(SELECTED_KEY) ||
+    localStorage.getItem("pwmax_selected_schedule_batch") ||
     localStorage.getItem(LEGACY_SELECTED_KEY) ||
     ""
   ).trim();
@@ -578,6 +563,7 @@ function batchMatchesSelected(batch: Batch, value: string) {
 }
 
 function clearSelectedLocal() {
+  localStorage.removeItem(SELECTED_BATCH_ID_KEY);
   localStorage.removeItem(SELECTED_KEY);
   localStorage.removeItem(SELECTED_OBJECT_KEY);
   localStorage.removeItem(LEGACY_SELECTED_KEY);
@@ -590,6 +576,9 @@ function writeSelected(batch: Batch) {
   const normalized = normalizeBatch(batch);
   const sid = scheduleId(normalized);
 
+  // Canonical schedule id: this is enough for the Study schedule API.
+  // No /api/db-batch lookup is needed before fetching the schedule.
+  localStorage.setItem(SELECTED_BATCH_ID_KEY, sid);
   localStorage.setItem(SELECTED_KEY, sid);
   localStorage.setItem(SELECTED_OBJECT_KEY, JSON.stringify(normalized));
 
@@ -863,53 +852,33 @@ function getImageUrl(url?: string) {
   const src = String(url || "").trim();
   if (!src || src === "undefined" || src === "null") return "";
 
-  if (src.startsWith("/api/teacher-avatar") || src.startsWith("/api/image")) {
-    return src;
+  // LOW-API mode: do not proxy ordinary images through our Worker.
+  // Native <img> can load public HTTPS images directly.
+  if (src.startsWith("/api/image?url=")) {
+    try {
+      const query = src.split("?")[1] || "";
+      const original = new URLSearchParams(query).get("url");
+      if (original && /^https?:\/\//i.test(original)) return original;
+    } catch {}
+    return "";
   }
 
-  if (src.startsWith("//")) {
-    return `/api/image?url=${encodeURIComponent(`https:${src}`)}`;
-  }
+  // Avoid a Worker request for generated teacher-avatar fallback.
+  if (src.startsWith("/api/teacher-avatar")) return "";
 
-  if (
-    src.startsWith("https://static.pw.live") ||
-    src.startsWith("https://www.pw.live") ||
-    src.startsWith("https://pw.live")
-  ) {
-    return `/api/image?url=${encodeURIComponent(src)}`;
-  }
+  if (src.startsWith("//")) return `https:${src}`;
+  if (src.startsWith("http://") || src.startsWith("https://")) return src;
 
-  if (src.startsWith("http://") || src.startsWith("https://")) {
-    return src;
-  }
-
-  // PW APIs frequently return only a static asset path/key.
-  // Convert those values into a real PW static URL instead of dropping them.
-  const absolute = src.startsWith("/")
+  // PW often returns a static asset key/path.
+  return src.startsWith("/")
     ? `https://static.pw.live${src}`
     : `https://static.pw.live/${src}`;
-
-  return `/api/image?url=${encodeURIComponent(absolute)}`;
 }
 
 
 function teacherImageSrc(lecture: Lecture) {
   const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();
-  const normalized = rawSrc ? getImageUrl(rawSrc) : "";
-
-  // Use the API supplied real teacher photo whenever it resolves.
-  if (normalized) return normalized;
-
-  const name = String((lecture as any)?.teacherName || "PW Faculty");
-  const ids = Array.isArray((lecture as any)?.teacherIds)
-    ? (lecture as any).teacherIds
-    : [];
-  const id = String((lecture as any)?.teacherId || ids[0] || "");
-  const batchId = String((lecture as any)?.batchId || "");
-
-  return `/api/teacher-avatar?name=${encodeURIComponent(
-    name
-  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
+  return rawSrc ? getImageUrl(rawSrc) : "";
 }
 
 
@@ -925,7 +894,8 @@ function scheduleImageSrc(lecture: Lecture) {
 }
 
 function lectureCardImageSrc(lecture: Lecture) {
-  // Teacher photo stays primary for Upcoming, Live and Ended.
+  // Prefer the real API teacher photo; otherwise use schedule image.
+  // No /api/teacher-avatar Worker fallback in LOW-API mode.
   return teacherImageSrc(lecture) || scheduleImageSrc(lecture);
 }
 
@@ -933,19 +903,7 @@ function lectureCardFallbackSrc(lecture: Lecture) {
   const primary = lectureCardImageSrc(lecture);
   const schedule = scheduleImageSrc(lecture);
 
-  const name = String((lecture as any)?.teacherName || "PW Faculty");
-  const ids = Array.isArray((lecture as any)?.teacherIds)
-    ? (lecture as any).teacherIds
-    : [];
-  const id = String((lecture as any)?.teacherId || ids[0] || "");
-  const batchId = String((lecture as any)?.batchId || "");
-
-  const avatar = `/api/teacher-avatar?name=${encodeURIComponent(
-    name
-  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
-
-  if (primary !== avatar) return avatar;
-  if (primary !== schedule && schedule) return schedule;
+  if (schedule && schedule !== primary) return schedule;
   return "";
 }
 
@@ -5737,6 +5695,106 @@ html[data-pw-theme="dark"] .pw-theme:hover{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v56 — local batch id + low API + mobile date
+   ========================================================= */
+
+@media(max-width:560px){
+  .study-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) 132px!important;
+    align-items:end!important;
+    gap:8px!important;
+  }
+
+  .select-box{
+    width:100%!important;
+    min-width:0!important;
+  }
+
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:42px!important;
+  }
+
+  .date-field,
+  .date-card{
+    width:132px!important;
+    min-width:132px!important;
+    max-width:132px!important;
+  }
+
+  .date-card{
+    height:42px!important;
+    padding:0 7px!important;
+    gap:5px!important;
+    border-radius:8px!important;
+  }
+
+  .date-left{
+    gap:6px!important;
+  }
+
+  .date-icon{
+    width:27px!important;
+    height:27px!important;
+    min-width:27px!important;
+    flex:0 0 27px!important;
+    border-radius:7px!important;
+  }
+
+  .date-icon svg{
+    width:14px!important;
+    height:14px!important;
+  }
+
+  .date-label{
+    display:none!important;
+  }
+
+  .date-value{
+    font-size:10.5px!important;
+    line-height:1!important;
+    font-weight:500!important;
+  }
+
+  .date-chevron{
+    font-size:13px!important;
+  }
+}
+
+@media(max-width:380px){
+  .study-top{
+    grid-template-columns:minmax(0,1fr) 124px!important;
+    gap:6px!important;
+  }
+
+  .date-field,
+  .date-card{
+    width:124px!important;
+    min-width:124px!important;
+    max-width:124px!important;
+  }
+
+  .date-card{
+    padding:0 6px!important;
+  }
+
+  .date-icon{
+    width:25px!important;
+    height:25px!important;
+    min-width:25px!important;
+    flex-basis:25px!important;
+  }
+
+  .date-value{
+    font-size:10px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -5964,7 +6022,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v54-click-drag-theme-icon-fix">
+    <div className="pw-page" data-pw-version="study-v56-local-batch-id-low-api-mobile-date">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -6215,6 +6273,7 @@ export default function StudyPage() {
     syncBatchesFromLocalStorage();
 
     const watchedKeys = new Set([
+      SELECTED_BATCH_ID_KEY,
       ENROLLED_BATCHES_KEY,
       ENROLLED_BATCH_IDS_KEY,
       LEGACY_ENROLLED_BATCHES_KEY,
@@ -6252,21 +6311,20 @@ export default function StudyPage() {
       const batchId = scheduleId(selectedBatch);
 
       const cacheKey = `${batchId || ""}|${date}`;
-      const cached = scheduleMemoryCache.get(cacheKey);
-      const cacheFresh =
-        cached && Date.now() - cached.at < SCHEDULE_CACHE_TTL;
+      const cached = readScheduleClientCache(cacheKey);
 
-      if (cacheFresh && cached) {
-        // Render immediately, then refresh silently in background.
+      if (cached) {
+        // Fresh client cache = zero Worker/API calls for this load.
         setLectures(cached.items);
         setScheduleMessage(cached.message);
         preloadTeacherImages(cached.items);
         setLoading(false);
-      } else {
-        setLoading(true);
-        setScheduleMessage("");
-        // Keep previous cards until fresh response arrives to avoid UI flash.
+        return;
       }
+
+      setLoading(true);
+      setScheduleMessage("");
+      // Keep previous cards until fresh response arrives to avoid UI flash.
 
 
       if (!batchId) {
@@ -6276,28 +6334,9 @@ export default function StudyPage() {
       }
 
       try {
-        // First resolve the selected batch through the Worker/D1 batches table.
-        // The Worker checks batches.token first. When that token is empty or
-        // unusable, it automatically falls back to valid rows in tokens.
-        const selectedBatchForRequest: Batch =
-          selectedBatch ||
-          batches.find((batch) => scheduleId(batch) === batchId) ||
-          ({ id: batchId, batchId, scheduleBatchId: batchId } as Batch);
-
-        const resolved = await resolveSelectedBatchFromDb(
-          selectedBatchForRequest,
-          controller.signal
-        );
-
-        if (requestId !== scheduleRequestRef.current) return;
-
-        const resolvedBatchId = resolved.batchId || batchId;
-
-        if (!resolvedBatchId) {
-          setLectures([]);
-          setScheduleMessage("Batch ID is missing.");
-          return;
-        }
+        // LOW-API mode: selected batch already stores the schedule/API id.
+        // Skip the extra /api/db-batch preflight request.
+        const resolvedBatchId = batchId;
 
         const path =
           `/api/schedule?batchId=${encodeURIComponent(resolvedBatchId)}` +
@@ -6325,7 +6364,7 @@ export default function StudyPage() {
           ? String(data?.message || "Classes are not available yet.")
           : "";
 
-        scheduleMemoryCache.set(cacheKey, {
+        writeScheduleClientCache(cacheKey, {
           at: Date.now(),
           items,
           message: nextMessage,
@@ -6585,9 +6624,9 @@ export default function StudyPage() {
                           <img
                             src={lectureCardImageSrc(lecture)}
                             alt={lecture.teacherName || "PW Faculty"}
-                            loading="eager"
+                            loading={index < 3 ? "eager" : "lazy"}
                             decoding="async"
-                            fetchPriority={index < 8 ? "high" : "auto"}
+                            fetchPriority={index < 3 ? "high" : "auto"}
                             onError={(event) => {
                               const image = event.currentTarget;
                               const fallback = lectureCardFallbackSrc(lecture);
