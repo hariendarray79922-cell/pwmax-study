@@ -78,7 +78,7 @@ function apiUrl(path: string) {
 }
 
 const SCHEDULE_CACHE_TTL = 10 * 60 * 1000;
-const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v56:";
+const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v57:";
 type ScheduleCacheEntry = {
   at: number;
   items: Lecture[];
@@ -143,7 +143,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-local-batch-id-low-api-v56",
+      "x-pwmax-client": "study-today-fix-cache-first-v57",
     },
   });
 
@@ -6022,7 +6022,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v56-local-batch-id-low-api-mobile-date">
+    <div className="pw-page" data-pw-version="study-v57-today-fix-cache-first">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -6114,7 +6114,7 @@ export default function StudyPage() {
   const [ready] = useState(true);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [selectedId, setSelectedId] = useState("");
-  const [date, setDate] = useState(localToday());
+  const [date, setDate] = useState(() => localToday());
   const [lectures, setLectures] = useState<Lecture[]>([]);
   const [loading, setLoading] = useState(false);
   const [scheduleMessage, setScheduleMessage] = useState("");
@@ -6123,6 +6123,7 @@ export default function StudyPage() {
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const popupStartedRef = useRef(false);
   const scheduleRequestRef = useRef(0);
+  const dateManuallySelectedRef = useRef(false);
 
   const scheduleDragRef = useRef<HTMLDivElement | null>(null);
   const scheduleDragState = useRef({
@@ -6302,6 +6303,23 @@ export default function StudyPage() {
   }, [ready]);
 
   useEffect(() => {
+    const syncToday = () => {
+      if (dateManuallySelectedRef.current) return;
+      const today = localToday();
+      setDate((current) => (current === today ? current : today));
+    };
+
+    syncToday();
+    window.addEventListener("focus", syncToday);
+    window.addEventListener("pageshow", syncToday);
+
+    return () => {
+      window.removeEventListener("focus", syncToday);
+      window.removeEventListener("pageshow", syncToday);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!selectedBatch) return;
 
     const controller = new AbortController();
@@ -6338,11 +6356,14 @@ export default function StudyPage() {
         // Skip the extra /api/db-batch preflight request.
         const resolvedBatchId = batchId;
 
+        // Cache-aware Worker route:
+        // edge/schedule_cache first, upstream token only when needed.
+        const requestDate = String(date || localToday()).slice(0, 10);
         const path =
-          `/api/schedule?batchId=${encodeURIComponent(resolvedBatchId)}` +
-          `&batchSubjectId=&startDate=${encodeURIComponent(date)}` +
-          `&endDate=${encodeURIComponent(date)}` +
-          `&date=${encodeURIComponent(date)}&type=video&page=1`;
+          `/api/weekly-schedules?batchId=${encodeURIComponent(resolvedBatchId)}` +
+          `&batchSubjectId=&startDate=${encodeURIComponent(requestDate)}` +
+          `&endDate=${encodeURIComponent(requestDate)}` +
+          `&date=${encodeURIComponent(requestDate)}&page=1`;
 
         const { res, data } = await fastJson(path, controller.signal);
 
@@ -6364,11 +6385,15 @@ export default function StudyPage() {
           ? String(data?.message || "Classes are not available yet.")
           : "";
 
-        writeScheduleClientCache(cacheKey, {
-          at: Date.now(),
-          items,
-          message: nextMessage,
-        });
+        // Only successful class lists are cached.
+        // Empty/token-error responses stay uncached so a later retry can recover immediately.
+        if (items.length) {
+          writeScheduleClientCache(cacheKey, {
+            at: Date.now(),
+            items,
+            message: "",
+          });
+        }
 
         setLectures(items);
         setScheduleMessage(nextMessage);
@@ -6581,7 +6606,10 @@ export default function StudyPage() {
                     title={formatDate(date)}
                     type="date"
                     value={date}
-                    onChange={(e) => setDate(e.target.value)}
+                    onChange={(e) => {
+                      dateManuallySelectedRef.current = true;
+                      setDate(e.target.value);
+                    }}
                   />
                 </div>
               </div>
