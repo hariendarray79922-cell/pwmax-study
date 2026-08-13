@@ -80,7 +80,7 @@ type AttachmentPanelState = {
 };
 
 const ATTACHMENT_CACHE_TTL = 60 * 60 * 1000;
-const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v59:";
+const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v60:";
 
 function safeString(value: any) {
   return String(value ?? "").trim();
@@ -213,7 +213,14 @@ function subjectPathCandidatesForLecture(lecture: Lecture) {
     raw?.subjectId ||
     {};
 
-  const values = [
+  const out: string[] = [];
+  const add = (value: any) => {
+    const s = safeString(value);
+    if (!s || out.includes(s)) return;
+    out.push(s);
+  };
+
+  const directValues = [
     (lecture as any).subjectPath,
     (lecture as any).subjectSlug,
     (lecture as any).slug,
@@ -221,26 +228,78 @@ function subjectPathCandidatesForLecture(lecture: Lecture) {
     d?.subjectPath,
     d?.subjectSlug,
     d?.topicSlug,
+    d?.topic_slug,
     d?.scheduleSlug,
+    d?.schedule_slug,
     d?.contentSlug,
+    d?.content_slug,
     d?.slug,
     raw?.subjectPath,
     raw?.subjectSlug,
     raw?.topicSlug,
+    raw?.topic_slug,
     raw?.scheduleSlug,
+    raw?.schedule_slug,
     raw?.contentSlug,
+    raw?.content_slug,
     raw?.slug,
     subject?.slug,
     subject?.subjectSlug,
   ];
 
-  const out: string[] = [];
-  for (const value of values) {
-    const s = safeString(value);
-    if (s && !out.includes(s)) out.push(s);
-  }
-  return out.slice(0, 8);
+  directValues.forEach(add);
+
+  // PW schedule payloads move slug/path fields between versions.
+  // Scan raw schedule JSON for any key that looks like a slug/path.
+  const seen = new Set<any>();
+  const walk = (value: any, depth = 0) => {
+    if (depth > 7 || value == null) return;
+    if (Array.isArray(value)) {
+      value.slice(0, 80).forEach((x) => walk(x, depth + 1));
+      return;
+    }
+    if (typeof value !== "object" || seen.has(value)) return;
+    seen.add(value);
+
+    for (const [key, child] of Object.entries(value)) {
+      const lower = key.toLowerCase();
+      if (
+        typeof child === "string" &&
+        (
+          lower.includes("slug") ||
+          lower.includes("path") ||
+          lower === "topic" ||
+          lower === "title"
+        )
+      ) {
+        const s = safeString(child);
+        if (
+          s &&
+          (
+            s.includes("-") ||
+            lower.includes("slug") ||
+            lower.includes("path")
+          )
+        ) {
+          add(s);
+        }
+      }
+
+      if (child && typeof child === "object") {
+        walk(child, depth + 1);
+      }
+    }
+  };
+
+  walk(raw);
+
+  // Title is last fallback because the exact PW path often contains
+  // a longer slug than the visible lecture title.
+  add(lecture.title);
+
+  return out.slice(0, 20);
 }
+
 
 function readAttachmentClientCache(key: string): LectureAttachment[] | null {
   if (typeof window === "undefined") return null;
@@ -302,7 +361,7 @@ function apiUrl(path: string) {
 }
 
 const SCHEDULE_CACHE_TTL = 10 * 60 * 1000;
-const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v59:";
+const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v60:";
 type ScheduleCacheEntry = {
   at: number;
   items: Lecture[];
@@ -367,7 +426,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-v59-attachments-schedule-details",
+      "x-pwmax-client": "study-v60-attachments-fix",
     },
   });
 
@@ -6545,7 +6604,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v59-attachments-schedule-details">
+    <div className="pw-page" data-pw-version="study-v60-attachments-fix">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -6902,9 +6961,11 @@ export default function StudyPage() {
           return;
         }
 
-        // v59: no frontend content filter.
-        // If the Worker returns an extra Notes/DPP/Test row, keep it.
-        const items = cleanVideoLectures(itemsFromSchedulePayload(data));
+        // v60: Weekly Schedule shows only actual video/lecture/live class
+        // and genuine live-test rows. Notes/DPP/PDF stay inside the paperclip.
+        const items = cleanVideoLectures(
+          itemsFromSchedulePayload(data).filter(isVideoLectureItem)
+        );
 
         const nextMessage = !items.length
           ? String(data?.message || "Classes are not available yet.")
@@ -7110,6 +7171,9 @@ export default function StudyPage() {
         batchId,
         scheduleId: scheduleRowId,
         title: lecture.title || "",
+        date: String(date || localToday()).slice(0, 10),
+        subjectId: safeString(lecture.subjectId),
+        childId: safeString(lecture.childId || lecture.id),
       });
 
       for (const candidate of subjectPathCandidatesForLecture(lecture)) {
