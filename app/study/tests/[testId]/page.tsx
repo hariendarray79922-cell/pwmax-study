@@ -100,6 +100,49 @@ async function apiGet(path: string): Promise<ApiResult> {
   return { res, data };
 }
 
+const TEST_LONG_CACHE_TTL_MS = 100 * 24 * 60 * 60 * 1000;
+const TEST_LONG_CACHE_PREFIX = "pwmax:test-long-cache:v1:";
+
+type LongCacheEnvelope = {
+  at: number;
+  data: any;
+};
+
+function readLongCache(key: string): any | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${TEST_LONG_CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LongCacheEnvelope;
+    if (!parsed || !parsed.at || Date.now() - Number(parsed.at) >= TEST_LONG_CACHE_TTL_MS) {
+      window.localStorage.removeItem(`${TEST_LONG_CACHE_PREFIX}${key}`);
+      return null;
+    }
+    return parsed.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLongCache(key: string, data: any) {
+  if (typeof window === "undefined" || data == null) return;
+  try {
+    window.localStorage.setItem(
+      `${TEST_LONG_CACHE_PREFIX}${key}`,
+      JSON.stringify({ at: Date.now(), data } satisfies LongCacheEnvelope)
+    );
+  } catch {
+    // Storage can be full on some browsers; test loading must still continue normally.
+  }
+}
+
+function cachedApiResult(data: any): ApiResult {
+  return {
+    res: new Response(null, { status: 200, statusText: "LOCAL_CACHE" }),
+    data,
+  };
+}
+
 function s(value: any) {
   return String(value ?? "").trim();
 }
@@ -454,12 +497,20 @@ function flattenIds(value: any): string[] {
 function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): string[] {
   const out: string[] = [];
   const add = (id: any) => {
-    const text = s(id);
+    const text = s(id?._id || id?.id || id?.optionId || id?.value || id);
     if (!text || out.includes(text)) return;
 
     const direct = options.find((o) => o.id === text);
     if (direct) {
       out.push(direct.id);
+      return;
+    }
+
+    // Preview payloads sometimes expose answer as A/B/C/D instead of option id.
+    if (/^[A-Z]$/i.test(text)) {
+      const index = text.toUpperCase().charCodeAt(0) - 65;
+      const byLetter = options[index];
+      if (byLetter && !out.includes(byLetter.id)) out.push(byLetter.id);
       return;
     }
 
@@ -493,10 +544,13 @@ function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): strin
   for (const key of [
     "correctOptionId",
     "correctOptionIds",
+    "correctOption",
+    "correctOptions",
     "correctAnswer",
     "correctAnswers",
     "answerId",
     "answerIds",
+    "answerKey",
     "rightAnswer",
     "rightAnswers",
     "solutionAnswer",
@@ -512,6 +566,13 @@ function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): strin
   ]) {
     const value = rawQuestion?.[key] ?? rawQuestion?.solution?.[key] ?? rawQuestion?.answer?.[key];
     flattenIds(value).forEach(add);
+  }
+
+  // Some preview variants use `answer` itself as an option id/object/letter.
+  if (rawQuestion?.answer && typeof rawQuestion.answer !== "string") {
+    flattenIds(rawQuestion.answer).forEach(add);
+  } else if (typeof rawQuestion?.answer === "string" && !/<[a-z][\s\S]*>/i.test(rawQuestion.answer)) {
+    add(rawQuestion.answer);
   }
 
   return out;
@@ -1055,7 +1116,14 @@ export default function UniversalTestPage() {
   }, [source, batchScheduleId, subjectId, search]);
 
   const sessionKey = useMemo(() => `pwmax:test-local:v5:${testId || "unknown"}`, [testId]);
-  const localTimerKey = useMemo(() => `pwmax:test-timer:v5:${testId || "unknown"}`, [testId]);
+  const questionsCacheKey = useMemo(
+    () => `questions:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${batchId || "none"}`,
+    [isDpp, testId, batchId]
+  );
+  const previewCacheKey = useCallback(
+    (mappingId: string) => `preview:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    [isDpp, testId]
+  );
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -1152,7 +1220,7 @@ export default function UniversalTestPage() {
         const questionsPath =
           `/api/test-questions?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
-          `&source=${isDpp ? "dpp" : "test"}&_=${Date.now()}`;
+          `&source=${isDpp ? "dpp" : "test"}`;
         const batchDetailsPath = batchId
           ? `/api/batch-details?batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`
           : "";
@@ -1160,12 +1228,16 @@ export default function UniversalTestPage() {
           ? `/api/batch-tests?batchId=${encodeURIComponent(batchId)}&testStatus=All&attemptStatus=All&_=${Date.now()}`
           : "";
 
-        // IMPORTANT: Questions + instructions are always fetched BEFORE any attempt mutation.
-        // If questions are already readable, PW MAX never calls Start/Resume at all.
+        // IMPORTANT: Questions + instructions are always resolved BEFORE any attempt mutation.
+        // Questions are kept locally for 100 days after the first successful question payload.
+        // A cache hit means zero question API calls on reload.
+        const cachedQuestionsPayload = readLongCache(questionsCacheKey);
         const [instructionsResult, initialQuestionsResult, statusResult, batchDetailsResult, batchTestsResult] =
           await Promise.all([
             apiGet(instructionsPath),
-            apiGet(questionsPath),
+            cachedQuestionsPayload != null
+              ? Promise.resolve(cachedApiResult(cachedQuestionsPayload))
+              : apiGet(questionsPath),
             apiGet(statusPath),
             batchDetailsPath ? apiGet(batchDetailsPath) : Promise.resolve(null),
             batchTestsPath ? apiGet(batchTestsPath) : Promise.resolve(null),
@@ -1357,14 +1429,21 @@ export default function UniversalTestPage() {
           }
         }
 
-        // Final read-only mapping preview fallback.
+        // Final read-only mapping preview fallback. Preview answer-key payloads are also
+        // kept locally for 100 days, but only when they actually expose correct answers.
         if (!questions.length && mappingId) {
-          previewResult = await apiGet(
-            `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-            `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`
-          );
+          const cachedPreview = readLongCache(previewCacheKey(mappingId));
+          previewResult = cachedPreview != null
+            ? cachedApiResult(cachedPreview)
+            : await apiGet(
+                `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
+                `&testId=${encodeURIComponent(testId)}`
+              );
           if (cancelled) return;
           questions = normalizeQuestions(previewResult.data, globalMarks);
+          if (cachedPreview == null && questions.some((q) => q.correctOptionIds.length > 0)) {
+            writeLongCache(previewCacheKey(mappingId), previewResult.data);
+          }
         }
 
         if (!questions.length) {
@@ -1377,6 +1456,22 @@ export default function UniversalTestPage() {
           findMappingId(actionResult?.data, testId) ||
           findMappingId(previewResult?.data, testId);
 
+        // Cache the exact successful source payload, not a fabricated question shape.
+        // This preserves images/options/languages/marking for future reloads.
+        if (cachedQuestionsPayload == null) {
+          const questionSourceCandidates = [
+            questionsResult?.data,
+            actionResult?.data,
+            previewResult?.data,
+          ].filter(Boolean);
+          for (const candidate of questionSourceCandidates) {
+            if (normalizeQuestions(candidate, globalMarks).length > 0) {
+              writeLongCache(questionsCacheKey, candidate);
+              break;
+            }
+          }
+        }
+
         const languages = detectLanguages(
           questions,
           instructionsPayload?.raw,
@@ -1386,28 +1481,17 @@ export default function UniversalTestPage() {
           previewResult?.data
         );
 
+        // Timer is intentionally local-only. We use the configured duration from
+        // instructions, but never reuse PW attempt start/end/remaining timestamps.
+        // Reload/new browser user => a fresh full local duration.
         const timing = timingInfo(
           instructionsPayload?.raw,
           instructionsPayload?.data,
-          questionsResult.data?.raw,
-          actionResult?.data,
-          previewResult?.data,
-          statusPayload
+          instructionsPayload
         );
-
-        let endAt = timing.endAt;
-        if (!endAt && timing.durationSeconds > 0) {
-          try {
-            const stored = Number(sessionStorage.getItem(localTimerKey) || 0);
-            if (stored > Date.now()) endAt = stored;
-          } catch {}
-          if (!endAt) {
-            endAt = Date.now() + timing.durationSeconds * 1000;
-            try {
-              sessionStorage.setItem(localTimerKey, String(endAt));
-            } catch {}
-          }
-        }
+        const endAt = timing.durationSeconds > 0
+          ? Date.now() + timing.durationSeconds * 1000
+          : 0;
 
         const markingSource = questions.some((q) => {
           const mark = questionMarking(q.raw);
@@ -1479,7 +1563,8 @@ export default function UniversalTestPage() {
     isDpp,
     queryMappingId,
     queryTitle,
-    localTimerKey,
+    questionsCacheKey,
+    previewCacheKey,
     search,
   ]);
 
@@ -1497,7 +1582,6 @@ export default function UniversalTestPage() {
     setSubmitReason(reason);
     setResultVerified(false);
     setResultMessage("Checking answer key from preview...");
-    try { sessionStorage.removeItem(localTimerKey); } catch {}
 
     let mappingId = state.mappingId;
     let mergedQuestions = state.questions;
@@ -1514,10 +1598,14 @@ export default function UniversalTestPage() {
       }
 
       if (mappingId) {
+        const cacheKey = previewCacheKey(mappingId);
+        const cachedPreview = readLongCache(cacheKey);
         const previewPath =
           `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-          `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
-        const preview = await apiGet(previewPath);
+          `&testId=${encodeURIComponent(testId)}`;
+        const preview = cachedPreview != null
+          ? cachedApiResult(cachedPreview)
+          : await apiGet(previewPath);
 
         if (preview.res.ok && preview.data?.success !== false) {
           const globalMarks = globalMarkingFromInstructions(
@@ -1531,8 +1619,11 @@ export default function UniversalTestPage() {
             globalMarks
           );
           verified = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+          if (cachedPreview == null && verified) {
+            writeLongCache(cacheKey, preview.data);
+          }
           message = verified
-            ? "Result verified from the real preview answer key."
+            ? `Result verified from ${cachedPreview != null ? "cached" : "real"} preview answer key.`
             : "Preview loaded, but the answer key was not exposed for this test.";
         } else {
           message = s(preview.data?.message) || "Preview answer key could not be loaded.";
@@ -1549,7 +1640,7 @@ export default function UniversalTestPage() {
     setResultMessage(message);
     setResultOpen(true);
     setSubmitting(false);
-  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, localTimerKey]);
+  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, previewCacheKey]);
 
   useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
@@ -1595,14 +1686,21 @@ export default function UniversalTestPage() {
       }
 
       if (!loaded && mappingId) {
+        const cacheKey = previewCacheKey(mappingId);
+        const cachedPreview = readLongCache(cacheKey);
         const previewPath =
           `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-          `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
-        const preview = await apiGet(previewPath);
+          `&testId=${encodeURIComponent(testId)}`;
+        const preview = cachedPreview != null
+          ? cachedApiResult(cachedPreview)
+          : await apiGet(previewPath);
         if (preview.res.ok && preview.data?.success !== false) {
           const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, preview.data?.data, preview.data);
           nextQuestions = mergeReviewQuestions(state.questions, preview.data?.data || preview.data, globalMarks);
           loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0 || Object.keys(q.solutionByLanguage).length > 0);
+          if (cachedPreview == null && nextQuestions.some((q) => q.correctOptionIds.length > 0)) {
+            writeLongCache(cacheKey, preview.data);
+          }
         }
       }
 
