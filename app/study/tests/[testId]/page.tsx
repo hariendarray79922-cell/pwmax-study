@@ -167,18 +167,43 @@ function deepFindString(root: any, wantedKeys: string[], maxDepth = 8): string {
 
 function imageValue(value: any): string {
   if (!value) return "";
+
   if (typeof value === "string") {
     const x = value.trim();
     if (/^https?:\/\//i.test(x)) return x;
     if (x.startsWith("//")) return `https:${x}`;
     return "";
   }
+
+  if (Array.isArray(value)) {
+    for (const child of value) {
+      const found = imageValue(child);
+      if (found) return found;
+    }
+    return "";
+  }
+
   if (typeof value !== "object") return "";
 
-  for (const key of ["url", "imageUrl", "image_url", "src", "fileUrl", "file_url", "baseUrl"]) {
-    const found = imageValue(value?.[key]);
-    if (found) return found;
+  const direct =
+    value.url || value.imageUrl || value.image_url || value.src || value.fileUrl || value.file_url || "";
+  const directFound = imageValue(direct);
+  if (directFound) return directFound;
+
+  const base = s(value.baseUrl || value.base_url || value.host);
+  const key = s(value.key || value.fileKey || value.file_key || value.path || value.filePath || value.file_path);
+  if (base && key && /^https?:\/\//i.test(base)) {
+    return `${base.replace(/\/+$/, "")}/${key.replace(/^\/+/, "")}`;
   }
+
+  // PW test payload commonly stores question images as imageIds.en / imageIds.hi.
+  for (const child of Object.values(value)) {
+    if (child && typeof child === "object") {
+      const found = imageValue(child);
+      if (found) return found;
+    }
+  }
+
   return "";
 }
 
@@ -562,17 +587,17 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
     const options: TestOption[] = Array.isArray(rawOptions)
       ? rawOptions.map((option: any, optionIndex: number) => {
           const fallbackRow = Array.isArray(row?.options) ? row.options[optionIndex] : null;
-          const textCandidate = option?.text ?? option?.option ?? option?.value ?? option?.title ?? option?.name ?? fallbackRow?.text ?? option;
+          const textCandidate = option?.texts ?? option?.text ?? option?.option ?? option?.value ?? option?.title ?? option?.name ?? fallbackRow?.text ?? option;
           return {
             id: rawOptionId(option, optionIndex),
             textByLanguage: localizedMap(textCandidate, htmlValue(fallbackRow?.text)),
-            imageUrl: imageValue(option?.imageUrl || option?.image || option?.file || option?.media || fallbackRow?.imageUrl),
+            imageUrl: imageValue(option?.imageIds || option?.image_ids || option?.images || option?.imageUrl || option?.image || option?.file || option?.media || fallbackRow?.imageUrl),
             raw: option,
           };
         })
       : [];
 
-    const textCandidate = raw?.question ?? raw?.questionText ?? raw?.text ?? raw?.title ?? raw?.description ?? raw?.name ?? row?.text;
+    const textCandidate = raw?.texts ?? raw?.question ?? raw?.questionText ?? raw?.text ?? raw?.title ?? raw?.description ?? raw?.name ?? row?.text;
     const id = s(row?._id || row?.id || row?.questionId || raw?._id || raw?.id || raw?.questionId || `q-${index + 1}`);
     if (!id || seen.has(id)) return;
 
@@ -584,7 +609,7 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
     out.push({
       id,
       textByLanguage,
-      imageUrl: imageValue(raw?.imageUrl || raw?.image || raw?.file || raw?.media || raw?.attachment || row?.imageUrl),
+      imageUrl: imageValue(raw?.imageIds || raw?.image_ids || raw?.images || raw?.imageUrl || raw?.image || raw?.file || raw?.media || raw?.attachment || row?.imageUrl),
       options,
       positiveMarks: perQuestion.positive ?? globalMarks?.positive,
       negativeMarks: perQuestion.negative ?? globalMarks?.negative,
