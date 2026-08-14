@@ -1,22 +1,33 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+
+type LocalizedText = Record<string, string>;
 
 type TestOption = {
   id: string;
-  text: string;
+  textByLanguage: LocalizedText;
   imageUrl?: string;
+  raw?: any;
 };
 
 type TestQuestion = {
   id: string;
-  text: string;
+  textByLanguage: LocalizedText;
   imageUrl?: string;
   options: TestOption[];
-  positiveMarks: number;
-  negativeMarks: number;
+  positiveMarks?: number;
+  negativeMarks?: number;
   subject?: string;
+  correctOptionIds: string[];
+  solutionByLanguage: LocalizedText;
+  raw?: any;
+};
+
+type LanguageOption = {
+  code: string;
+  label: string;
 };
 
 type ApiResult = {
@@ -29,21 +40,45 @@ type LoadState = {
   instructionsHtml: string;
   syllabusHtml: string;
   questions: TestQuestion[];
+  languages: LanguageOption[];
   mappingId: string;
-  cohortId: string;
   statusText: string;
-  attempted: boolean;
-  inProgress: boolean;
-  completed: boolean;
   durationSeconds: number;
   endAt: number;
-  actionMode: "start" | "resume" | "completed" | "";
+  markingSource: "question" | "instructions" | "";
+};
+
+type ResultSummary = {
+  attempted: number;
+  unattempted: number;
+  correct: number | null;
+  wrong: number | null;
+  accuracy: number | null;
+  marks: number | null;
+  maxMarks: number | null;
+  scorable: boolean;
+  marksAvailable: boolean;
 };
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
   "";
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: "English",
+  hi: "Hindi",
+  hinglish: "Hinglish",
+  mr: "Marathi",
+  gu: "Gujarati",
+  bn: "Bengali",
+  ta: "Tamil",
+  te: "Telugu",
+  kn: "Kannada",
+  ml: "Malayalam",
+  pa: "Punjabi",
+  ur: "Urdu",
+};
 
 function apiUrl(path: string) {
   const clean = path.startsWith("/") ? path : `/${path}`;
@@ -58,7 +93,7 @@ async function apiGet(path: string): Promise<ApiResult> {
     cache: "no-store",
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "universal-test-player-v2-auto-resume",
+      "x-pwmax-client": "thor-dynamic-test-player-v5",
     },
   });
   const data = await res.json().catch(() => null);
@@ -69,18 +104,65 @@ function s(value: any) {
   return String(value ?? "").trim();
 }
 
-function htmlValue(value: any): string {
-  if (value == null) return "";
-  if (typeof value === "string" || typeof value === "number") return String(value);
-  if (typeof value === "object") {
-    for (const key of ["en", "hi", "text", "html", "value", "title", "name", "description", "content"]) {
-      if (value?.[key] != null) {
-        const found = htmlValue(value[key]);
-        if (found) return found;
+function finiteNumber(value: any): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  if (typeof value === "boolean") return undefined;
+  const raw = typeof value === "number" ? value : Number(String(value).replace(/[^0-9+\-.]/g, ""));
+  return Number.isFinite(raw) ? raw : undefined;
+}
+
+function firstExplicitNumber(root: any, keys: string[], maxDepth = 7): number | undefined {
+  if (!root || typeof root !== "object") return undefined;
+  const wanted = new Set(keys.map((x) => x.toLowerCase()));
+  const queue: Array<{ value: any; depth: number }> = [{ value: root, depth: 0 }];
+  const seen = new Set<any>();
+
+  while (queue.length) {
+    const { value, depth } = queue.shift()!;
+    if (!value || typeof value !== "object" || depth > maxDepth || seen.has(value)) continue;
+    seen.add(value);
+
+    for (const [key, child] of Object.entries(value)) {
+      if (wanted.has(key.toLowerCase())) {
+        const n = finiteNumber(child);
+        if (n !== undefined) return n;
       }
     }
+
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push({ value: child, depth: depth + 1 });
+    }
   }
-  return "";
+
+  return undefined;
+}
+
+function deepFindPrimitive(root: any, wantedKeys: string[], maxDepth = 8): any {
+  if (!root) return null;
+  const wanted = new Set(wantedKeys.map((x) => x.toLowerCase()));
+  const queue: Array<{ value: any; depth: number }> = [{ value: root, depth: 0 }];
+  const seen = new Set<any>();
+
+  while (queue.length) {
+    const { value, depth } = queue.shift()!;
+    if (value == null || depth > maxDepth || typeof value !== "object" || seen.has(value)) continue;
+    seen.add(value);
+
+    for (const [key, child] of Object.entries(value)) {
+      if (wanted.has(key.toLowerCase()) && child != null && typeof child !== "object") return child;
+    }
+
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push({ value: child, depth: depth + 1 });
+    }
+  }
+
+  return null;
+}
+
+function deepFindString(root: any, wantedKeys: string[], maxDepth = 8): string {
+  const value = deepFindPrimitive(root, wantedKeys, maxDepth);
+  return s(value);
 }
 
 function imageValue(value: any): string {
@@ -92,6 +174,7 @@ function imageValue(value: any): string {
     return "";
   }
   if (typeof value !== "object") return "";
+
   for (const key of ["url", "imageUrl", "image_url", "src", "fileUrl", "file_url", "baseUrl"]) {
     const found = imageValue(value?.[key]);
     if (found) return found;
@@ -99,52 +182,461 @@ function imageValue(value: any): string {
   return "";
 }
 
-function deepFindString(root: any, wantedKeys: string[], maxDepth = 8): string {
-  if (!root) return "";
-  const wanted = new Set(wantedKeys.map((x) => x.toLowerCase()));
-  const queue: Array<{ value: any; depth: number }> = [{ value: root, depth: 0 }];
-  const seen = new Set<any>();
+function languageCode(raw: any): string {
+  const x = s(raw).toLowerCase().replace(/[_\s-]+/g, "");
+  if (!x) return "";
+  if (["en", "eng", "english"].includes(x)) return "en";
+  if (["hi", "hin", "hindi"].includes(x)) return "hi";
+  if (["hinglish", "hien", "englishhindi", "hindienglish"].includes(x)) return "hinglish";
+  if (["mr", "mar", "marathi"].includes(x)) return "mr";
+  if (["gu", "guj", "gujarati"].includes(x)) return "gu";
+  if (["bn", "ben", "bengali", "bangla"].includes(x)) return "bn";
+  if (["ta", "tam", "tamil"].includes(x)) return "ta";
+  if (["te", "tel", "telugu"].includes(x)) return "te";
+  if (["kn", "kan", "kannada"].includes(x)) return "kn";
+  if (["ml", "mal", "malayalam"].includes(x)) return "ml";
+  if (["pa", "pan", "punjabi"].includes(x)) return "pa";
+  if (["ur", "urd", "urdu"].includes(x)) return "ur";
+  return "";
+}
 
-  while (queue.length) {
-    const current = queue.shift()!;
-    const value = current.value;
-    if (value == null || current.depth > maxDepth) continue;
-    if (typeof value !== "object") continue;
-    if (seen.has(value)) continue;
-    seen.add(value);
+function languageLabel(code: string) {
+  return LANGUAGE_LABELS[code] || code.toUpperCase();
+}
 
+function htmlScalar(value: any): string {
+  if (value == null) return "";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return "";
+}
+
+function localizedMap(value: any, fallback = ""): LocalizedText {
+  const out: LocalizedText = {};
+
+  const add = (codeRaw: any, textRaw: any) => {
+    const code = languageCode(codeRaw);
+    const text = htmlScalar(textRaw).trim();
+    if (code && text && !out[code]) out[code] = text;
+  };
+
+  if (typeof value === "string" || typeof value === "number") {
+    const text = String(value).trim();
+    if (text) out.default = text;
+  } else if (value && typeof value === "object" && !Array.isArray(value)) {
     for (const [key, child] of Object.entries(value)) {
-      if (wanted.has(key.toLowerCase())) {
-        if (typeof child === "string" || typeof child === "number") {
-          const found = s(child);
-          if (found) return found;
-        }
-        if (child && typeof child === "object") {
-          const nested = s((child as any)._id || (child as any).id || (child as any).value);
-          if (nested) return nested;
-        }
-      }
+      add(key, child);
     }
 
-    for (const child of Object.values(value)) {
-      if (child && typeof child === "object") {
-        queue.push({ value: child, depth: current.depth + 1 });
+    for (const key of ["text", "html", "value", "title", "name", "description", "content"]) {
+      const child = (value as any)?.[key];
+      if (typeof child === "string" || typeof child === "number") {
+        const text = String(child).trim();
+        if (text && !out.default) out.default = text;
+      } else if (child && typeof child === "object") {
+        const nested = localizedMap(child);
+        for (const [code, text] of Object.entries(nested)) {
+          if (text && !out[code]) out[code] = text;
+        }
       }
     }
   }
 
-  return "";
+  if (!Object.keys(out).length && fallback) out.default = fallback;
+  return out;
+}
+
+function localizedValue(map: LocalizedText, code: string): string {
+  if (!map) return "";
+  return map[code] || map.default || map.en || map.hi || Object.values(map).find(Boolean) || "";
+}
+
+function htmlValue(value: any): string {
+  const map = localizedMap(value);
+  return localizedValue(map, "en");
+}
+
+function collectLanguagesFromValue(value: any, into: Set<string>, depth = 0) {
+  if (value == null || depth > 8) return;
+
+  if (typeof value === "string") {
+    const parts = value.split(/[,|/]+/).map((x) => x.trim()).filter(Boolean);
+    for (const part of parts) {
+      const code = languageCode(part);
+      if (code) into.add(code);
+    }
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    value.slice(0, 50).forEach((x) => collectLanguagesFromValue(x, into, depth + 1));
+    return;
+  }
+
+  if (typeof value !== "object") return;
+
+  for (const [key, child] of Object.entries(value)) {
+    const keyCode = languageCode(key);
+    if (keyCode && (typeof child === "string" || typeof child === "number")) into.add(keyCode);
+
+    const lower = key.toLowerCase();
+    if (
+      lower === "language" ||
+      lower === "languages" ||
+      lower === "availablelanguage" ||
+      lower === "availablelanguages" ||
+      lower === "testlanguage" ||
+      lower === "testlanguages" ||
+      lower === "medium" ||
+      lower === "mediums"
+    ) {
+      collectLanguagesFromValue(child, into, depth + 1);
+    }
+  }
+}
+
+function detectLanguages(questions: TestQuestion[], ...roots: any[]): LanguageOption[] {
+  const found = new Set<string>();
+  for (const root of roots) collectLanguagesFromValue(root, found);
+
+  for (const q of questions) {
+    for (const code of Object.keys(q.textByLanguage || {})) {
+      if (code !== "default" && languageCode(code)) found.add(languageCode(code));
+    }
+    for (const option of q.options) {
+      for (const code of Object.keys(option.textByLanguage || {})) {
+        if (code !== "default" && languageCode(code)) found.add(languageCode(code));
+      }
+    }
+  }
+
+  if (!found.size) found.add("en");
+  return Array.from(found).map((code) => ({ code, label: languageLabel(code) }));
+}
+
+function looksLikeQuestion(value: any) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const hasText = Boolean(value.question || value.questionText || value.text || value.title || value.description || value.name);
+  const options = value.options || value.option || value.answers || value.answerOptions || value.choices || value.mcqOptions;
+  return hasText && Array.isArray(options);
+}
+
+function rawQuestionArray(payload: any): any[] {
+  const seen = new Set<any>();
+
+  function score(arr: any[]) {
+    let n = 0;
+    for (const q of arr.slice(0, 5)) {
+      if (looksLikeQuestion(q)) n += 4;
+      else if (q && typeof q === "object") n += 1;
+    }
+    return n;
+  }
+
+  function walk(value: any): any[] {
+    if (!value || seen.has(value)) return [];
+    if (typeof value === "object") seen.add(value);
+
+    if (Array.isArray(value)) {
+      if (value.length && score(value) >= 4) return value;
+      for (const child of value) {
+        const found = walk(child);
+        if (found.length) return found;
+      }
+      return [];
+    }
+
+    if (typeof value !== "object") return [];
+
+    for (const key of ["questions", "questionList", "testQuestions", "data", "items", "result", "results", "sections", "subjects", "children"]) {
+      const found = walk(value?.[key]);
+      if (found.length) return found;
+    }
+
+    for (const child of Object.values(value)) {
+      const found = walk(child);
+      if (found.length) return found;
+    }
+
+    return [];
+  }
+
+  return walk(payload);
+}
+
+function rawOptionId(option: any, index: number) {
+  return s(option?._id || option?.id || option?.optionId || option?.key || option?.valueId || index);
+}
+
+function booleanish(value: any): boolean {
+  if (value === true || value === 1) return true;
+  const x = s(value).toLowerCase();
+  return ["true", "1", "yes", "correct", "right"].includes(x);
+}
+
+function flattenIds(value: any): string[] {
+  const out: string[] = [];
+  const add = (x: any) => {
+    const text = s(x?._id || x?.id || x?.optionId || x?.value || x);
+    if (text && !out.includes(text)) out.push(text);
+  };
+
+  if (Array.isArray(value)) value.forEach(add);
+  else if (value && typeof value === "object") {
+    if (Array.isArray(value.ids)) value.ids.forEach(add);
+    else add(value);
+  } else add(value);
+
+  return out;
+}
+
+function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): string[] {
+  const out: string[] = [];
+  const add = (id: any) => {
+    const text = s(id);
+    if (!text || out.includes(text)) return;
+
+    const direct = options.find((o) => o.id === text);
+    if (direct) {
+      out.push(direct.id);
+      return;
+    }
+
+    const n = Number(text);
+    if (Number.isInteger(n)) {
+      const byZero = options[n];
+      const byOne = options[n - 1];
+      if (byZero && !out.includes(byZero.id)) out.push(byZero.id);
+      else if (byOne && !out.includes(byOne.id)) out.push(byOne.id);
+    }
+  };
+
+  const rawOptions = rawQuestion?.options || rawQuestion?.option || rawQuestion?.answers || rawQuestion?.answerOptions || rawQuestion?.choices || rawQuestion?.mcqOptions || [];
+  if (Array.isArray(rawOptions)) {
+    rawOptions.forEach((option: any, index: number) => {
+      if (
+        booleanish(option?.isCorrect) ||
+        booleanish(option?.correct) ||
+        booleanish(option?.isAnswer) ||
+        booleanish(option?.isRight) ||
+        booleanish(option?.rightAnswer)
+      ) {
+        add(rawOptionId(option, index));
+      }
+    });
+  }
+
+  for (const key of [
+    "correctOptionId",
+    "correctOptionIds",
+    "correctAnswer",
+    "correctAnswers",
+    "answerId",
+    "answerIds",
+    "rightAnswer",
+    "rightAnswers",
+    "solutionAnswer",
+    "solutionAnswers",
+  ]) {
+    const value = rawQuestion?.[key] ?? rawQuestion?.solution?.[key] ?? rawQuestion?.answer?.[key];
+    flattenIds(value).forEach(add);
+  }
+
+  return out;
+}
+
+function questionMarking(rawQuestion: any): { positive?: number; negative?: number } {
+  const q = rawQuestion?.raw && typeof rawQuestion.raw === "object" ? rawQuestion.raw : rawQuestion;
+  const positive = firstExplicitNumber(q, [
+    "positiveMarks",
+    "positiveMark",
+    "correctMarks",
+    "correctMark",
+    "marksForCorrectAnswer",
+    "marksPerCorrectAnswer",
+    "markForCorrect",
+  ], 3);
+  const negative = firstExplicitNumber(q, [
+    "negativeMarks",
+    "negativeMark",
+    "incorrectMarks",
+    "incorrectMark",
+    "marksForWrongAnswer",
+    "marksPerIncorrectAnswer",
+    "markForIncorrect",
+  ], 3);
+  return { positive, negative };
+}
+
+function stripHtml(html: string) {
+  return s(html).replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+}
+
+function globalMarkingFromInstructions(...roots: any[]) {
+  let positive: number | undefined;
+  let negative: number | undefined;
+
+  for (const root of roots) {
+    if (!root) continue;
+    if (positive === undefined) {
+      positive = firstExplicitNumber(root, [
+        "positiveMarks",
+        "positiveMark",
+        "correctMarks",
+        "correctMark",
+        "marksPerQuestion",
+        "marksForCorrectAnswer",
+        "marksPerCorrectAnswer",
+        "markForCorrect",
+      ]);
+    }
+    if (negative === undefined) {
+      negative = firstExplicitNumber(root, [
+        "negativeMarks",
+        "negativeMark",
+        "incorrectMarks",
+        "incorrectMark",
+        "marksForWrongAnswer",
+        "marksPerIncorrectAnswer",
+        "markForIncorrect",
+      ]);
+    }
+  }
+
+  const text = roots.map((root) => {
+    if (typeof root === "string") return stripHtml(root);
+    return "";
+  }).filter(Boolean).join(" ");
+
+  if (negative === undefined && /no\s+negative\s+mark(?:ing)?/i.test(text)) negative = 0;
+
+  if (positive === undefined) {
+    const match = text.match(/(?:correct|right)[^0-9+\-]{0,40}\+?\s*(\d+(?:\.\d+)?)/i);
+    if (match) positive = finiteNumber(match[1]);
+  }
+
+  if (negative === undefined) {
+    const match = text.match(/(?:incorrect|wrong)[^0-9+\-]{0,40}-\s*(\d+(?:\.\d+)?)/i);
+    if (match) negative = finiteNumber(match[1]);
+  }
+
+  if ((positive === undefined || negative === undefined) && text) {
+    const pair = text.match(/\+\s*(\d+(?:\.\d+)?)\s*(?:\/|,|and|&)[^0-9]{0,12}-\s*(\d+(?:\.\d+)?)/i);
+    if (pair) {
+      if (positive === undefined) positive = finiteNumber(pair[1]);
+      if (negative === undefined) negative = finiteNumber(pair[2]);
+    }
+  }
+
+  return { positive, negative };
+}
+
+function solutionMap(rawQuestion: any): LocalizedText {
+  const candidate =
+    rawQuestion?.solution ||
+    rawQuestion?.solutionText ||
+    rawQuestion?.solutionHtml ||
+    rawQuestion?.explanation ||
+    rawQuestion?.answerExplanation ||
+    rawQuestion?.solutionDescription ||
+    rawQuestion?.answer?.explanation ||
+    "";
+  return localizedMap(candidate);
+}
+
+function normalizeQuestions(root: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
+  const direct = Array.isArray(root?.questions)
+    ? root.questions
+    : Array.isArray(root?.data) && root.data.every((x: any) => x && typeof x === "object")
+    ? root.data
+    : rawQuestionArray(root);
+
+  const rows = Array.isArray(direct) ? direct : [];
+  const out: TestQuestion[] = [];
+  const seen = new Set<string>();
+
+  rows.forEach((row: any, index: number) => {
+    if (!row || typeof row !== "object") return;
+    const raw = row?.raw && typeof row.raw === "object" ? row.raw : row;
+    const rawOptions = raw?.options || raw?.option || raw?.answers || raw?.answerOptions || raw?.choices || raw?.mcqOptions || row?.options || [];
+
+    const options: TestOption[] = Array.isArray(rawOptions)
+      ? rawOptions.map((option: any, optionIndex: number) => {
+          const fallbackRow = Array.isArray(row?.options) ? row.options[optionIndex] : null;
+          const textCandidate = option?.text ?? option?.option ?? option?.value ?? option?.title ?? option?.name ?? fallbackRow?.text ?? option;
+          return {
+            id: rawOptionId(option, optionIndex),
+            textByLanguage: localizedMap(textCandidate, htmlValue(fallbackRow?.text)),
+            imageUrl: imageValue(option?.imageUrl || option?.image || option?.file || option?.media || fallbackRow?.imageUrl),
+            raw: option,
+          };
+        })
+      : [];
+
+    const textCandidate = raw?.question ?? raw?.questionText ?? raw?.text ?? raw?.title ?? raw?.description ?? raw?.name ?? row?.text;
+    const id = s(row?._id || row?.id || row?.questionId || raw?._id || raw?.id || raw?.questionId || `q-${index + 1}`);
+    if (!id || seen.has(id)) return;
+
+    const textByLanguage = localizedMap(textCandidate, htmlValue(row?.text));
+    if (!Object.values(textByLanguage).some(Boolean) && !options.length) return;
+    seen.add(id);
+
+    const perQuestion = questionMarking(raw);
+    out.push({
+      id,
+      textByLanguage,
+      imageUrl: imageValue(raw?.imageUrl || raw?.image || raw?.file || raw?.media || raw?.attachment || row?.imageUrl),
+      options,
+      positiveMarks: perQuestion.positive ?? globalMarks?.positive,
+      negativeMarks: perQuestion.negative ?? globalMarks?.negative,
+      subject: s(raw?.subject || raw?.subjectName || raw?.section || raw?.sectionName || row?.subject),
+      correctOptionIds: resolveCorrectOptionIds(raw, options),
+      solutionByLanguage: solutionMap(raw),
+      raw,
+    });
+  });
+
+  return out;
+}
+
+function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
+  const review = normalizeQuestions(reviewRoot, globalMarks);
+  if (!review.length) return base;
+
+  return base.map((question, index) => {
+    const matched = review.find((x) => x.id === question.id) || review[index];
+    if (!matched) return question;
+    return {
+      ...question,
+      textByLanguage: Object.keys(matched.textByLanguage).length ? matched.textByLanguage : question.textByLanguage,
+      options: matched.options.length ? matched.options : question.options,
+      positiveMarks: matched.positiveMarks ?? question.positiveMarks,
+      negativeMarks: matched.negativeMarks ?? question.negativeMarks,
+      correctOptionIds: matched.correctOptionIds.length ? matched.correctOptionIds : question.correctOptionIds,
+      solutionByLanguage: Object.keys(matched.solutionByLanguage).length ? matched.solutionByLanguage : question.solutionByLanguage,
+      raw: matched.raw || question.raw,
+    };
+  });
+}
+
+function titleFromPayload(...roots: any[]) {
+  for (const root of roots) {
+    const found = deepFindString(root, [
+      "testName",
+      "test_name",
+      "testTitle",
+      "test_title",
+      "title",
+      "name",
+      "quizName",
+      "quiz_name",
+    ]);
+    if (found) return found;
+  }
+  return "PW MAX Test";
 }
 
 function rowTestId(row: any) {
-  return s(
-    row?.testId ||
-      row?.test_id ||
-      row?.exerciseId ||
-      row?.exercise_id ||
-      row?.test?._id ||
-      row?.test?.id
-  );
+  return s(row?.testId || row?.test_id || row?.exerciseId || row?.exercise_id || row?.test?._id || row?.test?.id);
 }
 
 function mappingIdFromRow(row: any): string {
@@ -191,13 +683,10 @@ function findMappingId(root: any, testId: string): string {
       const tid = rowTestId(value);
       const map = mappingIdFromRow(value);
       if (map && tid && tid === testId) return map;
-
-      // Mapping-list rows often use their own _id as the mapping id.
       if (tid && tid === testId) {
         const own = s(value?._id || value?.id);
         if (own && own !== testId) return own;
       }
-
       if (!fallback && map) fallback = map;
     }
 
@@ -209,203 +698,6 @@ function findMappingId(root: any, testId: string): string {
   return fallback;
 }
 
-function looksLikeQuestion(value: any) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const hasText = Boolean(
-    value.question || value.questionText || value.text || value.title || value.description || value.name
-  );
-  const options = value.options || value.option || value.answers || value.answerOptions || value.choices || value.mcqOptions;
-  return hasText && Array.isArray(options);
-}
-
-function rawQuestionArray(root: any): any[] {
-  if (!root) return [];
-  const queue: any[] = [root];
-  const seen = new Set<any>();
-
-  while (queue.length) {
-    const value = queue.shift();
-    if (!value || typeof value !== "object" || seen.has(value)) continue;
-    seen.add(value);
-
-    if (Array.isArray(value)) {
-      if (value.some(looksLikeQuestion)) return value.filter(looksLikeQuestion);
-      for (const child of value) if (child && typeof child === "object") queue.push(child);
-      continue;
-    }
-
-    for (const key of ["questions", "questionList", "testQuestions", "items", "data", "result", "results", "sections", "subjects", "children"]) {
-      const child = value?.[key];
-      if (child && typeof child === "object") queue.unshift(child);
-    }
-
-    for (const child of Object.values(value)) {
-      if (child && typeof child === "object") queue.push(child);
-    }
-  }
-
-  return [];
-}
-
-function normalizeQuestions(root: any): TestQuestion[] {
-  const direct = Array.isArray(root?.questions)
-    ? root.questions
-    : Array.isArray(root?.data) && root.data.every((x: any) => x && typeof x === "object")
-    ? root.data
-    : rawQuestionArray(root);
-
-  const rows = Array.isArray(direct) ? direct : [];
-  const out: TestQuestion[] = [];
-  const seen = new Set<string>();
-
-  rows.forEach((q: any, index: number) => {
-    if (!q || typeof q !== "object") return;
-    const rawOptions = q.options || q.option || q.answers || q.answerOptions || q.choices || q.mcqOptions || [];
-    const options: TestOption[] = Array.isArray(rawOptions)
-      ? rawOptions.map((o: any, i: number) => ({
-          id: s(o?._id || o?.id || o?.optionId || o?.key || i),
-          text: htmlValue(o?.text ?? o?.option ?? o?.value ?? o?.title ?? o?.name ?? o),
-          imageUrl: imageValue(o?.imageUrl || o?.image || o?.file || o?.media),
-        }))
-      : [];
-
-    const text = htmlValue(q.question ?? q.questionText ?? q.text ?? q.title ?? q.description ?? q.name);
-    if (!text && !options.length) return;
-
-    const id = s(q._id || q.id || q.questionId || `q-${index + 1}`);
-    if (seen.has(id)) return;
-    seen.add(id);
-
-    out.push({
-      id,
-      text,
-      imageUrl: imageValue(q.imageUrl || q.image || q.file || q.media || q.attachment),
-      options,
-      positiveMarks: Number(q.positiveMarks || q.marks || q.mark || q.correctMarks || 4) || 4,
-      negativeMarks: Number(q.negativeMarks || q.negativeMark || q.incorrectMarks || 1) || 0,
-      subject: s(q.subject || q.subjectName || q.section || q.sectionName),
-    });
-  });
-
-  return out;
-}
-
-function mergeQuestions(...lists: TestQuestion[][]) {
-  const map = new Map<string, TestQuestion>();
-  for (const list of lists) {
-    for (const q of list) {
-      if (!map.has(q.id)) map.set(q.id, q);
-    }
-  }
-  return Array.from(map.values());
-}
-
-function titleFromPayload(...roots: any[]) {
-  for (const root of roots) {
-    const found = deepFindString(root, [
-      "testName",
-      "test_name",
-      "testTitle",
-      "test_title",
-      "title",
-      "name",
-      "quizName",
-      "quiz_name",
-    ]);
-    if (found) return found;
-  }
-  return "PW MAX Test";
-}
-
-function statusInfo(statusPayload: any, testId: string) {
-  const direct = statusPayload?.data?.[testId] || {};
-  const rows = Array.isArray(statusPayload?.items) ? statusPayload.items : [];
-  const row = rows.find((x: any) => rowTestId(x) === testId) || {};
-
-  const rawStatus = s(
-    direct?.status ||
-      row?.status ||
-      row?.testActivityStatus ||
-      row?.attemptStatus ||
-      row?.activityStatus
-  );
-
-  const upper = rawStatus.toUpperCase().replace(/[\s-]+/g, "_");
-  const mappingId =
-    s(direct?.mappingId) ||
-    mappingIdFromRow(row) ||
-    findMappingId(statusPayload, testId);
-
-  const completed = Boolean(
-    direct?.completed ||
-      /COMPLETED|SUBMITTED|FINISHED|RESULT_DECLARED/.test(upper)
-  );
-
-  const explicitlyNotStarted =
-    /NOT_STARTED|NOT_ATTEMPTED|UNATTEMPTED|NEW/.test(upper);
-
-  // A student-test mapping is the strongest signal that an attempt already exists.
-  // Unknown/non-terminal statuses with a mapping are treated as resumable.
-  const inProgress = Boolean(
-    !completed &&
-      !explicitlyNotStarted &&
-      (
-        direct?.inProgress ||
-        /IN_PROGRESS|ONGOING|STARTED|PAUSED|RESUME|RESUMED/.test(upper) ||
-        mappingId ||
-        row?.startedAt ||
-        row?.startTime
-      )
-  );
-
-  const attempted = Boolean(
-    direct?.attempted ||
-      direct?.started ||
-      inProgress ||
-      completed ||
-      (!explicitlyNotStarted && mappingId)
-  );
-
-  return {
-    statusText: rawStatus,
-    inProgress,
-    attempted,
-    completed,
-    mappingId,
-  };
-}
-
-
-function deepFindPrimitive(root: any, wantedKeys: string[], maxDepth = 8): any {
-  if (!root) return null;
-  const wanted = new Set(wantedKeys.map((x) => x.toLowerCase()));
-  const queue: Array<{ value: any; depth: number }> = [{ value: root, depth: 0 }];
-  const seen = new Set<any>();
-
-  while (queue.length) {
-    const current = queue.shift()!;
-    const value = current.value;
-    if (value == null || current.depth > maxDepth) continue;
-    if (typeof value !== "object") continue;
-    if (seen.has(value)) continue;
-    seen.add(value);
-
-    for (const [key, child] of Object.entries(value)) {
-      if (wanted.has(key.toLowerCase()) && child != null && typeof child !== "object") {
-        return child;
-      }
-    }
-
-    for (const child of Object.values(value)) {
-      if (child && typeof child === "object") {
-        queue.push({ value: child, depth: current.depth + 1 });
-      }
-    }
-  }
-
-  return null;
-}
-
 function parseEpochMs(value: any): number {
   if (value == null || value === "") return 0;
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -415,9 +707,7 @@ function parseEpochMs(value: any): number {
   const raw = s(value);
   if (!raw) return 0;
   const numeric = Number(raw);
-  if (Number.isFinite(numeric) && numeric > 1e9) {
-    return numeric > 1e12 ? numeric : numeric * 1000;
-  }
+  if (Number.isFinite(numeric) && numeric > 1e9) return numeric > 1e12 ? numeric : numeric * 1000;
   const parsed = Date.parse(raw);
   return Number.isFinite(parsed) ? parsed : 0;
 }
@@ -432,101 +722,44 @@ function numericSeconds(value: any, unit: "seconds" | "minutes" | "auto" = "auto
   if (/hour|hr/.test(raw)) return Math.round(n * 3600);
   if (/min/.test(raw)) return Math.round(n * 60);
   if (/sec/.test(raw)) return Math.round(n);
-  // PW test duration values are commonly minute counts (30/60/90/180).
-  // Avoid guessing for very large generic values: those are treated as seconds.
   return n <= 600 ? Math.round(n * 60) : Math.round(n);
 }
 
-function timingInfo(actionMode: "start" | "resume" | "completed" | "", ...roots: any[]) {
-  let explicitRemaining = 0;
+function timingInfo(...roots: any[]) {
   let durationSeconds = 0;
+  let explicitRemaining = 0;
   let startAt = 0;
   let endAt = 0;
 
   for (const root of roots) {
     if (!root) continue;
 
+    if (!durationSeconds) {
+      durationSeconds =
+        numericSeconds(deepFindPrimitive(root, ["durationInSeconds", "duration_in_seconds", "testDurationInSeconds", "test_duration_in_seconds"]), "seconds") ||
+        numericSeconds(deepFindPrimitive(root, ["durationInMinutes", "duration_in_minutes", "testDurationInMinutes", "test_duration_in_minutes", "timeInMinutes", "time_in_minutes", "testTime", "timeLimit"]), "minutes") ||
+        numericSeconds(deepFindPrimitive(root, ["testDuration", "test_duration", "duration"]), "auto");
+    }
+
     if (!explicitRemaining) {
       explicitRemaining = numericSeconds(
-        deepFindPrimitive(root, [
-          "remainingSeconds",
-          "remaining_seconds",
-          "timeLeftInSeconds",
-          "time_left_in_seconds",
-          "remainingTimeInSeconds",
-          "remaining_time_in_seconds",
-        ]),
+        deepFindPrimitive(root, ["remainingSeconds", "remaining_seconds", "timeLeftInSeconds", "time_left_in_seconds", "remainingTimeInSeconds", "remaining_time_in_seconds"]),
         "seconds"
       );
     }
 
-    if (!durationSeconds) {
-      durationSeconds =
-        numericSeconds(
-          deepFindPrimitive(root, [
-            "durationInSeconds",
-            "duration_in_seconds",
-            "testDurationInSeconds",
-            "test_duration_in_seconds",
-          ]),
-          "seconds"
-        ) ||
-        numericSeconds(
-          deepFindPrimitive(root, [
-            "durationInMinutes",
-            "duration_in_minutes",
-            "testDurationInMinutes",
-            "test_duration_in_minutes",
-            "timeInMinutes",
-            "time_in_minutes",
-          ]),
-          "minutes"
-        ) ||
-        numericSeconds(
-          deepFindPrimitive(root, ["testDuration", "test_duration", "duration"]),
-          "auto"
-        );
-    }
-
     if (!startAt) {
-      startAt = parseEpochMs(
-        deepFindPrimitive(root, [
-          "studentStartTime",
-          "student_start_time",
-          "startedAt",
-          "started_at",
-          "testStartTime",
-          "test_start_time",
-          "attemptStartTime",
-          "attempt_start_time",
-        ])
-      );
+      startAt = parseEpochMs(deepFindPrimitive(root, ["studentStartTime", "student_start_time", "startedAt", "started_at", "testStartTime", "test_start_time", "attemptStartTime", "attempt_start_time"]));
     }
 
     if (!endAt) {
-      endAt = parseEpochMs(
-        deepFindPrimitive(root, [
-          "studentEndTime",
-          "student_end_time",
-          "endsAt",
-          "ends_at",
-          "testEndTime",
-          "test_end_time",
-          "attemptEndTime",
-          "attempt_end_time",
-          "expiresAt",
-          "expires_at",
-        ])
-      );
+      endAt = parseEpochMs(deepFindPrimitive(root, ["studentEndTime", "student_end_time", "endsAt", "ends_at", "testEndTime", "test_end_time", "attemptEndTime", "attempt_end_time", "expiresAt", "expires_at"]));
     }
   }
 
   const now = Date.now();
   if (!endAt && explicitRemaining > 0) endAt = now + explicitRemaining * 1000;
   if (!endAt && startAt && durationSeconds) endAt = startAt + durationSeconds * 1000;
-  // Only a genuinely new Start may safely anchor a duration-only countdown at now.
-  if (!endAt && actionMode === "start" && durationSeconds) endAt = now + durationSeconds * 1000;
-
   return { durationSeconds, endAt };
 }
 
@@ -538,6 +771,48 @@ function formatClock(seconds: number) {
   return h > 0
     ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
     : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+}
+
+function resultSummary(questions: TestQuestion[], answers: Record<string, string>): ResultSummary {
+  const attempted = questions.filter((q) => Boolean(answers[q.id])).length;
+  const unattempted = Math.max(0, questions.length - attempted);
+  const attemptedQuestions = questions.filter((q) => Boolean(answers[q.id]));
+  const scorable = attemptedQuestions.every((q) => q.correctOptionIds.length > 0);
+
+  let correct = 0;
+  let wrong = 0;
+  let marks = 0;
+  let maxMarks = 0;
+  let marksAvailable = questions.some((q) => q.positiveMarks !== undefined || q.negativeMarks !== undefined);
+
+  for (const q of questions) {
+    if (q.positiveMarks !== undefined) maxMarks += q.positiveMarks;
+    const selected = answers[q.id];
+    if (!selected) continue;
+    if (!q.correctOptionIds.length) continue;
+
+    if (q.correctOptionIds.includes(selected)) {
+      correct += 1;
+      if (q.positiveMarks !== undefined) marks += q.positiveMarks;
+      else marksAvailable = false;
+    } else {
+      wrong += 1;
+      if (q.negativeMarks !== undefined) marks -= Math.abs(q.negativeMarks);
+    }
+  }
+
+  const accuracy = scorable ? (attempted ? (correct / attempted) * 100 : 0) : null;
+  return {
+    attempted,
+    unattempted,
+    correct: scorable ? correct : null,
+    wrong: scorable ? wrong : null,
+    accuracy,
+    marks: scorable && marksAvailable ? marks : null,
+    maxMarks: marksAvailable ? maxMarks : null,
+    scorable,
+    marksAvailable,
+  };
 }
 
 function HtmlBlock({ html, className = "" }: { html: string; className?: string }) {
@@ -552,12 +827,11 @@ export default function UniversalTestPage() {
 
   const testId = s(params?.testId || search.get("testId"));
   const batchId = s(search.get("batchId"));
-  const exerciseId = s(search.get("exerciseId")) || testId;
   const batchScheduleId = s(search.get("batchScheduleId") || search.get("scheduleId"));
   const subjectId = s(search.get("subjectId"));
-  const queryCohortId = s(search.get("cohortId"));
   const queryMappingId = s(search.get("mappingId"));
   const source = s(search.get("testSource") || search.get("source"));
+  const queryTitle = s(search.get("testName") || search.get("title"));
 
   const isDpp = useMemo(() => {
     return (
@@ -569,28 +843,77 @@ export default function UniversalTestPage() {
     );
   }, [source, batchScheduleId, subjectId, search]);
 
+  const sessionKey = useMemo(() => `pwmax:test-local:v5:${testId || "unknown"}`, [testId]);
+  const localTimerKey = useMemo(() => `pwmax:test-timer:v5:${testId || "unknown"}`, [testId]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [started, setStarted] = useState(false);
+  const [ready, setReady] = useState(false);
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [reviewOpen, setReviewOpen] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [selectedLanguage, setSelectedLanguage] = useState("en");
+  const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">("system");
+  const [systemDark, setSystemDark] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitReason, setSubmitReason] = useState<"manual" | "timeout" | "">("");
+  const [resultOpen, setResultOpen] = useState(false);
+  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState("");
+  const submittedRef = useRef(false);
+
   const [state, setState] = useState<LoadState>({
-    title: isDpp ? "DPP Quiz" : "Test",
+    title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
     instructionsHtml: "",
     syllabusHtml: "",
     questions: [],
+    languages: [{ code: "en", label: "English" }],
     mappingId: queryMappingId,
-    cohortId: queryCohortId,
     statusText: "",
-    attempted: false,
-    inProgress: false,
-    completed: false,
     durationSeconds: 0,
     endAt: 0,
-    actionMode: "",
+    markingSource: "",
   });
+
+  const effectiveTheme = themeMode === "system" ? (systemDark ? "dark" : "light") : themeMode;
+
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const sync = () => setSystemDark(Boolean(mq?.matches));
+    sync();
+    mq?.addEventListener?.("change", sync);
+    return () => mq?.removeEventListener?.("change", sync);
+  }, []);
+
+  useEffect(() => {
+    const sync = () => setOnline(typeof navigator === "undefined" ? true : navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(sessionKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved?.answers && typeof saved.answers === "object") setAnswers(saved.answers);
+      if (Number.isInteger(saved?.current) && saved.current >= 0) setCurrent(saved.current);
+    } catch {}
+  }, [sessionKey]);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      sessionStorage.setItem(sessionKey, JSON.stringify({ answers, current }));
+    } catch {}
+  }, [ready, sessionKey, answers, current]);
 
   useEffect(() => {
     let cancelled = false;
@@ -602,195 +925,103 @@ export default function UniversalTestPage() {
         return;
       }
 
-      if (!batchId) {
-        setError("batchId missing. Open this test from PW MAX Study/Test Series.");
-        setLoading(false);
-        return;
-      }
-
-      if (isDpp && (!batchScheduleId || !subjectId)) {
-        setError(
-          "DPP context missing: batchScheduleId or subjectId is not available. Open the DPP from its lecture attachment."
-        );
-        setLoading(false);
-        return;
-      }
-
       setLoading(true);
       setError("");
 
       try {
-        // 1) Silent fresh status check. No button/click-time check is required.
-        const initialRequests: Promise<ApiResult>[] = [
-          apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`),
-          apiGet(`/api/batch-details?batchId=${encodeURIComponent(batchId)}`),
-          apiGet(
-            `/api/test-instructions?testId=${encodeURIComponent(testId)}&batchId=${encodeURIComponent(batchId)}`
-          ),
-        ];
+        const statusPath = `/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
+        const instructionsPath =
+          `/api/test-instructions?testId=${encodeURIComponent(testId)}` +
+          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+          `&_=${Date.now()}`;
+        const questionsPath =
+          `/api/test-questions?testId=${encodeURIComponent(testId)}` +
+          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+          `&source=${isDpp ? "dpp" : "test"}&_=${Date.now()}`;
 
-        const [statusResult, batchResult, instructionsResult] = await Promise.all(initialRequests);
-        if (cancelled) return;
-
-        const statusPayload = statusResult.data || null;
-        const batchPayload = batchResult.data || null;
-        const instructions = instructionsResult.data || null;
-        const st = statusInfo(statusPayload, testId);
-
-        const cohortId =
-          queryCohortId ||
-          deepFindString(batchPayload, ["cohortId", "cohort_id", "cohortID", "cohort"]);
-
-        if (!cohortId) {
-          throw new Error("Cohort ID could not be resolved from this batch.");
-        }
-
-        let mappingId = queryMappingId || st.mappingId || findMappingId(statusPayload, testId);
-        let actionMode: "start" | "resume" | "completed" | "" = "";
-        let actionData: any = null;
-
-        // A completed attempt is never silently reattempted. It is loaded read-only from
-        // mapping preview/questions. Any new reattempt should be an explicit future action.
-        if (st.completed) {
-          actionMode = "completed";
-        } else {
-          // Mapping/started signals mean the test already exists upstream: Resume only.
-          // If no attempt exists, Start exactly once.
-          const shouldResume = Boolean(st.inProgress || st.attempted || mappingId);
-          actionMode = shouldResume ? "resume" : "start";
-
-          const qs = new URLSearchParams({
-            testId,
-            batchId,
-            cohortId,
-          });
-
-          let actionPath = "";
-
-          if (isDpp) {
-            qs.set("exerciseId", exerciseId || testId);
-            qs.set("batchScheduleId", batchScheduleId);
-            qs.set("subjectId", subjectId);
-            actionPath = shouldResume ? "/api/dpp-resume" : "/api/dpp-start";
-          } else {
-            qs.set("testSource", "BATCH_TEST_SERIES");
-            actionPath = shouldResume ? "/api/test-resume" : "/api/test-start";
-          }
-
-          const action = await apiGet(`${actionPath}?${qs.toString()}&_=${Date.now()}`);
-          actionData = action.data || null;
-
-          if (!action.res.ok || !action.data?.success) {
-            // IMPORTANT: never fall back Resume -> Start. If status said an attempt exists,
-            // a failed Resume is surfaced instead of accidentally creating/restarting one.
-            throw new Error(
-              s(action.data?.message || action.data?.detail) ||
-                `Unable to ${shouldResume ? "resume" : "start"} ${isDpp ? "DPP" : "test"}.`
-            );
-          }
-
-          mappingId = mappingId || findMappingId(actionData, testId);
-        }
-
-        // 2) If the action response did not expose mapping id, refresh status once.
-        let finalStatusPayload = statusPayload;
-        if (!mappingId && !st.completed) {
-          const refreshed = await apiGet(
-            `/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`
-          );
-          finalStatusPayload = refreshed.data || statusPayload;
-          mappingId = findMappingId(finalStatusPayload, testId);
-        }
-
-        if (cancelled) return;
-
-        // 3) Fetch only the data the player needs: questions + mapping preview/meta.
-        const questionPromise = apiGet(
-          `/api/test-questions?testId=${encodeURIComponent(testId)}&batchId=${encodeURIComponent(
-            batchId
-          )}&source=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
-        );
-
-        const previewPromise = mappingId
-          ? apiGet(
-              `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(
-                mappingId
-              )}&_=${Date.now()}`
-            )
-          : Promise.resolve({ res: new Response(null, { status: 204 }), data: null } as ApiResult);
-
-        const [questionsResult, previewResult] = await Promise.all([
-          questionPromise,
-          previewPromise,
+        const [statusResult, instructionsResult, questionsResult] = await Promise.all([
+          apiGet(statusPath),
+          apiGet(instructionsPath),
+          apiGet(questionsPath),
         ]);
 
         if (cancelled) return;
 
-        const preview = previewResult.data || null;
+        const statusPayload = statusResult.data || null;
+        const instructionsPayload = instructionsResult.data || null;
         const questionsPayload = questionsResult.data || null;
-        const questions = mergeQuestions(
-          normalizeQuestions(questionsPayload),
-          normalizeQuestions(preview),
-          normalizeQuestions(actionData)
-        );
+        const mappingId = queryMappingId || findMappingId(statusPayload, testId);
 
         const instructionsHtml =
-          s(instructions?.instructionsHtml) ||
-          htmlValue(instructions?.data?.instructionsHtml) ||
-          deepFindString(instructions, [
-            "instructionsHtml",
-            "instructions",
-            "generalInstructions",
-          ]);
+          s(instructionsPayload?.instructionsHtml) ||
+          s(instructionsPayload?.data?.instructionsHtml) ||
+          deepFindString(instructionsPayload, ["instructionsHtml", "instructions", "generalInstructions"]);
         const syllabusHtml =
-          s(instructions?.syllabusHtml) ||
-          htmlValue(instructions?.data?.syllabusHtml) ||
-          deepFindString(instructions, ["syllabusHtml", "syllabus", "testSyllabus"]);
+          s(instructionsPayload?.syllabusHtml) ||
+          s(instructionsPayload?.data?.syllabusHtml) ||
+          deepFindString(instructionsPayload, ["syllabusHtml", "syllabus", "testSyllabus"]);
 
-        const timing = timingInfo(
-          actionMode,
-          actionData,
-          preview,
-          finalStatusPayload,
-          questionsPayload?.raw,
-          instructions
+        const globalMarks = globalMarkingFromInstructions(
+          instructionsPayload?.raw,
+          instructionsPayload?.data,
+          instructionsHtml
         );
 
+        const questions = normalizeQuestions(questionsPayload, globalMarks);
+        const languages = detectLanguages(
+          questions,
+          instructionsPayload?.raw,
+          instructionsPayload?.data,
+          questionsPayload?.raw
+        );
+
+        const timing = timingInfo(
+          instructionsPayload?.raw,
+          instructionsPayload?.data,
+          statusPayload,
+          questionsPayload?.raw
+        );
+
+        let endAt = timing.endAt;
+        if (!endAt && timing.durationSeconds > 0) {
+          try {
+            const stored = Number(sessionStorage.getItem(localTimerKey) || 0);
+            if (stored > Date.now()) endAt = stored;
+          } catch {}
+          if (!endAt) {
+            endAt = Date.now() + timing.durationSeconds * 1000;
+            try { sessionStorage.setItem(localTimerKey, String(endAt)); } catch {}
+          }
+        }
+
+        const markingSource = questions.some((q) => questionMarking(q.raw).positive !== undefined || questionMarking(q.raw).negative !== undefined)
+          ? "question"
+          : globalMarks.positive !== undefined || globalMarks.negative !== undefined
+          ? "instructions"
+          : "";
+
+        const payloadTitle = titleFromPayload(questionsPayload?.raw, instructionsPayload?.raw, instructionsPayload?.data, instructionsPayload);
+
         setState({
-          title:
-            titleFromPayload(preview, actionData, questionsPayload?.raw, instructions?.data, instructions) ||
-            (isDpp ? "DPP Quiz" : "Test"),
+          title: queryTitle || payloadTitle || (isDpp ? "DPP Quiz" : "Test"),
           instructionsHtml,
           syllabusHtml,
           questions,
+          languages,
           mappingId,
-          cohortId,
-          statusText:
-            actionMode === "resume"
-              ? "IN_PROGRESS"
-              : actionMode === "start"
-              ? "STARTED"
-              : st.statusText || "COMPLETED",
-          attempted: actionMode !== "start" ? st.attempted : true,
-          inProgress: actionMode === "start" || actionMode === "resume",
-          completed: st.completed,
+          statusText: s(deepFindPrimitive(statusPayload, ["status", "testActivityStatus", "attemptStatus", "activityStatus"])),
           durationSeconds: timing.durationSeconds,
-          endAt: timing.endAt,
-          actionMode,
+          endAt,
+          markingSource,
         });
 
-        if (timing.endAt > Date.now()) {
-          setRemainingSeconds(Math.max(0, Math.ceil((timing.endAt - Date.now()) / 1000)));
-        } else {
-          setRemainingSeconds(0);
-        }
-
-        setCurrent(0);
-        setStarted(true);
+        setSelectedLanguage((old) => languages.some((x) => x.code === old) ? old : languages[0]?.code || "en");
+        setRemainingSeconds(endAt > Date.now() ? Math.ceil((endAt - Date.now()) / 1000) : 0);
+        setReady(true);
       } catch (e: any) {
         if (!cancelled) {
-          setError(s(e?.message) || "Test could not be prepared.");
-          setStarted(false);
+          setError(s(e?.message) || "Test panel could not be loaded.");
+          setReady(false);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -798,213 +1029,341 @@ export default function UniversalTestPage() {
     }
 
     void bootstrap();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    testId,
-    batchId,
-    isDpp,
-    exerciseId,
-    batchScheduleId,
-    subjectId,
-    queryCohortId,
-    queryMappingId,
-  ]);
+    return () => { cancelled = true; };
+  }, [testId, batchId, isDpp, queryMappingId, queryTitle, localTimerKey]);
+
+  const submitLocal = useCallback((reason: "manual" | "timeout") => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    setSubmitted(true);
+    setSubmitReason(reason);
+    setResultOpen(true);
+    try { sessionStorage.removeItem(localTimerKey); } catch {}
+  }, [localTimerKey]);
 
   useEffect(() => {
-    if (!started || !state.endAt) return;
-
+    if (!ready || submitted || !state.endAt) return;
     const sync = () => {
-      setRemainingSeconds(Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000)));
+      const left = Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000));
+      setRemainingSeconds(left);
+      if (left <= 0) submitLocal("timeout");
     };
-
     sync();
     const timer = window.setInterval(sync, 1000);
     return () => window.clearInterval(timer);
-  }, [started, state.endAt]);
+  }, [ready, submitted, state.endAt, submitLocal]);
 
+  const result = useMemo(() => resultSummary(state.questions, answers), [state.questions, answers]);
   const question = state.questions[current];
-  const answeredCount = Object.keys(answers).length;
-  const progress = state.questions.length
-    ? Math.round((answeredCount / state.questions.length) * 100)
-    : 0;
+
+  function clearCurrent() {
+    if (!question || submitted) return;
+    setAnswers((old) => {
+      const next = { ...old };
+      delete next[question.id];
+      return next;
+    });
+  }
+
+  function nextQuestion() {
+    setCurrent((x) => Math.min(state.questions.length - 1, x + 1));
+  }
+
+  async function enterReview() {
+    setResultOpen(false);
+    setReviewLoading(true);
+    setReviewMessage("");
+
+    let nextQuestions = state.questions;
+    let loaded = false;
+
+    try {
+      if (state.mappingId) {
+        const reviewPath =
+          `/api/test-review?mappingId=${encodeURIComponent(state.mappingId)}` +
+          `&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`;
+        const review = await apiGet(reviewPath);
+        if (review.res.ok && review.data?.success !== false) {
+          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, review.data);
+          nextQuestions = mergeReviewQuestions(state.questions, review.data?.data || review.data, globalMarks);
+          loaded = true;
+        }
+      }
+
+      if (!loaded) {
+        const fallbackPath =
+          `/api/test-questions?testId=${encodeURIComponent(testId)}` +
+          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+          `&source=${isDpp ? "dpp" : "test"}&review=1&_=${Date.now()}`;
+        const review = await apiGet(fallbackPath);
+        if (review.res.ok && review.data) {
+          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, review.data?.raw);
+          nextQuestions = mergeReviewQuestions(state.questions, review.data, globalMarks);
+          loaded = true;
+        }
+      }
+
+      if (!loaded) setReviewMessage("Solution data is not available yet; your local answers are still shown.");
+    } catch {
+      setReviewMessage("Solution data could not be fetched; your local answers are still shown.");
+    }
+
+    setState((old) => ({ ...old, questions: nextQuestions }));
+    setReviewMode(true);
+    setReviewLoading(false);
+  }
 
   if (loading) {
     return (
-      <main className="test-shell loading-shell">
+      <main className="thor-loading">
         <style jsx>{styles}</style>
-        <div className="loader" />
-        <b>Loading {isDpp ? "DPP" : "test"}…</b>
+        <div className="loading-copy">Loading Test Panel...</div>
+        <button type="button" className="cancel-link" onClick={() => router.back()}>Cancel</button>
       </main>
     );
   }
 
+  if (!ready || error) {
+    return (
+      <main className="thor-loading">
+        <style jsx>{styles}</style>
+        <div className="loading-copy">Unable to load test panel</div>
+        <div className="load-error">{error || "Questions are not available for this test."}</div>
+        <div className="error-actions">
+          <button type="button" onClick={() => router.back()}>Back</button>
+          <button type="button" onClick={() => window.location.reload()}>Retry</button>
+        </div>
+      </main>
+    );
+  }
+
+  const selectedAnswer = question ? answers[question.id] : "";
+  const currentCorrectIds = question?.correctOptionIds || [];
+  const showCurrentPositive = question?.positiveMarks !== undefined;
+  const showCurrentNegative = question?.negativeMarks !== undefined && Math.abs(question.negativeMarks || 0) > 0;
+
   return (
-    <main className="test-shell">
+    <main className="thor-shell" data-theme={effectiveTheme}>
       <style jsx>{styles}</style>
 
-      <header className="topbar">
-        <button className="back" type="button" onClick={() => router.back()} aria-label="Go back">
-          ←
-        </button>
-        <div className="brand">
-          <strong>PW MAX</strong>
-          <span>{isDpp ? "DPP Quiz" : "Test Player"}{state.actionMode === "resume" ? " • Resumed" : state.actionMode === "start" ? " • Started" : ""}</span>
+      <header className="thor-topbar">
+        <button className="close-btn" type="button" onClick={() => router.back()} aria-label="Close test">×</button>
+        <h1 title={state.title}>{state.title}</h1>
+        <div className="top-actions">
+          <div className={`network-chip ${online ? "online" : "offline"}`} title={online ? "Online" : "Offline"}>
+            <i />{online ? "Online" : "Offline"}
+          </div>
+
+          {state.durationSeconds > 0 || state.endAt > 0 ? (
+            <div className={`timer-box ${remainingSeconds <= 60 && !submitted ? "danger" : ""}`} title="Time remaining">
+              <span className="clock-icon">◷</span>
+              <b>{submitted ? "00:00" : formatClock(remainingSeconds)}</b>
+            </div>
+          ) : (
+            <div className="timer-box no-limit" title="No time limit found in test instructions">
+              <span className="clock-icon">◷</span><b>No limit</b>
+            </div>
+          )}
+
+          <label className="select-box compact-select">
+            <span className="system-icon">▤</span>
+            <select value={themeMode} onChange={(e: any) => setThemeMode(e.target.value as "system" | "light" | "dark")} aria-label="Theme">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+
+          {state.languages.length ? (
+            <label className="select-box language-select">
+              <select value={selectedLanguage} onChange={(e: any) => setSelectedLanguage(e.target.value)} aria-label="Language">
+                {state.languages.map((lang) => <option value={lang.code} key={lang.code}>{lang.label}</option>)}
+              </select>
+            </label>
+          ) : null}
+
+          {!reviewMode ? (
+            <button type="button" className="submit-btn" onClick={() => submitLocal("manual")} disabled={submitted}>Submit</button>
+          ) : (
+            <span className="solution-mode-chip">Solution Mode</span>
+          )}
         </div>
-        <div className={`type-pill ${isDpp ? "dpp" : "test"}`}>{isDpp ? "DPP" : "TEST"}</div>
       </header>
 
-      {!started ? (
-        <section className="intro-wrap">
-          <div className="intro-card">
-            <div className="eyebrow">{isDpp ? "Daily Practice Problem" : "Online Test"}</div>
-            <h1>Unable to prepare {isDpp ? "DPP" : "test"}</h1>
-            {error ? <div className="error-box">{error}</div> : null}
-            <p className="hint">Status was checked in the background. The page will never fall back from Resume to Start when an existing attempt is detected.</p>
-            <div className="question-actions">
-              <button type="button" className="secondary" onClick={() => router.back()}>Back</button>
-              <button type="button" className="primary compact" onClick={() => window.location.reload()}>Retry</button>
-            </div>
-          </div>
-        </section>
-      ) : (
-        <section className="player-layout">
-          <aside className="navigator">
-            <div className="nav-head">
-              <b>Questions</b>
-              <span>{answeredCount}/{state.questions.length} answered</span>
-            </div>
-            <div className="progress"><i style={{ width: `${progress}%` }} /></div>
-            <div className="palette">
-              {state.questions.map((q, index) => {
-                const done = Boolean(answers[q.id]);
-                return (
-                  <button
-                    type="button"
-                    key={q.id}
-                    className={`${index === current ? "active" : ""} ${done ? "done" : ""}`}
-                    onClick={() => setCurrent(index)}
-                  >
-                    {index + 1}
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-
-          <div className="question-card">
-            {!question ? (
-              <div className="empty-player">
-                <h2>Questions not available yet</h2>
-                <p>The attempt started successfully, but the question payload is empty.</p>
-                <button type="button" className="secondary" onClick={() => setStarted(false)}>Back to details</button>
+      <section className="test-body">
+        <section className="question-pane">
+          {!question ? (
+            <div className="empty-question">Questions not available.</div>
+          ) : (
+            <div className="question-scroll">
+              <div className="question-heading-row">
+                <h2>Question {current + 1}</h2>
+                {(showCurrentPositive || showCurrentNegative) ? (
+                  <div className="marks-row" title={state.markingSource ? `Marking from ${state.markingSource}` : "Marking scheme"}>
+                    {showCurrentPositive ? <span className="positive">+{question.positiveMarks}</span> : null}
+                    {showCurrentNegative ? <span className="negative">-{Math.abs(question.negativeMarks || 0)}</span> : null}
+                  </div>
+                ) : null}
               </div>
-            ) : (
-              <>
-                <div className="question-top">
-                  <div>
-                    <span>Question {current + 1} of {state.questions.length}</span>
-                    {question.subject ? <b>{question.subject}</b> : null}
-                  </div>
-                  <div className="question-side-meta">
-                    {remainingSeconds > 0 ? (
-                      <div className="timer-pill" title="Time remaining">⏱ {formatClock(remainingSeconds)}</div>
-                    ) : state.durationSeconds > 0 ? (
-                      <div className="timer-pill muted" title="Test duration">⏱ {formatClock(state.durationSeconds)}</div>
-                    ) : null}
-                    <div className="marks">+{question.positiveMarks} / -{question.negativeMarks}</div>
-                  </div>
-                </div>
 
-                <HtmlBlock html={question.text} className="question-text" />
-                {question.imageUrl ? <img className="question-image" src={question.imageUrl} alt="Question" /> : null}
+              {question.subject ? <div className="subject-line">{question.subject}</div> : null}
 
-                <div className="options">
-                  {question.options.map((option, index) => {
-                    const selected = answers[question.id] === option.id;
-                    return (
-                      <button
-                        type="button"
-                        key={option.id}
-                        className={`option ${selected ? "selected" : ""}`}
-                        onClick={() => setAnswers((old) => ({ ...old, [question.id]: option.id }))}
-                      >
-                        <span className="letter">{String.fromCharCode(65 + index)}</span>
-                        <span className="option-body">
-                          <HtmlBlock html={option.text} className="option-text" />
-                          {option.imageUrl ? <img src={option.imageUrl} alt={`Option ${index + 1}`} /> : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <HtmlBlock html={localizedValue(question.textByLanguage, selectedLanguage)} className="question-text" />
+              {question.imageUrl ? <img className="question-image" src={question.imageUrl} alt="Question" /> : null}
 
-                <div className="question-actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={current === 0}
-                    onClick={() => setCurrent((x) => Math.max(0, x - 1))}
-                  >
-                    Previous
-                  </button>
-
-                  {answers[question.id] ? (
+              <div className="thor-options">
+                {question.options.map((option, index) => {
+                  const selected = selectedAnswer === option.id;
+                  const isCorrect = reviewMode && currentCorrectIds.includes(option.id);
+                  const isWrongSelected = reviewMode && selected && currentCorrectIds.length > 0 && !isCorrect;
+                  return (
                     <button
                       type="button"
-                      className="clear-btn"
-                      onClick={() =>
-                        setAnswers((old) => {
-                          const next = { ...old };
-                          delete next[question.id];
-                          return next;
-                        })
-                      }
+                      key={option.id}
+                      className={`thor-option ${selected ? "selected" : ""} ${isCorrect ? "correct" : ""} ${isWrongSelected ? "wrong" : ""}`}
+                      onClick={() => {
+                        if (submitted || reviewMode) return;
+                        setAnswers((old) => ({ ...old, [question.id]: option.id }));
+                      }}
+                      disabled={submitted || reviewMode}
                     >
-                      Clear
+                      <span className="radio-dot" aria-hidden="true"><i /></span>
+                      <span className="option-letter">({String.fromCharCode(65 + index)})</span>
+                      <span className="option-content">
+                        <HtmlBlock html={localizedValue(option.textByLanguage, selectedLanguage)} className="option-text" />
+                        {option.imageUrl ? <img src={option.imageUrl} alt={`Option ${index + 1}`} /> : null}
+                      </span>
+                      {isCorrect ? <span className="answer-tag correct-tag">Correct</span> : null}
+                      {isWrongSelected ? <span className="answer-tag wrong-tag">Your answer</span> : null}
                     </button>
-                  ) : null}
+                  );
+                })}
+              </div>
 
-                  {current < state.questions.length - 1 ? (
-                    <button type="button" className="primary compact" onClick={() => setCurrent((x) => x + 1)}>
-                      Save & Next
-                    </button>
+              {reviewMode ? (
+                <div className="solution-box">
+                  <b>Solution</b>
+                  {Object.keys(question.solutionByLanguage || {}).length ? (
+                    <HtmlBlock html={localizedValue(question.solutionByLanguage, selectedLanguage)} className="solution-html" />
+                  ) : currentCorrectIds.length ? (
+                    <p>Correct option is highlighted above.</p>
                   ) : (
-                    <button type="button" className="primary compact" onClick={() => setReviewOpen(true)}>
-                      Review Answers
-                    </button>
+                    <p>Solution is not available for this question.</p>
                   )}
                 </div>
-              </>
-            )}
-          </div>
-        </section>
-      )}
-
-      {reviewOpen ? (
-        <div className="modal-backdrop" onClick={() => setReviewOpen(false)}>
-          <div className="review-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="review-head">
-              <div><b>Answer Review</b><span>{answeredCount}/{state.questions.length} answered</span></div>
-              <button type="button" onClick={() => setReviewOpen(false)}>×</button>
+              ) : null}
             </div>
-            <div className="review-grid">
-              {state.questions.map((q, index) => (
+          )}
+        </section>
+
+        <aside className="palette-pane">
+          <h2>Question Palette</h2>
+          {reviewMessage ? <div className="review-message">{reviewMessage}</div> : null}
+          <div className="palette-grid">
+            {state.questions.map((q, index) => {
+              const answer = answers[q.id];
+              const attempted = Boolean(answer);
+              const active = index === current;
+              const correct = reviewMode && attempted && q.correctOptionIds.includes(answer);
+              const wrong = reviewMode && attempted && q.correctOptionIds.length > 0 && !correct;
+              return (
                 <button
                   type="button"
                   key={q.id}
-                  className={answers[q.id] ? "done" : ""}
-                  onClick={() => {
-                    setCurrent(index);
-                    setReviewOpen(false);
-                  }}
+                  className={`${attempted ? "attempted" : ""} ${active ? "active" : ""} ${correct ? "review-correct" : ""} ${wrong ? "review-wrong" : ""}`}
+                  onClick={() => setCurrent(index)}
+                  aria-label={`Question ${index + 1}${attempted ? ", attempted" : ""}`}
                 >
-                  Q{index + 1}<small>{answers[q.id] ? "Answered" : "Not answered"}</small>
+                  {index + 1}
                 </button>
-              ))}
+              );
+            })}
+          </div>
+
+          <div className="palette-legend">
+            {reviewMode ? (
+              <>
+                <span><i className="legend-dot correct-dot" />Correct</span>
+                <span><i className="legend-dot wrong-dot" />Wrong</span>
+                <span><i className="legend-dot unattempted-dot" />Unattempted</span>
+              </>
+            ) : (
+              <>
+                <span><i className="legend-dot attempted-dot" />Attempted</span>
+                <span><i className="legend-dot unattempted-dot" />Unattempted</span>
+              </>
+            )}
+          </div>
+        </aside>
+      </section>
+
+      <footer className="thor-footer">
+        {!reviewMode ? (
+          <button type="button" className="clear-action" onClick={clearCurrent} disabled={!question || !answers[question.id] || submitted}>Clear</button>
+        ) : <span />}
+
+        <div className="footer-right">
+          <button
+            type="button"
+            className="prev-action"
+            onClick={() => setCurrent((x) => Math.max(0, x - 1))}
+            disabled={current === 0}
+          >
+            ‹ <span>Previous</span>
+          </button>
+          <button
+            type="button"
+            className="next-action"
+            onClick={() => {
+              if (current < state.questions.length - 1) nextQuestion();
+              else if (!submitted) submitLocal("manual");
+            }}
+          >
+            <span>{reviewMode ? (current < state.questions.length - 1 ? "Next Solution" : "Done") : current < state.questions.length - 1 ? "Save & Next" : "Submit"}</span> ›
+          </button>
+        </div>
+      </footer>
+
+      {resultOpen ? (
+        <div className="modal-backdrop">
+          <div className="result-modal" onClick={(e: any) => e.stopPropagation()}>
+            <div className="result-kicker">TEST SUBMITTED</div>
+            <button type="button" className="result-x" onClick={() => setResultOpen(false)}>×</button>
+            <h2>Your Result Summary</h2>
+            <p>{submitReason === "timeout" ? "Time completed. " : ""}Your result was calculated locally; no submit API was called.</p>
+
+            <div className={`result-cards ${result.marksAvailable ? "with-marks" : "without-marks"}`}>
+              {result.marksAvailable ? (
+                <div className="result-card marks-card">
+                  <span>MARKS</span>
+                  <b>{result.marks === null ? "—" : Number(result.marks.toFixed(2))}</b>
+                  {result.maxMarks !== null ? <small>/ {Number(result.maxMarks.toFixed(2))}</small> : null}
+                </div>
+              ) : null}
+
+              <div className="result-card accuracy-card">
+                <span>ACCURACY</span>
+                <b>{result.accuracy === null ? "—" : `${Math.round(result.accuracy)}%`}</b>
+              </div>
+              <div className="result-card attempted-card">
+                <span>ATTEMPTED</span>
+                <b>{result.attempted}/{state.questions.length}</b>
+              </div>
             </div>
-            <p className="submit-note">Answer selection is ready. Final PW submission can be connected when its submit endpoint is added to the Worker.</p>
+
+            <div className="result-mini-grid">
+              <div><i className="ok-icon">✓</i><span>CORRECT</span><b>{result.correct === null ? "—" : result.correct}</b></div>
+              <div><i className="bad-icon">△</i><span>WRONG</span><b>{result.wrong === null ? "—" : result.wrong}</b></div>
+              <div><i className="skip-icon">?</i><span>UNATTEMPTED</span><b>{result.unattempted}</b></div>
+            </div>
+
+            {!result.scorable && result.attempted > 0 ? (
+              <div className="result-note">Correct-answer data is not present in the initial question payload, so marks/accuracy will stay blank until solution data is available in Review.</div>
+            ) : null}
+
+            <button type="button" className="continue-review" onClick={enterReview} disabled={reviewLoading}>
+              {reviewLoading ? "LOADING SOLUTIONS..." : "CONTINUE REVIEW"}
+            </button>
           </div>
         </div>
       ) : null}
@@ -1014,31 +1373,31 @@ export default function UniversalTestPage() {
 
 const styles = `
   :global(*){box-sizing:border-box}
-  :global(body){margin:0;background:#f4f7fb;color:#152238;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-  :global(button){font:inherit}
-  .test-shell{min-height:100vh;background:linear-gradient(180deg,#f7f9fd 0,#eef3f9 100%)}
-  .loading-shell{display:flex;align-items:center;justify-content:center;gap:14px;flex-direction:column}
-  .loader{width:38px;height:38px;border:4px solid #d9e3f2;border-top-color:#4f67df;border-radius:50%;animation:spin .75s linear infinite}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  .topbar{height:72px;background:#fff;border-bottom:1px solid #e4eaf3;display:flex;align-items:center;padding:0 26px;gap:16px;position:sticky;top:0;z-index:20}
-  .back{width:40px;height:40px;border:1px solid #dbe4f0;background:#f7f9fc;border-radius:12px;font-size:22px;cursor:pointer;color:#263858}
-  .brand{display:flex;flex-direction:column;line-height:1.1}.brand strong{font-size:16px}.brand span{font-size:12px;color:#71809b;margin-top:5px}
-  .type-pill{margin-left:auto;font-size:11px;font-weight:800;padding:7px 12px;border-radius:999px;letter-spacing:.08em;background:#edf1ff;color:#4a5fcf}.type-pill.dpp{background:#e7faf6;color:#0d8f74}
-  .intro-wrap{max-width:920px;margin:0 auto;padding:44px 20px 70px}.intro-card{background:#fff;border:1px solid #e2e9f2;border-radius:24px;padding:32px;box-shadow:0 18px 50px rgba(36,52,87,.08)}
-  .eyebrow{font-size:12px;font-weight:800;color:#5d70d9;text-transform:uppercase;letter-spacing:.1em}.intro-card h1{font-size:30px;line-height:1.25;margin:10px 0 24px}
-  .meta-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}.meta-grid>div{background:#f7f9fc;border:1px solid #e6ebf3;border-radius:15px;padding:14px}.meta-grid span{display:block;font-size:11px;color:#7b899f}.meta-grid b{display:block;margin-top:5px;font-size:14px}
-  .info-box{border:1px solid #e4eaf2;background:#fbfcfe;border-radius:16px;padding:18px;margin:14px 0}.info-box h3{margin:0 0 10px;font-size:14px}.rich{font-size:13px;line-height:1.7;color:#53637b;overflow-wrap:anywhere}.rich :global(p){margin:6px 0}.rich :global(ul),.rich :global(ol){padding-left:20px}
-  .primary{width:100%;border:0;background:#5068df;color:white;padding:14px 18px;border-radius:14px;font-weight:800;cursor:pointer;margin-top:16px}.primary:disabled{opacity:.55;cursor:not-allowed}.primary.compact{width:auto;margin:0;padding:11px 18px}
-  .secondary{border:1px solid #d9e2ef;background:#fff;color:#34445f;padding:10px 16px;border-radius:12px;font-weight:700;cursor:pointer}.secondary:disabled{opacity:.4;cursor:not-allowed}.hint{font-size:12px;color:#8592a6;text-align:center;margin:12px 0 0}.error-box{background:#fff1f1;border:1px solid #ffd2d2;color:#b33131;padding:12px 14px;border-radius:12px;margin:12px 0;font-size:13px}
-  .player-layout{display:grid;grid-template-columns:260px minmax(0,900px);gap:22px;max-width:1210px;margin:0 auto;padding:28px 20px 60px;align-items:start}
-  .navigator{background:#fff;border:1px solid #e2e9f2;border-radius:18px;padding:18px;position:sticky;top:94px;box-shadow:0 10px 30px rgba(36,52,87,.05)}.nav-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.nav-head b{font-size:14px}.nav-head span{font-size:11px;color:#7d8a9e}.progress{height:6px;border-radius:999px;background:#edf1f7;margin:14px 0 16px;overflow:hidden}.progress i{display:block;height:100%;background:#4f68df;border-radius:999px;transition:width .2s ease}.palette{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.palette button{height:36px;border-radius:9px;border:1px solid #dce4ef;background:#f8fafc;color:#65758c;font-size:12px;font-weight:700;cursor:pointer}.palette button.done{background:#e8f9f4;border-color:#b8eadc;color:#13816d}.palette button.active{outline:2px solid #556ce1;outline-offset:1px;color:#3349bf}
-  .question-card{background:#fff;border:1px solid #e2e9f2;border-radius:20px;min-height:520px;padding:28px;box-shadow:0 12px 40px rgba(36,52,87,.06)}.question-top{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;border-bottom:1px solid #edf1f5;padding-bottom:16px;margin-bottom:22px}.question-top>div:first-child{display:flex;flex-direction:column}.question-top span{font-size:12px;color:#78869a}.question-top b{font-size:12px;margin-top:4px;color:#5265c8}.question-side-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
-  .timer-pill{font-weight:800;font-size:14px;padding:8px 11px;border-radius:999px;background:#111827;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums}
-  .timer-pill.muted{background:#eef2ff;color:#3547a8}
-  .marks{font-size:12px;font-weight:800;background:#f4f7fc;border-radius:999px;padding:7px 11px;color:#60708a;white-space:nowrap}
-  .question-text{font-size:17px;line-height:1.75;font-weight:600;color:#1d2b42;margin-bottom:18px}.question-text :global(p){margin:8px 0}.question-text :global(img){max-width:100%;height:auto}.question-image{max-width:100%;max-height:340px;object-fit:contain;border-radius:12px;margin:0 0 18px}.options{display:grid;gap:12px}.option{width:100%;display:flex;align-items:flex-start;gap:12px;text-align:left;padding:14px;border-radius:14px;border:1px solid #dde5ef;background:#fff;color:#25344c;cursor:pointer;transition:.15s ease}.option:hover{border-color:#aebcec;background:#fafbff}.option.selected{border-color:#5269df;background:#f0f3ff;box-shadow:0 0 0 1px #5269df inset}.letter{width:32px;height:32px;border-radius:50%;border:1px solid #dce4ef;display:flex;align-items:center;justify-content:center;flex:0 0 auto;font-weight:800;font-size:12px;background:#f8fafc}.selected .letter{background:#5269df;color:#fff;border-color:#5269df}.option-body{min-width:0;flex:1}.option-text{font-size:14px;line-height:1.55}.option-text :global(p){margin:4px 0}.option-body img{display:block;max-width:100%;max-height:220px;margin-top:8px;border-radius:8px}
-  .question-actions{display:flex;align-items:center;gap:10px;margin-top:26px;border-top:1px solid #edf1f5;padding-top:18px}.question-actions .primary{margin-left:auto}.clear-btn{border:0;background:transparent;color:#6f7f96;font-size:12px;font-weight:700;cursor:pointer;padding:9px}.empty-player{text-align:center;padding:90px 20px}.empty-player h2{margin:0 0 10px}.empty-player p{color:#7c899c;font-size:13px}.empty-player .secondary{margin-top:12px}
-  .modal-backdrop{position:fixed;inset:0;background:rgba(15,25,45,.48);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}.review-modal{width:min(620px,100%);max-height:82vh;overflow:auto;background:#fff;border-radius:20px;box-shadow:0 28px 80px rgba(0,0,0,.2);padding:22px}.review-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}.review-head>div{display:flex;flex-direction:column}.review-head span{font-size:11px;color:#7e8da2;margin-top:4px}.review-head button{border:0;background:#f1f4f8;width:34px;height:34px;border-radius:10px;font-size:20px;cursor:pointer}.review-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}.review-grid button{border:1px solid #e1e7f0;background:#f9fafc;border-radius:11px;padding:10px 8px;font-weight:800;color:#607089;cursor:pointer}.review-grid button.done{background:#e8f9f4;border-color:#b8eadc;color:#137f6c}.review-grid small{display:block;font-size:9px;font-weight:600;margin-top:4px;opacity:.8}.submit-note{font-size:11px;line-height:1.55;color:#7a889d;background:#f7f9fc;border-radius:11px;padding:10px 12px;margin:16px 0 0}
-  @media(max-width:760px){.topbar{height:62px;padding:0 14px}.intro-wrap{padding:22px 12px 40px}.intro-card{padding:20px;border-radius:18px}.intro-card h1{font-size:23px}.meta-grid{grid-template-columns:1fr}.player-layout{display:block;padding:14px 10px 40px}.navigator{position:static;margin-bottom:12px}.palette{grid-template-columns:repeat(8,1fr)}.question-card{padding:18px;border-radius:16px}.question-text{font-size:15px}.question-actions{flex-wrap:wrap}.question-actions .primary{margin-left:auto}.review-grid{grid-template-columns:repeat(3,1fr)}}
-  @media(max-width:430px){.palette{grid-template-columns:repeat(6,1fr)}.question-top{flex-direction:column}.question-actions .primary{width:100%;margin-top:4px}.question-actions .secondary{flex:1}.review-grid{grid-template-columns:repeat(2,1fr)}}
+  :global(html,body){margin:0;min-height:100%;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  :global(button),:global(select){font:inherit}
+  :global(img){max-width:100%}
+
+  .thor-loading{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff;color:#718198;gap:24px}
+  .loading-copy{font-size:20px;letter-spacing:.01em}.cancel-link{border:0;background:transparent;color:#111;font-weight:650;cursor:pointer;font-size:14px}
+  .load-error{max-width:620px;text-align:center;color:#d14343;font-size:14px;padding:0 24px}.error-actions{display:flex;gap:12px}.error-actions button{border:1px solid #d8dee9;background:#fff;border-radius:8px;padding:10px 18px;cursor:pointer}.error-actions button:last-child{background:#111c36;color:#fff;border-color:#111c36}
+
+  .thor-shell{--bg:#fff;--panel:#fff;--soft:#f6f8fb;--soft2:#eef2f7;--line:#d9e0ea;--text:#121722;--muted:#67768d;--navy:#111c36;--option:#fff;--shadow:rgba(31,41,55,.16);height:100vh;min-height:600px;background:var(--bg);color:var(--text);display:grid;grid-template-rows:74px minmax(0,1fr) 74px;overflow:hidden}
+  .thor-shell[data-theme="dark"]{--bg:#10151f;--panel:#151c28;--soft:#1c2533;--soft2:#222d3c;--line:#334052;--text:#f5f7fb;--muted:#a5b0c2;--navy:#dfe7ff;--option:#151c28;--shadow:rgba(0,0,0,.45)}
+
+  .thor-topbar{border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 22px 0 30px;background:var(--panel);z-index:10}.close-btn{width:30px;height:30px;border:0;background:transparent;font-size:25px;line-height:1;cursor:pointer;color:var(--text);padding:0}.thor-topbar h1{margin:0;font-size:20px;font-weight:780;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:34vw}.top-actions{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .network-chip{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:999px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--panel)}.network-chip i{width:7px;height:7px;border-radius:50%;background:#94a3b8}.network-chip.online i{background:#1db954}.network-chip.offline i{background:#ef4444}.timer-box{height:40px;border:1px solid var(--line);border-radius:6px;padding:0 12px;display:flex;align-items:center;gap:8px;background:var(--soft);min-width:88px;justify-content:center}.timer-box b{font-size:14px;letter-spacing:.04em}.timer-box.danger{border-color:#f2a6a6;color:#d82727}.timer-box.no-limit b{font-size:12px;letter-spacing:0;color:var(--muted)}.clock-icon{font-size:18px;color:var(--muted)}
+  .select-box{height:40px;border:1px solid var(--line);border-radius:6px;background:var(--panel);display:flex;align-items:center;padding:0 8px;gap:6px}.select-box select{border:0;outline:0;background:transparent;color:var(--text);height:100%;cursor:pointer}.select-box option{color:#111;background:#fff}.compact-select select{min-width:76px}.language-select select{min-width:82px}.system-icon{color:var(--muted);font-size:17px}.submit-btn{height:40px;border:0;border-radius:6px;background:#16a34a;color:#fff;font-weight:700;padding:0 20px;cursor:pointer}.submit-btn:disabled{opacity:.5;cursor:not-allowed}.solution-mode-chip{height:36px;border-radius:999px;background:#e9fff1;color:#07813a;padding:0 13px;display:flex;align-items:center;font-size:12px;font-weight:800}
+
+  .test-body{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;background:var(--bg)}.question-pane{min-width:0;border-right:1px solid var(--line);background:var(--panel);overflow:hidden}.question-scroll{height:100%;overflow:auto;padding:27px 7.1vw 115px 7.1vw}.question-heading-row{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:46px}.question-heading-row h2{font-size:20px;margin:0;font-weight:760}.marks-row{display:flex;gap:12px}.marks-row span{padding:7px 12px;border-radius:5px;font-weight:780;font-size:14px}.positive{background:#dcfbe7;color:#0a9b3e}.negative{background:#ffe3e3;color:#e44343}.subject-line{font-size:12px;color:var(--muted);font-weight:700;margin:-30px 0 24px;text-transform:uppercase;letter-spacing:.04em}
+  :global(.question-text){font-size:21px;line-height:1.36;color:var(--text);max-width:830px}:global(.question-text p){margin:0 0 12px}:global(.question-text img),.question-image{display:block;max-height:360px;margin:18px 0;object-fit:contain}.thor-options{display:flex;flex-direction:column;gap:12px;margin-top:28px;max-width:850px}.thor-option{width:100%;min-height:58px;border:1px solid var(--line);background:var(--option);color:var(--text);border-radius:10px;padding:13px 16px;display:flex;align-items:flex-start;gap:10px;text-align:left;cursor:pointer;position:relative}.thor-option:hover:not(:disabled){border-color:#a9b7cf;background:var(--soft)}.thor-option.selected{border-color:#35466a;box-shadow:0 0 0 1px #35466a inset}.thor-option.correct{border-color:#22a95a;background:#edfff3;box-shadow:none}.thor-option.wrong{border-color:#e44d5c;background:#fff1f2;box-shadow:none}.thor-shell[data-theme="dark"] .thor-option.correct{background:#123322}.thor-shell[data-theme="dark"] .thor-option.wrong{background:#3a1c22}.thor-option:disabled{cursor:default}.radio-dot{width:20px;height:20px;border:1.7px solid #8090a8;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;margin-top:2px}.thor-option.selected .radio-dot{border-color:#101b35}.thor-option.selected .radio-dot i{width:10px;height:10px;background:#101b35;border-radius:50%}.thor-option.correct .radio-dot{border-color:#0e9f4d}.thor-option.correct .radio-dot i{background:#0e9f4d}.thor-option.wrong .radio-dot{border-color:#d93445}.thor-option.wrong .radio-dot i{background:#d93445}.option-letter{font-size:18px;line-height:1.25;min-width:30px}.option-content{font-size:18px;line-height:1.4;min-width:0;flex:1}:global(.option-text p){margin:0}.option-content img{max-height:180px;margin-top:8px}.answer-tag{font-size:10px;font-weight:800;border-radius:999px;padding:4px 7px;white-space:nowrap}.correct-tag{background:#c9f8d9;color:#087738}.wrong-tag{background:#ffd9de;color:#b51d2d}.solution-box{margin-top:28px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:18px 20px}.solution-box>b{display:block;margin-bottom:10px;font-size:15px}.solution-box p{margin:0;color:var(--muted);font-size:14px}.solution-html{font-size:15px;line-height:1.55}
+
+  .palette-pane{min-width:0;background:var(--panel);display:grid;grid-template-rows:62px minmax(0,1fr) auto;overflow:hidden}.palette-pane>h2{font-size:18px;margin:0;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--line)}.review-message{padding:9px 12px;font-size:11px;color:#855b12;background:#fff5d8;border-bottom:1px solid #edd9a0}.palette-grid{align-content:start;overflow:auto;padding:16px 14px 22px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px 10px}.palette-grid button{width:46px;height:46px;border-radius:50%;border:0;background:var(--soft2);color:var(--text);font-weight:700;cursor:pointer;justify-self:center}.palette-grid button.active{outline:2px solid var(--text);outline-offset:3px}.palette-grid button.attempted{background:#101c37;color:#fff}.palette-grid button.review-correct{background:#15a34a;color:#fff}.palette-grid button.review-wrong{background:#e33f4e;color:#fff}.palette-legend{border-top:1px solid var(--line);padding:16px 20px;display:grid;gap:10px;font-size:13px}.palette-legend span{display:flex;align-items:center;gap:10px}.legend-dot{width:16px;height:16px;border-radius:50%;border:1px solid var(--line);background:var(--soft2)}.attempted-dot{background:#101c37;border-color:#101c37}.correct-dot{background:#15a34a;border-color:#15a34a}.wrong-dot{background:#e33f4e;border-color:#e33f4e}
+
+  .thor-footer{border-top:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:12}.thor-footer button{height:40px;border-radius:7px;cursor:pointer}.thor-footer button:disabled{opacity:.45;cursor:not-allowed}.clear-action{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:0 16px}.footer-right{display:flex;gap:12px}.prev-action{border:0;background:var(--soft);color:var(--muted);padding:0 16px}.next-action{border:0;background:#111c36;color:#fff;padding:0 18px;font-weight:700}.thor-shell[data-theme="dark"] .next-action{background:#eef3ff;color:#111827}
+
+  .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.56);z-index:100;display:grid;place-items:center;padding:20px}.result-modal{width:min(670px,96vw);max-height:90vh;overflow:auto;background:#fff;color:#121722;border-radius:24px;box-shadow:0 25px 90px rgba(0,0,0,.32);padding:34px 32px 32px;position:relative}.result-kicker{font-size:12px;font-weight:900;letter-spacing:.24em;margin-bottom:10px}.result-x{position:absolute;right:22px;top:20px;width:34px;height:34px;border:0;background:transparent;font-size:24px;cursor:pointer}.result-modal h2{font-size:30px;margin:0 0 6px;font-weight:850}.result-modal>p{margin:0 0 24px;color:#6f7d95;font-size:14px}.result-cards{display:grid;gap:12px;margin-bottom:16px}.result-cards.with-marks{grid-template-columns:repeat(3,1fr)}.result-cards.without-marks{grid-template-columns:repeat(2,1fr)}.result-card{min-height:122px;border:1px solid #dbe2ee;border-radius:16px;padding:20px 16px;display:flex;flex-direction:column;justify-content:center}.result-card span,.result-mini-grid span{font-size:12px;color:#68768e;font-weight:750}.result-card b{font-size:31px;line-height:1.1;margin-top:5px}.result-card small{font-size:12px;color:#8490a2}.marks-card{background:#edf5ff}.marks-card b{color:#1749d1}.accuracy-card{background:#eefcf4}.accuracy-card b{color:#0a8740}.attempted-card{background:#f5f1ff}.attempted-card b{color:#6326df}.result-mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.result-mini-grid>div{min-height:82px;border:1px solid #dbe2ee;border-radius:14px;padding:15px;display:grid;grid-template-columns:38px 1fr;grid-template-rows:auto auto;align-items:center}.result-mini-grid i{grid-row:1/3;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:900}.result-mini-grid b{font-size:25px}.ok-icon{background:#cff9e1;color:#0aa65a}.bad-icon{background:#ffe0e4;color:#f03d51}.skip-icon{background:#edf2f7;color:#6e7c91}.result-note{margin-top:14px;border-radius:10px;background:#fff5dd;color:#805d18;padding:10px 12px;font-size:12px;line-height:1.45}.continue-review{margin-top:24px;width:100%;height:50px;border:0;border-radius:14px;background:#111c36;color:#fff;font-weight:850;letter-spacing:.08em;cursor:pointer}.continue-review:disabled{opacity:.65;cursor:wait}
+
+  @media(max-width:900px){
+    .thor-shell{grid-template-rows:auto minmax(0,1fr) 68px;min-height:100dvh}.thor-topbar{min-height:70px;padding:10px 12px;gap:8px;flex-wrap:wrap}.thor-topbar h1{font-size:16px;max-width:calc(100vw - 70px);order:1}.close-btn{order:0}.top-actions{order:2;width:100%;margin-left:0;gap:7px;overflow-x:auto;padding-bottom:2px}.network-chip{display:none}.timer-box,.select-box,.submit-btn{height:36px;flex:0 0 auto}.select-box select{min-width:60px}.submit-btn{margin-left:auto}.test-body{grid-template-columns:1fr}.question-pane{border-right:0}.question-scroll{padding:20px 18px 105px}.palette-pane{position:fixed;right:0;top:138px;bottom:68px;width:min(310px,88vw);z-index:40;border-left:1px solid var(--line);box-shadow:-10px 0 30px var(--shadow);display:none}.question-heading-row{margin-bottom:24px}:global(.question-text){font-size:18px}.option-letter,.option-content{font-size:17px}.marks-row span{padding:5px 8px}.result-modal{border-radius:18px;padding:26px 18px}.result-cards.with-marks,.result-cards.without-marks{grid-template-columns:1fr 1fr}.result-card:first-child:last-child{grid-column:1/-1}.result-mini-grid{grid-template-columns:1fr}.thor-footer{padding:0 10px}.footer-right{gap:8px}.prev-action span{display:none}
+  }
 `;
