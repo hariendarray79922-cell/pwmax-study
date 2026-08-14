@@ -494,32 +494,112 @@ function flattenIds(value: any): string[] {
   return out;
 }
 
-function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): string[] {
+function answerTokenStrings(value: any): string[] {
   const out: string[] = [];
-  const add = (id: any) => {
-    const text = s(id?._id || id?.id || id?.optionId || id?.value || id);
-    if (!text || out.includes(text)) return;
+  const add = (value: any) => {
+    const text = s(value);
+    if (text && !out.includes(text)) out.push(text);
+  };
+
+  const walk = (value: any, depth = 0) => {
+    if (value == null || depth > 4) return;
+    if (typeof value === "string" || typeof value === "number") {
+      add(value);
+      return;
+    }
+    if (typeof value === "boolean") return;
+    if (Array.isArray(value)) {
+      value.forEach((item) => walk(item, depth + 1));
+      return;
+    }
+    if (typeof value !== "object") return;
+
+    for (const key of [
+      "_id", "id", "optionId", "option_id", "answerId", "answer_id",
+      "value", "key", "index", "optionIndex", "option_index",
+      "letter", "label", "option", "text", "name"
+    ]) {
+      const child = value?.[key];
+      if (child != null && typeof child !== "object") add(child);
+    }
+
+    for (const key of ["ids", "values", "options", "answers", "correctOptions", "correctAnswers"]) {
+      if (value?.[key] != null) walk(value[key], depth + 1);
+    }
+  };
+
+  walk(value);
+  return out;
+}
+
+function compactAnswerText(value: any): string {
+  return stripHtml(s(value)).replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function optionTextTokens(option: TestOption): string[] {
+  const values = Object.values(option.textByLanguage || {})
+    .map(compactAnswerText)
+    .filter(Boolean);
+  return Array.from(new Set(values));
+}
+
+function mapAnswerTokensToOptions(tokens: string[], options: TestOption[], previewOptions: any[] = []): string[] {
+  const out: string[] = [];
+  const pushId = (id: string) => {
+    if (id && options.some((o) => o.id === id) && !out.includes(id)) out.push(id);
+  };
+
+  const previewIds = Array.isArray(previewOptions)
+    ? previewOptions.map((option, index) => rawOptionId(option, index))
+    : [];
+
+  for (const original of tokens) {
+    const text = s(original);
+    if (!text) continue;
 
     const direct = options.find((o) => o.id === text);
     if (direct) {
-      out.push(direct.id);
-      return;
+      pushId(direct.id);
+      continue;
     }
 
-    // Preview payloads sometimes expose answer as A/B/C/D instead of option id.
-    if (/^[A-Z]$/i.test(text)) {
-      const index = text.toUpperCase().charCodeAt(0) - 65;
-      const byLetter = options[index];
-      if (byLetter && !out.includes(byLetter.id)) out.push(byLetter.id);
-      return;
+    const previewIndex = previewIds.indexOf(text);
+    if (previewIndex >= 0 && options[previewIndex]) {
+      pushId(options[previewIndex].id);
+      continue;
     }
 
-    const n = Number(text);
-    if (Number.isInteger(n)) {
-      const byZero = options[n];
-      const byOne = options[n - 1];
-      if (byZero && !out.includes(byZero.id)) out.push(byZero.id);
-      else if (byOne && !out.includes(byOne.id)) out.push(byOne.id);
+    const letterMatch = text.match(/^(?:option\s*)?([A-Z])$/i);
+    if (letterMatch) {
+      const index = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+      if (options[index]) pushId(options[index].id);
+      continue;
+    }
+
+    const numberMatch = text.match(/^(?:option\s*)?(\d+)$/i);
+    if (numberMatch) {
+      const n = Number(numberMatch[1]);
+      // Most answer-key APIs use 1-based option numbers. Keep 0-based as a fallback.
+      if (n >= 1 && n <= options.length && options[n - 1]) pushId(options[n - 1].id);
+      else if (n >= 0 && n < options.length && options[n]) pushId(options[n].id);
+      continue;
+    }
+
+    const normalized = compactAnswerText(text);
+    if (normalized) {
+      const textMatch = options.find((option) => optionTextTokens(option).includes(normalized));
+      if (textMatch) pushId(textMatch.id);
+    }
+  }
+
+  return out;
+}
+
+function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; previewOptions: any[] } {
+  const tokens: string[] = [];
+  const addValues = (value: any) => {
+    for (const token of answerTokenStrings(value)) {
+      if (token && !tokens.includes(token)) tokens.push(token);
     }
   };
 
@@ -534,50 +614,57 @@ function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): strin
         booleanish(option?.rightAnswer) ||
         booleanish(option?.isCorrectAnswer) ||
         booleanish(option?.is_correct) ||
-        booleanish(option?.answer)
+        booleanish(option?.correct_answer) ||
+        s(option?.status).toUpperCase() === "CORRECT"
       ) {
-        add(rawOptionId(option, index));
+        addValues(rawOptionId(option, index));
       }
     });
   }
 
-  for (const key of [
-    "correctOptionId",
-    "correctOptionIds",
-    "correctOption",
-    "correctOptions",
-    "correctAnswer",
-    "correctAnswers",
-    "answerId",
-    "answerIds",
-    "answerKey",
-    "rightAnswer",
-    "rightAnswers",
-    "solutionAnswer",
-    "solutionAnswers",
-    "correctOption",
-    "correctOptions",
-    "answerKey",
-    "answer_key",
-    "correctOptionIndex",
-    "correctOptionIndexes",
-    "correctIndex",
-    "correctIndexes",
-  ]) {
-    const value = rawQuestion?.[key] ?? rawQuestion?.solution?.[key] ?? rawQuestion?.answer?.[key];
-    flattenIds(value).forEach(add);
+  const explicitKeys = [
+    "correctOptionId", "correctOptionIds", "correct_option_id", "correct_option_ids",
+    "correctOption", "correctOptions", "correct_option", "correct_options",
+    "correctAnswer", "correctAnswers", "correct_answer", "correct_answers",
+    "correctAnswerId", "correctAnswerIds", "correct_answer_id", "correct_answer_ids",
+    "answerKey", "answerKeys", "answer_key", "answer_keys",
+    "rightAnswer", "rightAnswers", "right_answer", "right_answers",
+    "rightOption", "rightOptions", "right_option", "right_options",
+    "rightOptionId", "rightOptionIds", "right_option_id", "right_option_ids",
+    "solutionAnswer", "solutionAnswers", "solution_answer", "solution_answers",
+    "solutionOption", "solutionOptions", "solution_option", "solution_options",
+    "solutionOptionId", "solutionOptionIds", "solution_option_id", "solution_option_ids",
+    "correctResponse", "correctResponses", "correct_response", "correct_responses",
+    "validAnswer", "validAnswers", "valid_answer", "valid_answers",
+    "correctOptionIndex", "correctOptionIndexes", "correct_option_index", "correct_option_indexes",
+    "correctIndex", "correctIndexes", "correct_index", "correct_indexes"
+  ];
+
+  for (const key of explicitKeys) {
+    if (rawQuestion?.[key] != null) addValues(rawQuestion[key]);
+    if (rawQuestion?.solution?.[key] != null) addValues(rawQuestion.solution[key]);
+    if (rawQuestion?.answerKey?.[key] != null) addValues(rawQuestion.answerKey[key]);
+    if (rawQuestion?.result?.[key] != null) addValues(rawQuestion.result[key]);
   }
 
-  // Some preview variants use `answer` itself as an option id/object/letter.
-  if (rawQuestion?.answer && typeof rawQuestion.answer !== "string") {
-    flattenIds(rawQuestion.answer).forEach(add);
-  } else if (typeof rawQuestion?.answer === "string" && !/<[a-z][\s\S]*>/i.test(rawQuestion.answer)) {
-    add(rawQuestion.answer);
+  // A few preview variants call the answer simply `answer`. Only treat it as an
+  // answer-key field when this object does not simultaneously look like a user-response row.
+  const hasUserResponseField = [
+    "userAnswer", "userAnswers", "selectedOption", "selectedOptions", "markedOption",
+    "markedOptions", "studentAnswer", "studentAnswers", "response", "userResponse"
+  ].some((key) => rawQuestion?.[key] != null);
+  if (!hasUserResponseField && rawQuestion?.answer != null) {
+    const answer = rawQuestion.answer;
+    if (typeof answer !== "string" || !/<[a-z][\s\S]*>/i.test(answer)) addValues(answer);
   }
 
-  return out;
+  return { tokens, previewOptions: Array.isArray(rawOptions) ? rawOptions : [] };
 }
 
+function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): string[] {
+  const found = correctTokensFromQuestionObject(rawQuestion);
+  return mapAnswerTokensToOptions(found.tokens, options, found.previewOptions);
+}
 function questionMarking(rawQuestion: any): { positive?: number; negative?: number } {
   const q = rawQuestion?.raw && typeof rawQuestion.raw === "object" ? rawQuestion.raw : rawQuestion;
   const positive = firstExplicitNumber(q, [
@@ -791,26 +878,177 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
   return out;
 }
 
-function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
-  const review = normalizeQuestions(reviewRoot, globalMarks);
-  if (!review.length) return base;
+type PreviewAnswerEntry = {
+  keys: string[];
+  number?: number;
+  tokens: string[];
+  previewOptions: any[];
+  solutionByLanguage: LocalizedText;
+  positiveMarks?: number;
+  negativeMarks?: number;
+  raw: any;
+};
 
-  return base.map((question, index) => {
-    const matched = review.find((x) => x.id === question.id) || review[index];
-    if (!matched) return question;
-    return {
-      ...question,
-      textByLanguage: Object.keys(matched.textByLanguage).length ? matched.textByLanguage : question.textByLanguage,
-      options: matched.options.length ? matched.options : question.options,
-      positiveMarks: matched.positiveMarks ?? question.positiveMarks,
-      negativeMarks: matched.negativeMarks ?? question.negativeMarks,
-      correctOptionIds: matched.correctOptionIds.length ? matched.correctOptionIds : question.correctOptionIds,
-      solutionByLanguage: Object.keys(matched.solutionByLanguage).length ? matched.solutionByLanguage : question.solutionByLanguage,
-      raw: matched.raw || question.raw,
-    };
-  });
+function questionIdentityKeys(value: any, fallbackId = ""): string[] {
+  const raw = value?.raw && typeof value.raw === "object" ? value.raw : value;
+  const nestedQuestion = raw?.question && typeof raw.question === "object" ? raw.question : null;
+  const values = [
+    fallbackId,
+    raw?._id, raw?.id, raw?.questionId, raw?.question_id,
+    raw?.qbgId, raw?.qbg_id, raw?.questionQbgId, raw?.question_qbg_id,
+    raw?.questionUuid, raw?.question_uuid,
+    nestedQuestion?._id, nestedQuestion?.id, nestedQuestion?.questionId,
+    nestedQuestion?.qbgId, nestedQuestion?.qbg_id,
+  ];
+  const out: string[] = [];
+  for (const value of values) {
+    const text = s(value);
+    if (text && !out.includes(text)) out.push(text);
+  }
+  return out;
 }
 
+function questionNumberValue(value: any): number | undefined {
+  const raw = value?.raw && typeof value.raw === "object" ? value.raw : value;
+  for (const candidate of [
+    raw?.questionNumber, raw?.question_number, raw?.serialNumber, raw?.serial_number,
+    raw?.displayOrder, raw?.display_order, raw?.sequence, raw?.index,
+    raw?.question?.questionNumber, raw?.question?.question_number,
+  ]) {
+    const n = finiteNumber(candidate);
+    if (n !== undefined && Number.isInteger(n) && n >= 0) return n;
+  }
+  return undefined;
+}
+
+function extractPreviewAnswerEntries(root: any): PreviewAnswerEntry[] {
+  const entries: PreviewAnswerEntry[] = [];
+  const queue: Array<{ value: any; depth: number }> = [{ value: root, depth: 0 }];
+  const seen = new Set<any>();
+
+  while (queue.length) {
+    const current = queue.shift()!;
+    const value = current.value;
+    if (!value || typeof value !== "object" || current.depth > 12 || seen.has(value)) continue;
+    seen.add(value);
+
+    if (!Array.isArray(value)) {
+      const answer = correctTokensFromQuestionObject(value);
+      const keys = questionIdentityKeys(value);
+      const number = questionNumberValue(value);
+      const solutionByLanguage = solutionMap(value);
+      const marks = questionMarking(value);
+      const hasIdentity = keys.length > 0 || number !== undefined;
+      const hasUsefulData = answer.tokens.length > 0 || Object.keys(solutionByLanguage).length > 0;
+
+      if (hasIdentity && hasUsefulData) {
+        entries.push({
+          keys,
+          number,
+          tokens: answer.tokens,
+          previewOptions: answer.previewOptions,
+          solutionByLanguage,
+          positiveMarks: marks.positive,
+          negativeMarks: marks.negative,
+          raw: value,
+        });
+      }
+    }
+
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push({ value: child, depth: current.depth + 1 });
+    }
+  }
+
+  // Keep the strongest entry for the same identity. Rows with explicit answer tokens win.
+  const deduped: PreviewAnswerEntry[] = [];
+  for (const entry of entries) {
+    const identity = entry.keys[0] || (entry.number !== undefined ? `#${entry.number}` : "");
+    if (!identity) continue;
+    const existingIndex = deduped.findIndex((item) =>
+      item.keys.some((key) => entry.keys.includes(key)) ||
+      (item.number !== undefined && entry.number !== undefined && item.number === entry.number)
+    );
+    if (existingIndex < 0) {
+      deduped.push(entry);
+      continue;
+    }
+    const existing = deduped[existingIndex];
+    const existingScore = existing.tokens.length * 10 + Object.keys(existing.solutionByLanguage).length;
+    const nextScore = entry.tokens.length * 10 + Object.keys(entry.solutionByLanguage).length;
+    if (nextScore > existingScore) deduped[existingIndex] = entry;
+  }
+
+  return deduped;
+}
+
+function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
+  // First use the normal question parser when preview returns complete question objects.
+  const normalizedReview = normalizeQuestions(reviewRoot, globalMarks);
+  let merged = base.map((question, index) => {
+    const qKeys = questionIdentityKeys(question.raw, question.id);
+    const qNumber = questionNumberValue(question.raw) ?? index + 1;
+    const matched = normalizedReview.find((candidate) => {
+      const cKeys = questionIdentityKeys(candidate.raw, candidate.id);
+      if (cKeys.some((key) => qKeys.includes(key))) return true;
+      const cNumber = questionNumberValue(candidate.raw);
+      return cNumber !== undefined && qNumber !== undefined && cNumber === qNumber;
+    }) || (normalizedReview.length === base.length ? normalizedReview[index] : undefined);
+
+    if (!matched) return question;
+
+    // Never replace the original options merely to score the test. The user's selected
+    // option ids belong to the original Q source. Translate preview answers onto those ids.
+    const matchedAnswer = correctTokensFromQuestionObject(matched.raw);
+    const translatedCorrect = mapAnswerTokensToOptions(
+      matchedAnswer.tokens.length ? matchedAnswer.tokens : matched.correctOptionIds,
+      question.options,
+      matchedAnswer.previewOptions.length ? matchedAnswer.previewOptions : matched.raw?.options || []
+    );
+
+    return {
+      ...question,
+      positiveMarks: matched.positiveMarks ?? question.positiveMarks ?? globalMarks?.positive,
+      negativeMarks: matched.negativeMarks ?? question.negativeMarks ?? globalMarks?.negative,
+      correctOptionIds: translatedCorrect.length ? translatedCorrect : question.correctOptionIds,
+      solutionByLanguage: Object.keys(matched.solutionByLanguage).length ? matched.solutionByLanguage : question.solutionByLanguage,
+    };
+  });
+
+  // Then run a dedicated recursive answer-key extractor. This is the important path for
+  // preview payloads that contain only questionId/qbgId + correctAnswer instead of full Q rows.
+  const entries = extractPreviewAnswerEntries(reviewRoot);
+  if (!entries.length) return merged;
+
+  merged = merged.map((question, index) => {
+    const qKeys = questionIdentityKeys(question.raw, question.id);
+    const qNumber = questionNumberValue(question.raw) ?? index + 1;
+
+    let entry = entries.find((item) => item.keys.some((key) => qKeys.includes(key)));
+    if (!entry) entry = entries.find((item) => item.number !== undefined && item.number === qNumber);
+    if (!entry && entries.length === merged.length) entry = entries[index];
+    if (!entry) return question;
+
+    const translatedCorrect = mapAnswerTokensToOptions(entry.tokens, question.options, entry.previewOptions);
+    return {
+      ...question,
+      positiveMarks: entry.positiveMarks ?? question.positiveMarks ?? globalMarks?.positive,
+      negativeMarks: entry.negativeMarks ?? question.negativeMarks ?? globalMarks?.negative,
+      correctOptionIds: translatedCorrect.length ? translatedCorrect : question.correctOptionIds,
+      solutionByLanguage: Object.keys(entry.solutionByLanguage).length ? entry.solutionByLanguage : question.solutionByLanguage,
+    };
+  });
+
+  return merged;
+}
+
+function hasUsableAnswerKey(questions: TestQuestion[], answers?: Record<string, string>): boolean {
+  const relevant = answers
+    ? questions.filter((question) => Boolean(answers[question.id]))
+    : questions;
+  if (!relevant.length) return questions.some((question) => question.correctOptionIds.length > 0);
+  return relevant.every((question) => question.correctOptionIds.length > 0);
+}
 function titleFromPayload(...roots: any[]) {
   for (const root of roots) {
     const found = deepFindString(root, [
@@ -1120,7 +1358,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v2:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    [isDpp, testId]
+  );
+  const previewTestCacheKey = useMemo(
+    () => `preview-by-test-v2:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -1609,47 +1851,58 @@ export default function UniversalTestPage() {
     let message = "";
 
     try {
-      // Mapping can appear only after Start/Resume/Reattempt, so refresh status once at submit time.
-      if (!mappingId) {
+      // First reuse the 100-day answer-key cache by TEST id. This survives a fresh local
+      // attempt even when the new page visit has not rediscovered the mapping id yet.
+      let previewData = readLongCache(previewTestCacheKey);
+      let previewSource = previewData != null ? "cached" : "";
+
+      if (previewData == null && !mappingId) {
         const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
-        if (status.res.ok && status.data) {
-          mappingId = findMappingId(status.data, testId);
-        }
+        if (status.res.ok && status.data) mappingId = findMappingId(status.data, testId);
       }
 
-      if (mappingId) {
-        const cacheKey = previewCacheKey(mappingId);
-        const cachedPreview = readLongCache(cacheKey);
-        const previewPath =
-          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-          `&testId=${encodeURIComponent(testId)}`;
-        const preview = cachedPreview != null
-          ? cachedApiResult(cachedPreview)
-          : await apiGet(previewPath);
+      if (previewData == null && mappingId) {
+        const mappingCacheKey = previewCacheKey(mappingId);
+        previewData = readLongCache(mappingCacheKey);
+        previewSource = previewData != null ? "cached" : "";
 
-        if (preview.res.ok && preview.data?.success !== false) {
-          const globalMarks = globalMarkingFromInstructions(
-            state.instructionsHtml,
-            preview.data?.data,
-            preview.data
-          );
-          mergedQuestions = mergeReviewQuestions(
-            state.questions,
-            preview.data?.data || preview.data,
-            globalMarks
-          );
-          verified = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
-          if (cachedPreview == null && verified) {
-            writeLongCache(cacheKey, preview.data);
+        if (previewData == null) {
+          const previewPath =
+            `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
+            `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
+          const preview = await apiGet(previewPath);
+          if (preview.res.ok && preview.data?.success !== false) {
+            previewData = preview.data;
+            previewSource = "real";
+          } else {
+            message = s(preview.data?.message) || "Preview answer key could not be loaded.";
           }
-          message = verified
-            ? `Result verified from ${cachedPreview != null ? "cached" : "real"} preview answer key.`
-            : "Preview loaded, but the answer key was not exposed for this test.";
-        } else {
-          message = s(preview.data?.message) || "Preview answer key could not be loaded.";
         }
-      } else {
-        message = "Preview mapping is not available yet, so only attempted/unattempted counts can be shown.";
+
+        if (previewData != null) {
+          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, previewData?.data, previewData);
+          mergedQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
+          verified = hasUsableAnswerKey(mergedQuestions, answers);
+          const anyKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+          if (anyKey) {
+            writeLongCache(mappingCacheKey, previewData);
+            writeLongCache(previewTestCacheKey, previewData);
+          }
+        }
+      } else if (previewData != null) {
+        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, previewData?.data, previewData);
+        mergedQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
+        verified = hasUsableAnswerKey(mergedQuestions, answers);
+      }
+
+      if (verified) {
+        message = `Result verified from ${previewSource || "preview"} answer key.`;
+      } else if (mergedQuestions.some((q) => q.correctOptionIds.length > 0)) {
+        message = "Preview answer key was partial, so only questions with a verified key are reviewed.";
+      } else if (!message && !mappingId && previewData == null) {
+        message = "Preview mapping is not available yet; score cannot be verified.";
+      } else if (!message) {
+        message = "Preview loaded, but no usable answer key was found.";
       }
     } catch (e: any) {
       message = s(e?.message) || "Preview answer key could not be loaded.";
@@ -1660,8 +1913,7 @@ export default function UniversalTestPage() {
     setResultMessage(message);
     setResultOpen(true);
     setSubmitting(false);
-  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, previewCacheKey]);
-
+  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, previewCacheKey, previewTestCacheKey, answers]);
   useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
     const sync = () => {
@@ -1697,46 +1949,49 @@ export default function UniversalTestPage() {
 
     let nextQuestions = state.questions;
     let mappingId = state.mappingId;
-    let loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0 || Object.keys(q.solutionByLanguage).length > 0);
+    let loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0);
 
     try {
-      if (!mappingId) {
+      // REVIEW ORDER: test-level 100-day cache -> mapping-level cache -> Preview API.
+      let previewData = readLongCache(previewTestCacheKey);
+
+      if (previewData == null && !mappingId) {
         const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
         if (status.res.ok && status.data) mappingId = findMappingId(status.data, testId);
       }
 
-      if (!loaded && mappingId) {
-        // REVIEW ORDER: 100-day local preview cache first; hit Preview API only on cache MISS.
-        const cacheKey = previewCacheKey(mappingId);
-        const cachedPreview = readLongCache(cacheKey);
+      let mappingCacheKey = mappingId ? previewCacheKey(mappingId) : "";
+      if (previewData == null && mappingCacheKey) previewData = readLongCache(mappingCacheKey);
+
+      if (previewData == null && mappingId) {
         const previewPath =
           `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-          `&testId=${encodeURIComponent(testId)}`;
-        const preview = cachedPreview != null
-          ? cachedApiResult(cachedPreview)
-          : await apiGet(previewPath);
-        if (preview.res.ok && preview.data?.success !== false) {
-          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, preview.data?.data, preview.data);
-          nextQuestions = mergeReviewQuestions(state.questions, preview.data?.data || preview.data, globalMarks);
-          loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0 || Object.keys(q.solutionByLanguage).length > 0);
-          if (cachedPreview == null && nextQuestions.some((q) => q.correctOptionIds.length > 0)) {
-            writeLongCache(cacheKey, preview.data);
-          }
+          `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
+        const preview = await apiGet(previewPath);
+        if (preview.res.ok && preview.data?.success !== false) previewData = preview.data;
+      }
+
+      if (previewData != null) {
+        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, previewData?.data, previewData);
+        nextQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
+        loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0);
+        if (loaded) {
+          writeLongCache(previewTestCacheKey, previewData);
+          if (mappingCacheKey) writeLongCache(mappingCacheKey, previewData);
         }
       }
 
       if (!loaded) {
-        setReviewMessage("Preview cache/API did not expose the answer key; your selected answers are still shown.");
+        setReviewMessage("Answer key was not present in the cached/preview payload, so no fake green/red result is shown.");
       }
-    } catch {
-      setReviewMessage("Preview cache was unavailable and the Preview API could not be fetched; your selected answers are still shown.");
+    } catch (e: any) {
+      setReviewMessage(s(e?.message) || "Preview answer key could not be loaded for review.");
     }
 
     setState((old) => ({ ...old, questions: nextQuestions, mappingId: mappingId || old.mappingId }));
     setReviewMode(true);
     setReviewLoading(false);
   }
-
   if (loading) {
     return (
       <main className="thor-loading">
@@ -1809,7 +2064,12 @@ export default function UniversalTestPage() {
           {!reviewMode ? (
             <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Checking..." : "Submit"}</button>
           ) : (
-            <span className="solution-mode-chip">Solution Mode</span>
+            <>
+              {result.scorable ? (
+                <span className="review-score-chip">Score: {result.marks === null ? "—" : Number(result.marks.toFixed(2))} &nbsp; Acc: {result.accuracy === null ? "—" : `${Math.round(result.accuracy)}%`}</span>
+              ) : null}
+              <span className="solution-mode-chip">Solution Mode</span>
+            </>
           )}
         </div>
       </header>
@@ -2010,7 +2270,7 @@ const styles = `
 
   .thor-topbar{border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 22px 0 30px;background:var(--panel);z-index:10}.close-btn{width:30px;height:30px;border:0;background:transparent;font-size:25px;line-height:1;cursor:pointer;color:var(--text);padding:0}.thor-topbar h1{margin:0;font-size:20px;font-weight:780;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:34vw}.top-actions{margin-left:auto;display:flex;align-items:center;gap:10px}
   .network-chip{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:999px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--panel)}.network-chip i{width:7px;height:7px;border-radius:50%;background:#94a3b8}.network-chip.online i{background:#1db954}.network-chip.offline i{background:#ef4444}.timer-box{height:40px;border:1px solid var(--line);border-radius:6px;padding:0 12px;display:flex;align-items:center;gap:8px;background:var(--soft);min-width:88px;justify-content:center}.timer-box b{font-size:14px;letter-spacing:.04em}.timer-box.danger{border-color:#f2a6a6;color:#d82727}.timer-box.no-limit b{font-size:12px;letter-spacing:0;color:var(--muted)}.clock-icon{font-size:18px;color:var(--muted)}
-  .select-box{height:40px;border:1px solid var(--line);border-radius:6px;background:var(--panel);display:flex;align-items:center;padding:0 8px;gap:6px}.select-box select{border:0;outline:0;background:transparent;color:var(--text);height:100%;cursor:pointer}.select-box option{color:#111;background:#fff}.compact-select select{min-width:76px}.language-select select{min-width:82px}.system-icon{color:var(--muted);font-size:17px}.submit-btn{height:40px;border:0;border-radius:6px;background:#16a34a;color:#fff;font-weight:700;padding:0 20px;cursor:pointer}.submit-btn:disabled{opacity:.5;cursor:not-allowed}.solution-mode-chip{height:36px;border-radius:999px;background:#e9fff1;color:#07813a;padding:0 13px;display:flex;align-items:center;font-size:12px;font-weight:800}
+  .select-box{height:40px;border:1px solid var(--line);border-radius:6px;background:var(--panel);display:flex;align-items:center;padding:0 8px;gap:6px}.select-box select{border:0;outline:0;background:transparent;color:var(--text);height:100%;cursor:pointer}.select-box option{color:#111;background:#fff}.compact-select select{min-width:76px}.language-select select{min-width:82px}.system-icon{color:var(--muted);font-size:17px}.submit-btn{height:40px;border:0;border-radius:6px;background:#16a34a;color:#fff;font-weight:700;padding:0 20px;cursor:pointer}.submit-btn:disabled{opacity:.5;cursor:not-allowed}.solution-mode-chip{height:36px;border-radius:999px;background:#e9fff1;color:#07813a;padding:0 13px;display:flex;align-items:center;font-size:12px;font-weight:800}.review-score-chip{height:36px;border-radius:8px;background:#eef6ff;color:#2454a6;padding:0 12px;display:flex;align-items:center;font-size:12px;font-weight:800;white-space:nowrap}
 
   .test-body{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;background:var(--bg)}.question-pane{min-width:0;border-right:1px solid var(--line);background:var(--panel);overflow:hidden}.question-scroll{height:100%;overflow:auto;padding:27px 7.1vw 115px 7.1vw}.question-heading-row{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:46px}.question-heading-row h2{font-size:20px;margin:0;font-weight:760}.marks-row{display:flex;gap:12px}.marks-row span{padding:7px 12px;border-radius:5px;font-weight:780;font-size:14px}.positive{background:#dcfbe7;color:#0a9b3e}.negative{background:#ffe3e3;color:#e44343}.subject-line{font-size:12px;color:var(--muted);font-weight:700;margin:-30px 0 24px;text-transform:uppercase;letter-spacing:.04em}
   :global(.question-text){font-size:21px;line-height:1.36;color:var(--text);max-width:830px}:global(.question-text p){margin:0 0 12px}:global(.question-text img),.question-image{display:block;max-height:360px;margin:18px 0;object-fit:contain}.thor-options{display:flex;flex-direction:column;gap:12px;margin-top:28px;max-width:850px}.thor-option{width:100%;min-height:58px;border:1px solid var(--line);background:var(--option);color:var(--text);border-radius:10px;padding:13px 16px;display:flex;align-items:flex-start;gap:10px;text-align:left;cursor:pointer;position:relative}.thor-option:hover:not(:disabled){border-color:#a9b7cf;background:var(--soft)}.thor-option.selected{border-color:#35466a;box-shadow:0 0 0 1px #35466a inset}.thor-option.correct{border-color:#22a95a;background:#edfff3;box-shadow:none}.thor-option.wrong{border-color:#e44d5c;background:#fff1f2;box-shadow:none}.thor-shell[data-theme="dark"] .thor-option.correct{background:#123322}.thor-shell[data-theme="dark"] .thor-option.wrong{background:#3a1c22}.thor-option:disabled{cursor:default}.radio-dot{width:20px;height:20px;border:1.7px solid #8090a8;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;margin-top:2px}.thor-option.selected .radio-dot{border-color:#101b35}.thor-option.selected .radio-dot i{width:10px;height:10px;background:#101b35;border-radius:50%}.thor-option.correct .radio-dot{border-color:#0e9f4d}.thor-option.correct .radio-dot i{background:#0e9f4d}.thor-option.wrong .radio-dot{border-color:#d93445}.thor-option.wrong .radio-dot i{background:#d93445}.option-letter{font-size:18px;line-height:1.25;min-width:30px}.option-content{font-size:18px;line-height:1.4;min-width:0;flex:1}:global(.option-text p){margin:0}.option-content img{max-height:180px;margin-top:8px}.answer-tag{font-size:10px;font-weight:800;border-radius:999px;padding:4px 7px;white-space:nowrap}.correct-tag{background:#c9f8d9;color:#087738}.wrong-tag{background:#ffd9de;color:#b51d2d}.solution-box{margin-top:28px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:18px 20px}.solution-box>b{display:block;margin-bottom:10px;font-size:15px}.solution-box p{margin:0;color:var(--muted);font-size:14px}.solution-html{font-size:15px;line-height:1.55}
