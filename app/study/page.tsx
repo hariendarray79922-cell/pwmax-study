@@ -52,6 +52,10 @@ type Lecture = {
   endTime?: string;
   status?: "upcoming" | "live" | "ended";
   isLocked?: boolean;
+  url?: string;
+  testId?: string;
+  dppId?: string;
+  raw?: any;
 };
 
 
@@ -79,29 +83,37 @@ function safeString(value: any) {
   return String(value ?? "").trim();
 }
 
-function directResourceUrl(value: any): string {
+function directResourceUrl(value: any, inheritedBase = "", seen = new Set<any>()): string {
   if (!value) return "";
+
+  const combine = (base: string, key: string) => {
+    const b = safeString(base);
+    const k = safeString(key);
+    if (!k) return "";
+    if (/^https?:\/\//i.test(k)) return k;
+    if (k.startsWith("//")) return `https:${k}`;
+    if (/^static\.pw\.live\//i.test(k)) return `https://${k}`;
+    if (!/^https?:\/\//i.test(b)) return "";
+    return `${b.replace(/\/+$/, "")}/${k.replace(/^\/+/, "")}`;
+  };
+
   if (typeof value === "string") {
-    const s = value.trim();
-    if (/^https?:\/\//i.test(s)) return s;
-    if (s.startsWith("//")) return `https:${s}`;
-
-    // PW sometimes returns an opaque static file key instead of a full URL.
-    const clean = s.replace(/^\/+/, "");
-    if (clean.startsWith("5eb393ee95fab7468a79d189/")) {
-      return `https://static.pw.live/${clean}`;
-    }
-    if (clean.startsWith("ADMIN/")) {
-      return `https://static.pw.live/5eb393ee95fab7468a79d189/${clean}`;
-    }
-    if (/^[0-9a-f-]{24,}(?:\.pdf)?$/i.test(clean)) {
-      return `https://static.pw.live/5eb393ee95fab7468a79d189/ADMIN/${clean}`;
-    }
-    return "";
+    return combine(inheritedBase, value);
   }
-  if (typeof value !== "object") return "";
 
-  const candidates = [
+  if (typeof value !== "object" || seen.has(value)) return "";
+  seen.add(value);
+
+  const base = safeString(
+    value.baseUrl ||
+      value.base_url ||
+      value.fileBaseUrl ||
+      value.file_base_url ||
+      value.host ||
+      inheritedBase
+  );
+
+  const directCandidates = [
     value.url,
     value.pdfUrl,
     value.pdf_url,
@@ -111,25 +123,66 @@ function directResourceUrl(value: any): string {
     value.download_url,
     value.link,
     value.src,
-    value.attachment,
-    value.file,
   ];
 
-  for (const candidate of candidates) {
-    const found = directResourceUrl(candidate);
+  for (const candidate of directCandidates) {
+    const found = directResourceUrl(candidate, base, seen);
     if (found) return found;
   }
 
-  if (Array.isArray(value.attachmentIds)) {
-    for (const candidate of value.attachmentIds) {
-      const found = directResourceUrl(candidate);
+  const keyCandidates = [
+    value.key,
+    value.path,
+    value.fileKey,
+    value.file_key,
+    value.filePath,
+    value.file_path,
+  ];
+
+  for (const candidate of keyCandidates) {
+    const found = combine(base, safeString(candidate));
+    if (found) return found;
+  }
+
+  const nestedCandidates = [
+    value.attachment,
+    value.file,
+    value.fileId,
+    value.attachmentIds,
+    value.attachments,
+    value.files,
+    value.fileIds,
+    value.pdfs,
+    value.pdfFiles,
+    value.pdfAttachments,
+    value.homework,
+    value.homeworks,
+    value.material,
+    value.materials,
+    value.notesDetails,
+    value.dppDetails,
+    value.testDetails,
+    value.quizDetails,
+    value.contentDetails,
+    value.scheduleDetails,
+    value.bulkScheduleDetails,
+    value.data,
+  ];
+
+  for (const candidate of nestedCandidates) {
+    if (Array.isArray(candidate)) {
+      for (const item of candidate) {
+        const found = directResourceUrl(item, base, seen);
+        if (found) return found;
+      }
+    } else {
+      const found = directResourceUrl(candidate, base, seen);
       if (found) return found;
     }
   }
 
   return "";
 }
-
 
 function normalizeAttachmentRows(payload: any): LectureAttachment[] {
   const candidates = [
@@ -215,6 +268,156 @@ function normalizeAttachmentRows(payload: any): LectureAttachment[] {
       } satisfies LectureAttachment;
     })
     .filter(Boolean) as LectureAttachment[];
+}
+
+
+function attachmentIdentity(item: LectureAttachment) {
+  const normalizedUrl = safeString(item.url)
+    .replace(/^https?:\/\//i, "")
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+  if (normalizedUrl) return `file|${normalizedUrl}`;
+  const testId = safeString(item.testId).toLowerCase();
+  if (testId) return `test|${testId}`;
+  const dppId = safeString(item.dppId).toLowerCase();
+  if (item.kind === "dpp_test" && dppId) return `dpp-test|${dppId}`;
+  return `${item.kind}|${safeString(item.title).toLowerCase()}|${dppId}`;
+}
+
+function mergeAttachmentItems(...groups: LectureAttachment[][]) {
+  const seen = new Set<string>();
+  const out: LectureAttachment[] = [];
+  for (const group of groups) {
+    for (const item of group || []) {
+      const key = attachmentIdentity(item);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function scheduleRowAsAttachment(item: Lecture): LectureAttachment | null {
+  const kind = lectureResourceKind(item);
+  if (kind === "video") return null;
+
+  const url = lectureDirectUrl(item);
+  const testId = lectureTestId(item);
+  const raw: any = (item as any).raw || {};
+  const dppId = safeString(
+    (item as any).dppId ||
+      raw?.dppId ||
+      raw?.dpp_id ||
+      raw?.exerciseId ||
+      raw?.exercise_id ||
+      raw?._id ||
+      raw?.id ||
+      item.id
+  );
+
+  if (kind === "dpp_test" && !testId && !dppId) return null;
+  if (kind !== "dpp_test" && !url) return null;
+
+  return {
+    id: `schedule-${safeString(item.id || item.childId)}`,
+    kind,
+    title: safeString(item.title) || attachmentKindLabel({ id: "", kind, title: "", url }),
+    url: url || undefined,
+    testId: testId || undefined,
+    dppId: dppId || undefined,
+  };
+}
+
+function scheduleRelationIds(item: Lecture) {
+  const raw: any = (item as any).raw || {};
+  const ids = new Set<string>();
+  const add = (value: any) => {
+    const s = safeString(value);
+    if (s) ids.add(s);
+  };
+
+  add(item.id);
+  add(item.childId);
+  add(item.scheduleId);
+  add(raw?._id);
+  add(raw?.id);
+  add(raw?.childId);
+  add(raw?.scheduleId);
+  add(raw?.batchScheduleId);
+  add(raw?.parentId);
+  add(raw?.lectureId);
+  add(raw?.videoId);
+  add(raw?.bulkScheduleDetails?._id);
+  add(raw?.bulkScheduleDetails?.id);
+  add(raw?.scheduleDetails?._id);
+  add(raw?.scheduleDetails?.id);
+  add(raw?.notesDetails?.scheduleId);
+  add(raw?.dppDetails?.scheduleId);
+  add(raw?.testDetails?.scheduleId);
+  return ids;
+}
+
+function normalizedTopicText(value: any) {
+  return safeString(value)
+    .toLowerCase()
+    .replace(/\b(class\s*notes?|notes?|dpp|pdf|quiz|test|practice\s*sheet|assignment)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function sameLocalDay(a?: string, b?: string) {
+  if (!a || !b) return false;
+  return safeString(a).slice(0, 10) === safeString(b).slice(0, 10);
+}
+
+function scheduleAttachmentsForLecture(lecture: Lecture, allRows: Lecture[]) {
+  const lectureIds = scheduleRelationIds(lecture);
+  const lectureTopic = normalizedTopicText(lecture.title);
+  const sameSubjectVideos = (allRows || []).filter(
+    (row) =>
+      lectureResourceKind(row) === "video" &&
+      safeString(row.subjectId) === safeString(lecture.subjectId) &&
+      sameLocalDay(row.startTime, lecture.startTime)
+  );
+
+  const matched: LectureAttachment[] = [];
+
+  for (const row of allRows || []) {
+    if (row === lecture || lectureResourceKind(row) === "video") continue;
+    if (safeString(row.batchId) && safeString(lecture.batchId) && safeString(row.batchId) !== safeString(lecture.batchId)) continue;
+
+    const rowIds = scheduleRelationIds(row);
+    const relationMatch = [...rowIds].some((id) => lectureIds.has(id));
+
+    const subjectMatch =
+      safeString(row.subjectId) &&
+      safeString(lecture.subjectId) &&
+      safeString(row.subjectId) === safeString(lecture.subjectId);
+    const dayMatch = sameLocalDay(row.startTime, lecture.startTime);
+    const rowTopic = normalizedTopicText(row.title);
+    const titleMatch = Boolean(
+      lectureTopic &&
+        rowTopic &&
+        (lectureTopic.includes(rowTopic) || rowTopic.includes(lectureTopic))
+    );
+
+    // If a subject has only one lecture on the selected day, its schedule-level
+    // Notes/DPP/PDF/Test rows can safely be treated as that lecture's resources.
+    const singleLectureSubjectFallback =
+      subjectMatch && dayMatch && sameSubjectVideos.length === 1;
+
+    if (!relationMatch && !(subjectMatch && dayMatch && titleMatch) && !singleLectureSubjectFallback) {
+      continue;
+    }
+
+    const attachment = scheduleRowAsAttachment(row);
+    if (attachment) matched.push(attachment);
+  }
+
+  return mergeAttachmentItems(matched);
 }
 
 function attachmentLooksPdf(item: LectureAttachment) {
@@ -340,6 +543,14 @@ function lectureTestId(lecture: Lecture) {
       raw?.raw?.dppId ||
       raw?.raw?.test?._id ||
       raw?.raw?.test?.id ||
+      raw?.raw?.testDetails?._id ||
+      raw?.raw?.testDetails?.id ||
+      raw?.raw?.quiz?._id ||
+      raw?.raw?.quiz?.id ||
+      raw?.raw?.quizDetails?._id ||
+      raw?.raw?.quizDetails?.id ||
+      raw?.raw?.dppDetails?.testId ||
+      raw?.raw?.dppDetails?.dppTestId ||
       ""
   );
 }
@@ -6933,9 +7144,8 @@ export default function StudyPage() {
           return;
         }
 
-        // Show every schedule row returned by the Worker.
-        // Lecture attachments still stay available from the paperclip, while
-        // extra Notes / DPP PDF / DPP Test rows are also visible as cards.
+        // No semantic type filter: keep every schedule row returned by the Worker.
+        // Only duplicate copies of the exact same row are collapsed for stable React cards.
         const items = cleanScheduleItems(itemsFromSchedulePayload(data));
 
         const nextMessage = !items.length
@@ -7132,6 +7342,8 @@ export default function StudyPage() {
       return;
     }
 
+    const scheduleFallbackItems = scheduleAttachmentsForLecture(lecture, lectures);
+
     setAttachmentPanel({
       key,
       lectureTitle: lecture.title,
@@ -7139,7 +7351,7 @@ export default function StudyPage() {
       scheduleId: scheduleRowId,
       subjectId: safeString(lecture.subjectId),
       loading: true,
-      items: [],
+      items: scheduleFallbackItems,
       error: "",
     });
 
@@ -7169,9 +7381,10 @@ export default function StudyPage() {
         `/api/schedule-details?${params.toString()}`
       );
 
-      const items = normalizeAttachmentRows(data);
+      const apiItems = normalizeAttachmentRows(data);
+      const items = mergeAttachmentItems(apiItems, scheduleFallbackItems);
 
-      if (!res.ok || !data?.success) {
+      if ((!res.ok || !data?.success) && !items.length) {
         setAttachmentPanel({
           key,
           lectureTitle: lecture.title,
@@ -7207,11 +7420,12 @@ export default function StudyPage() {
         scheduleId: scheduleRowId,
         subjectId: safeString(lecture.subjectId),
         loading: false,
-        items: [],
-        error:
-          error?.name === "AbortError"
-            ? "Attachment request cancelled."
-            : "Attachments could not be loaded.",
+        items: scheduleFallbackItems,
+        error: scheduleFallbackItems.length
+          ? ""
+          : error?.name === "AbortError"
+          ? "Attachment request cancelled."
+          : "Attachments could not be loaded.",
       });
     }
   }
@@ -7341,7 +7555,7 @@ export default function StudyPage() {
                 </>
               ) : (
                 <div className="attachment-empty">
-                  No attachments found for this lecture.
+                  Class Notes / attachment link was not returned by the API for this lecture.
                 </div>
               )}
             </div>
