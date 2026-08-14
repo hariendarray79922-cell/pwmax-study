@@ -80,7 +80,7 @@ type AttachmentPanelState = {
 };
 
 const ATTACHMENT_CACHE_TTL = 60 * 60 * 1000;
-const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v61:";
+const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v63-pdf-priority:";
 
 function safeString(value: any) {
   return String(value ?? "").trim();
@@ -124,6 +124,153 @@ function directResourceUrl(value: any): string {
 
   return "";
 }
+
+
+function attachmentLooksPdf(item: LectureAttachment) {
+  const url = safeString(item.url).toLowerCase();
+  const title = safeString(item.title).toLowerCase();
+
+  return (
+    /\.pdf(?:$|[?#])/i.test(url) ||
+    /\.pdf(?:$|[\s([])/i.test(title) ||
+    title.includes(" pdf") ||
+    title.startsWith("pdf ")
+  );
+}
+
+function attachmentResolvedKind(
+  item: LectureAttachment
+): LectureAttachment["kind"] {
+  const rawKind = item.kind;
+  const url = safeString(item.url);
+  const title = safeString(item.title).toLowerCase();
+
+  const looksDpp =
+    rawKind === "dpp_pdf" ||
+    rawKind === "dpp_test" ||
+    title.includes("dpp") ||
+    title.includes("practice sheet");
+
+  const looksNote =
+    rawKind === "note" ||
+    title.includes("note") ||
+    title.includes("notes");
+
+  // Highest priority: a real file/PDF URL must open directly.
+  // This fixes old/cached/backend rows marked dpp_test even though
+  // they are actually DPP PDF attachments.
+  if (url) {
+    if (looksNote) return "note";
+    if (looksDpp) return "dpp_pdf";
+    if (attachmentLooksPdf(item)) return "file";
+  }
+
+  if (rawKind === "dpp_pdf") return "dpp_pdf";
+  if (looksNote) return "note";
+
+  // Only route to test UI when there is no direct file URL.
+  if (
+    rawKind === "dpp_test" ||
+    (!url && Boolean(safeString(item.testId)) && looksDpp)
+  ) {
+    return "dpp_test";
+  }
+
+  return rawKind || "file";
+}
+
+function attachmentKindLabel(item: LectureAttachment) {
+  const kind = attachmentResolvedKind(item);
+
+  if (kind === "note") return "Notes PDF";
+  if (kind === "dpp_pdf") return "DPP PDF";
+  if (kind === "dpp_test") return "DPP Quiz / Test";
+  return attachmentLooksPdf(item) ? "PDF File" : "Attachment";
+}
+
+function attachmentActionLabel(item: LectureAttachment) {
+  const kind = attachmentResolvedKind(item);
+  if (kind === "dpp_test") return "Open Test";
+  return item.url ? "Open PDF" : "Open";
+}
+
+function AttachmentKindIcon({ item }: { item: LectureAttachment }) {
+  const kind = attachmentResolvedKind(item);
+
+  if (kind === "dpp_test") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M9 11l2 2 4-4" />
+        <path d="M9 17h6" />
+        <rect x="5" y="3" width="14" height="18" rx="2" />
+        <path d="M9 3.5h6" />
+      </svg>
+    );
+  }
+
+  if (kind === "note") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6" />
+        <path d="M8 13h8" />
+        <path d="M8 17h6" />
+      </svg>
+    );
+  }
+
+  if (kind === "dpp_pdf") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6" />
+        <path d="M8 13h2" />
+        <path d="M8 17h8" />
+        <path d="M14 13h2" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+    </svg>
+  );
+}
+
 
 function lectureContentKey(lecture: Lecture) {
   const raw: any = lecture as any;
@@ -174,6 +321,15 @@ function lectureResourceKind(lecture: Lecture) {
 
   if (explicitVideo) return "video";
 
+  // PDF/file types take priority over quiz/test words.
+  if (type.includes("dpp") && type.includes("pdf")) return "dpp_pdf";
+
+  if (type.includes("notes") || type === "note" || title.includes("notes")) {
+    return "note";
+  }
+
+  if (type.includes("pdf")) return type.includes("dpp") ? "dpp_pdf" : "file";
+
   if (
     type.includes("dpp") &&
     (type.includes("quiz") || type.includes("test"))
@@ -182,13 +338,6 @@ function lectureResourceKind(lecture: Lecture) {
   }
 
   if (type.includes("test") || type.includes("quiz")) return "dpp_test";
-
-  if (type.includes("dpp") && type.includes("pdf")) return "dpp_pdf";
-  if (type.includes("notes") || type === "note" || title.includes("notes")) {
-    return "note";
-  }
-
-  if (type.includes("pdf")) return "file";
   return "video";
 }
 
@@ -426,7 +575,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-v61-attachments-exact",
+      "x-pwmax-client": "study-v63-dpp-pdf-priority-ui",
     },
   });
 
@@ -6141,7 +6290,7 @@ html[data-pw-theme="dark"] .pw-theme:hover{
 
 
 /* =========================================================
-   PW MAX Study v59 — lecture attachment paperclip + panel
+   PW MAX Study — polished lecture attachments
    ========================================================= */
 
 .lecture-card{
@@ -6159,19 +6308,20 @@ html[data-pw-theme="dark"] .pw-theme:hover{
   align-items:center;
   justify-content:center;
   padding:0;
-  border:1px solid #dbe3f3;
-  border-radius:9px;
-  background:rgba(255,255,255,.94);
-  color:#20242d;
-  box-shadow:0 5px 14px rgba(37,99,235,.10);
+  border:1px solid color-mix(in srgb,var(--border) 88%,transparent);
+  border-radius:10px;
+  background:color-mix(in srgb,var(--panel) 94%,transparent);
+  color:var(--text);
+  box-shadow:0 6px 18px rgba(15,23,42,.10);
+  backdrop-filter:blur(10px);
   cursor:pointer;
   transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
 }
 
 .attachment-trigger:hover{
   transform:translateY(-1px);
-  border-color:#c8d4ed;
-  box-shadow:0 7px 18px rgba(37,99,235,.16);
+  border-color:color-mix(in srgb,#6366f1 42%,var(--border));
+  box-shadow:0 9px 24px rgba(15,23,42,.15);
 }
 
 .attachment-trigger:active{
@@ -6183,12 +6333,6 @@ html[data-pw-theme="dark"] .pw-theme:hover{
   height:17px;
 }
 
-html[data-pw-theme="dark"] .attachment-trigger{
-  background:rgba(20,25,34,.94);
-  border-color:#354052;
-  color:#eef3ff;
-}
-
 .attachment-overlay{
   position:fixed;
   inset:0;
@@ -6196,90 +6340,162 @@ html[data-pw-theme="dark"] .attachment-trigger{
   display:flex;
   align-items:center;
   justify-content:center;
-  padding:18px;
-  background:rgba(15,23,42,.26);
-  backdrop-filter:blur(2px);
+  padding:20px;
+  background:rgba(15,23,42,.30);
+  backdrop-filter:blur(5px);
+  animation:pwAttachmentFade .16s ease-out;
+}
+
+@keyframes pwAttachmentFade{
+  from{opacity:0}
+  to{opacity:1}
 }
 
 .attachment-panel{
-  width:min(360px,calc(100vw - 28px));
-  max-height:min(520px,calc(100dvh - 42px));
+  width:min(430px,calc(100vw - 30px));
+  max-height:min(610px,calc(100dvh - 44px));
   overflow:hidden;
-  border:1px solid var(--border);
-  border-radius:16px;
+  border:1px solid color-mix(in srgb,var(--border) 92%,transparent);
+  border-radius:20px;
   background:var(--panel);
   color:var(--text);
-  box-shadow:0 26px 80px rgba(15,23,42,.24);
+  box-shadow:0 30px 90px rgba(15,23,42,.28);
+  animation:pwAttachmentPop .18s ease-out;
+}
+
+@keyframes pwAttachmentPop{
+  from{opacity:0;transform:translateY(8px) scale(.985)}
+  to{opacity:1;transform:translateY(0) scale(1)}
 }
 
 .attachment-panel-head{
-  min-height:68px;
+  min-height:76px;
   display:flex;
   align-items:center;
   justify-content:space-between;
   gap:12px;
-  padding:14px 15px;
+  padding:15px 16px;
   border-bottom:1px solid var(--border);
+  background:linear-gradient(
+    180deg,
+    color-mix(in srgb,var(--soft) 74%,var(--panel)),
+    var(--panel)
+  );
 }
 
-.attachment-panel-head>div{
+.attachment-head-main{
+  min-width:0;
+  display:flex;
+  align-items:center;
+  gap:11px;
+}
+
+.attachment-head-icon{
+  width:39px;
+  height:39px;
+  flex:0 0 39px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border:1px solid color-mix(in srgb,#6366f1 24%,var(--border));
+  border-radius:12px;
+  background:color-mix(in srgb,#6366f1 9%,var(--panel));
+  color:#6366f1;
+}
+
+.attachment-head-icon svg{
+  width:19px;
+  height:19px;
+}
+
+.attachment-head-copy{
   min-width:0;
   display:grid;
   gap:4px;
 }
 
-.attachment-panel-head b{
+.attachment-head-copy b{
   font-size:15px;
   line-height:1.2;
-  font-weight:800;
+  font-weight:850;
+  letter-spacing:-.01em;
 }
 
-.attachment-panel-head small{
-  max-width:270px;
+.attachment-head-copy small{
+  max-width:300px;
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap;
   color:var(--muted);
-  font-size:11px;
+  font-size:10.8px;
+  line-height:1.25;
 }
 
 .attachment-close{
-  width:32px;
-  height:32px;
-  flex:0 0 32px;
+  width:34px;
+  height:34px;
+  flex:0 0 34px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:0;
   border:1px solid var(--border);
-  border-radius:9px;
+  border-radius:10px;
   background:var(--soft);
   color:var(--text);
   font-size:21px;
   line-height:1;
   cursor:pointer;
+  transition:transform .15s ease,background .15s ease;
+}
+
+.attachment-close:hover{
+  transform:scale(1.04);
 }
 
 .attachment-panel-body{
-  max-height:420px;
+  max-height:500px;
   overflow:auto;
-  padding:10px;
+  padding:12px;
+  overscroll-behavior:contain;
+}
+
+.attachment-panel-meta{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:1px 2px 10px;
+  color:var(--muted);
+}
+
+.attachment-panel-meta span{
+  font-size:11px;
+  font-weight:750;
+}
+
+.attachment-panel-meta small{
+  font-size:10px;
 }
 
 .attachment-loading,
 .attachment-empty{
-  min-height:86px;
+  min-height:120px;
   display:flex;
   align-items:center;
   justify-content:center;
-  gap:9px;
-  padding:14px;
+  gap:10px;
+  padding:18px;
   text-align:center;
   color:var(--muted);
   font-size:12px;
 }
 
 .attachment-spinner{
-  width:16px;
-  height:16px;
-  border:2px solid #dce5f5;
-  border-top-color:#5b6ee1;
+  width:17px;
+  height:17px;
+  border:2px solid color-mix(in srgb,var(--border) 82%,transparent);
+  border-top-color:#6366f1;
   border-radius:50%;
   animation:pwAttachmentSpin .7s linear infinite;
 }
@@ -6290,65 +6506,132 @@ html[data-pw-theme="dark"] .attachment-trigger{
 
 .attachment-list{
   display:grid;
-  gap:8px;
+  gap:9px;
 }
 
 .attachment-item{
   width:100%;
-  min-height:58px;
+  min-height:70px;
   display:grid;
-  grid-template-columns:36px minmax(0,1fr) 20px;
+  grid-template-columns:42px minmax(0,1fr) 28px;
   align-items:center;
-  gap:10px;
-  padding:9px 10px;
+  gap:11px;
+  padding:10px 11px;
   border:1px solid var(--border);
-  border-radius:12px;
+  border-radius:14px;
   background:var(--panel);
   color:var(--text);
   text-align:left;
   cursor:pointer;
+  box-shadow:0 2px 8px rgba(15,23,42,.035);
+  transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease,background .15s ease;
 }
 
 .attachment-item:hover{
-  background:var(--soft);
+  transform:translateY(-1px);
+  border-color:color-mix(in srgb,#6366f1 32%,var(--border));
+  background:color-mix(in srgb,var(--soft) 48%,var(--panel));
+  box-shadow:0 8px 22px rgba(15,23,42,.075);
+}
+
+.attachment-item:active{
+  transform:scale(.992);
 }
 
 .attachment-item-icon{
-  width:34px;
-  height:34px;
+  width:40px;
+  height:40px;
   display:flex;
   align-items:center;
   justify-content:center;
-  border-radius:9px;
-  background:var(--soft);
+  border-radius:11px;
   border:1px solid var(--border);
-  font-size:11px;
-  font-weight:900;
+  background:var(--soft);
+  color:var(--text);
+}
+
+.attachment-item-icon svg{
+  width:19px;
+  height:19px;
+}
+
+.attachment-item-note .attachment-item-icon{
+  background:color-mix(in srgb,#2563eb 8%,var(--panel));
+  border-color:color-mix(in srgb,#2563eb 22%,var(--border));
+  color:#2563eb;
+}
+
+.attachment-item-dpp_pdf .attachment-item-icon{
+  background:color-mix(in srgb,#7c3aed 8%,var(--panel));
+  border-color:color-mix(in srgb,#7c3aed 22%,var(--border));
+  color:#7c3aed;
+}
+
+.attachment-item-dpp_test .attachment-item-icon{
+  background:color-mix(in srgb,#059669 8%,var(--panel));
+  border-color:color-mix(in srgb,#059669 22%,var(--border));
+  color:#059669;
 }
 
 .attachment-item-copy{
   min-width:0;
   display:grid;
-  gap:3px;
+  gap:5px;
 }
 
-.attachment-item-copy b{
-  font-size:12px;
-  font-weight:800;
+.attachment-item-topline{
+  min-width:0;
+  display:flex;
+  align-items:center;
+  gap:8px;
 }
 
-.attachment-item-copy small{
+.attachment-item-topline b{
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-size:12.2px;
+  font-weight:850;
+}
+
+.attachment-item-topline em{
+  flex:0 0 auto;
+  margin-left:auto;
+  padding:3px 6px;
+  border:1px solid var(--border);
+  border-radius:999px;
+  background:var(--soft);
+  color:var(--muted);
+  font-size:8.8px;
+  font-style:normal;
+  font-weight:750;
+  line-height:1;
+}
+
+.attachment-item-copy>small{
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap;
   color:var(--muted);
   font-size:10.5px;
+  line-height:1.25;
 }
 
 .attachment-item-arrow{
+  width:28px;
+  height:28px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
   justify-self:end;
-  font-size:22px;
+  border-radius:9px;
   color:var(--muted);
+}
+
+.attachment-item-arrow svg{
+  width:16px;
+  height:16px;
 }
 
 @media(max-width:560px){
@@ -6357,7 +6640,7 @@ html[data-pw-theme="dark"] .attachment-trigger{
     height:32px;
     top:7px;
     right:7px;
-    border-radius:8px;
+    border-radius:9px;
   }
 
   .attachment-trigger svg{
@@ -6367,12 +6650,44 @@ html[data-pw-theme="dark"] .attachment-trigger{
 
   .attachment-overlay{
     align-items:flex-end;
-    padding:10px;
+    padding:9px;
   }
 
   .attachment-panel{
     width:100%;
-    border-radius:16px 16px 12px 12px;
+    max-height:min(72dvh,620px);
+    border-radius:20px 20px 14px 14px;
+  }
+
+  .attachment-panel-head{
+    min-height:72px;
+    padding:13px 14px;
+  }
+
+  .attachment-head-copy small{
+    max-width:220px;
+  }
+
+  .attachment-panel-body{
+    max-height:calc(72dvh - 78px);
+    padding:10px;
+  }
+
+  .attachment-item{
+    min-height:66px;
+    grid-template-columns:40px minmax(0,1fr) 24px;
+    gap:9px;
+    padding:9px 10px;
+    border-radius:13px;
+  }
+
+  .attachment-item-icon{
+    width:38px;
+    height:38px;
+  }
+
+  .attachment-item-topline em{
+    font-size:8px;
   }
 }
 
@@ -6604,7 +6919,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v61-attachments-exact">
+    <div className="pw-page" data-pw-version="study-v63-dpp-pdf-priority-ui">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -7092,14 +7407,37 @@ export default function StudyPage() {
   }
 
   function openAttachmentItem(item: LectureAttachment, batchId: string) {
-    if (item.kind === "dpp_test") {
+    const kind = attachmentResolvedKind(item);
+
+    // Notes PDF / DPP PDF / normal PDF => always direct file open.
+    // Even if backend/cache mistakenly says dpp_test, a direct DPP file URL wins.
+    if (kind === "note" || kind === "dpp_pdf" || kind === "file") {
+      if (!item.url) {
+        showToast(
+          kind === "note"
+            ? "Notes PDF link not available."
+            : kind === "dpp_pdf"
+            ? "DPP PDF link not available."
+            : "Attachment link not available."
+        );
+        return;
+      }
+
+      openDirectUrl(item.url);
+      return;
+    }
+
+    // DPP Quiz/Test => existing test page, only when no direct PDF/file URL.
+    if (kind === "dpp_test") {
       const testId = safeString(item.testId || item.dppId);
+
       if (!testId) {
         showToast("DPP/Test ID not available.");
         return;
       }
 
       setAttachmentPanel(null);
+
       router.push(
         `/study/tests/${encodeURIComponent(testId)}?batchId=${encodeURIComponent(
           batchId
@@ -7292,11 +7630,25 @@ export default function StudyPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className="attachment-panel-head">
-              <div>
-                <b>Attachments</b>
-                <small title={attachmentPanel.lectureTitle}>
-                  {attachmentPanel.lectureTitle}
-                </small>
+              <div className="attachment-head-main">
+                <span className="attachment-head-icon" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="m20.5 11.5-8.1 8.1a5 5 0 0 1-7.1-7.1l9-9a3.5 3.5 0 0 1 5 5l-9.1 9.1a2 2 0 0 1-2.8-2.8l8.4-8.4" />
+                  </svg>
+                </span>
+                <div className="attachment-head-copy">
+                  <b>Lecture Attachments</b>
+                  <small title={attachmentPanel.lectureTitle}>
+                    {attachmentPanel.lectureTitle}
+                  </small>
+                </div>
               </div>
               <button
                 type="button"
@@ -7319,41 +7671,57 @@ export default function StudyPage() {
                   {attachmentPanel.error}
                 </div>
               ) : attachmentPanel.items.length ? (
-                <div className="attachment-list">
-                  {attachmentPanel.items.map((item) => (
-                    <button
-                      type="button"
-                      className="attachment-item"
-                      key={item.id}
-                      onClick={() =>
-                        openAttachmentItem(item, attachmentPanel.batchId)
-                      }
-                    >
-                      <span className="attachment-item-icon">
-                        {item.kind === "note"
-                          ? "N"
-                          : item.kind === "dpp_test"
-                          ? "T"
-                          : item.kind === "dpp_pdf"
-                          ? "D"
-                          : "F"}
-                      </span>
-                      <span className="attachment-item-copy">
-                        <b>
-                          {item.kind === "note"
-                            ? "Notes"
-                            : item.kind === "dpp_test"
-                            ? "DPP Test"
-                            : item.kind === "dpp_pdf"
-                            ? "DPP PDF"
-                            : "Attachment"}
-                        </b>
-                        <small>{item.title}</small>
-                      </span>
-                      <span className="attachment-item-arrow">›</span>
-                    </button>
-                  ))}
-                </div>
+                <>
+                  <div className="attachment-panel-meta">
+                    <span>
+                      {attachmentPanel.items.length}{" "}
+                      {attachmentPanel.items.length === 1 ? "resource" : "resources"}
+                    </span>
+                    <small>Tap an item to open</small>
+                  </div>
+
+                  <div className="attachment-list">
+                    {attachmentPanel.items.map((item) => {
+                      const resolvedKind = attachmentResolvedKind(item);
+
+                      return (
+                        <button
+                          type="button"
+                          className={`attachment-item attachment-item-${resolvedKind}`}
+                          key={item.id}
+                          onClick={() =>
+                            openAttachmentItem(item, attachmentPanel.batchId)
+                          }
+                        >
+                          <span className="attachment-item-icon">
+                            <AttachmentKindIcon item={item} />
+                          </span>
+
+                          <span className="attachment-item-copy">
+                            <span className="attachment-item-topline">
+                              <b>{attachmentKindLabel(item)}</b>
+                              <em>{attachmentActionLabel(item)}</em>
+                            </span>
+                            <small title={item.title}>{item.title}</small>
+                          </span>
+
+                          <span className="attachment-item-arrow" aria-hidden="true">
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <path d="m9 18 6-6-6-6" />
+                            </svg>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
               ) : (
                 <div className="attachment-empty">
                   No attachments found for this lecture.
