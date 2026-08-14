@@ -187,7 +187,21 @@ function normalizeAttachmentRows(payload: any): LectureAttachment[] {
         kind = /dpp|practice|assignment/.test(text) ? "dpp_pdf" : "file";
       }
 
-      const key = `${kind}|${url}|${testId}|${dppId}|${title}`;
+      // Defensive client-side dedupe too: upstream can expose the same PDF
+      // through multiple attachment branches with different titles/ids.
+      const normalizedUrl = safeString(url)
+        .replace(/^https?:\/\//i, "")
+        .replace(/[?#].*$/, "")
+        .replace(/\/+$/, "")
+        .toLowerCase();
+      const key = normalizedUrl
+        ? `file|${normalizedUrl}`
+        : testId
+        ? `test|${testId.toLowerCase()}`
+        : kind === "dpp_test" && dppId
+        ? `dpp-test|${dppId.toLowerCase()}`
+        : `${kind}|${dppId.toLowerCase()}|${title.toLowerCase()}`;
+
       if (seen.has(key)) return null;
       seen.add(key);
 
