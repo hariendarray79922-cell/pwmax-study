@@ -469,7 +469,20 @@ function rawQuestionArray(payload: any): any[] {
 }
 
 function rawOptionId(option: any, index: number) {
-  return s(option?._id || option?.id || option?.optionId || option?.key || option?.valueId || index);
+  return s(
+    option?._id ||
+      option?.id ||
+      option?.optionId ||
+      option?.option_id ||
+      option?.uuid ||
+      option?.optionUuid ||
+      option?.option_uuid ||
+      option?.key ||
+      option?._key ||
+      option?.valueId ||
+      option?.value_id ||
+      index
+  );
 }
 
 function booleanish(value: any): boolean {
@@ -496,35 +509,59 @@ function flattenIds(value: any): string[] {
 
 function answerTokenStrings(value: any): string[] {
   const out: string[] = [];
-  const add = (value: any) => {
-    const text = s(value);
-    if (text && !out.includes(text)) out.push(text);
+
+  const add = (input: any) => {
+    const text = s(input).trim();
+    if (!text) return;
+
+    // Some PW payloads serialize an answer array/object as a JSON string.
+    if ((text.startsWith("[") && text.endsWith("]")) || (text.startsWith("{") && text.endsWith("}"))) {
+      try {
+        const parsed = JSON.parse(text);
+        walk(parsed, 1);
+        return;
+      } catch {}
+    }
+
+    // Accept "C", "Option C", "(C)", "C,D", "2|3" etc. Keep the original too.
+    const pieces = text
+      .replace(/^\s*option\s+/i, "")
+      .replace(/^\(([^)]+)\)$/i, "$1")
+      .split(/\s*(?:,|\||;|\/|\band\b)\s*/i)
+      .filter(Boolean);
+    for (const piece of pieces.length ? pieces : [text]) {
+      const clean = piece.trim();
+      if (clean && !out.includes(clean)) out.push(clean);
+    }
   };
 
-  const walk = (value: any, depth = 0) => {
-    if (value == null || depth > 4) return;
-    if (typeof value === "string" || typeof value === "number") {
-      add(value);
+  const walk = (input: any, depth = 0) => {
+    if (input == null || depth > 8) return;
+    if (typeof input === "string" || typeof input === "number") {
+      add(input);
       return;
     }
-    if (typeof value === "boolean") return;
-    if (Array.isArray(value)) {
-      value.forEach((item) => walk(item, depth + 1));
+    if (typeof input === "boolean") return;
+    if (Array.isArray(input)) {
+      input.forEach((item) => walk(item, depth + 1));
       return;
     }
-    if (typeof value !== "object") return;
+    if (typeof input !== "object") return;
 
+    // First prefer common scalar identity/value fields.
     for (const key of [
       "_id", "id", "optionId", "option_id", "answerId", "answer_id",
       "value", "key", "index", "optionIndex", "option_index",
-      "letter", "label", "option", "text", "name"
+      "letter", "label", "option", "text", "name", "code"
     ]) {
-      const child = value?.[key];
+      const child = input?.[key];
       if (child != null && typeof child !== "object") add(child);
     }
 
-    for (const key of ["ids", "values", "options", "answers", "correctOptions", "correctAnswers"]) {
-      if (value?.[key] != null) walk(value[key], depth + 1);
+    // IMPORTANT: once we are already inside a known answer-key field, localized maps
+    // such as {en:"C", hi:"C"} and arbitrary nested wrappers are safe to recurse.
+    for (const child of Object.values(input)) {
+      if (child != null && typeof child !== "boolean") walk(child, depth + 1);
     }
   };
 
@@ -553,9 +590,16 @@ function mapAnswerTokensToOptions(tokens: string[], options: TestOption[], previ
     ? previewOptions.map((option, index) => rawOptionId(option, index))
     : [];
 
+  const previewTextAt = (index: number) => {
+    const option = previewOptions?.[index];
+    if (!option) return "";
+    return compactAnswerText(option?.texts ?? option?.text ?? option?.option ?? option?.value ?? option?.title ?? option?.name ?? "");
+  };
+
   for (const original of tokens) {
-    const text = s(original);
+    let text = s(original).trim();
     if (!text) continue;
+    text = text.replace(/^\s*option\s*/i, "").replace(/^\(([^)]+)\)$/i, "$1").trim();
 
     const direct = options.find((o) => o.id === text);
     if (direct) {
@@ -569,17 +613,16 @@ function mapAnswerTokensToOptions(tokens: string[], options: TestOption[], previ
       continue;
     }
 
-    const letterMatch = text.match(/^(?:option\s*)?([A-Z])$/i);
+    const letterMatch = text.match(/^([A-Z])(?:\.|\))?$/i);
     if (letterMatch) {
       const index = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
       if (options[index]) pushId(options[index].id);
       continue;
     }
 
-    const numberMatch = text.match(/^(?:option\s*)?(\d+)$/i);
+    const numberMatch = text.match(/^(?:#)?(\d+)(?:st|nd|rd|th)?$/i);
     if (numberMatch) {
       const n = Number(numberMatch[1]);
-      // Most answer-key APIs use 1-based option numbers. Keep 0-based as a fallback.
       if (n >= 1 && n <= options.length && options[n - 1]) pushId(options[n - 1].id);
       else if (n >= 0 && n < options.length && options[n]) pushId(options[n].id);
       continue;
@@ -588,7 +631,15 @@ function mapAnswerTokensToOptions(tokens: string[], options: TestOption[], previ
     const normalized = compactAnswerText(text);
     if (normalized) {
       const textMatch = options.find((option) => optionTextTokens(option).includes(normalized));
-      if (textMatch) pushId(textMatch.id);
+      if (textMatch) {
+        pushId(textMatch.id);
+        continue;
+      }
+
+      // Preview option IDs can differ from the cached Start/Resume option IDs. If the
+      // preview's option text matches the answer token, translate by option position.
+      const pIndex = previewOptions.findIndex((_: any, index: number) => previewTextAt(index) === normalized);
+      if (pIndex >= 0 && options[pIndex]) pushId(options[pIndex].id);
     }
   }
 
@@ -603,7 +654,19 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     }
   };
 
-  const rawOptions = rawQuestion?.options || rawQuestion?.option || rawQuestion?.answers || rawQuestion?.answerOptions || rawQuestion?.choices || rawQuestion?.mcqOptions || [];
+  const nestedQuestion = rawQuestion?.question && typeof rawQuestion.question === "object"
+    ? rawQuestion.question
+    : rawQuestion?.questionData && typeof rawQuestion.questionData === "object"
+    ? rawQuestion.questionData
+    : rawQuestion?.testQuestion && typeof rawQuestion.testQuestion === "object"
+    ? rawQuestion.testQuestion
+    : null;
+
+  const rawOptions =
+    rawQuestion?.options || rawQuestion?.option || rawQuestion?.answerOptions || rawQuestion?.choices || rawQuestion?.mcqOptions ||
+    nestedQuestion?.options || nestedQuestion?.option || nestedQuestion?.answerOptions || nestedQuestion?.choices || nestedQuestion?.mcqOptions ||
+    [];
+
   if (Array.isArray(rawOptions)) {
     rawOptions.forEach((option: any, index: number) => {
       if (
@@ -615,10 +678,9 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
         booleanish(option?.isCorrectAnswer) ||
         booleanish(option?.is_correct) ||
         booleanish(option?.correct_answer) ||
+        booleanish(option?.isTrue) ||
         s(option?.status).toUpperCase() === "CORRECT"
-      ) {
-        addValues(rawOptionId(option, index));
-      }
+      ) addValues(rawOptionId(option, index));
     });
   }
 
@@ -627,6 +689,7 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     "correctOption", "correctOptions", "correct_option", "correct_options",
     "correctAnswer", "correctAnswers", "correct_answer", "correct_answers",
     "correctAnswerId", "correctAnswerIds", "correct_answer_id", "correct_answer_ids",
+    "correctAnswerStr", "correctAnswerString", "correct_answer_str", "correct_answer_string",
     "answerKey", "answerKeys", "answer_key", "answer_keys",
     "rightAnswer", "rightAnswers", "right_answer", "right_answers",
     "rightOption", "rightOptions", "right_option", "right_options",
@@ -637,25 +700,47 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     "correctResponse", "correctResponses", "correct_response", "correct_responses",
     "validAnswer", "validAnswers", "valid_answer", "valid_answers",
     "correctOptionIndex", "correctOptionIndexes", "correct_option_index", "correct_option_indexes",
-    "correctIndex", "correctIndexes", "correct_index", "correct_indexes"
+    "correctIndex", "correctIndexes", "correct_index", "correct_indexes",
+    "answerIndex", "answerIndexes", "answer_index", "answer_indexes"
   ];
 
-  for (const key of explicitKeys) {
-    if (rawQuestion?.[key] != null) addValues(rawQuestion[key]);
-    if (rawQuestion?.solution?.[key] != null) addValues(rawQuestion.solution[key]);
-    if (rawQuestion?.answerKey?.[key] != null) addValues(rawQuestion.answerKey[key]);
-    if (rawQuestion?.result?.[key] != null) addValues(rawQuestion.result[key]);
+  const roots = [
+    rawQuestion,
+    rawQuestion?.solution,
+    rawQuestion?.answerKey,
+    rawQuestion?.result,
+    rawQuestion?.evaluation,
+    rawQuestion?.correctAnswerData,
+    rawQuestion?.answerData,
+    nestedQuestion,
+    nestedQuestion?.solution,
+    nestedQuestion?.answerKey,
+    nestedQuestion?.result,
+  ].filter(Boolean);
+
+  for (const root of roots) {
+    for (const key of explicitKeys) {
+      if (root?.[key] != null) addValues(root[key]);
+    }
   }
 
-  // A few preview variants call the answer simply `answer`. Only treat it as an
-  // answer-key field when this object does not simultaneously look like a user-response row.
-  const hasUserResponseField = [
-    "userAnswer", "userAnswers", "selectedOption", "selectedOptions", "markedOption",
-    "markedOptions", "studentAnswer", "studentAnswers", "response", "userResponse"
-  ].some((key) => rawQuestion?.[key] != null);
-  if (!hasUserResponseField && rawQuestion?.answer != null) {
-    const answer = rawQuestion.answer;
-    if (typeof answer !== "string" || !/<[a-z][\s\S]*>/i.test(answer)) addValues(answer);
+  // Preview variants sometimes expose `answer` while separately exposing the student's
+  // response. Treat it as a weak correct-key candidate only when it is distinguishable
+  // from the user-response value or when the row contains solution/correctness metadata.
+  const userResponse =
+    rawQuestion?.userAnswer ?? rawQuestion?.userAnswers ?? rawQuestion?.selectedOption ??
+    rawQuestion?.selectedOptions ?? rawQuestion?.markedOption ?? rawQuestion?.markedOptions ??
+    rawQuestion?.studentAnswer ?? rawQuestion?.studentAnswers ?? rawQuestion?.response ?? rawQuestion?.userResponse;
+  const weakAnswer = rawQuestion?.answer ?? rawQuestion?.answerValue ?? rawQuestion?.answer_value;
+  if (weakAnswer != null) {
+    const answerTokens = answerTokenStrings(weakAnswer);
+    const userTokens = answerTokenStrings(userResponse);
+    const differsFromUser = answerTokens.some((token) => !userTokens.includes(token));
+    const hasCorrectnessContext = Boolean(
+      rawQuestion?.solution || rawQuestion?.explanation || rawQuestion?.solutionDescription ||
+      rawQuestion?.isCorrect != null || rawQuestion?.correct != null || rawQuestion?.marksObtained != null
+    );
+    if (userResponse == null || differsFromUser || hasCorrectnessContext) addValues(weakAnswer);
   }
 
   return { tokens, previewOptions: Array.isArray(rawOptions) ? rawOptions : [] };
@@ -892,28 +977,44 @@ type PreviewAnswerEntry = {
 function questionIdentityKeys(value: any, fallbackId = ""): string[] {
   const raw = value?.raw && typeof value.raw === "object" ? value.raw : value;
   const nestedQuestion = raw?.question && typeof raw.question === "object" ? raw.question : null;
-  const values = [
-    fallbackId,
+  const out: string[] = [];
+
+  const add = (candidate: any, depth = 0) => {
+    if (candidate == null || depth > 3) return;
+    if (typeof candidate === "string" || typeof candidate === "number") {
+      const text = s(candidate).trim();
+      if (text && text !== "[object Object]" && !out.includes(text)) out.push(text);
+      return;
+    }
+    if (Array.isArray(candidate)) {
+      candidate.forEach((item) => add(item, depth + 1));
+      return;
+    }
+    if (typeof candidate !== "object") return;
+    for (const key of ["_id", "id", "questionId", "question_id", "qbgId", "qbg_id", "uuid", "questionUuid", "question_uuid", "value"]) {
+      if (candidate?.[key] != null) add(candidate[key], depth + 1);
+    }
+  };
+
+  add(fallbackId);
+  for (const candidate of [
     raw?._id, raw?.id, raw?.questionId, raw?.question_id,
     raw?.qbgId, raw?.qbg_id, raw?.questionQbgId, raw?.question_qbg_id,
-    raw?.questionUuid, raw?.question_uuid,
-    nestedQuestion?._id, nestedQuestion?.id, nestedQuestion?.questionId,
-    nestedQuestion?.qbgId, nestedQuestion?.qbg_id,
-  ];
-  const out: string[] = [];
-  for (const value of values) {
-    const text = s(value);
-    if (text && !out.includes(text)) out.push(text);
-  }
+    raw?.questionUuid, raw?.question_uuid, raw?.questionRef, raw?.question_ref,
+    nestedQuestion,
+  ]) add(candidate);
+
   return out;
 }
 
 function questionNumberValue(value: any): number | undefined {
   const raw = value?.raw && typeof value.raw === "object" ? value.raw : value;
   for (const candidate of [
-    raw?.questionNumber, raw?.question_number, raw?.serialNumber, raw?.serial_number,
-    raw?.displayOrder, raw?.display_order, raw?.sequence, raw?.index,
-    raw?.question?.questionNumber, raw?.question?.question_number,
+    raw?.questionNumber, raw?.question_number, raw?.questionNo, raw?.question_no,
+    raw?.serialNumber, raw?.serial_number, raw?.serialNo, raw?.serial_no, raw?.srNo, raw?.sno,
+    raw?.displayOrder, raw?.display_order, raw?.sequence, raw?.sequenceNo, raw?.sequence_no,
+    raw?.index, raw?.position,
+    raw?.question?.questionNumber, raw?.question?.question_number, raw?.question?.questionNo, raw?.question?.question_no,
   ]) {
     const n = finiteNumber(candidate);
     if (n !== undefined && Number.isInteger(n) && n >= 0) return n;
@@ -923,44 +1024,71 @@ function questionNumberValue(value: any): number | undefined {
 
 function extractPreviewAnswerEntries(root: any): PreviewAnswerEntry[] {
   const entries: PreviewAnswerEntry[] = [];
-  const queue: Array<{ value: any; depth: number }> = [{ value: root, depth: 0 }];
+  const queue: Array<{ value: any; depth: number; parentKey?: string }> = [{ value: root, depth: 0 }];
   const seen = new Set<any>();
+
+  const pushEntry = (value: any, parentKey = "") => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const answer = correctTokensFromQuestionObject(value);
+    const keys = questionIdentityKeys(value);
+    if (parentKey && /^[A-Za-z0-9_-]{10,}$/.test(parentKey) && !keys.includes(parentKey)) keys.push(parentKey);
+    const number = questionNumberValue(value);
+    const solutionByLanguage = solutionMap(value);
+    const marks = questionMarking(value);
+    const hasIdentity = keys.length > 0 || number !== undefined;
+    const hasUsefulData = answer.tokens.length > 0 || Object.keys(solutionByLanguage).length > 0;
+    if (!hasIdentity || !hasUsefulData) return;
+    entries.push({
+      keys,
+      number,
+      tokens: answer.tokens,
+      previewOptions: answer.previewOptions,
+      solutionByLanguage,
+      positiveMarks: marks.positive,
+      negativeMarks: marks.negative,
+      raw: value,
+    });
+  };
 
   while (queue.length) {
     const current = queue.shift()!;
     const value = current.value;
-    if (!value || typeof value !== "object" || current.depth > 12 || seen.has(value)) continue;
+    if (!value || typeof value !== "object" || current.depth > 14 || seen.has(value)) continue;
     seen.add(value);
 
-    if (!Array.isArray(value)) {
-      const answer = correctTokensFromQuestionObject(value);
-      const keys = questionIdentityKeys(value);
-      const number = questionNumberValue(value);
-      const solutionByLanguage = solutionMap(value);
-      const marks = questionMarking(value);
-      const hasIdentity = keys.length > 0 || number !== undefined;
-      const hasUsefulData = answer.tokens.length > 0 || Object.keys(solutionByLanguage).length > 0;
+    if (!Array.isArray(value)) pushEntry(value, current.parentKey || "");
 
-      if (hasIdentity && hasUsefulData) {
-        entries.push({
-          keys,
-          number,
-          tokens: answer.tokens,
-          previewOptions: answer.previewOptions,
-          solutionByLanguage,
-          positiveMarks: marks.positive,
-          negativeMarks: marks.negative,
-          raw: value,
-        });
+    if (!Array.isArray(value)) {
+      // High-mode support for answer maps keyed directly by question id, e.g.
+      // { "6a0fed...": "C" } or { "qbg-id": {answer:"C"} }.
+      for (const [key, child] of Object.entries(value)) {
+        const keyLooksLikeQuestionId = /^[A-Za-z0-9_-]{12,}$/.test(key);
+        if (keyLooksLikeQuestionId && (typeof child === "string" || typeof child === "number" || Array.isArray(child))) {
+          const tokens = answerTokenStrings(child);
+          if (tokens.length) {
+            entries.push({
+              keys: [key],
+              tokens,
+              previewOptions: [],
+              solutionByLanguage: {},
+              raw: { questionId: key, correctAnswer: child },
+            });
+          }
+        }
       }
     }
 
-    for (const child of Object.values(value)) {
-      if (child && typeof child === "object") queue.push({ value: child, depth: current.depth + 1 });
+    if (Array.isArray(value)) {
+      value.forEach((child) => {
+        if (child && typeof child === "object") queue.push({ value: child, depth: current.depth + 1, parentKey: current.parentKey });
+      });
+    } else {
+      for (const [key, child] of Object.entries(value)) {
+        if (child && typeof child === "object") queue.push({ value: child, depth: current.depth + 1, parentKey: key });
+      }
     }
   }
 
-  // Keep the strongest entry for the same identity. Rows with explicit answer tokens win.
   const deduped: PreviewAnswerEntry[] = [];
   for (const entry of entries) {
     const identity = entry.keys[0] || (entry.number !== undefined ? `#${entry.number}` : "");
@@ -974,12 +1102,24 @@ function extractPreviewAnswerEntries(root: any): PreviewAnswerEntry[] {
       continue;
     }
     const existing = deduped[existingIndex];
-    const existingScore = existing.tokens.length * 10 + Object.keys(existing.solutionByLanguage).length;
-    const nextScore = entry.tokens.length * 10 + Object.keys(entry.solutionByLanguage).length;
+    const existingScore = existing.tokens.length * 20 + Object.keys(existing.solutionByLanguage).length * 2 + existing.previewOptions.length;
+    const nextScore = entry.tokens.length * 20 + Object.keys(entry.solutionByLanguage).length * 2 + entry.previewOptions.length;
     if (nextScore > existingScore) deduped[existingIndex] = entry;
   }
-
   return deduped;
+}
+
+function questionMatchFingerprint(question: TestQuestion): string[] {
+  const out: string[] = [];
+  const add = (value: any) => {
+    const text = compactAnswerText(value);
+    if (text && text.length >= 4 && !out.includes(text)) out.push(text);
+  };
+  add(question.imageUrl?.split("?")[0]?.split("/").pop());
+  Object.values(question.textByLanguage || {}).forEach(add);
+  const optionSignature = question.options.map((option) => Object.values(option.textByLanguage || {})[0] || "").join("|");
+  add(optionSignature);
+  return out;
 }
 
 function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
@@ -988,11 +1128,14 @@ function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks
   let merged = base.map((question, index) => {
     const qKeys = questionIdentityKeys(question.raw, question.id);
     const qNumber = questionNumberValue(question.raw) ?? index + 1;
+    const qFingerprints = questionMatchFingerprint(question);
     const matched = normalizedReview.find((candidate) => {
       const cKeys = questionIdentityKeys(candidate.raw, candidate.id);
       if (cKeys.some((key) => qKeys.includes(key))) return true;
       const cNumber = questionNumberValue(candidate.raw);
-      return cNumber !== undefined && qNumber !== undefined && cNumber === qNumber;
+      if (cNumber !== undefined && qNumber !== undefined && cNumber === qNumber) return true;
+      const cFingerprints = questionMatchFingerprint(candidate);
+      return qFingerprints.some((fp) => cFingerprints.includes(fp));
     }) || (normalizedReview.length === base.length ? normalizedReview[index] : undefined);
 
     if (!matched) return question;
@@ -1358,11 +1501,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v2:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v4-high:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v2:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v4-high:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -1830,6 +1973,74 @@ export default function UniversalTestPage() {
     router.back();
   }
 
+  const ensureMappingForPreview = useCallback(async (currentMappingId: string): Promise<string> => {
+    if (currentMappingId) return currentMappingId;
+
+    const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+    let mappingId = status.res.ok && status.data ? findMappingId(status.data, testId) : "";
+    if (mappingId) return mappingId;
+
+    // If Questions came from the 100-day cache, a brand-new upstream mapping might not
+    // exist yet. Create/resume ONLY enough state to obtain a mapping for Preview; this
+    // never submits the user's local answers upstream.
+    if (!batchId) return "";
+
+    const [batchDetailsResult, batchTestsResult] = await Promise.all([
+      apiGet(`/api/batch-details?batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`),
+      !isDpp ? apiGet(`/api/batch-tests?batchId=${encodeURIComponent(batchId)}&testStatus=All&attemptStatus=All&_=${Date.now()}`) : Promise.resolve(null),
+    ]);
+    const batchDetailsPayload = batchDetailsResult?.data || null;
+    const batchTestsPayload = batchTestsResult?.data || null;
+    const testListRow = testObjectForId(batchTestsPayload, testId);
+    const cohortId =
+      s(search.get("cohortId")) ||
+      cohortIdFromRoots(testListRow, batchTestsPayload, batchDetailsPayload);
+    if (!cohortId) return "";
+
+    if (isDpp) {
+      const exerciseId = s(search.get("exerciseId")) || testId;
+      const scheduleId = batchScheduleId || s(deepFindPrimitive(status.data, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"]));
+      const resolvedSubjectId = subjectId || s(deepFindPrimitive(status.data, ["subjectId", "subject_id"]));
+      if (!scheduleId || !resolvedSubjectId) return "";
+
+      for (const action of ["start", "resume"] as const) {
+        const qs = new URLSearchParams({
+          testId,
+          exerciseId,
+          batchId,
+          cohortId,
+          batchScheduleId: scheduleId,
+          subjectId: resolvedSubjectId,
+        });
+        const actionResult = await apiGet(`/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`);
+        mappingId = findMappingId(actionResult.data, testId);
+        if (!mappingId) {
+          const after = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+          mappingId = after.res.ok && after.data ? findMappingId(after.data, testId) : "";
+        }
+        if (mappingId) return mappingId;
+      }
+      return "";
+    }
+
+    const baseQs = new URLSearchParams({
+      testId,
+      batchId,
+      cohortId,
+      testSource: source || "BATCH_TEST_SERIES",
+    });
+    for (const path of ["/api/test-start", "/api/test-reattempt", "/api/test-resume"]) {
+      const actionResult = await apiGet(`${path}?${baseQs.toString()}&_=${Date.now()}`);
+      mappingId = findMappingId(actionResult.data, testId);
+      if (!mappingId) {
+        const after = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+        mappingId = after.res.ok && after.data ? findMappingId(after.data, testId) : "";
+      }
+      if (mappingId) return mappingId;
+    }
+    return "";
+  }, [testId, batchId, isDpp, batchScheduleId, subjectId, source, search]);
+
   const submitWithPreview = useCallback(async (reason: "manual" | "timeout") => {
     if (submittedRef.current || submitting) return;
 
@@ -1857,8 +2068,7 @@ export default function UniversalTestPage() {
       let previewSource = previewData != null ? "cached" : "";
 
       if (previewData == null && !mappingId) {
-        const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
-        if (status.res.ok && status.data) mappingId = findMappingId(status.data, testId);
+        mappingId = await ensureMappingForPreview(mappingId);
       }
 
       if (previewData == null && mappingId) {
@@ -1898,7 +2108,7 @@ export default function UniversalTestPage() {
       if (verified) {
         message = `Result verified from ${previewSource || "preview"} answer key.`;
       } else if (mergedQuestions.some((q) => q.correctOptionIds.length > 0)) {
-        message = "Preview answer key was partial, so only questions with a verified key are reviewed.";
+        message = "Preview answer key was partial. Known questions are scored/reviewed; unknown keys are never guessed.";
       } else if (!message && !mappingId && previewData == null) {
         message = "Preview mapping is not available yet; score cannot be verified.";
       } else if (!message) {
@@ -1913,7 +2123,7 @@ export default function UniversalTestPage() {
     setResultMessage(message);
     setResultOpen(true);
     setSubmitting(false);
-  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, previewCacheKey, previewTestCacheKey, answers]);
+  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, previewCacheKey, previewTestCacheKey, answers, ensureMappingForPreview]);
   useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
     const sync = () => {
@@ -1956,8 +2166,7 @@ export default function UniversalTestPage() {
       let previewData = readLongCache(previewTestCacheKey);
 
       if (previewData == null && !mappingId) {
-        const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
-        if (status.res.ok && status.data) mappingId = findMappingId(status.data, testId);
+        mappingId = await ensureMappingForPreview(mappingId);
       }
 
       let mappingCacheKey = mappingId ? previewCacheKey(mappingId) : "";
