@@ -698,6 +698,85 @@ function findMappingId(root: any, testId: string): string {
   return fallback;
 }
 
+
+function statusEntryForTest(root: any, testId: string) {
+  const direct = root?.data?.[testId];
+  if (direct && typeof direct === "object") return direct;
+
+  const queue: any[] = [root];
+  const seen = new Set<any>();
+  while (queue.length) {
+    const value = queue.shift();
+    if (!value || typeof value !== "object" || seen.has(value)) continue;
+    seen.add(value);
+
+    if (!Array.isArray(value)) {
+      const tid = rowTestId(value);
+      if (tid && tid === testId) return value;
+    }
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push(child);
+    }
+  }
+  return null;
+}
+
+function testObjectForId(root: any, testId: string) {
+  const queue: any[] = [root];
+  const seen = new Set<any>();
+  while (queue.length) {
+    const value = queue.shift();
+    if (!value || typeof value !== "object" || seen.has(value)) continue;
+    seen.add(value);
+
+    if (!Array.isArray(value) && rowTestId(value) === testId) return value;
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push(child);
+    }
+  }
+  return null;
+}
+
+function cohortIdFromRoots(...roots: any[]) {
+  for (const root of roots) {
+    if (!root) continue;
+    const direct = s(
+      deepFindPrimitive(root, [
+        "cohortId",
+        "cohort_id",
+        "batchCohortId",
+        "batch_cohort_id",
+      ])
+    );
+    if (direct) return direct;
+
+    const queue: any[] = [root];
+    const seen = new Set<any>();
+    while (queue.length) {
+      const value = queue.shift();
+      if (!value || typeof value !== "object" || seen.has(value)) continue;
+      seen.add(value);
+
+      if (!Array.isArray(value)) {
+        for (const key of ["cohort", "batchCohort", "batch_cohort"]) {
+          const obj = value?.[key];
+          const id = s(obj?._id || obj?.id || obj?.cohortId || obj?.cohort_id);
+          if (id) return id;
+        }
+      }
+      for (const child of Object.values(value)) {
+        if (child && typeof child === "object") queue.push(child);
+      }
+    }
+  }
+  return "";
+}
+
+function actionErrorMessage(result: ApiResult | null, fallback: string) {
+  if (!result) return fallback;
+  return s(result.data?.message || result.data?.detail || result.data?.error) || fallback;
+}
+
 function parseEpochMs(value: any): number {
   if (value == null || value === "") return 0;
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -926,6 +1005,7 @@ export default function UniversalTestPage() {
       }
 
       setLoading(true);
+      setReady(false);
       setError("");
 
       try {
@@ -938,28 +1018,49 @@ export default function UniversalTestPage() {
           `/api/test-questions?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
           `&source=${isDpp ? "dpp" : "test"}&_=${Date.now()}`;
+        const batchDetailsPath = batchId
+          ? `/api/batch-details?batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`
+          : "";
+        const batchTestsPath = batchId && !isDpp
+          ? `/api/batch-tests?batchId=${encodeURIComponent(batchId)}&testStatus=All&attemptStatus=All&_=${Date.now()}`
+          : "";
 
-        const [statusResult, instructionsResult, questionsResult] = await Promise.all([
-          apiGet(statusPath),
-          apiGet(instructionsPath),
-          apiGet(questionsPath),
-        ]);
+        // IMPORTANT: Questions + instructions are always fetched BEFORE any attempt mutation.
+        // If questions are already readable, PW MAX never calls Start/Resume at all.
+        const [instructionsResult, initialQuestionsResult, statusResult, batchDetailsResult, batchTestsResult] =
+          await Promise.all([
+            apiGet(instructionsPath),
+            apiGet(questionsPath),
+            apiGet(statusPath),
+            batchDetailsPath ? apiGet(batchDetailsPath) : Promise.resolve(null),
+            batchTestsPath ? apiGet(batchTestsPath) : Promise.resolve(null),
+          ]);
 
         if (cancelled) return;
 
         const statusPayload = statusResult.data || null;
         const instructionsPayload = instructionsResult.data || null;
-        const questionsPayload = questionsResult.data || null;
-        const mappingId = queryMappingId || findMappingId(statusPayload, testId);
+        const batchDetailsPayload = batchDetailsResult?.data || null;
+        const batchTestsPayload = batchTestsResult?.data || null;
+        const statusInfo: any = statusEntryForTest(statusPayload, testId) || {};
+        const testListRow = testObjectForId(batchTestsPayload, testId);
 
         const instructionsHtml =
           s(instructionsPayload?.instructionsHtml) ||
           s(instructionsPayload?.data?.instructionsHtml) ||
-          deepFindString(instructionsPayload, ["instructionsHtml", "instructions", "generalInstructions"]);
+          deepFindString(instructionsPayload, [
+            "instructionsHtml",
+            "instructions",
+            "generalInstructions",
+          ]);
         const syllabusHtml =
           s(instructionsPayload?.syllabusHtml) ||
           s(instructionsPayload?.data?.syllabusHtml) ||
-          deepFindString(instructionsPayload, ["syllabusHtml", "syllabus", "testSyllabus"]);
+          deepFindString(instructionsPayload, [
+            "syllabusHtml",
+            "syllabus",
+            "testSyllabus",
+          ]);
 
         const globalMarks = globalMarkingFromInstructions(
           instructionsPayload?.raw,
@@ -967,19 +1068,173 @@ export default function UniversalTestPage() {
           instructionsHtml
         );
 
-        const questions = normalizeQuestions(questionsPayload, globalMarks);
+        let mappingId =
+          queryMappingId ||
+          s(statusInfo?.mappingId) ||
+          findMappingId(statusPayload, testId);
+
+        const statusText = s(
+          statusInfo?.status ||
+            deepFindPrimitive(statusInfo, [
+              "status",
+              "testActivityStatus",
+              "attemptStatus",
+              "activityStatus",
+            ])
+        );
+        const statusUpper = statusText.toUpperCase().replace(/[\s-]+/g, "_");
+        const completed = Boolean(
+          statusInfo?.completed ||
+            /COMPLETED|SUBMITTED|FINISHED|RESULT_DECLARED/.test(statusUpper)
+        );
+        const started = Boolean(
+          statusInfo?.started ||
+            statusInfo?.inProgress ||
+            statusInfo?.attempted ||
+            mappingId ||
+            /IN_PROGRESS|ONGOING|STARTED|PAUSED|RESUME|RESUMED/.test(statusUpper)
+        );
+
+        const queryCohortId = s(search.get("cohortId"));
+        const cohortId =
+          queryCohortId ||
+          cohortIdFromRoots(testListRow, batchTestsPayload, batchDetailsPayload, instructionsPayload);
+
+        const exerciseId = s(search.get("exerciseId")) || testId;
+        const resolvedScheduleId =
+          batchScheduleId ||
+          s(deepFindPrimitive(statusPayload, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"]));
+        const resolvedSubjectId =
+          subjectId ||
+          s(deepFindPrimitive(statusPayload, ["subjectId", "subject_id"]));
+
+        let questionsResult: ApiResult = initialQuestionsResult;
+        let questions: TestQuestion[] = normalizeQuestions(initialQuestionsResult.data, globalMarks);
+        let actionResult: ApiResult | null = null;
+        let previewResult: ApiResult | null = null;
+        let actionUsed = "";
+
+        // Read-only fallback #1: if direct question endpoint is empty but a mapping exists,
+        // ask preview for its question payload before mutating the attempt.
+        if (!questions.length && mappingId) {
+          const previewQs = new URLSearchParams({ mappingId });
+          previewResult = await apiGet(
+            `/api/test-review?${previewQs.toString()}&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
+          );
+          if (cancelled) return;
+          questions = normalizeQuestions(previewResult.data, globalMarks);
+        }
+
+        // Mutation is LAST RESORT only. It runs only when BOTH direct questions and preview
+        // failed to provide questions. This keeps ordinary Q/instruction viewing read-only.
+        if (!questions.length) {
+          let actionPath = "";
+
+          if (isDpp) {
+            if (!batchId) throw new Error("DPP batchId missing.");
+            if (!cohortId) throw new Error("DPP cohortId could not be resolved.");
+            if (!resolvedScheduleId) throw new Error("DPP batchScheduleId missing.");
+            if (!resolvedSubjectId) throw new Error("DPP subjectId missing.");
+
+            const action = started ? "resume" : "start";
+            actionUsed = action;
+            const qs = new URLSearchParams({
+              testId,
+              exerciseId,
+              batchId,
+              cohortId,
+              batchScheduleId: resolvedScheduleId,
+              subjectId: resolvedSubjectId,
+            });
+            actionPath = `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`;
+          } else {
+            if (!batchId) throw new Error("Test batchId missing.");
+            if (!cohortId) throw new Error("Test cohortId could not be resolved.");
+
+            const action = started ? "resume" : "start";
+            actionUsed = action;
+            const qs = new URLSearchParams({
+              testId,
+              batchId,
+              cohortId,
+              testSource: source || "BATCH_TEST_SERIES",
+            });
+            actionPath = `/api/test-${action}?${qs.toString()}&_=${Date.now()}`;
+          }
+
+          actionResult = await apiGet(actionPath);
+          if (cancelled) return;
+
+          if (!actionResult.res.ok || !actionResult.data?.success) {
+            if (actionResult.res.status === 401 && !API_BASE && typeof window !== "undefined") {
+              const guardKey = `pwmax:test-auth-retry:${testId}`;
+              const alreadyRetried = sessionStorage.getItem(guardKey) === "1";
+              if (!alreadyRetried) {
+                sessionStorage.setItem(guardKey, "1");
+                const next = `${window.location.pathname}${window.location.search}`;
+                window.location.replace(
+                  `/api/auth/direct-login?next=${encodeURIComponent(next)}`
+                );
+                return;
+              }
+            }
+
+            throw new Error(
+              actionErrorMessage(
+                actionResult,
+                started ? "Resume failed." : "Start failed."
+              )
+            );
+          }
+
+          mappingId =
+            mappingId ||
+            findMappingId(actionResult?.data, testId);
+
+          // Some Start/Resume responses already contain questions.
+          questions = normalizeQuestions(actionResult?.data, globalMarks);
+
+          if (!questions.length) {
+            questionsResult = await apiGet(questionsPath);
+            if (cancelled) return;
+            questions = normalizeQuestions(questionsResult.data, globalMarks);
+          }
+
+          if (!questions.length && mappingId) {
+            previewResult = await apiGet(
+              `/api/test-review?mappingId=${encodeURIComponent(mappingId)}&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
+            );
+            if (cancelled) return;
+            questions = normalizeQuestions(previewResult.data, globalMarks);
+          }
+        }
+
+        if (!questions.length) {
+          throw new Error("Questions are not available from the test APIs yet.");
+        }
+
+        mappingId =
+          mappingId ||
+          findMappingId(questionsResult.data, testId) ||
+          findMappingId(actionResult?.data, testId) ||
+          findMappingId(previewResult?.data, testId);
+
         const languages = detectLanguages(
           questions,
           instructionsPayload?.raw,
           instructionsPayload?.data,
-          questionsPayload?.raw
+          questionsResult.data?.raw,
+          actionResult?.data,
+          previewResult?.data
         );
 
         const timing = timingInfo(
           instructionsPayload?.raw,
           instructionsPayload?.data,
-          statusPayload,
-          questionsPayload?.raw
+          questionsResult.data?.raw,
+          actionResult?.data,
+          previewResult?.data,
+          statusPayload
         );
 
         let endAt = timing.endAt;
@@ -990,17 +1245,30 @@ export default function UniversalTestPage() {
           } catch {}
           if (!endAt) {
             endAt = Date.now() + timing.durationSeconds * 1000;
-            try { sessionStorage.setItem(localTimerKey, String(endAt)); } catch {}
+            try {
+              sessionStorage.setItem(localTimerKey, String(endAt));
+            } catch {}
           }
         }
 
-        const markingSource = questions.some((q) => questionMarking(q.raw).positive !== undefined || questionMarking(q.raw).negative !== undefined)
+        const markingSource = questions.some((q) => {
+          const mark = questionMarking(q.raw);
+          return mark.positive !== undefined || mark.negative !== undefined;
+        })
           ? "question"
           : globalMarks.positive !== undefined || globalMarks.negative !== undefined
           ? "instructions"
           : "";
 
-        const payloadTitle = titleFromPayload(questionsPayload?.raw, instructionsPayload?.raw, instructionsPayload?.data, instructionsPayload);
+        const payloadTitle = titleFromPayload(
+          questionsResult.data?.raw,
+          previewResult?.data,
+          actionResult?.data,
+          instructionsPayload?.raw,
+          instructionsPayload?.data,
+          instructionsPayload,
+          testListRow
+        );
 
         setState({
           title: queryTitle || payloadTitle || (isDpp ? "DPP Quiz" : "Test"),
@@ -1009,15 +1277,27 @@ export default function UniversalTestPage() {
           questions,
           languages,
           mappingId,
-          statusText: s(deepFindPrimitive(statusPayload, ["status", "testActivityStatus", "attemptStatus", "activityStatus"])),
+          statusText: completed
+            ? "COMPLETED"
+            : actionUsed
+            ? actionUsed.toUpperCase()
+            : started
+            ? "READ_ONLY_IN_PROGRESS"
+            : "READ_ONLY",
           durationSeconds: timing.durationSeconds,
           endAt,
           markingSource,
         });
-
-        setSelectedLanguage((old) => languages.some((x) => x.code === old) ? old : languages[0]?.code || "en");
-        setRemainingSeconds(endAt > Date.now() ? Math.ceil((endAt - Date.now()) / 1000) : 0);
+        setSelectedLanguage((old) =>
+          languages.some((x) => x.code === old) ? old : languages[0]?.code || "en"
+        );
+        setRemainingSeconds(
+          endAt > Date.now() ? Math.ceil((endAt - Date.now()) / 1000) : 0
+        );
         setReady(true);
+        try {
+          sessionStorage.removeItem(`pwmax:test-auth-retry:${testId}`);
+        } catch {}
       } catch (e: any) {
         if (!cancelled) {
           setError(s(e?.message) || "Test panel could not be loaded.");
@@ -1029,8 +1309,21 @@ export default function UniversalTestPage() {
     }
 
     void bootstrap();
-    return () => { cancelled = true; };
-  }, [testId, batchId, isDpp, queryMappingId, queryTitle, localTimerKey]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    testId,
+    batchId,
+    batchScheduleId,
+    subjectId,
+    source,
+    isDpp,
+    queryMappingId,
+    queryTitle,
+    localTimerKey,
+    search,
+  ]);
 
   const submitLocal = useCallback((reason: "manual" | "timeout") => {
     if (submittedRef.current) return;
