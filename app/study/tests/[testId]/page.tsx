@@ -357,9 +357,35 @@ function rawQuestionArray(payload: any): any[] {
     return n;
   }
 
+  function sectionQuestions(value: any): any[] {
+    const sections = Array.isArray(value?.sections)
+      ? value.sections
+      : Array.isArray(value?.data?.sections)
+      ? value.data.sections
+      : [];
+
+    if (!sections.length) return [];
+
+    const combined: any[] = [];
+    for (const section of sections) {
+      const rows = Array.isArray(section?.questions)
+        ? section.questions
+        : Array.isArray(section?.questionList)
+        ? section.questionList
+        : [];
+      for (const row of rows) combined.push(row);
+    }
+    return combined;
+  }
+
   function walk(value: any): any[] {
     if (!value || seen.has(value)) return [];
     if (typeof value === "object") seen.add(value);
+
+    // Start / Reattempt / Resume payloads commonly return
+    // data.sections[].questions[]. Flatten ALL sections, not only section #1.
+    const combinedSections = sectionQuestions(value);
+    if (combinedSections.length) return combinedSections;
 
     if (Array.isArray(value)) {
       if (value.length && score(value) >= 4) return value;
@@ -1139,22 +1165,14 @@ export default function UniversalTestPage() {
         let previewResult: ApiResult | null = null;
         let actionUsed = "";
 
-        // Read-only fallback #1: if direct question endpoint is empty but a mapping exists,
-        // ask preview for its question payload before mutating the attempt.
-        if (!questions.length && mappingId) {
-          const previewQs = new URLSearchParams({ mappingId });
-          previewResult = await apiGet(
-            `/api/test-review?${previewQs.toString()}&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
-          );
-          if (cancelled) return;
-          questions = normalizeQuestions(previewResult.data, globalMarks);
-        }
-
-        // Mutation is LAST RESORT only. It runs only when BOTH direct questions and preview
-        // failed to provide questions. This keeps ordinary Q/instruction viewing read-only.
+        // Q SOURCE ORDER:
+        // 1) /api/test-questions (already fetched above)
+        // 2) Normal Test: Start -> Reattempt -> Resume, STOP at first response containing Q
+        // 3) DPP: Start/Resume according to current attempt state
+        // 4) Final read-only preview fallback when a mappingId is available
+        // This keeps the normal fast path read-only, but uses the three observed action
+        // responses as question sources when the direct endpoint is empty.
         if (!questions.length) {
-          let actionPath = "";
-
           if (isDpp) {
             if (!batchId) throw new Error("DPP batchId missing.");
             if (!cohortId) throw new Error("DPP cohortId could not be resolved.");
@@ -1162,7 +1180,6 @@ export default function UniversalTestPage() {
             if (!resolvedSubjectId) throw new Error("DPP subjectId missing.");
 
             const action = started ? "resume" : "start";
-            actionUsed = action;
             const qs = new URLSearchParams({
               testId,
               exerciseId,
@@ -1171,27 +1188,63 @@ export default function UniversalTestPage() {
               batchScheduleId: resolvedScheduleId,
               subjectId: resolvedSubjectId,
             });
-            actionPath = `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`;
+
+            const result = await apiGet(
+              `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
+            );
+            if (cancelled) return;
+
+            actionResult = result;
+            if (result.res.ok && result.data?.success) {
+              actionUsed = action;
+              mappingId = mappingId || findMappingId(result.data, testId);
+              questions = normalizeQuestions(result.data, globalMarks);
+            }
           } else {
             if (!batchId) throw new Error("Test batchId missing.");
             if (!cohortId) throw new Error("Test cohortId could not be resolved.");
 
-            const action = started ? "resume" : "start";
-            actionUsed = action;
-            const qs = new URLSearchParams({
+            const baseQs = new URLSearchParams({
               testId,
               batchId,
               cohortId,
               testSource: source || "BATCH_TEST_SERIES",
             });
-            actionPath = `/api/test-${action}?${qs.toString()}&_=${Date.now()}`;
-          }
 
-          actionResult = await apiGet(actionPath);
-          if (cancelled) return;
+            const sources = [
+              { action: "start", path: "/api/test-start" },
+              { action: "reattempt", path: "/api/test-reattempt" },
+              { action: "resume", path: "/api/test-resume" },
+            ] as const;
 
-          if (!actionResult.res.ok || !actionResult.data?.success) {
-            if (actionResult.res.status === 401 && !API_BASE && typeof window !== "undefined") {
+            let first401 = false;
+            let lastFailure: ApiResult | null = null;
+
+            for (const sourceItem of sources) {
+              const result = await apiGet(
+                `${sourceItem.path}?${baseQs.toString()}&_=${Date.now()}`
+              );
+              if (cancelled) return;
+
+              actionResult = result;
+              if (result.res.status === 401) first401 = true;
+
+              if (!result.res.ok || !result.data?.success) {
+                lastFailure = result;
+                continue;
+              }
+
+              mappingId = mappingId || findMappingId(result.data, testId);
+              const fromAction = normalizeQuestions(result.data, globalMarks);
+
+              if (fromAction.length) {
+                actionUsed = sourceItem.action;
+                questions = fromAction;
+                break;
+              }
+            }
+
+            if (!questions.length && first401 && !API_BASE && typeof window !== "undefined") {
               const guardKey = `pwmax:test-auth-retry:${testId}`;
               const alreadyRetried = sessionStorage.getItem(guardKey) === "1";
               if (!alreadyRetried) {
@@ -1204,34 +1257,29 @@ export default function UniversalTestPage() {
               }
             }
 
-            throw new Error(
-              actionErrorMessage(
-                actionResult,
-                started ? "Resume failed." : "Start failed."
-              )
-            );
+            // If all three action responses had no Q, refresh the read-only question endpoint once.
+            if (!questions.length) {
+              questionsResult = await apiGet(questionsPath);
+              if (cancelled) return;
+              questions = normalizeQuestions(questionsResult.data, globalMarks);
+            }
+
+            // Keep the last failure only for diagnostics; do not fail early because a later
+            // source (Reattempt/Resume) may legitimately be the one that exposes questions.
+            if (!questions.length && lastFailure && !mappingId) {
+              const maybeMapping = findMappingId(lastFailure.data, testId);
+              if (maybeMapping) mappingId = maybeMapping;
+            }
           }
+        }
 
-          mappingId =
-            mappingId ||
-            findMappingId(actionResult?.data, testId);
-
-          // Some Start/Resume responses already contain questions.
-          questions = normalizeQuestions(actionResult?.data, globalMarks);
-
-          if (!questions.length) {
-            questionsResult = await apiGet(questionsPath);
-            if (cancelled) return;
-            questions = normalizeQuestions(questionsResult.data, globalMarks);
-          }
-
-          if (!questions.length && mappingId) {
-            previewResult = await apiGet(
-              `/api/test-review?mappingId=${encodeURIComponent(mappingId)}&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
-            );
-            if (cancelled) return;
-            questions = normalizeQuestions(previewResult.data, globalMarks);
-          }
+        // Final read-only mapping preview fallback.
+        if (!questions.length && mappingId) {
+          previewResult = await apiGet(
+            `/api/test-review?mappingId=${encodeURIComponent(mappingId)}&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
+          );
+          if (cancelled) return;
+          questions = normalizeQuestions(previewResult.data, globalMarks);
         }
 
         if (!questions.length) {
