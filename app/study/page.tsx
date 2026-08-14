@@ -80,7 +80,7 @@ type AttachmentPanelState = {
 };
 
 const ATTACHMENT_CACHE_TTL = 60 * 60 * 1000;
-const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v60:";
+const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v61:";
 
 function safeString(value: any) {
   return String(value ?? "").trim();
@@ -361,7 +361,7 @@ function apiUrl(path: string) {
 }
 
 const SCHEDULE_CACHE_TTL = 10 * 60 * 1000;
-const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v60:";
+const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v61:";
 type ScheduleCacheEntry = {
   at: number;
   items: Lecture[];
@@ -426,7 +426,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-v60-attachments-fix",
+      "x-pwmax-client": "study-v61-attachments-exact",
     },
   });
 
@@ -6604,7 +6604,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v60-attachments-fix">
+    <div className="pw-page" data-pw-version="study-v61-attachments-exact">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -7174,6 +7174,12 @@ export default function StudyPage() {
         date: String(date || localToday()).slice(0, 10),
         subjectId: safeString(lecture.subjectId),
         childId: safeString(lecture.childId || lecture.id),
+        scheduleSlug: safeString(
+          (lecture as any).subjectPath ||
+            (lecture as any).slug ||
+            (lecture as any)?.raw?.slug ||
+            (lecture as any)?.raw?.data?.slug
+        ),
       });
 
       for (const candidate of subjectPathCandidatesForLecture(lecture)) {
