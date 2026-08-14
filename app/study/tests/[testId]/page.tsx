@@ -34,6 +34,10 @@ type LoadState = {
   statusText: string;
   attempted: boolean;
   inProgress: boolean;
+  completed: boolean;
+  durationSeconds: number;
+  endAt: number;
+  actionMode: "start" | "resume" | "completed" | "";
 };
 
 const API_BASE =
@@ -54,7 +58,7 @@ async function apiGet(path: string): Promise<ApiResult> {
     cache: "no-store",
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "universal-test-player-v1",
+      "x-pwmax-client": "universal-test-player-v2-auto-resume",
     },
   });
   const data = await res.json().catch(() => null);
@@ -317,6 +321,7 @@ function statusInfo(statusPayload: any, testId: string) {
   const direct = statusPayload?.data?.[testId] || {};
   const rows = Array.isArray(statusPayload?.items) ? statusPayload.items : [];
   const row = rows.find((x: any) => rowTestId(x) === testId) || {};
+
   const rawStatus = s(
     direct?.status ||
       row?.status ||
@@ -324,15 +329,215 @@ function statusInfo(statusPayload: any, testId: string) {
       row?.attemptStatus ||
       row?.activityStatus
   );
-  const upper = rawStatus.toUpperCase();
-  const inProgress = /IN.?PROGRESS|ONGOING|STARTED|PAUSED|RESUME/.test(upper);
+
+  const upper = rawStatus.toUpperCase().replace(/[\s-]+/g, "_");
+  const mappingId =
+    s(direct?.mappingId) ||
+    mappingIdFromRow(row) ||
+    findMappingId(statusPayload, testId);
+
+  const completed = Boolean(
+    direct?.completed ||
+      /COMPLETED|SUBMITTED|FINISHED|RESULT_DECLARED/.test(upper)
+  );
+
+  const explicitlyNotStarted =
+    /NOT_STARTED|NOT_ATTEMPTED|UNATTEMPTED|NEW/.test(upper);
+
+  // A student-test mapping is the strongest signal that an attempt already exists.
+  // Unknown/non-terminal statuses with a mapping are treated as resumable.
+  const inProgress = Boolean(
+    !completed &&
+      !explicitlyNotStarted &&
+      (
+        direct?.inProgress ||
+        /IN_PROGRESS|ONGOING|STARTED|PAUSED|RESUME|RESUMED/.test(upper) ||
+        mappingId ||
+        row?.startedAt ||
+        row?.startTime
+      )
+  );
+
   const attempted = Boolean(
     direct?.attempted ||
-      row?.isAttempted ||
-      row?.attempted ||
-      /COMPLETED|SUBMITTED|ATTEMPTED|FINISHED/.test(upper)
+      direct?.started ||
+      inProgress ||
+      completed ||
+      (!explicitlyNotStarted && mappingId)
   );
-  return { statusText: rawStatus, inProgress, attempted };
+
+  return {
+    statusText: rawStatus,
+    inProgress,
+    attempted,
+    completed,
+    mappingId,
+  };
+}
+
+
+function deepFindPrimitive(root: any, wantedKeys: string[], maxDepth = 8): any {
+  if (!root) return null;
+  const wanted = new Set(wantedKeys.map((x) => x.toLowerCase()));
+  const queue: Array<{ value: any; depth: number }> = [{ value: root, depth: 0 }];
+  const seen = new Set<any>();
+
+  while (queue.length) {
+    const current = queue.shift()!;
+    const value = current.value;
+    if (value == null || current.depth > maxDepth) continue;
+    if (typeof value !== "object") continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+
+    for (const [key, child] of Object.entries(value)) {
+      if (wanted.has(key.toLowerCase()) && child != null && typeof child !== "object") {
+        return child;
+      }
+    }
+
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") {
+        queue.push({ value: child, depth: current.depth + 1 });
+      }
+    }
+  }
+
+  return null;
+}
+
+function parseEpochMs(value: any): number {
+  if (value == null || value === "") return 0;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (value > 1e12) return value;
+    if (value > 1e9) return value * 1000;
+  }
+  const raw = s(value);
+  if (!raw) return 0;
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric) && numeric > 1e9) {
+    return numeric > 1e12 ? numeric : numeric * 1000;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function numericSeconds(value: any, unit: "seconds" | "minutes" | "auto" = "auto"): number {
+  if (value == null || value === "") return 0;
+  const raw = s(value).toLowerCase();
+  const n = Number(String(value).replace(/[^0-9.]/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (unit === "seconds") return Math.round(n);
+  if (unit === "minutes") return Math.round(n * 60);
+  if (/hour|hr/.test(raw)) return Math.round(n * 3600);
+  if (/min/.test(raw)) return Math.round(n * 60);
+  if (/sec/.test(raw)) return Math.round(n);
+  // PW test duration values are commonly minute counts (30/60/90/180).
+  // Avoid guessing for very large generic values: those are treated as seconds.
+  return n <= 600 ? Math.round(n * 60) : Math.round(n);
+}
+
+function timingInfo(actionMode: "start" | "resume" | "completed" | "", ...roots: any[]) {
+  let explicitRemaining = 0;
+  let durationSeconds = 0;
+  let startAt = 0;
+  let endAt = 0;
+
+  for (const root of roots) {
+    if (!root) continue;
+
+    if (!explicitRemaining) {
+      explicitRemaining = numericSeconds(
+        deepFindPrimitive(root, [
+          "remainingSeconds",
+          "remaining_seconds",
+          "timeLeftInSeconds",
+          "time_left_in_seconds",
+          "remainingTimeInSeconds",
+          "remaining_time_in_seconds",
+        ]),
+        "seconds"
+      );
+    }
+
+    if (!durationSeconds) {
+      durationSeconds =
+        numericSeconds(
+          deepFindPrimitive(root, [
+            "durationInSeconds",
+            "duration_in_seconds",
+            "testDurationInSeconds",
+            "test_duration_in_seconds",
+          ]),
+          "seconds"
+        ) ||
+        numericSeconds(
+          deepFindPrimitive(root, [
+            "durationInMinutes",
+            "duration_in_minutes",
+            "testDurationInMinutes",
+            "test_duration_in_minutes",
+            "timeInMinutes",
+            "time_in_minutes",
+          ]),
+          "minutes"
+        ) ||
+        numericSeconds(
+          deepFindPrimitive(root, ["testDuration", "test_duration", "duration"]),
+          "auto"
+        );
+    }
+
+    if (!startAt) {
+      startAt = parseEpochMs(
+        deepFindPrimitive(root, [
+          "studentStartTime",
+          "student_start_time",
+          "startedAt",
+          "started_at",
+          "testStartTime",
+          "test_start_time",
+          "attemptStartTime",
+          "attempt_start_time",
+        ])
+      );
+    }
+
+    if (!endAt) {
+      endAt = parseEpochMs(
+        deepFindPrimitive(root, [
+          "studentEndTime",
+          "student_end_time",
+          "endsAt",
+          "ends_at",
+          "testEndTime",
+          "test_end_time",
+          "attemptEndTime",
+          "attempt_end_time",
+          "expiresAt",
+          "expires_at",
+        ])
+      );
+    }
+  }
+
+  const now = Date.now();
+  if (!endAt && explicitRemaining > 0) endAt = now + explicitRemaining * 1000;
+  if (!endAt && startAt && durationSeconds) endAt = startAt + durationSeconds * 1000;
+  // Only a genuinely new Start may safely anchor a duration-only countdown at now.
+  if (!endAt && actionMode === "start" && durationSeconds) endAt = now + durationSeconds * 1000;
+
+  return { durationSeconds, endAt };
+}
+
+function formatClock(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  return h > 0
+    ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
+    : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
 function HtmlBlock({ html, className = "" }: { html: string; className?: string }) {
@@ -365,12 +570,12 @@ export default function UniversalTestPage() {
   }, [source, batchScheduleId, subjectId, search]);
 
   const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [started, setStarted] = useState(false);
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [state, setState] = useState<LoadState>({
     title: isDpp ? "DPP Quiz" : "Test",
     instructionsHtml: "",
@@ -381,14 +586,32 @@ export default function UniversalTestPage() {
     statusText: "",
     attempted: false,
     inProgress: false,
+    completed: false,
+    durationSeconds: 0,
+    endAt: 0,
+    actionMode: "",
   });
 
   useEffect(() => {
     let cancelled = false;
 
-    async function load() {
+    async function bootstrap() {
       if (!testId) {
         setError("Test ID missing.");
+        setLoading(false);
+        return;
+      }
+
+      if (!batchId) {
+        setError("batchId missing. Open this test from PW MAX Study/Test Series.");
+        setLoading(false);
+        return;
+      }
+
+      if (isDpp && (!batchScheduleId || !subjectId)) {
+        setError(
+          "DPP context missing: batchScheduleId or subjectId is not available. Open the DPP from its lecture attachment."
+        );
         setLoading(false);
         return;
       }
@@ -397,187 +620,215 @@ export default function UniversalTestPage() {
       setError("");
 
       try {
-        const requests: Promise<ApiResult>[] = [
+        // 1) Silent fresh status check. No button/click-time check is required.
+        const initialRequests: Promise<ApiResult>[] = [
+          apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`),
+          apiGet(`/api/batch-details?batchId=${encodeURIComponent(batchId)}`),
           apiGet(
-            `/api/test-instructions?testId=${encodeURIComponent(testId)}${
-              batchId ? `&batchId=${encodeURIComponent(batchId)}` : ""
-            }`
+            `/api/test-instructions?testId=${encodeURIComponent(testId)}&batchId=${encodeURIComponent(batchId)}`
           ),
-          apiGet(
-            `/api/test-questions?testId=${encodeURIComponent(testId)}${
-              batchId ? `&batchId=${encodeURIComponent(batchId)}` : ""
-            }&source=${isDpp ? "dpp" : "test"}`
-          ),
-          apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}`),
         ];
 
-        if (batchId) {
-          requests.push(apiGet(`/api/batch-details?batchId=${encodeURIComponent(batchId)}`));
-        }
-
-        const results = await Promise.all(requests);
+        const [statusResult, batchResult, instructionsResult] = await Promise.all(initialRequests);
         if (cancelled) return;
 
-        const instructions = results[0]?.data || null;
-        const questionsPayload = results[1]?.data || null;
-        const statusPayload = results[2]?.data || null;
-        const batchPayload = batchId ? results[3]?.data || null : null;
-
+        const statusPayload = statusResult.data || null;
+        const batchPayload = batchResult.data || null;
+        const instructions = instructionsResult.data || null;
         const st = statusInfo(statusPayload, testId);
+
         const cohortId =
           queryCohortId ||
           deepFindString(batchPayload, ["cohortId", "cohort_id", "cohortID", "cohort"]);
 
-        let mappingId = queryMappingId || findMappingId(statusPayload, testId);
-        let preview: any = null;
+        if (!cohortId) {
+          throw new Error("Cohort ID could not be resolved from this batch.");
+        }
 
-        if (mappingId) {
-          const previewPath = isDpp ? "/api/dpp-preview" : "/api/test-preview";
-          const previewResult = await apiGet(
-            `${previewPath}?mappingId=${encodeURIComponent(mappingId)}`
+        let mappingId = queryMappingId || st.mappingId || findMappingId(statusPayload, testId);
+        let actionMode: "start" | "resume" | "completed" | "" = "";
+        let actionData: any = null;
+
+        // A completed attempt is never silently reattempted. It is loaded read-only from
+        // mapping preview/questions. Any new reattempt should be an explicit future action.
+        if (st.completed) {
+          actionMode = "completed";
+        } else {
+          // Mapping/started signals mean the test already exists upstream: Resume only.
+          // If no attempt exists, Start exactly once.
+          const shouldResume = Boolean(st.inProgress || st.attempted || mappingId);
+          actionMode = shouldResume ? "resume" : "start";
+
+          const qs = new URLSearchParams({
+            testId,
+            batchId,
+            cohortId,
+          });
+
+          let actionPath = "";
+
+          if (isDpp) {
+            qs.set("exerciseId", exerciseId || testId);
+            qs.set("batchScheduleId", batchScheduleId);
+            qs.set("subjectId", subjectId);
+            actionPath = shouldResume ? "/api/dpp-resume" : "/api/dpp-start";
+          } else {
+            qs.set("testSource", "BATCH_TEST_SERIES");
+            actionPath = shouldResume ? "/api/test-resume" : "/api/test-start";
+          }
+
+          const action = await apiGet(`${actionPath}?${qs.toString()}&_=${Date.now()}`);
+          actionData = action.data || null;
+
+          if (!action.res.ok || !action.data?.success) {
+            // IMPORTANT: never fall back Resume -> Start. If status said an attempt exists,
+            // a failed Resume is surfaced instead of accidentally creating/restarting one.
+            throw new Error(
+              s(action.data?.message || action.data?.detail) ||
+                `Unable to ${shouldResume ? "resume" : "start"} ${isDpp ? "DPP" : "test"}.`
+            );
+          }
+
+          mappingId = mappingId || findMappingId(actionData, testId);
+        }
+
+        // 2) If the action response did not expose mapping id, refresh status once.
+        let finalStatusPayload = statusPayload;
+        if (!mappingId && !st.completed) {
+          const refreshed = await apiGet(
+            `/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`
           );
-          preview = previewResult.data;
+          finalStatusPayload = refreshed.data || statusPayload;
+          mappingId = findMappingId(finalStatusPayload, testId);
         }
 
         if (cancelled) return;
 
-        const q1 = normalizeQuestions(questionsPayload);
-        const q2 = normalizeQuestions(preview);
-        const merged = mergeQuestions(q1, q2);
+        // 3) Fetch only the data the player needs: questions + mapping preview/meta.
+        const questionPromise = apiGet(
+          `/api/test-questions?testId=${encodeURIComponent(testId)}&batchId=${encodeURIComponent(
+            batchId
+          )}&source=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
+        );
+
+        const previewPromise = mappingId
+          ? apiGet(
+              `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(
+                mappingId
+              )}&_=${Date.now()}`
+            )
+          : Promise.resolve({ res: new Response(null, { status: 204 }), data: null } as ApiResult);
+
+        const [questionsResult, previewResult] = await Promise.all([
+          questionPromise,
+          previewPromise,
+        ]);
+
+        if (cancelled) return;
+
+        const preview = previewResult.data || null;
+        const questionsPayload = questionsResult.data || null;
+        const questions = mergeQuestions(
+          normalizeQuestions(questionsPayload),
+          normalizeQuestions(preview),
+          normalizeQuestions(actionData)
+        );
 
         const instructionsHtml =
           s(instructions?.instructionsHtml) ||
           htmlValue(instructions?.data?.instructionsHtml) ||
-          deepFindString(instructions, ["instructionsHtml", "instructions", "generalInstructions"]);
+          deepFindString(instructions, [
+            "instructionsHtml",
+            "instructions",
+            "generalInstructions",
+          ]);
         const syllabusHtml =
           s(instructions?.syllabusHtml) ||
           htmlValue(instructions?.data?.syllabusHtml) ||
           deepFindString(instructions, ["syllabusHtml", "syllabus", "testSyllabus"]);
 
+        const timing = timingInfo(
+          actionMode,
+          actionData,
+          preview,
+          finalStatusPayload,
+          questionsPayload?.raw,
+          instructions
+        );
+
         setState({
-          title: titleFromPayload(preview, questionsPayload?.raw, instructions?.data, instructions) || (isDpp ? "DPP Quiz" : "Test"),
+          title:
+            titleFromPayload(preview, actionData, questionsPayload?.raw, instructions?.data, instructions) ||
+            (isDpp ? "DPP Quiz" : "Test"),
           instructionsHtml,
           syllabusHtml,
-          questions: merged,
+          questions,
           mappingId,
           cohortId,
-          statusText: st.statusText,
-          attempted: st.attempted,
-          inProgress: st.inProgress,
+          statusText:
+            actionMode === "resume"
+              ? "IN_PROGRESS"
+              : actionMode === "start"
+              ? "STARTED"
+              : st.statusText || "COMPLETED",
+          attempted: actionMode !== "start" ? st.attempted : true,
+          inProgress: actionMode === "start" || actionMode === "resume",
+          completed: st.completed,
+          durationSeconds: timing.durationSeconds,
+          endAt: timing.endAt,
+          actionMode,
         });
+
+        if (timing.endAt > Date.now()) {
+          setRemainingSeconds(Math.max(0, Math.ceil((timing.endAt - Date.now()) / 1000)));
+        } else {
+          setRemainingSeconds(0);
+        }
+
+        setCurrent(0);
+        setStarted(true);
       } catch (e: any) {
-        if (!cancelled) setError(s(e?.message) || "Test details could not be loaded.");
+        if (!cancelled) {
+          setError(s(e?.message) || "Test could not be prepared.");
+          setStarted(false);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
 
-    void load();
+    void bootstrap();
     return () => {
       cancelled = true;
     };
-  }, [testId, batchId, isDpp, queryCohortId, queryMappingId]);
+  }, [
+    testId,
+    batchId,
+    isDpp,
+    exerciseId,
+    batchScheduleId,
+    subjectId,
+    queryCohortId,
+    queryMappingId,
+  ]);
 
-  async function loadPreview(mappingId: string) {
-    if (!mappingId) return null;
-    const path = isDpp ? "/api/dpp-preview" : "/api/test-preview";
-    const result = await apiGet(`${path}?mappingId=${encodeURIComponent(mappingId)}`);
-    return result.data;
-  }
+  useEffect(() => {
+    if (!started || !state.endAt) return;
 
-  async function startOrResume() {
-    if (!testId) return;
-    if (!batchId) {
-      setError("batchId missing. Open this test from PW MAX Study/Test Series.");
-      return;
-    }
-    if (!state.cohortId) {
-      setError("Cohort ID could not be resolved from this batch.");
-      return;
-    }
+    const sync = () => {
+      setRemainingSeconds(Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000)));
+    };
 
-    if (isDpp && (!batchScheduleId || !subjectId)) {
-      setError("DPP context missing: batchScheduleId or subjectId is not available. Open the DPP from its lecture attachment.");
-      return;
-    }
-
-    setStarting(true);
-    setError("");
-
-    try {
-      let path = "";
-      const qs = new URLSearchParams();
-      qs.set("testId", testId);
-      qs.set("batchId", batchId);
-      qs.set("cohortId", state.cohortId);
-
-      if (isDpp) {
-        qs.set("exerciseId", exerciseId || testId);
-        qs.set("batchScheduleId", batchScheduleId);
-        qs.set("subjectId", subjectId);
-        path = state.inProgress ? "/api/dpp-resume" : "/api/dpp-start";
-      } else {
-        qs.set("testSource", "BATCH_TEST_SERIES");
-        path = state.attempted ? "/api/test-reattempt" : "/api/test-start";
-      }
-
-      const action = await apiGet(`${path}?${qs.toString()}`);
-      if (!action.res.ok || !action.data?.success) {
-        throw new Error(
-          s(action.data?.message || action.data?.detail) ||
-            `Unable to ${state.inProgress ? "resume" : "start"} test.`
-        );
-      }
-
-      let mappingId = state.mappingId || findMappingId(action.data, testId);
-      let preview: any = null;
-      if (mappingId) preview = await loadPreview(mappingId);
-
-      const freshQuestionsResult = await apiGet(
-        `/api/test-questions?testId=${encodeURIComponent(testId)}&batchId=${encodeURIComponent(
-          batchId
-        )}&source=${isDpp ? "dpp" : "test"}`
-      );
-
-      const freshQuestions = normalizeQuestions(freshQuestionsResult.data);
-      const previewQuestions = normalizeQuestions(preview);
-      const actionQuestions = normalizeQuestions(action.data);
-      const questions = mergeQuestions(
-        state.questions,
-        freshQuestions,
-        previewQuestions,
-        actionQuestions
-      );
-
-      setState((old) => ({
-        ...old,
-        title: titleFromPayload(preview, action.data, freshQuestionsResult.data?.raw) || old.title,
-        questions,
-        mappingId,
-        inProgress: isDpp ? true : old.inProgress,
-      }));
-      setCurrent(0);
-      setStarted(true);
-    } catch (e: any) {
-      setError(s(e?.message) || "Test could not be started.");
-    } finally {
-      setStarting(false);
-    }
-  }
+    sync();
+    const timer = window.setInterval(sync, 1000);
+    return () => window.clearInterval(timer);
+  }, [started, state.endAt]);
 
   const question = state.questions[current];
   const answeredCount = Object.keys(answers).length;
   const progress = state.questions.length
     ? Math.round((answeredCount / state.questions.length) * 100)
     : 0;
-
-  const actionLabel = isDpp
-    ? state.inProgress
-      ? "Resume DPP"
-      : "Start DPP"
-    : state.attempted
-    ? "Reattempt Test"
-    : "Start Test";
 
   if (loading) {
     return (
@@ -599,7 +850,7 @@ export default function UniversalTestPage() {
         </button>
         <div className="brand">
           <strong>PW MAX</strong>
-          <span>{isDpp ? "DPP Quiz" : "Test Player"}</span>
+          <span>{isDpp ? "DPP Quiz" : "Test Player"}{state.actionMode === "resume" ? " • Resumed" : state.actionMode === "start" ? " • Started" : ""}</span>
         </div>
         <div className={`type-pill ${isDpp ? "dpp" : "test"}`}>{isDpp ? "DPP" : "TEST"}</div>
       </header>
@@ -608,39 +859,13 @@ export default function UniversalTestPage() {
         <section className="intro-wrap">
           <div className="intro-card">
             <div className="eyebrow">{isDpp ? "Daily Practice Problem" : "Online Test"}</div>
-            <h1>{state.title}</h1>
-
-            <div className="meta-grid">
-              <div><span>Questions</span><b>{state.questions.length || "—"}</b></div>
-              <div><span>Status</span><b>{state.statusText || (state.attempted ? "Attempted" : "Ready")}</b></div>
-              <div><span>Mode</span><b>{isDpp ? "DPP Quiz" : "Test Series"}</b></div>
-            </div>
-
+            <h1>Unable to prepare {isDpp ? "DPP" : "test"}</h1>
             {error ? <div className="error-box">{error}</div> : null}
-
-            {state.instructionsHtml ? (
-              <div className="info-box">
-                <h3>Instructions</h3>
-                <HtmlBlock html={state.instructionsHtml} className="rich" />
-              </div>
-            ) : null}
-
-            {state.syllabusHtml ? (
-              <div className="info-box">
-                <h3>Syllabus</h3>
-                <HtmlBlock html={state.syllabusHtml} className="rich" />
-              </div>
-            ) : null}
-
-            <button className="primary" type="button" onClick={startOrResume} disabled={starting}>
-              {starting ? "Please wait…" : actionLabel}
-            </button>
-
-            {!state.questions.length ? (
-              <p className="hint">Questions will be loaded again after the attempt starts.</p>
-            ) : (
-              <p className="hint">Questions are ready. Start to enter the test player.</p>
-            )}
+            <p className="hint">Status was checked in the background. The page will never fall back from Resume to Start when an existing attempt is detected.</p>
+            <div className="question-actions">
+              <button type="button" className="secondary" onClick={() => router.back()}>Back</button>
+              <button type="button" className="primary compact" onClick={() => window.location.reload()}>Retry</button>
+            </div>
           </div>
         </section>
       ) : (
@@ -682,7 +907,14 @@ export default function UniversalTestPage() {
                     <span>Question {current + 1} of {state.questions.length}</span>
                     {question.subject ? <b>{question.subject}</b> : null}
                   </div>
-                  <div className="marks">+{question.positiveMarks} / -{question.negativeMarks}</div>
+                  <div className="question-side-meta">
+                    {remainingSeconds > 0 ? (
+                      <div className="timer-pill" title="Time remaining">⏱ {formatClock(remainingSeconds)}</div>
+                    ) : state.durationSeconds > 0 ? (
+                      <div className="timer-pill muted" title="Test duration">⏱ {formatClock(state.durationSeconds)}</div>
+                    ) : null}
+                    <div className="marks">+{question.positiveMarks} / -{question.negativeMarks}</div>
+                  </div>
                 </div>
 
                 <HtmlBlock html={question.text} className="question-text" />
@@ -800,7 +1032,10 @@ const styles = `
   .secondary{border:1px solid #d9e2ef;background:#fff;color:#34445f;padding:10px 16px;border-radius:12px;font-weight:700;cursor:pointer}.secondary:disabled{opacity:.4;cursor:not-allowed}.hint{font-size:12px;color:#8592a6;text-align:center;margin:12px 0 0}.error-box{background:#fff1f1;border:1px solid #ffd2d2;color:#b33131;padding:12px 14px;border-radius:12px;margin:12px 0;font-size:13px}
   .player-layout{display:grid;grid-template-columns:260px minmax(0,900px);gap:22px;max-width:1210px;margin:0 auto;padding:28px 20px 60px;align-items:start}
   .navigator{background:#fff;border:1px solid #e2e9f2;border-radius:18px;padding:18px;position:sticky;top:94px;box-shadow:0 10px 30px rgba(36,52,87,.05)}.nav-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.nav-head b{font-size:14px}.nav-head span{font-size:11px;color:#7d8a9e}.progress{height:6px;border-radius:999px;background:#edf1f7;margin:14px 0 16px;overflow:hidden}.progress i{display:block;height:100%;background:#4f68df;border-radius:999px;transition:width .2s ease}.palette{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.palette button{height:36px;border-radius:9px;border:1px solid #dce4ef;background:#f8fafc;color:#65758c;font-size:12px;font-weight:700;cursor:pointer}.palette button.done{background:#e8f9f4;border-color:#b8eadc;color:#13816d}.palette button.active{outline:2px solid #556ce1;outline-offset:1px;color:#3349bf}
-  .question-card{background:#fff;border:1px solid #e2e9f2;border-radius:20px;min-height:520px;padding:28px;box-shadow:0 12px 40px rgba(36,52,87,.06)}.question-top{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;border-bottom:1px solid #edf1f5;padding-bottom:16px;margin-bottom:22px}.question-top>div:first-child{display:flex;flex-direction:column}.question-top span{font-size:12px;color:#78869a}.question-top b{font-size:12px;margin-top:4px;color:#5265c8}.marks{font-size:12px;font-weight:800;background:#f4f7fc;border-radius:999px;padding:7px 11px;color:#60708a;white-space:nowrap}
+  .question-card{background:#fff;border:1px solid #e2e9f2;border-radius:20px;min-height:520px;padding:28px;box-shadow:0 12px 40px rgba(36,52,87,.06)}.question-top{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;border-bottom:1px solid #edf1f5;padding-bottom:16px;margin-bottom:22px}.question-top>div:first-child{display:flex;flex-direction:column}.question-top span{font-size:12px;color:#78869a}.question-top b{font-size:12px;margin-top:4px;color:#5265c8}.question-side-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+  .timer-pill{font-weight:800;font-size:14px;padding:8px 11px;border-radius:999px;background:#111827;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .timer-pill.muted{background:#eef2ff;color:#3547a8}
+  .marks{font-size:12px;font-weight:800;background:#f4f7fc;border-radius:999px;padding:7px 11px;color:#60708a;white-space:nowrap}
   .question-text{font-size:17px;line-height:1.75;font-weight:600;color:#1d2b42;margin-bottom:18px}.question-text :global(p){margin:8px 0}.question-text :global(img){max-width:100%;height:auto}.question-image{max-width:100%;max-height:340px;object-fit:contain;border-radius:12px;margin:0 0 18px}.options{display:grid;gap:12px}.option{width:100%;display:flex;align-items:flex-start;gap:12px;text-align:left;padding:14px;border-radius:14px;border:1px solid #dde5ef;background:#fff;color:#25344c;cursor:pointer;transition:.15s ease}.option:hover{border-color:#aebcec;background:#fafbff}.option.selected{border-color:#5269df;background:#f0f3ff;box-shadow:0 0 0 1px #5269df inset}.letter{width:32px;height:32px;border-radius:50%;border:1px solid #dce4ef;display:flex;align-items:center;justify-content:center;flex:0 0 auto;font-weight:800;font-size:12px;background:#f8fafc}.selected .letter{background:#5269df;color:#fff;border-color:#5269df}.option-body{min-width:0;flex:1}.option-text{font-size:14px;line-height:1.55}.option-text :global(p){margin:4px 0}.option-body img{display:block;max-width:100%;max-height:220px;margin-top:8px;border-radius:8px}
   .question-actions{display:flex;align-items:center;gap:10px;margin-top:26px;border-top:1px solid #edf1f5;padding-top:18px}.question-actions .primary{margin-left:auto}.clear-btn{border:0;background:transparent;color:#6f7f96;font-size:12px;font-weight:700;cursor:pointer;padding:9px}.empty-player{text-align:center;padding:90px 20px}.empty-player h2{margin:0 0 10px}.empty-player p{color:#7c899c;font-size:13px}.empty-player .secondary{margin-top:12px}
   .modal-backdrop{position:fixed;inset:0;background:rgba(15,25,45,.48);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}.review-modal{width:min(620px,100%);max-height:82vh;overflow:auto;background:#fff;border-radius:20px;box-shadow:0 28px 80px rgba(0,0,0,.2);padding:22px}.review-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}.review-head>div{display:flex;flex-direction:column}.review-head span{font-size:11px;color:#7e8da2;margin-top:4px}.review-head button{border:0;background:#f1f4f8;width:34px;height:34px;border-radius:10px;font-size:20px;cursor:pointer}.review-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}.review-grid button{border:1px solid #e1e7f0;background:#f9fafc;border-radius:11px;padding:10px 8px;font-weight:800;color:#607089;cursor:pointer}.review-grid button.done{background:#e8f9f4;border-color:#b8eadc;color:#137f6c}.review-grid small{display:block;font-size:9px;font-weight:600;margin-top:4px;opacity:.8}.submit-note{font-size:11px;line-height:1.55;color:#7a889d;background:#f7f9fc;border-radius:11px;padding:10px 12px;margin:16px 0 0}
