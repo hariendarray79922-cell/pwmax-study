@@ -1115,7 +1115,6 @@ export default function UniversalTestPage() {
     );
   }, [source, batchScheduleId, subjectId, search]);
 
-  const sessionKey = useMemo(() => `pwmax:test-local:v5:${testId || "unknown"}`, [testId]);
   const questionsCacheKey = useMemo(
     () => `questions:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${batchId || "none"}`,
     [isDpp, testId, batchId]
@@ -1180,22 +1179,24 @@ export default function UniversalTestPage() {
     };
   }, []);
 
+  // Every visit is a brand-new LOCAL attempt. Questions/preview stay in long cache,
+  // but answers/current question/result state never survive a close or reload.
   useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(sessionKey);
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (saved?.answers && typeof saved.answers === "object") setAnswers(saved.answers);
-      if (Number.isInteger(saved?.current) && saved.current >= 0) setCurrent(saved.current);
+      sessionStorage.removeItem(`pwmax:test-local:v5:${testId || "unknown"}`);
+      sessionStorage.removeItem(`pwmax:test-timer:v5:${testId || "unknown"}`);
     } catch {}
-  }, [sessionKey]);
-
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      sessionStorage.setItem(sessionKey, JSON.stringify({ answers, current }));
-    } catch {}
-  }, [ready, sessionKey, answers, current]);
+    setAnswers({});
+    setCurrent(0);
+    setSubmitted(false);
+    setSubmitReason("");
+    setResultOpen(false);
+    setResultVerified(false);
+    setResultMessage("");
+    setReviewMode(false);
+    setReviewMessage("");
+    submittedRef.current = false;
+  }, [testId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1568,6 +1569,25 @@ export default function UniversalTestPage() {
     search,
   ]);
 
+  function closeLocalAttempt() {
+    // Close means discard only the local attempt. Long-lived Q/Preview caches are intentionally kept.
+    try {
+      sessionStorage.removeItem(`pwmax:test-local:v5:${testId || "unknown"}`);
+      sessionStorage.removeItem(`pwmax:test-timer:v5:${testId || "unknown"}`);
+    } catch {}
+    setAnswers({});
+    setCurrent(0);
+    setSubmitted(false);
+    setSubmitReason("");
+    setResultOpen(false);
+    setResultVerified(false);
+    setResultMessage("");
+    setReviewMode(false);
+    setReviewMessage("");
+    submittedRef.current = false;
+    router.back();
+  }
+
   const submitWithPreview = useCallback(async (reason: "manual" | "timeout") => {
     if (submittedRef.current || submitting) return;
 
@@ -1686,6 +1706,7 @@ export default function UniversalTestPage() {
       }
 
       if (!loaded && mappingId) {
+        // REVIEW ORDER: 100-day local preview cache first; hit Preview API only on cache MISS.
         const cacheKey = previewCacheKey(mappingId);
         const cachedPreview = readLongCache(cacheKey);
         const previewPath =
@@ -1705,10 +1726,10 @@ export default function UniversalTestPage() {
       }
 
       if (!loaded) {
-        setReviewMessage("Preview solution/answer data is not available yet; your selected answers are still shown.");
+        setReviewMessage("Preview cache/API did not expose the answer key; your selected answers are still shown.");
       }
     } catch {
-      setReviewMessage("Preview solution data could not be fetched; your selected answers are still shown.");
+      setReviewMessage("Preview cache was unavailable and the Preview API could not be fetched; your selected answers are still shown.");
     }
 
     setState((old) => ({ ...old, questions: nextQuestions, mappingId: mappingId || old.mappingId }));
@@ -1721,7 +1742,7 @@ export default function UniversalTestPage() {
       <main className="thor-loading">
         <style jsx>{styles}</style>
         <div className="loading-copy">Loading Test Panel...</div>
-        <button type="button" className="cancel-link" onClick={() => router.back()}>Cancel</button>
+        <button type="button" className="cancel-link" onClick={closeLocalAttempt}>Cancel</button>
       </main>
     );
   }
@@ -1733,7 +1754,7 @@ export default function UniversalTestPage() {
         <div className="loading-copy">Unable to load test panel</div>
         <div className="load-error">{error || "Questions are not available for this test."}</div>
         <div className="error-actions">
-          <button type="button" onClick={() => router.back()}>Back</button>
+          <button type="button" onClick={closeLocalAttempt}>Back</button>
           <button type="button" onClick={() => window.location.reload()}>Retry</button>
         </div>
       </main>
@@ -1750,7 +1771,7 @@ export default function UniversalTestPage() {
       <style jsx>{styles}</style>
 
       <header className="thor-topbar">
-        <button className="close-btn" type="button" onClick={() => router.back()} aria-label="Close test">×</button>
+        <button className="close-btn" type="button" onClick={closeLocalAttempt} aria-label="Close test">×</button>
         <h1 title={state.title}>{state.title}</h1>
         <div className="top-actions">
           <div className={`network-chip ${online ? "online" : "offline"}`} title={online ? "Online" : "Offline"}>
