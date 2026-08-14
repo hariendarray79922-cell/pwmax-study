@@ -340,9 +340,20 @@ function detectLanguages(questions: TestQuestion[], ...roots: any[]): LanguageOp
 
 function looksLikeQuestion(value: any) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const hasText = Boolean(value.question || value.questionText || value.text || value.title || value.description || value.name);
+  const hasContent = Boolean(
+    value.question ||
+      value.questionText ||
+      value.text ||
+      value.title ||
+      value.description ||
+      value.imageIds ||
+      value.image_ids ||
+      value.images ||
+      value.imageUrl ||
+      value.image
+  );
   const options = value.options || value.option || value.answers || value.answerOptions || value.choices || value.mcqOptions;
-  return hasText && Array.isArray(options);
+  return hasContent && Array.isArray(options);
 }
 
 function rawQuestionArray(payload: any): any[] {
@@ -595,17 +606,76 @@ function solutionMap(rawQuestion: any): LocalizedText {
 }
 
 function normalizeQuestions(root: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
-  const direct = Array.isArray(root?.questions)
+  // The Worker may expose a normalized `questions` array even when its upstream
+  // extractor accidentally picked data.sections[] (Physics/Chemistry/Botany/Zoology)
+  // instead of data.sections[].questions[]. Prefer the untouched raw upstream payload
+  // whenever it contains a stronger real-question set.
+  const topLevelRows = Array.isArray(root?.questions)
     ? root.questions
     : Array.isArray(root?.data) && root.data.every((x: any) => x && typeof x === "object")
     ? root.data
-    : rawQuestionArray(root);
+    : [];
+
+  const rawRoots = [
+    root?.raw,
+    root?.data?.raw,
+    root?.data?.data?.raw,
+    root,
+  ].filter(Boolean);
+
+  let rawRows: any[] = [];
+  for (const candidate of rawRoots) {
+    const found = rawQuestionArray(candidate);
+    if (found.length > rawRows.length) rawRows = found;
+  }
+
+  const rowQuality = (rows: any[]) => {
+    let score = 0;
+    for (const row of rows.slice(0, 12)) {
+      if (!row || typeof row !== "object") continue;
+      const raw = row?.raw && typeof row.raw === "object" ? row.raw : row;
+      const opts = raw?.options || raw?.option || raw?.answers || raw?.answerOptions || raw?.choices || raw?.mcqOptions || row?.options;
+      if (Array.isArray(opts) && opts.length) score += 5;
+      if (raw?.imageIds || raw?.image_ids || raw?.images || raw?.imageUrl || raw?.image) score += 3;
+      if (raw?.question || raw?.questionText || raw?.text || raw?.texts) score += 3;
+      // Section containers often have nested `questions` but no own options. Penalize them.
+      if (Array.isArray(raw?.questions) && !(Array.isArray(opts) && opts.length)) score -= 4;
+    }
+    return score;
+  };
+
+  const direct =
+    rawRows.length && (
+      !topLevelRows.length ||
+      rawRows.length > topLevelRows.length ||
+      rowQuality(rawRows) > rowQuality(topLevelRows)
+    )
+      ? rawRows
+      : topLevelRows.length
+      ? topLevelRows
+      : rawRows;
 
   const rows = Array.isArray(direct) ? direct : [];
+  const expandedRows: any[] = [];
+  for (const row of rows) {
+    const raw = row?.raw && typeof row.raw === "object" ? row.raw : row;
+    const nested = Array.isArray(raw?.questions)
+      ? raw.questions
+      : Array.isArray(raw?.questionList)
+      ? raw.questionList
+      : [];
+    const ownOptions = raw?.options || raw?.option || raw?.answers || raw?.answerOptions || raw?.choices || raw?.mcqOptions;
+    if (nested.length && !(Array.isArray(ownOptions) && ownOptions.length)) {
+      expandedRows.push(...nested);
+    } else {
+      expandedRows.push(row);
+    }
+  }
+
   const out: TestQuestion[] = [];
   const seen = new Set<string>();
 
-  rows.forEach((row: any, index: number) => {
+  expandedRows.forEach((row: any, index: number) => {
     if (!row || typeof row !== "object") return;
     const raw = row?.raw && typeof row.raw === "object" ? row.raw : row;
     const rawOptions = raw?.options || raw?.option || raw?.answers || raw?.answerOptions || raw?.choices || raw?.mcqOptions || row?.options || [];
