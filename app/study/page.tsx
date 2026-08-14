@@ -11,7 +11,7 @@ type Batch = {
   scheduleBatchId?: string;
   externalId?: string;
   pwBatchId?: string;
-  pw_batch_id?: string;
+  pw_batch_id?: string;a
   name?: string;
   title?: string;
   language?: string;
@@ -64,23 +64,16 @@ type LectureAttachment = {
   dppId?: string;
 };
 
-type AttachmentCacheEntry = {
-  at: number;
-  items: LectureAttachment[];
-};
-
 type AttachmentPanelState = {
   key: string;
   lectureTitle: string;
   batchId: string;
   scheduleId: string;
+  subjectId: string;
   loading: boolean;
   items: LectureAttachment[];
   error: string;
 };
-
-const ATTACHMENT_CACHE_TTL = 60 * 60 * 1000;
-const ATTACHMENT_CACHE_PREFIX = "pwmax:lecture-attachments:v64-dpp-pdf-find:";
 
 function safeString(value: any) {
   return String(value ?? "").trim();
@@ -92,6 +85,18 @@ function directResourceUrl(value: any): string {
     const s = value.trim();
     if (/^https?:\/\//i.test(s)) return s;
     if (s.startsWith("//")) return `https:${s}`;
+
+    // PW sometimes returns an opaque static file key instead of a full URL.
+    const clean = s.replace(/^\/+/, "");
+    if (clean.startsWith("5eb393ee95fab7468a79d189/")) {
+      return `https://static.pw.live/${clean}`;
+    }
+    if (clean.startsWith("ADMIN/")) {
+      return `https://static.pw.live/5eb393ee95fab7468a79d189/${clean}`;
+    }
+    if (/^[0-9a-f-]{24,}(?:\.pdf)?$/i.test(clean)) {
+      return `https://static.pw.live/5eb393ee95fab7468a79d189/ADMIN/${clean}`;
+    }
     return "";
   }
   if (typeof value !== "object") return "";
@@ -125,6 +130,78 @@ function directResourceUrl(value: any): string {
   return "";
 }
 
+
+function normalizeAttachmentRows(payload: any): LectureAttachment[] {
+  const candidates = [
+    payload?.items,
+    payload?.data?.items,
+    payload?.attachments,
+    payload?.data?.attachments,
+    payload?.resources,
+    payload?.data?.resources,
+  ];
+
+  const rows = candidates.find(Array.isArray) || [];
+  const seen = new Set<string>();
+
+  return (rows as any[])
+    .map((row, index) => {
+      const raw = row && typeof row === "object" ? row : { url: row };
+      const title = safeString(
+        raw.title ||
+          raw.topic ||
+          raw.name ||
+          raw.note ||
+          raw.label ||
+          `Attachment ${index + 1}`
+      );
+      const url =
+        directResourceUrl(raw.url) ||
+        directResourceUrl(raw) ||
+        directResourceUrl(raw.file) ||
+        directResourceUrl(raw.attachment) ||
+        directResourceUrl(raw.attachmentIds);
+      const testId = safeString(
+        raw.testId ||
+          raw.test_id ||
+          raw.dppTestId ||
+          raw.dpp_test_id ||
+          raw.test?._id ||
+          raw.test?.id
+      );
+      const dppId = safeString(
+        raw.dppId || raw.dpp_id || raw.exerciseId || raw.exercise_id || raw._id || raw.id
+      );
+      const rawKind = safeString(raw.kind || raw.type || raw.contentType).toLowerCase();
+      const text = `${rawKind} ${title}`.toLowerCase();
+
+      let kind: LectureAttachment["kind"] = "file";
+      if (rawKind === "note" || text.includes("notes")) kind = "note";
+      if (rawKind === "dpp_pdf" || (text.includes("dpp") && Boolean(url))) kind = "dpp_pdf";
+      if (rawKind === "dpp_test" || (!url && Boolean(testId || dppId) && /dpp|quiz|test/.test(text))) {
+        kind = "dpp_test";
+      }
+
+      // A real file URL always wins over a stale dpp_test label.
+      if (url && kind === "dpp_test") {
+        kind = /dpp|practice|assignment/.test(text) ? "dpp_pdf" : "file";
+      }
+
+      const key = `${kind}|${url}|${testId}|${dppId}|${title}`;
+      if (seen.has(key)) return null;
+      seen.add(key);
+
+      return {
+        id: safeString(raw.id || raw._id) || `attachment-${index + 1}`,
+        kind,
+        title,
+        url: url || undefined,
+        testId: testId || undefined,
+        dppId: dppId || undefined,
+      } satisfies LectureAttachment;
+    })
+    .filter(Boolean) as LectureAttachment[];
+}
 
 function attachmentLooksPdf(item: LectureAttachment) {
   const url = safeString(item.url).toLowerCase();
@@ -394,36 +471,6 @@ function subjectPathCandidatesForLecture(lecture: Lecture) {
 }
 
 
-function readAttachmentClientCache(key: string): LectureAttachment[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(`${ATTACHMENT_CACHE_PREFIX}${key}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AttachmentCacheEntry;
-    if (
-      !parsed ||
-      !Array.isArray(parsed.items) ||
-      Date.now() - Number(parsed.at || 0) >= ATTACHMENT_CACHE_TTL
-    ) {
-      window.localStorage.removeItem(`${ATTACHMENT_CACHE_PREFIX}${key}`);
-      return null;
-    }
-    return parsed.items;
-  } catch {
-    return null;
-  }
-}
-
-function writeAttachmentClientCache(key: string, items: LectureAttachment[]) {
-  if (typeof window === "undefined") return;
-  try {
-    const entry: AttachmentCacheEntry = { at: Date.now(), items };
-    window.localStorage.setItem(
-      `${ATTACHMENT_CACHE_PREFIX}${key}`,
-      JSON.stringify(entry)
-    );
-  } catch {}
-}
 
 const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
@@ -453,65 +500,6 @@ function apiUrl(path: string) {
   return `${API_BASE.replace(/\/+$/, "")}${cleanPath}`;
 }
 
-const SCHEDULE_CACHE_TTL = 10 * 60 * 1000;
-const SCHEDULE_LOCAL_CACHE_PREFIX = "pwmax:study-schedule-cache:v61:";
-type ScheduleCacheEntry = {
-  at: number;
-  items: Lecture[];
-  message: string;
-};
-
-const scheduleMemoryCache = new Map<string, ScheduleCacheEntry>();
-
-function readScheduleClientCache(cacheKey: string): ScheduleCacheEntry | null {
-  const memory = scheduleMemoryCache.get(cacheKey);
-  if (memory && Date.now() - memory.at < SCHEDULE_CACHE_TTL) {
-    return memory;
-  }
-
-  if (typeof window === "undefined") return null;
-
-  try {
-    const raw = window.localStorage.getItem(
-      `${SCHEDULE_LOCAL_CACHE_PREFIX}${cacheKey}`
-    );
-    if (!raw) return null;
-
-    const parsed = JSON.parse(raw) as ScheduleCacheEntry;
-    if (
-      !parsed ||
-      !Array.isArray(parsed.items) ||
-      Date.now() - Number(parsed.at || 0) >= SCHEDULE_CACHE_TTL
-    ) {
-      window.localStorage.removeItem(
-        `${SCHEDULE_LOCAL_CACHE_PREFIX}${cacheKey}`
-      );
-      return null;
-    }
-
-    scheduleMemoryCache.set(cacheKey, parsed);
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function writeScheduleClientCache(
-  cacheKey: string,
-  entry: ScheduleCacheEntry
-) {
-  scheduleMemoryCache.set(cacheKey, entry);
-
-  if (typeof window === "undefined") return;
-
-  try {
-    window.localStorage.setItem(
-      `${SCHEDULE_LOCAL_CACHE_PREFIX}${cacheKey}`,
-      JSON.stringify(entry)
-    );
-  } catch {}
-}
-
 async function fastJson(path: string, signal?: AbortSignal) {
   const res = await fetch(apiUrl(path), {
     credentials: "include",
@@ -519,7 +507,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-v64-dpp-pdf-find",
+      "x-pwmax-client": "study-v65-no-cache-attachment-fix",
     },
   });
 
@@ -759,7 +747,7 @@ function itemsFromSchedulePayload(data: any): Lecture[] {
   return arr.map(normalizeLectureForCard);
 }
 
-const teacherImageWarmCache = new Set<string>();
+const teacherImageWarmSet = new Set<string>();
 
 function preloadTeacherImages(items: Lecture[]) {
   try {
@@ -768,8 +756,8 @@ function preloadTeacherImages(items: Lecture[]) {
     ).slice(0, 48);
 
     for (const url of urls) {
-      if (teacherImageWarmCache.has(url)) continue;
-      teacherImageWarmCache.add(url);
+      if (teacherImageWarmSet.has(url)) continue;
+      teacherImageWarmSet.add(url);
 
       const img = new Image();
       img.decoding = "async";
@@ -4875,7 +4863,7 @@ html[data-pw-theme="dark"] .teacher-name-clean{
   display:none!important;
 }
 
-/* Prevent loading flash when cached schedule is already available. */
+/* Fresh schedule mode: no client schedule cache. */
 .schedule-loading{
   transition:opacity .12s ease!important;
 }
@@ -6721,7 +6709,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v64-dpp-pdf-find">
+    <div className="pw-page" data-pw-version="study-v65-no-cache-attachment-fix">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -7029,18 +7017,6 @@ export default function StudyPage() {
     async function loadSchedule() {
       const batchId = scheduleId(selectedBatch);
 
-      const cacheKey = `${batchId || ""}|${date}`;
-      const cached = readScheduleClientCache(cacheKey);
-
-      if (cached) {
-        // Fresh client cache = zero Worker/API calls for this load.
-        setLectures(cached.items);
-        setScheduleMessage(cached.message);
-        preloadTeacherImages(cached.items);
-        setLoading(false);
-        return;
-      }
-
       setLoading(true);
       setScheduleMessage("");
       // Keep previous cards until fresh response arrives to avoid UI flash.
@@ -7057,14 +7033,13 @@ export default function StudyPage() {
         // Skip the extra /api/db-batch preflight request.
         const resolvedBatchId = batchId;
 
-        // Cache-aware Worker route:
-        // edge/schedule_cache first, upstream token only when needed.
+        // Fresh schedule request: client and Worker cache bypassed.
         const requestDate = String(date || localToday()).slice(0, 10);
         const path =
           `/api/weekly-schedules?batchId=${encodeURIComponent(resolvedBatchId)}` +
           `&batchSubjectId=&startDate=${encodeURIComponent(requestDate)}` +
           `&endDate=${encodeURIComponent(requestDate)}` +
-          `&date=${encodeURIComponent(requestDate)}&page=1`;
+          `&date=${encodeURIComponent(requestDate)}&page=1&refresh=1&_ts=${Date.now()}`;
 
         const { res, data } = await fastJson(path, controller.signal);
 
@@ -7087,16 +7062,6 @@ export default function StudyPage() {
         const nextMessage = !items.length
           ? String(data?.message || "Classes are not available yet.")
           : "";
-
-        // Only successful class lists are cached.
-        // Empty/token-error responses stay uncached so a later retry can recover immediately.
-        if (items.length) {
-          writeScheduleClientCache(cacheKey, {
-            at: Date.now(),
-            items,
-            message: "",
-          });
-        }
 
         setLectures(items);
         setScheduleMessage(nextMessage);
@@ -7208,7 +7173,8 @@ export default function StudyPage() {
     router.push(`/watch?${params.toString()}`, { scroll: false });
   }
 
-  function openAttachmentItem(item: LectureAttachment, batchId: string) {
+  function openAttachmentItem(item: LectureAttachment, panel: AttachmentPanelState) {
+    const batchId = panel.batchId;
     const kind = attachmentResolvedKind(item);
 
     // Notes PDF / DPP PDF / normal PDF => direct open.
@@ -7238,11 +7204,17 @@ export default function StudyPage() {
         return;
       }
 
+      const testParams = new URLSearchParams({
+        batchId,
+        testId,
+        exerciseId: safeString(item.dppId || testId),
+        batchScheduleId: safeString(panel.scheduleId),
+      });
+      if (panel.subjectId) testParams.set("subjectId", panel.subjectId);
+
       setAttachmentPanel(null);
       router.push(
-        `/study/tests/${encodeURIComponent(testId)}?batchId=${encodeURIComponent(
-          batchId
-        )}&testId=${encodeURIComponent(testId)}`,
+        `/study/tests/${encodeURIComponent(testId)}?${testParams.toString()}`,
         { scroll: false }
       );
       return;
@@ -7281,25 +7253,12 @@ export default function StudyPage() {
       return;
     }
 
-    const cached = readAttachmentClientCache(key);
-    if (cached) {
-      setAttachmentPanel({
-        key,
-        lectureTitle: lecture.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        loading: false,
-        items: cached,
-        error: "",
-      });
-      return;
-    }
-
     setAttachmentPanel({
       key,
       lectureTitle: lecture.title,
       batchId,
       scheduleId: scheduleRowId,
+      subjectId: safeString(lecture.subjectId),
       loading: true,
       items: [],
       error: "",
@@ -7319,6 +7278,8 @@ export default function StudyPage() {
             (lecture as any)?.raw?.slug ||
             (lecture as any)?.raw?.data?.slug
         ),
+        refresh: "1",
+        _ts: String(Date.now()),
       });
 
       for (const candidate of subjectPathCandidatesForLecture(lecture)) {
@@ -7329,9 +7290,7 @@ export default function StudyPage() {
         `/api/schedule-details?${params.toString()}`
       );
 
-      const items: LectureAttachment[] = Array.isArray(data?.items)
-        ? data.items
-        : [];
+      const items = normalizeAttachmentRows(data);
 
       if (!res.ok || !data?.success) {
         setAttachmentPanel({
@@ -7339,6 +7298,7 @@ export default function StudyPage() {
           lectureTitle: lecture.title,
           batchId,
           scheduleId: scheduleRowId,
+          subjectId: safeString(lecture.subjectId),
           loading: false,
           items: [],
           error: String(
@@ -7350,14 +7310,12 @@ export default function StudyPage() {
         return;
       }
 
-      // Successful empty results are cached too: repeat clicks cost zero API calls.
-      writeAttachmentClientCache(key, items);
-
       setAttachmentPanel({
         key,
         lectureTitle: lecture.title,
         batchId,
         scheduleId: scheduleRowId,
+        subjectId: safeString(lecture.subjectId),
         loading: false,
         items,
         error: "",
@@ -7368,6 +7326,7 @@ export default function StudyPage() {
         lectureTitle: lecture.title,
         batchId,
         scheduleId: scheduleRowId,
+        subjectId: safeString(lecture.subjectId),
         loading: false,
         items: [],
         error:
@@ -7480,7 +7439,7 @@ export default function StudyPage() {
                           className={`attachment-item attachment-item-${resolvedKind}`}
                           key={item.id}
                           onClick={() =>
-                            openAttachmentItem(item, attachmentPanel.batchId)
+                            openAttachmentItem(item, attachmentPanel)
                           }
                         >
                           <span className="attachment-item-icon">
