@@ -11,7 +11,7 @@ type Batch = {
   scheduleBatchId?: string;
   externalId?: string;
   pwBatchId?: string;
-  pw_batch_id?: string;a
+  pw_batch_id?: string;
   name?: string;
   title?: string;
   language?: string;
