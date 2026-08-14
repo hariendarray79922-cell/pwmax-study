@@ -1062,140 +1062,6 @@ function scheduleTimeText(lecture: Lecture) {
   return timeText(lecture.startTime) || timeRangeText(lecture);
 }
 
-function isVideoLectureItem(item: Lecture) {
-  const raw: any = item || {};
-  const rawSource: any = raw?.raw || raw;
-
-  const contentType = String(
-    item.contentType ||
-      item.type ||
-      rawSource?.contentType ||
-      rawSource?.content_type ||
-      rawSource?.materialType ||
-      rawSource?.material_type ||
-      rawSource?.type ||
-      rawSource?.fileType ||
-      ""
-  ).toLowerCase();
-
-  const title = String(item.title || "").trim();
-  const lower = title.toLowerCase();
-
-  if (!title || lower === "class" || lower === "null") return false;
-
-  const mime = String(
-    rawSource?.mimeType ||
-      rawSource?.contentMimeType ||
-      rawSource?.fileMimeType ||
-      ""
-  ).toLowerCase();
-
-  // Never show document/material rows in the main Study schedule.
-  const hardReject = [
-    "notes",
-    "note",
-    "pdf",
-    "document",
-    "doc",
-    "dpp",
-    "notice",
-    "announcement",
-    "homework",
-    "assignment",
-    "practice sheet",
-    "worksheet",
-    "exercise",
-    "question bank",
-    "digital book",
-    "ebook",
-    "solution",
-    "material",
-  ];
-
-  if (
-    mime.includes("pdf") ||
-    mime.includes("document") ||
-    mime.includes("msword") ||
-    mime.includes("sheet")
-  ) {
-    return false;
-  }
-
-  if (hardReject.some((word) => contentType.includes(word))) return false;
-  if (hardReject.some((word) => lower.includes(word))) return false;
-
-  const rawStatus = String(
-    item.status ||
-      rawSource?.status ||
-      rawSource?.tag ||
-      rawSource?.state ||
-      ""
-  ).toLowerCase();
-
-  const testLike =
-    contentType.includes("test") ||
-    contentType.includes("quiz") ||
-    lower.includes("test") ||
-    lower.includes("quiz");
-
-  const liveTest =
-    testLike &&
-    (
-      contentType.includes("live") ||
-      lower.includes("live test") ||
-      lower.includes("live quiz") ||
-      rawStatus.includes("live") ||
-      rawSource?.isLive === true ||
-      rawSource?.is_live === true
-    );
-
-  // Tests/Quizzes are allowed ONLY when they are live-test rows.
-  if (testLike) return liveTest;
-
-  const hasVideoIdentity = Boolean(
-    item.childId ||
-      rawSource?.videoId ||
-      rawSource?.video_id ||
-      rawSource?.videoDetails?._id ||
-      rawSource?.videoDetails?.videoUrl ||
-      rawSource?.videoDetails?.url ||
-      rawSource?.videoUrl ||
-      rawSource?.video_url ||
-      rawSource?.hlsUrl ||
-      rawSource?.hls_url ||
-      rawSource?.dashUrl ||
-      rawSource?.dash_url ||
-      rawSource?.streamUrl ||
-      rawSource?.stream_url
-  );
-
-  const explicitVideoType = [
-    "video",
-    "lecture",
-    "recorded",
-    "penpencilvdo",
-    "batchschedule",
-    "live class",
-    "live_class",
-  ].some((word) => contentType.includes(word));
-
-  const explicitLiveClass =
-    lower.includes("live class") ||
-    (
-      rawStatus.includes("live") &&
-      (
-        contentType.includes("class") ||
-        contentType.includes("lecture") ||
-        hasVideoIdentity
-      )
-    );
-
-  // No generic lecture-shape fallback:
-  // an item must actually look like a video/lecture/live-class.
-  return hasVideoIdentity || explicitVideoType || explicitLiveClass;
-}
-
-
 function normalizeLectureText(value?: string) {
   return String(value || "")
     .toLowerCase()
@@ -1223,7 +1089,7 @@ function lectureVisibleKey(item: Lecture) {
   ].join("|");
 }
 
-function cleanVideoLectures(items: Lecture[]) {
+function cleanScheduleItems(items: Lecture[]) {
   const seen = new Set<string>();
   const output: Lecture[] = [];
 
@@ -7053,7 +6919,7 @@ export default function StudyPage() {
           `/api/weekly-schedules?batchId=${encodeURIComponent(resolvedBatchId)}` +
           `&batchSubjectId=&startDate=${encodeURIComponent(requestDate)}` +
           `&endDate=${encodeURIComponent(requestDate)}` +
-          `&date=${encodeURIComponent(requestDate)}&page=1&refresh=1&_ts=${Date.now()}`;
+          `&date=${encodeURIComponent(requestDate)}&page=1&all=1&refresh=1&_ts=${Date.now()}`;
 
         const { res, data } = await fastJson(path, controller.signal);
 
@@ -7067,11 +6933,10 @@ export default function StudyPage() {
           return;
         }
 
-        // v60: Weekly Schedule shows only actual video/lecture/live class
-        // and genuine live-test rows. Notes/DPP/PDF stay inside the paperclip.
-        const items = cleanVideoLectures(
-          itemsFromSchedulePayload(data).filter(isVideoLectureItem)
-        );
+        // Show every schedule row returned by the Worker.
+        // Lecture attachments still stay available from the paperclip, while
+        // extra Notes / DPP PDF / DPP Test rows are also visible as cards.
+        const items = cleanScheduleItems(itemsFromSchedulePayload(data));
 
         const nextMessage = !items.length
           ? String(data?.message || "Classes are not available yet.")
