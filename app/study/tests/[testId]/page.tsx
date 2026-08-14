@@ -480,7 +480,10 @@ function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): strin
         booleanish(option?.correct) ||
         booleanish(option?.isAnswer) ||
         booleanish(option?.isRight) ||
-        booleanish(option?.rightAnswer)
+        booleanish(option?.rightAnswer) ||
+        booleanish(option?.isCorrectAnswer) ||
+        booleanish(option?.is_correct) ||
+        booleanish(option?.answer)
       ) {
         add(rawOptionId(option, index));
       }
@@ -498,6 +501,14 @@ function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): strin
     "rightAnswers",
     "solutionAnswer",
     "solutionAnswers",
+    "correctOption",
+    "correctOptions",
+    "answerKey",
+    "answer_key",
+    "correctOptionIndex",
+    "correctOptionIndexes",
+    "correctIndex",
+    "correctIndexes",
   ]) {
     const value = rawQuestion?.[key] ?? rawQuestion?.solution?.[key] ?? rawQuestion?.answer?.[key];
     flattenIds(value).forEach(add);
@@ -1059,6 +1070,9 @@ export default function UniversalTestPage() {
   const [submitted, setSubmitted] = useState(false);
   const [submitReason, setSubmitReason] = useState<"manual" | "timeout" | "">("");
   const [resultOpen, setResultOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [resultVerified, setResultVerified] = useState(false);
+  const [resultMessage, setResultMessage] = useState("");
   const [reviewMode, setReviewMode] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewMessage, setReviewMessage] = useState("");
@@ -1346,7 +1360,8 @@ export default function UniversalTestPage() {
         // Final read-only mapping preview fallback.
         if (!questions.length && mappingId) {
           previewResult = await apiGet(
-            `/api/test-review?mappingId=${encodeURIComponent(mappingId)}&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`
+            `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
+            `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`
           );
           if (cancelled) return;
           questions = normalizeQuestions(previewResult.data, globalMarks);
@@ -1468,26 +1483,85 @@ export default function UniversalTestPage() {
     search,
   ]);
 
-  const submitLocal = useCallback((reason: "manual" | "timeout") => {
-    if (submittedRef.current) return;
+  const submitWithPreview = useCallback(async (reason: "manual" | "timeout") => {
+    if (submittedRef.current || submitting) return;
+
+    if (reason === "manual" && typeof window !== "undefined") {
+      const ok = window.confirm("Are you sure you want to submit the test?");
+      if (!ok) return;
+    }
+
     submittedRef.current = true;
+    setSubmitting(true);
     setSubmitted(true);
     setSubmitReason(reason);
-    setResultOpen(true);
+    setResultVerified(false);
+    setResultMessage("Checking answer key from preview...");
     try { sessionStorage.removeItem(localTimerKey); } catch {}
-  }, [localTimerKey]);
+
+    let mappingId = state.mappingId;
+    let mergedQuestions = state.questions;
+    let verified = false;
+    let message = "";
+
+    try {
+      // Mapping can appear only after Start/Resume/Reattempt, so refresh status once at submit time.
+      if (!mappingId) {
+        const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+        if (status.res.ok && status.data) {
+          mappingId = findMappingId(status.data, testId);
+        }
+      }
+
+      if (mappingId) {
+        const previewPath =
+          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
+          `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
+        const preview = await apiGet(previewPath);
+
+        if (preview.res.ok && preview.data?.success !== false) {
+          const globalMarks = globalMarkingFromInstructions(
+            state.instructionsHtml,
+            preview.data?.data,
+            preview.data
+          );
+          mergedQuestions = mergeReviewQuestions(
+            state.questions,
+            preview.data?.data || preview.data,
+            globalMarks
+          );
+          verified = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+          message = verified
+            ? "Result verified from the real preview answer key."
+            : "Preview loaded, but the answer key was not exposed for this test.";
+        } else {
+          message = s(preview.data?.message) || "Preview answer key could not be loaded.";
+        }
+      } else {
+        message = "Preview mapping is not available yet, so only attempted/unattempted counts can be shown.";
+      }
+    } catch (e: any) {
+      message = s(e?.message) || "Preview answer key could not be loaded.";
+    }
+
+    setState((old) => ({ ...old, questions: mergedQuestions, mappingId: mappingId || old.mappingId }));
+    setResultVerified(verified);
+    setResultMessage(message);
+    setResultOpen(true);
+    setSubmitting(false);
+  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, localTimerKey]);
 
   useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
     const sync = () => {
       const left = Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000));
       setRemainingSeconds(left);
-      if (left <= 0) submitLocal("timeout");
+      if (left <= 0) void submitWithPreview("timeout");
     };
     sync();
     const timer = window.setInterval(sync, 1000);
     return () => window.clearInterval(timer);
-  }, [ready, submitted, state.endAt, submitLocal]);
+  }, [ready, submitted, state.endAt, submitWithPreview]);
 
   const result = useMemo(() => resultSummary(state.questions, answers), [state.questions, answers]);
   const question = state.questions[current];
@@ -1511,40 +1585,35 @@ export default function UniversalTestPage() {
     setReviewMessage("");
 
     let nextQuestions = state.questions;
-    let loaded = false;
+    let mappingId = state.mappingId;
+    let loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0 || Object.keys(q.solutionByLanguage).length > 0);
 
     try {
-      if (state.mappingId) {
-        const reviewPath =
-          `/api/test-review?mappingId=${encodeURIComponent(state.mappingId)}` +
-          `&testId=${encodeURIComponent(testId)}&mode=${isDpp ? "dpp" : "test"}&_=${Date.now()}`;
-        const review = await apiGet(reviewPath);
-        if (review.res.ok && review.data?.success !== false) {
-          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, review.data);
-          nextQuestions = mergeReviewQuestions(state.questions, review.data?.data || review.data, globalMarks);
-          loaded = true;
+      if (!mappingId) {
+        const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+        if (status.res.ok && status.data) mappingId = findMappingId(status.data, testId);
+      }
+
+      if (!loaded && mappingId) {
+        const previewPath =
+          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
+          `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
+        const preview = await apiGet(previewPath);
+        if (preview.res.ok && preview.data?.success !== false) {
+          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, preview.data?.data, preview.data);
+          nextQuestions = mergeReviewQuestions(state.questions, preview.data?.data || preview.data, globalMarks);
+          loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0 || Object.keys(q.solutionByLanguage).length > 0);
         }
       }
 
       if (!loaded) {
-        const fallbackPath =
-          `/api/test-questions?testId=${encodeURIComponent(testId)}` +
-          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
-          `&source=${isDpp ? "dpp" : "test"}&review=1&_=${Date.now()}`;
-        const review = await apiGet(fallbackPath);
-        if (review.res.ok && review.data) {
-          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, review.data?.raw);
-          nextQuestions = mergeReviewQuestions(state.questions, review.data, globalMarks);
-          loaded = true;
-        }
+        setReviewMessage("Preview solution/answer data is not available yet; your selected answers are still shown.");
       }
-
-      if (!loaded) setReviewMessage("Solution data is not available yet; your local answers are still shown.");
     } catch {
-      setReviewMessage("Solution data could not be fetched; your local answers are still shown.");
+      setReviewMessage("Preview solution data could not be fetched; your selected answers are still shown.");
     }
 
-    setState((old) => ({ ...old, questions: nextQuestions }));
+    setState((old) => ({ ...old, questions: nextQuestions, mappingId: mappingId || old.mappingId }));
     setReviewMode(true);
     setReviewLoading(false);
   }
@@ -1619,7 +1688,7 @@ export default function UniversalTestPage() {
           ) : null}
 
           {!reviewMode ? (
-            <button type="button" className="submit-btn" onClick={() => submitLocal("manual")} disabled={submitted}>Submit</button>
+            <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Checking..." : "Submit"}</button>
           ) : (
             <span className="solution-mode-chip">Solution Mode</span>
           )}
@@ -1752,7 +1821,7 @@ export default function UniversalTestPage() {
             className="next-action"
             onClick={() => {
               if (current < state.questions.length - 1) nextQuestion();
-              else if (!submitted) submitLocal("manual");
+              else if (!submitted) void submitWithPreview("manual");
             }}
           >
             <span>{reviewMode ? (current < state.questions.length - 1 ? "Next Solution" : "Done") : current < state.questions.length - 1 ? "Save & Next" : "Submit"}</span> ›
@@ -1766,7 +1835,7 @@ export default function UniversalTestPage() {
             <div className="result-kicker">TEST SUBMITTED</div>
             <button type="button" className="result-x" onClick={() => setResultOpen(false)}>×</button>
             <h2>Your Result Summary</h2>
-            <p>{submitReason === "timeout" ? "Time completed. " : ""}Your result was calculated locally; no submit API was called.</p>
+            <p>{submitReason === "timeout" ? "Time completed. " : ""}{resultVerified ? "Result verified from preview. " : ""}{resultMessage || "Your selected answers were evaluated locally using the available answer key."}</p>
 
             <div className={`result-cards ${result.marksAvailable ? "with-marks" : "without-marks"}`}>
               {result.marksAvailable ? (
@@ -1794,7 +1863,7 @@ export default function UniversalTestPage() {
             </div>
 
             {!result.scorable && result.attempted > 0 ? (
-              <div className="result-note">Correct-answer data is not present in the initial question payload, so marks/accuracy will stay blank until solution data is available in Review.</div>
+              <div className="result-note">The preview did not expose a usable answer key, so marks/accuracy are intentionally left blank instead of showing a fake result.</div>
             ) : null}
 
             <button type="button" className="continue-review" onClick={enterReview} disabled={reviewLoading}>
