@@ -2196,7 +2196,11 @@ export default function UniversalTestPage() {
   const params = useParams<{ testId: string }>();
   const search = useSearchParams();
 
-  const testId = s(params?.testId || search.get("testId"));
+  const routeTestId = s(params?.testId || search.get("testId"));
+  const testId =
+    s(search.get("actualTestId")) ||
+    s(search.get("dppTestId")) ||
+    routeTestId;
   const batchId = s(search.get("batchId"));
   const batchScheduleId = s(search.get("batchScheduleId") || search.get("scheduleId"));
   const subjectId = s(search.get("subjectId"));
@@ -2219,11 +2223,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v19-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v22-dpp-preview-q:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v19-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v22-dpp-preview-q:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2475,14 +2479,73 @@ export default function UniversalTestPage() {
         let actionResult: ApiResult | null = null;
         let previewResult: ApiResult | null = null;
         let actionUsed = "";
+        let dppFailureMessage = "";
 
         // Q SOURCE ORDER:
-        // 1) /api/test-questions (already fetched above)
-        // 2) Normal Test: Start -> Reattempt -> Resume, STOP at first response containing Q
-        // 3) DPP: Start/Reattempt/Resume (status-aware order), stop at first source containing Q
-        // 4) Final read-only preview fallback when a mappingId is available
-        // This keeps the normal fast path read-only, but uses the three observed action
-        // responses as question sources when the direct endpoint is empty.
+        // 1) /api/test-questions or /api/dpp-questions
+        // 2) DPP: READ-ONLY Preview resolver (before Start/Resume/Reattempt)
+        // 3) Normal Test: Start -> Reattempt -> Resume
+        // 4) DPP: Start/Reattempt/Resume
+        // 5) Final Preview auto-unlock as last fallback.
+        //
+        // Preview can expose full questions/options/solutions from an existing
+        // mapping even when Start returns "Test not found".
+
+        if (!questions.length && isDpp) {
+          const previewQs = new URLSearchParams({
+            testId,
+            exerciseId,
+            autoUnlock: "0",
+          });
+
+          if (batchId) previewQs.set("batchId", batchId);
+          if (cohortId) previewQs.set("cohortId", cohortId);
+          if (mappingId) previewQs.set("mappingId", mappingId);
+          if (resolvedScheduleId) {
+            previewQs.set("batchScheduleId", resolvedScheduleId);
+          }
+          if (resolvedSubjectId) {
+            previewQs.set("subjectId", resolvedSubjectId);
+          }
+          previewQs.set("testSource", "BATCH_QUIZ");
+          previewQs.set("_", String(Date.now()));
+
+          previewResult = await apiGet(
+            `/api/dpp-preview?${previewQs.toString()}`
+          );
+
+          if (cancelled) return;
+
+          if (
+            previewResult.res.ok &&
+            previewResult.data?.success !== false
+          ) {
+            const previewQuestions = normalizeQuestions(
+              previewResult.data,
+              globalMarks
+            );
+
+            if (previewQuestions.length) {
+              questions = previewQuestions;
+              mappingId =
+                s(previewResult.data?.mappingId) ||
+                findMappingId(previewResult.data, testId) ||
+                mappingId;
+
+              if (mappingId) {
+                writeLongCache(
+                  previewCacheKey(mappingId),
+                  previewResult.data
+                );
+              }
+
+              writeLongCache(
+                previewTestCacheKey,
+                previewResult.data
+              );
+            }
+          }
+        }
         if (!questions.length) {
           if (isDpp) {
             if (!batchId) throw new Error("DPP batchId missing.");
@@ -2537,12 +2600,10 @@ export default function UniversalTestPage() {
               }
             }
 
-            // Keep the actual upstream failure visible instead of replacing it with
-            // the generic "Questions are not available" message.
-            if (!questions.length && !mappingId && dppFailures.length) {
-              throw new Error(
-                `DPP action failed — ${dppFailures.join(" | ")}`
-              );
+            // Do not fail before the final Preview fallback.
+            if (!questions.length && dppFailures.length) {
+              dppFailureMessage =
+                `DPP action failed — ${dppFailures.join(" | ")}`;
             }
           } else {
             if (!batchId) throw new Error("Test batchId missing.");
@@ -2619,17 +2680,17 @@ export default function UniversalTestPage() {
 
         // Final read-only mapping preview fallback. Preview answer-key payloads are also
         // kept locally for 100 days, but only when they actually expose correct answers.
-        if (!questions.length && mappingId) {
+        if (!questions.length && (mappingId || isDpp)) {
           const cachedPreview = readLongCache(previewCacheKey(mappingId));
           previewResult = cachedPreview != null
             ? cachedApiResult(cachedPreview)
             : await apiGet(
                 (() => {
                   const qs = new URLSearchParams({
-                    mappingId,
                     testId,
                     autoUnlock: "1",
                   });
+                  if (mappingId) qs.set("mappingId", mappingId);
                   if (batchId) qs.set("batchId", batchId);
                   if (cohortId) qs.set("cohortId", cohortId);
                   if (isDpp) {
@@ -2645,13 +2706,38 @@ export default function UniversalTestPage() {
               );
           if (cancelled) return;
           questions = normalizeQuestions(previewResult.data, globalMarks);
-          if (cachedPreview == null && questions.some((q) => q.correctOptionIds.length > 0)) {
-            writeLongCache(previewCacheKey(mappingId), previewResult.data);
+
+          const resolvedPreviewMappingId =
+            s(previewResult.data?.mappingId) ||
+            findMappingId(previewResult.data, testId) ||
+            mappingId;
+
+          if (resolvedPreviewMappingId) {
+            mappingId = resolvedPreviewMappingId;
+          }
+
+          if (
+            cachedPreview == null &&
+            questions.some((q) => q.correctOptionIds.length > 0)
+          ) {
+            if (mappingId) {
+              writeLongCache(
+                previewCacheKey(mappingId),
+                previewResult.data
+              );
+            }
+            writeLongCache(
+              previewTestCacheKey,
+              previewResult.data
+            );
           }
         }
 
         if (!questions.length) {
-          throw new Error("Questions are not available from the test APIs yet.");
+          throw new Error(
+            dppFailureMessage ||
+            "Questions are not available from DPP Questions, Preview, Start, Reattempt or Resume."
+          );
         }
 
         mappingId =
