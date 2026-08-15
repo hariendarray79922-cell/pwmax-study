@@ -66,9 +66,6 @@ type LectureAttachment = {
   url?: string;
   testId?: string;
   dppId?: string;
-  exerciseId?: string;
-  wrapperId?: string;
-  idSource?: string;
 };
 
 type AttachmentPanelState = {
@@ -268,15 +265,6 @@ function normalizeAttachmentRows(payload: any): LectureAttachment[] {
         url: url || undefined,
         testId: testId || undefined,
         dppId: dppId || undefined,
-        exerciseId:
-          safeString(raw.exerciseId || raw.exercise_id || testId || dppId) ||
-          undefined,
-        wrapperId:
-          safeString(raw.wrapperId || raw.wrapper_id) ||
-          undefined,
-        idSource:
-          safeString(raw.idSource || raw.id_source) ||
-          undefined,
       } satisfies LectureAttachment;
     })
     .filter(Boolean) as LectureAttachment[];
@@ -385,145 +373,21 @@ function sameLocalDay(a?: string, b?: string) {
   return safeString(a).slice(0, 10) === safeString(b).slice(0, 10);
 }
 
+function scheduleAttachmentsForLecture(_lecture: Lecture, allRows: Lecture[]) {
+  const matched: LectureAttachment[] = [];
 
-function scheduleDppRowsExact(lecture: Lecture) {
-  const l: any = lecture as any;
-
-  const roots = [
-    l?.videoDetails?.exerciseIds,
-    l?.raw?.videoDetails?.exerciseIds,
-    l?.raw?.data?.videoDetails?.exerciseIds,
-    l?.raw?.exerciseIds,
-    l?.exerciseIds,
-  ];
-
-  const rows: Array<{
-    actualId: string;
-    wrapperId: string;
-    title: string;
-  }> = [];
-
-  const seen = new Set<string>();
-
-  for (const root of roots) {
-    if (!Array.isArray(root)) continue;
-
-    for (const row of root) {
-      if (!row || typeof row !== "object") continue;
-
-      const contents = Array.isArray(row?.content)
-        ? row.content
-        : [];
-
-      let nestedExerciseId = "";
-
-      for (const content of contents) {
-        const nested = content?.exerciseId;
-
-        nestedExerciseId = safeString(
-          (typeof nested === "string" ? nested : "") ||
-            nested?._id ||
-            nested?.id ||
-            nested?.testId ||
-            nested?.test_id
-        );
-
-        if (nestedExerciseId) break;
-      }
-
-      // Weekly schedule source:
-      // exerciseIds[].dppId = actual PW test/exercise id.
-      //
-      // Detailed schedule fallback:
-      // exerciseIds[].content[].exerciseId._id
-      const actualId = safeString(
-        row?.dppId ||
-          row?.dpp_id ||
-          nestedExerciseId ||
-          row?.test?._id ||
-          row?.test?.id ||
-          row?.testDetails?._id ||
-          row?.testDetails?.id ||
-          row?.testId ||
-          row?.test_id
-      );
-
-      if (!actualId || seen.has(actualId)) continue;
-      seen.add(actualId);
-
-      rows.push({
-        actualId,
-        wrapperId: safeString(row?._id || row?.id),
-        title: safeString(
-          row?.title ||
-            row?.name ||
-            row?.topic
-        ),
-      });
-    }
+  // NO FILTER:
+  // weekly schedule me jo bhi non-video Notes / PDF / DPP / Test row aata hai,
+  // usko attachment panel me allow karo.
+  //
+  // scheduleRowAsAttachment() khud video rows ko null karta hai,
+  // isliye yahan subject/day/title/relation matching ki zarurat nahi hai.
+  for (const row of allRows || []) {
+    const attachment = scheduleRowAsAttachment(row);
+    if (attachment) matched.push(attachment);
   }
 
-  return rows;
-}
-
-function normalizedAttachmentTitle(value: any) {
-  return safeString(value)
-    .toLowerCase()
-    .replace(
-      /\b(dpp|quiz|test|pdf|class\s*notes?|notes?)\b/g,
-      " "
-    )
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function applyExactScheduleDppId(
-  items: LectureAttachment[],
-  lecture: Lecture
-): LectureAttachment[] {
-  const scheduleDpps = scheduleDppRowsExact(lecture);
-
-  // No schedule DPP data -> leave real API attachments untouched.
-  if (!scheduleDpps.length) return items;
-
-  return items.map((item) => {
-    if (attachmentResolvedKind(item) !== "dpp_test") {
-      return item;
-    }
-
-    const itemTitle = normalizedAttachmentTitle(item.title);
-
-    let match =
-      scheduleDpps.find(
-        (row) =>
-          itemTitle &&
-          normalizedAttachmentTitle(row.title) === itemTitle
-      ) || null;
-
-    // Exact enough when the lecture itself has only one DPP quiz.
-    // This DOES NOT add an attachment; it only corrects the ID
-    // of the dpp_test item already returned by schedule-details.
-    if (!match && scheduleDpps.length === 1) {
-      match = scheduleDpps[0];
-    }
-
-    if (!match?.actualId) return item;
-
-    return {
-      ...item,
-      testId: match.actualId,
-      dppId: match.actualId,
-      exerciseId: match.actualId,
-      wrapperId:
-        item.wrapperId ||
-        match.wrapperId ||
-        item.testId ||
-        item.dppId,
-      idSource:
-        "weekly-schedule.exerciseIds[].dppId",
-    };
-  });
+  return mergeAttachmentItems(matched);
 }
 
 function attachmentLooksPdf(item: LectureAttachment) {
@@ -838,7 +702,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-v68-exact-attachments-buildfix",
+      "x-pwmax-client": "study-v65-no-cache-attachment-fix",
     },
   });
 
@@ -6906,7 +6770,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v68-exact-attachments-buildfix">
+    <div className="pw-page" data-pw-version="study-v65-no-cache-attachment-fix">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -7392,20 +7256,9 @@ export default function StudyPage() {
 
     // DPP Quiz/Test => existing test page.
     if (kind === "dpp_test") {
-      const testId = safeString(
-        item.testId ||
-          item.exerciseId ||
-          item.dppId
-      );
+      const testId = safeString(item.testId || item.dppId);
 
-      const exerciseId = safeString(
-        item.exerciseId ||
-          item.testId ||
-          item.dppId ||
-          testId
-      );
-
-      if (!testId || !exerciseId) {
+      if (!testId) {
         showToast("DPP/Test ID not available.");
         return;
       }
@@ -7413,13 +7266,10 @@ export default function StudyPage() {
       const testParams = new URLSearchParams({
         batchId,
         testId,
-        exerciseId,
+        exerciseId: safeString(item.dppId || testId),
         batchScheduleId: safeString(panel.scheduleId),
       });
-
-      if (panel.subjectId) {
-        testParams.set("subjectId", panel.subjectId);
-      }
+      if (panel.subjectId) testParams.set("subjectId", panel.subjectId);
 
       setAttachmentPanel(null);
       router.push(
@@ -7462,6 +7312,8 @@ export default function StudyPage() {
       return;
     }
 
+    const scheduleFallbackItems = scheduleAttachmentsForLecture(lecture, lectures);
+
     setAttachmentPanel({
       key,
       lectureTitle: lecture.title,
@@ -7469,7 +7321,7 @@ export default function StudyPage() {
       scheduleId: scheduleRowId,
       subjectId: safeString(lecture.subjectId),
       loading: true,
-      items: [],
+      items: scheduleFallbackItems,
       error: "",
     });
 
@@ -7499,12 +7351,8 @@ export default function StudyPage() {
         `/api/schedule-details?${params.toString()}`
       );
 
-      // Visible attachments come ONLY from exact /api/schedule-details.
-      // Weekly schedule is used only to correct the DPP test/exercise id.
-      const items = applyExactScheduleDppId(
-        normalizeAttachmentRows(data),
-        lecture
-      );
+      const apiItems = normalizeAttachmentRows(data);
+      const items = mergeAttachmentItems(apiItems, scheduleFallbackItems);
 
       if ((!res.ok || !data?.success) && !items.length) {
         setAttachmentPanel({
@@ -7542,11 +7390,12 @@ export default function StudyPage() {
         scheduleId: scheduleRowId,
         subjectId: safeString(lecture.subjectId),
         loading: false,
-        items: [],
-        error:
-          error?.name === "AbortError"
-            ? "Attachment request cancelled."
-            : "Attachments could not be loaded.",
+        items: scheduleFallbackItems,
+        error: scheduleFallbackItems.length
+          ? ""
+          : error?.name === "AbortError"
+          ? "Attachment request cancelled."
+          : "Attachments could not be loaded.",
       });
     }
   }
