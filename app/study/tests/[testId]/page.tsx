@@ -1200,6 +1200,165 @@ function questionMatchFingerprint(question: TestQuestion): string[] {
   return out;
 }
 
+function pwPreviewRowsExact(root: any): any[] {
+  const queue: any[] = [root];
+  const seen = new Set<any>();
+
+  while (queue.length) {
+    const value = queue.shift();
+    if (!value || typeof value !== "object" || seen.has(value)) continue;
+    seen.add(value);
+
+    // Exact /preview-test body:
+    // { success, statusCode, data: { questions: [{ question, yourResult, ... }] } }
+    for (const candidate of [
+      value?.data?.questions,
+      value?.questions,
+      value?.data?.data?.questions,
+    ]) {
+      if (
+        Array.isArray(candidate) &&
+        candidate.length &&
+        candidate.some((row: any) => row?.question && typeof row.question === "object")
+      ) {
+        return candidate;
+      }
+    }
+
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push(child);
+    }
+  }
+  return [];
+}
+
+function pwSolutionDescriptionMap(questionRaw: any): LocalizedText {
+  const descriptions = Array.isArray(questionRaw?.solutionDescription)
+    ? questionRaw.solutionDescription
+    : questionRaw?.solutionDescription
+    ? [questionRaw.solutionDescription]
+    : [];
+
+  const byLanguage: LocalizedText = {};
+
+  const add = (lang: string, html: string) => {
+    const clean = s(html).trim();
+    if (!clean) return;
+    byLanguage[lang || "en"] = byLanguage[lang || "en"]
+      ? `${byLanguage[lang || "en"]}<br/>${clean}`
+      : clean;
+  };
+
+  for (const item of descriptions) {
+    if (!item || typeof item !== "object") continue;
+
+    const imageMap = item?.imageIds || item?.image_ids || item?.images;
+    if (imageMap && typeof imageMap === "object") {
+      for (const [lang, image] of Object.entries(imageMap)) {
+        const url = imageValue(image);
+        if (url) add(lang, `<img src="${url}" alt="Solution" style="max-width:100%;height:auto;display:block" />`);
+      }
+    }
+
+    const textMap =
+      item?.texts ||
+      item?.text ||
+      item?.solutionText ||
+      item?.solution ||
+      item?.description ||
+      item?.content;
+    const localized = localizedMap(textMap);
+    for (const [lang, html] of Object.entries(localized)) add(lang, html);
+  }
+
+  // Some PW rows may expose solution text outside solutionDescription.
+  if (!Object.keys(byLanguage).length) {
+    const fallback = localizedMap(
+      questionRaw?.solutionText ||
+      questionRaw?.solutionTextMax ||
+      questionRaw?.explanation ||
+      ""
+    );
+    Object.assign(byLanguage, fallback);
+  }
+
+  return byLanguage;
+}
+
+function mergePwPreviewExact(
+  base: TestQuestion[],
+  previewRoot: any,
+  globalMarks?: { positive?: number; negative?: number }
+): { questions: TestQuestion[]; matched: number; totalPreview: number } {
+  const rows = pwPreviewRowsExact(previewRoot);
+  if (!rows.length) {
+    return {
+      questions: mergeReviewQuestions(base, previewRoot, globalMarks),
+      matched: 0,
+      totalPreview: 0,
+    };
+  }
+
+  let matchedCount = 0;
+
+  const questions = base.map((baseQuestion, index) => {
+    const baseKeys = questionIdentityKeys(baseQuestion.raw, baseQuestion.id);
+    const baseNumber = questionNumberValue(baseQuestion.raw) ?? index + 1;
+
+    let row = rows.find((item: any) => {
+      const q = item?.question;
+      if (!q || typeof q !== "object") return false;
+      const keys = questionIdentityKeys(q, idLike(q?._id || q?.id));
+      if (keys.some((key) => baseKeys.includes(key))) return true;
+      const qn = questionNumberValue(q);
+      return qn !== undefined && qn === baseNumber;
+    });
+
+    if (!row && rows.length === base.length) row = rows[index];
+    if (!row?.question) return baseQuestion;
+
+    const q = row.question;
+    const previewOptions = Array.isArray(q?.options) ? q.options : [];
+
+    // SOURCE OF TRUTH from the user's captured PW curl:
+    // question.solutions = [correct option id, ...]
+    const solutionTokens = answerTokenStrings(q?.solutions);
+    const correctOptionIds = mapAnswerTokensToOptions(
+      solutionTokens,
+      baseQuestion.options,
+      previewOptions
+    );
+
+    if (!correctOptionIds.length) return baseQuestion;
+    matchedCount += 1;
+
+    const marks = questionMarking(q);
+    const solutionByLanguage = pwSolutionDescriptionMap(q);
+
+    return {
+      ...baseQuestion,
+      positiveMarks:
+        baseQuestion.positiveMarks ??
+        marks.positive ??
+        globalMarks?.positive,
+      negativeMarks:
+        globalMarks?.negative === 0
+          ? 0
+          : (
+              baseQuestion.negativeMarks ??
+              marks.negative ??
+              globalMarks?.negative
+            ),
+      correctOptionIds,
+      solutionByLanguage: Object.keys(solutionByLanguage).length
+        ? solutionByLanguage
+        : baseQuestion.solutionByLanguage,
+    };
+  });
+
+  return { questions, matched: matchedCount, totalPreview: rows.length };
+}
+
 function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
   // First use the normal question parser when preview returns complete question objects.
   const normalizedReview = normalizeQuestions(reviewRoot, globalMarks);
@@ -1291,12 +1450,37 @@ function titleFromPayload(...roots: any[]) {
   return "PW MAX Test";
 }
 
+function idLike(value: any): string {
+  if (value == null) return "";
+  if (typeof value === "string" || typeof value === "number") return s(value);
+  if (typeof value === "object") {
+    return s(
+      value?._id ||
+      value?.id ||
+      value?.testId ||
+      value?.test_id ||
+      value?.exerciseId ||
+      value?.exercise_id ||
+      ""
+    );
+  }
+  return "";
+}
+
 function rowTestId(row: any) {
-  return s(row?.testId || row?.test_id || row?.exerciseId || row?.exercise_id || row?.test?._id || row?.test?.id);
+  return (
+    idLike(row?.testId) ||
+    idLike(row?.test_id) ||
+    idLike(row?.exerciseId) ||
+    idLike(row?.exercise_id) ||
+    idLike(row?.test) ||
+    ""
+  );
 }
 
 function mappingIdFromRow(row: any): string {
   if (!row || typeof row !== "object") return "";
+
   for (const key of [
     "mappingId",
     "mapping_id",
@@ -1309,14 +1493,39 @@ function mappingIdFromRow(row: any): string {
     "userTestStudentMappingId",
     "user_test_student_mapping_id",
   ]) {
-    const value = s(row?.[key]);
+    const value = idLike(row?.[key]);
     if (value) return value;
   }
 
-  for (const key of ["mapping", "testMapping", "studentMapping", "userTestStudentMapping"]) {
+  // Exact PW Start/Resume response:
+  // data.testStudentMapping._id
+  for (const key of [
+    "testStudentMapping",
+    "test_student_mapping",
+    "mapping",
+    "testMapping",
+    "studentMapping",
+    "userTestStudentMapping",
+  ]) {
     const obj = row?.[key];
-    const value = s(obj?._id || obj?.id || obj?.mappingId);
+    const value = idLike(obj);
     if (value) return value;
+  }
+
+  // When the recursive scanner is already sitting on the mapping object itself,
+  // its own _id is the mapping id. Guard this so ordinary question/test objects
+  // are never mistaken for a mapping.
+  const looksLikeMapping = Boolean(
+    row?.testActivityStatus != null ||
+    row?.startedAt != null ||
+    row?.endsAt != null ||
+    row?.testSource != null ||
+    row?.isAttempted != null ||
+    row?.attempted != null
+  );
+  if (looksLikeMapping) {
+    const own = idLike(row?._id || row?.id);
+    if (own) return own;
   }
 
   return "";
@@ -1583,11 +1792,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v6-pw-solutions:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v7-curl-exact:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v6-pw-solutions:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v7-curl-exact:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2114,7 +2323,9 @@ export default function UniversalTestPage() {
       cohortId,
       testSource: source || "BATCH_TEST_SERIES",
     });
-    for (const path of ["/api/test-start", "/api/test-reattempt", "/api/test-resume"]) {
+    // Existing attempts expose data.testStudentMapping._id from Resume. Try Resume
+    // first so review does not spam Start/Reattempt before it can call Preview.
+    for (const path of ["/api/test-resume", "/api/test-start", "/api/test-reattempt"]) {
       const actionResult = await apiGet(`${path}?${baseQs.toString()}&_=${Date.now()}`);
       mappingId = findMappingId(actionResult.data, testId);
       if (!mappingId) {
@@ -2178,9 +2389,14 @@ export default function UniversalTestPage() {
           // Preview supplies the answer key/solution. Marking remains driven by the
           // already-loaded question/instruction configuration.
           const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-          mergedQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
+          const exactPreview = mergePwPreviewExact(
+            state.questions,
+            previewData,
+            globalMarks
+          );
+          mergedQuestions = exactPreview.questions;
           verified = hasUsableAnswerKey(mergedQuestions, answers);
-          const anyKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+          const anyKey = exactPreview.matched > 0 || mergedQuestions.some((q) => q.correctOptionIds.length > 0);
           if (anyKey) {
             writeLongCache(mappingCacheKey, previewData);
             writeLongCache(previewTestCacheKey, previewData);
@@ -2188,7 +2404,12 @@ export default function UniversalTestPage() {
         }
       } else if (previewData != null) {
         const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-        mergedQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
+        const exactPreview = mergePwPreviewExact(
+          state.questions,
+          previewData,
+          globalMarks
+        );
+        mergedQuestions = exactPreview.questions;
         verified = hasUsableAnswerKey(mergedQuestions, answers);
       }
 
@@ -2199,7 +2420,7 @@ export default function UniversalTestPage() {
       } else if (!message && !mappingId && previewData == null) {
         message = "Preview mapping is not available yet; score cannot be verified.";
       } else if (!message) {
-        message = "Preview loaded, but question.solutions could not be mapped to the cached question options.";
+        message = "PW Preview loaded, but data.questions[].question.solutions[] could not be matched to the local question options.";
       }
     } catch (e: any) {
       message = s(e?.message) || "Preview answer key could not be loaded.";
@@ -2272,8 +2493,13 @@ export default function UniversalTestPage() {
 
       if (previewData != null) {
         const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-        nextQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
-        loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0);
+        const exactPreview = mergePwPreviewExact(
+          state.questions,
+          previewData,
+          globalMarks
+        );
+        nextQuestions = exactPreview.questions;
+        loaded = exactPreview.matched > 0 || nextQuestions.some((q) => q.correctOptionIds.length > 0);
         if (loaded) {
           writeLongCache(previewTestCacheKey, previewData);
           if (mappingCacheKey) writeLongCache(mappingCacheKey, previewData);
@@ -2281,7 +2507,7 @@ export default function UniversalTestPage() {
       }
 
       if (!loaded) {
-        setReviewMessage("Preview was loaded, but its question.solutions could not be mapped to these cached questions.");
+        setReviewMessage("PW Preview loaded, but data.questions[].question.solutions[] did not match the local cached questions.");
       }
     } catch (e: any) {
       setReviewMessage(s(e?.message) || "Preview answer key could not be loaded for review.");
