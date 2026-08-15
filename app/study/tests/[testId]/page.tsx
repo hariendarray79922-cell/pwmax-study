@@ -695,6 +695,8 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     "rightOption", "rightOptions", "right_option", "right_options",
     "rightOptionId", "rightOptionIds", "right_option_id", "right_option_ids",
     "solutionAnswer", "solutionAnswers", "solution_answer", "solution_answers",
+    // PW /preview-test uses question.solutions = [correctOptionId, ...].
+    "solutions", "solutionIds", "solution_ids", "solutionId", "solution_id",
     "solutionOption", "solutionOptions", "solution_option", "solution_options",
     "solutionOptionId", "solutionOptionIds", "solution_option_id", "solution_option_ids",
     "correctResponse", "correctResponses", "correct_response", "correct_responses",
@@ -738,7 +740,8 @@ function resolveCorrectOptionIds(rawQuestion: any, options: TestOption[]): strin
   return mapAnswerTokensToOptions(found.tokens, options, found.previewOptions);
 }
 function questionMarking(rawQuestion: any): { positive?: number; negative?: number } {
-  const q = rawQuestion?.raw && typeof rawQuestion.raw === "object" ? rawQuestion.raw : rawQuestion;
+  const base = rawQuestion?.raw && typeof rawQuestion.raw === "object" ? rawQuestion.raw : rawQuestion;
+  const q = base?.question && typeof base.question === "object" ? base.question : base;
   const positive = firstExplicitNumber(q, [
     "positiveMarks",
     "positiveMark",
@@ -824,16 +827,102 @@ function globalMarkingFromInstructions(...roots: any[]) {
 }
 
 function solutionMap(rawQuestion: any): LocalizedText {
-  const candidate =
-    rawQuestion?.solution ||
-    rawQuestion?.solutionText ||
-    rawQuestion?.solutionHtml ||
-    rawQuestion?.explanation ||
-    rawQuestion?.answerExplanation ||
-    rawQuestion?.solutionDescription ||
-    rawQuestion?.answer?.explanation ||
-    "";
-  return localizedMap(candidate);
+  const base = rawQuestion?.raw && typeof rawQuestion.raw === "object" ? rawQuestion.raw : rawQuestion;
+  const nestedQuestion =
+    base?.question && typeof base.question === "object"
+      ? base.question
+      : base?.questionData && typeof base.questionData === "object"
+      ? base.questionData
+      : base?.testQuestion && typeof base.testQuestion === "object"
+      ? base.testQuestion
+      : null;
+
+  const out: LocalizedText = {};
+
+  const append = (codeRaw: any, htmlRaw: any) => {
+    const html = s(htmlRaw).trim();
+    if (!html) return;
+    const code = languageCode(codeRaw) || "default";
+    out[code] = out[code] ? `${out[code]}<div style="height:10px"></div>${html}` : html;
+  };
+
+  const mergeLocalized = (value: any) => {
+    const map = localizedMap(value);
+    for (const [code, html] of Object.entries(map)) append(code, html);
+  };
+
+  const attr = (value: string) =>
+    value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  const consumeDescription = (description: any) => {
+    if (!description) return;
+
+    if (typeof description === "string" || typeof description === "number") {
+      mergeLocalized(description);
+      return;
+    }
+
+    if (Array.isArray(description)) {
+      description.forEach(consumeDescription);
+      return;
+    }
+
+    if (typeof description !== "object") return;
+
+    // Text/HTML solution variants.
+    for (const key of ["texts", "text", "html", "description", "content", "solutionText", "explanation"]) {
+      if (description?.[key] != null) mergeLocalized(description[key]);
+    }
+
+    // PW preview-test commonly puts the worked solution only in
+    // question.solutionDescription[].imageIds.{en|hi}.{baseUrl,key}.
+    const images =
+      description?.imageIds ||
+      description?.image_ids ||
+      description?.images ||
+      description?.solutionImageIds ||
+      description?.solution_image_ids ||
+      description?.imageUrl ||
+      description?.image_url ||
+      description?.image;
+
+    if (images && typeof images === "object" && !Array.isArray(images)) {
+      let addedLocalized = false;
+      for (const [lang, child] of Object.entries(images)) {
+        const code = languageCode(lang);
+        const url = imageValue(child);
+        if (code && url) {
+          append(code, `<img src="${attr(url)}" alt="Solution" loading="lazy" style="max-width:100%;height:auto;display:block" />`);
+          addedLocalized = true;
+        }
+      }
+      if (!addedLocalized) {
+        const url = imageValue(images);
+        if (url) append("default", `<img src="${attr(url)}" alt="Solution" loading="lazy" style="max-width:100%;height:auto;display:block" />`);
+      }
+    } else {
+      const url = imageValue(images);
+      if (url) append("default", `<img src="${attr(url)}" alt="Solution" loading="lazy" style="max-width:100%;height:auto;display:block" />`);
+    }
+  };
+
+  for (const root of [base, nestedQuestion].filter(Boolean)) {
+    for (const candidate of [
+      root?.solution,
+      root?.solutionText,
+      root?.solutionHtml,
+      root?.explanation,
+      root?.answerExplanation,
+      root?.answer?.explanation,
+    ]) {
+      if (candidate != null) mergeLocalized(candidate);
+    }
+
+    consumeDescription(root?.solutionDescription);
+    consumeDescription(root?.solutionDescriptions);
+  }
+
+  return out;
 }
 
 function normalizeQuestions(root: any, globalMarks?: { positive?: number; negative?: number }): TestQuestion[] {
@@ -1494,11 +1583,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v5-strict:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v6-pw-solutions:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v5-strict:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v6-pw-solutions:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2110,7 +2199,7 @@ export default function UniversalTestPage() {
       } else if (!message && !mappingId && previewData == null) {
         message = "Preview mapping is not available yet; score cannot be verified.";
       } else if (!message) {
-        message = "Preview loaded, but no usable answer key was found.";
+        message = "Preview loaded, but question.solutions could not be mapped to the cached question options.";
       }
     } catch (e: any) {
       message = s(e?.message) || "Preview answer key could not be loaded.";
@@ -2192,7 +2281,7 @@ export default function UniversalTestPage() {
       }
 
       if (!loaded) {
-        setReviewMessage("Answer key was not present in the cached/preview payload, so no fake green/red result is shown.");
+        setReviewMessage("Preview was loaded, but its question.solutions could not be mapped to these cached questions.");
       }
     } catch (e: any) {
       setReviewMessage(s(e?.message) || "Preview answer key could not be loaded for review.");
