@@ -1660,53 +1660,156 @@ function parseEpochMs(value: any): number {
 
 function numericSeconds(value: any, unit: "seconds" | "minutes" | "auto" = "auto"): number {
   if (value == null || value === "") return 0;
-  const raw = s(value).toLowerCase();
+  const raw = s(value).toLowerCase().trim();
   const n = Number(String(value).replace(/[^0-9.]/g, ""));
   if (!Number.isFinite(n) || n <= 0) return 0;
   if (unit === "seconds") return Math.round(n);
   if (unit === "minutes") return Math.round(n * 60);
-  if (/hour|hr/.test(raw)) return Math.round(n * 3600);
-  if (/min/.test(raw)) return Math.round(n * 60);
-  if (/sec/.test(raw)) return Math.round(n);
+  if (/hour|hours|\bhr\b|\bhrs\b/.test(raw)) return Math.round(n * 3600);
+  if (/minute|minutes|\bmin\b|\bmins\b/.test(raw)) return Math.round(n * 60);
+  if (/second|seconds|\bsec\b|\bsecs\b/.test(raw)) return Math.round(n);
+
+  // PW test duration fields are normally minutes when values are small.
+  // Large plain numbers are treated as seconds.
   return n <= 600 ? Math.round(n * 60) : Math.round(n);
+}
+
+function instructionText(value: any): string {
+  if (value == null) return "";
+  if (typeof value === "string") {
+    return value
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<\/p>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  return "";
+}
+
+function durationFromInstructionText(...values: any[]): number {
+  for (const value of values) {
+    const text = instructionText(value);
+    if (!text) continue;
+
+    // 01:30:00 or 90:00 style values near a duration/time label.
+    const clock = text.match(
+      /(?:duration|test\s*duration|time\s*limit|total\s*time|समय|अवधि)[^0-9]{0,24}(\d{1,2}):(\d{2})(?::(\d{2}))?/i
+    );
+    if (clock) {
+      if (clock[3] != null) {
+        const h = Number(clock[1]);
+        const m = Number(clock[2]);
+        const sec = Number(clock[3]);
+        const total = h * 3600 + m * 60 + sec;
+        if (total > 0) return total;
+      } else {
+        const m = Number(clock[1]);
+        const sec = Number(clock[2]);
+        const total = m * 60 + sec;
+        if (total > 0) return total;
+      }
+    }
+
+    // "Duration: 1 hour 30 minutes"
+    const combined = text.match(
+      /(?:duration|test\s*duration|time\s*limit|total\s*time|समय|अवधि)[^0-9]{0,30}(?:(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b)?[^0-9]{0,12}(?:(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|min)\b)?/i
+    );
+    if (combined && (combined[1] || combined[2])) {
+      const h = Number(combined[1] || 0);
+      const m = Number(combined[2] || 0);
+      const total = Math.round(h * 3600 + m * 60);
+      if (total > 0) return total;
+    }
+
+    // "Duration: 90 minutes", "Time Limit - 2 hours"
+    const single = text.match(
+      /(?:duration|test\s*duration|time\s*limit|total\s*time|समय|अवधि)[^0-9]{0,30}(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|minutes?|mins?|min|seconds?|secs?|sec)\b/i
+    );
+    if (single) {
+      const amount = Number(single[1]);
+      const unit = single[2].toLowerCase();
+      if (/hour|hr/.test(unit)) return Math.round(amount * 3600);
+      if (/minute|min/.test(unit)) return Math.round(amount * 60);
+      return Math.round(amount);
+    }
+  }
+
+  return 0;
 }
 
 function timingInfo(...roots: any[]) {
   let durationSeconds = 0;
-  let explicitRemaining = 0;
-  let startAt = 0;
-  let endAt = 0;
+  let instructionsHtml = "";
 
   for (const root of roots) {
     if (!root) continue;
 
     if (!durationSeconds) {
       durationSeconds =
-        numericSeconds(deepFindPrimitive(root, ["durationInSeconds", "duration_in_seconds", "testDurationInSeconds", "test_duration_in_seconds"]), "seconds") ||
-        numericSeconds(deepFindPrimitive(root, ["durationInMinutes", "duration_in_minutes", "testDurationInMinutes", "test_duration_in_minutes", "timeInMinutes", "time_in_minutes", "testTime", "timeLimit"]), "minutes") ||
-        numericSeconds(deepFindPrimitive(root, ["testDuration", "test_duration", "duration"]), "auto");
+        numericSeconds(
+          deepFindPrimitive(root, [
+            "durationInSeconds",
+            "duration_in_seconds",
+            "testDurationInSeconds",
+            "test_duration_in_seconds",
+            "maxDurationInSeconds",
+            "max_duration_in_seconds",
+          ]),
+          "seconds"
+        ) ||
+        numericSeconds(
+          deepFindPrimitive(root, [
+            "durationInMinutes",
+            "duration_in_minutes",
+            "testDurationInMinutes",
+            "test_duration_in_minutes",
+            "maxDurationInMinutes",
+            "max_duration_in_minutes",
+            "timeInMinutes",
+            "time_in_minutes",
+            "testTime",
+            "timeLimit",
+          ]),
+          "minutes"
+        ) ||
+        numericSeconds(
+          deepFindPrimitive(root, [
+            "testDuration",
+            "test_duration",
+            "maxDuration",
+            "max_duration",
+            "duration",
+          ]),
+          "auto"
+        );
     }
 
-    if (!explicitRemaining) {
-      explicitRemaining = numericSeconds(
-        deepFindPrimitive(root, ["remainingSeconds", "remaining_seconds", "timeLeftInSeconds", "time_left_in_seconds", "remainingTimeInSeconds", "remaining_time_in_seconds"]),
-        "seconds"
-      );
-    }
-
-    if (!startAt) {
-      startAt = parseEpochMs(deepFindPrimitive(root, ["studentStartTime", "student_start_time", "startedAt", "started_at", "testStartTime", "test_start_time", "attemptStartTime", "attempt_start_time"]));
-    }
-
-    if (!endAt) {
-      endAt = parseEpochMs(deepFindPrimitive(root, ["studentEndTime", "student_end_time", "endsAt", "ends_at", "testEndTime", "test_end_time", "attemptEndTime", "attempt_end_time", "expiresAt", "expires_at"]));
+    if (!instructionsHtml) {
+      instructionsHtml =
+        s(deepFindPrimitive(root, [
+          "instructionsHtml",
+          "instructionsHTML",
+          "instructions",
+          "generalInstructions",
+          "multiGeneralInstructions",
+          "multiTestInstructions",
+        ])) || "";
     }
   }
 
-  const now = Date.now();
-  if (!endAt && explicitRemaining > 0) endAt = now + explicitRemaining * 1000;
-  if (!endAt && startAt && durationSeconds) endAt = startAt + durationSeconds * 1000;
-  return { durationSeconds, endAt };
+  if (!durationSeconds) {
+    durationSeconds = durationFromInstructionText(
+      instructionsHtml,
+      ...roots.filter((root) => typeof root === "string")
+    );
+  }
+
+  // Local attempt semantics: ONLY the configured test duration is used.
+  // Upstream attempt remaining/start/end timestamps are intentionally ignored.
+  return { durationSeconds, endAt: 0 };
 }
 
 function formatClock(seconds: number) {
@@ -1839,11 +1942,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v10-auto-unlock:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v11-timer-mobile:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v10-auto-unlock:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v11-timer-mobile:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -1868,6 +1971,7 @@ export default function UniversalTestPage() {
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewMessage, setReviewMessage] = useState("");
   const [resolvedCohortId, setResolvedCohortId] = useState(s(search.get("cohortId")));
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const submittedRef = useRef(false);
 
   const [state, setState] = useState<LoadState>({
@@ -1901,6 +2005,22 @@ export default function UniversalTestPage() {
     return () => {
       window.removeEventListener("online", sync);
       window.removeEventListener("offline", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    const sync = () => {
+      if (window.innerWidth > 900) setMobilePaletteOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobilePaletteOpen(false);
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("keydown", onKey);
     };
   }, []);
 
@@ -2598,14 +2718,46 @@ export default function UniversalTestPage() {
   ]);
   useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
+
+    let deadlineTimer = 0;
+
     const sync = () => {
-      const left = Math.max(0, Math.ceil((state.endAt - Date.now()) / 1000));
+      const remainingMs = state.endAt - Date.now();
+      const left = Math.max(0, Math.ceil(remainingMs / 1000));
       setRemainingSeconds(left);
-      if (left <= 0) void submitWithPreview("timeout");
+
+      if (remainingMs <= 0 && !submittedRef.current) {
+        void submitWithPreview("timeout");
+      }
     };
+
     sync();
-    const timer = window.setInterval(sync, 1000);
-    return () => window.clearInterval(timer);
+
+    // Visible countdown.
+    const interval = window.setInterval(sync, 1000);
+
+    // Exact deadline auto-submit. This is separate from the 1s display ticker.
+    const delay = Math.max(0, state.endAt - Date.now());
+    deadlineTimer = window.setTimeout(sync, delay + 40);
+
+    // Mobile/background tabs can throttle intervals. Re-check immediately
+    // whenever the page becomes active again.
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    const onFocus = () => sync();
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onFocus);
+
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(deadlineTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onFocus);
+    };
   }, [ready, submitted, state.endAt, submitWithPreview]);
 
   const liveResult = useMemo(() => resultSummary(state.questions, answers), [state.questions, answers]);
@@ -2743,7 +2895,10 @@ export default function UniversalTestPage() {
           </div>
 
           {state.durationSeconds > 0 || state.endAt > 0 ? (
-            <div className={`timer-box ${remainingSeconds <= 60 && !submitted ? "danger" : ""}`} title="Time remaining">
+            <div
+              className={`timer-box ${remainingSeconds <= 60 && !submitted ? "danger" : ""}`}
+              title={`Instruction time: ${formatClock(state.durationSeconds)} • Auto-submit at 00:00`}
+            >
               <span className="clock-icon">◷</span>
               <b>{submitted ? "00:00" : formatClock(remainingSeconds)}</b>
             </div>
@@ -2849,8 +3004,27 @@ export default function UniversalTestPage() {
           )}
         </section>
 
-        <aside className="palette-pane">
-          <h2>Question Palette</h2>
+        {mobilePaletteOpen ? (
+          <button
+            type="button"
+            className="palette-backdrop"
+            aria-label="Close question palette"
+            onClick={() => setMobilePaletteOpen(false)}
+          />
+        ) : null}
+
+        <aside className={`palette-pane ${mobilePaletteOpen ? "mobile-open" : ""}`}>
+          <div className="palette-title-row">
+            <h2>Question Palette</h2>
+            <button
+              type="button"
+              className="palette-close"
+              onClick={() => setMobilePaletteOpen(false)}
+              aria-label="Close question palette"
+            >
+              ×
+            </button>
+          </div>
           {reviewMessage ? <div className="review-message">{reviewMessage}</div> : null}
           <div className="palette-grid">
             {state.questions.map((q, index) => {
@@ -2864,7 +3038,10 @@ export default function UniversalTestPage() {
                   type="button"
                   key={q.id}
                   className={`${!reviewMode && attempted ? "attempted" : ""} ${active ? "active" : ""} ${correct ? "review-correct" : ""} ${wrong ? "review-wrong" : ""}`}
-                  onClick={() => setCurrent(index)}
+                  onClick={() => {
+                    setCurrent(index);
+                    setMobilePaletteOpen(false);
+                  }}
                   aria-label={`Question ${index + 1}${attempted ? ", attempted" : ""}`}
                 >
                   {index + 1}
@@ -2896,6 +3073,15 @@ export default function UniversalTestPage() {
         ) : <span />}
 
         <div className="footer-right">
+          <button
+            type="button"
+            className="mobile-palette-btn"
+            onClick={() => setMobilePaletteOpen(true)}
+            aria-label="Open question palette"
+          >
+            <span className="palette-icon">☷</span>
+            <span>Q {current + 1}/{state.questions.length}</span>
+          </button>
           <button
             type="button"
             className="prev-action"
@@ -2988,13 +3174,90 @@ const styles = `
   .test-body{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;background:var(--bg)}.question-pane{min-width:0;border-right:1px solid var(--line);background:var(--panel);overflow:hidden}.question-scroll{height:100%;overflow:auto;padding:27px 7.1vw 115px 7.1vw}.question-heading-row{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:46px}.question-heading-row h2{font-size:20px;margin:0;font-weight:760}.marks-row{display:flex;gap:12px}.marks-row span{padding:7px 12px;border-radius:5px;font-weight:780;font-size:14px}.positive{background:#dcfbe7;color:#0a9b3e}.negative{background:#ffe3e3;color:#e44343}.subject-line{font-size:12px;color:var(--muted);font-weight:700;margin:-30px 0 24px;text-transform:uppercase;letter-spacing:.04em}
   :global(.question-text){font-size:21px;line-height:1.36;color:var(--text);max-width:830px}:global(.question-text p){margin:0 0 12px}:global(.question-text img),.question-image{display:block;max-height:360px;margin:18px 0;object-fit:contain}.thor-options{display:flex;flex-direction:column;gap:12px;margin-top:28px;max-width:850px}.thor-option{width:100%;min-height:58px;border:1px solid var(--line);background:var(--option);color:var(--text);border-radius:10px;padding:13px 16px;display:flex;align-items:flex-start;gap:10px;text-align:left;cursor:pointer;position:relative}.thor-option:hover:not(:disabled){border-color:#a9b7cf;background:var(--soft)}.thor-option.selected{border-color:#35466a;box-shadow:0 0 0 1px #35466a inset}.thor-option.correct{border-color:#22a95a;background:#edfff3;box-shadow:none}.thor-option.wrong{border-color:#e44d5c;background:#fff1f2;box-shadow:none}.thor-shell[data-theme="dark"] .thor-option.correct{background:#123322}.thor-shell[data-theme="dark"] .thor-option.wrong{background:#3a1c22}.thor-option:disabled{cursor:default}.radio-dot{width:20px;height:20px;border:1.7px solid #8090a8;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;margin-top:2px}.thor-option.selected .radio-dot{border-color:#101b35}.thor-option.selected .radio-dot i{width:10px;height:10px;background:#101b35;border-radius:50%}.thor-option.correct .radio-dot{border-color:#0e9f4d}.thor-option.correct .radio-dot i{background:#0e9f4d}.thor-option.wrong .radio-dot{border-color:#d93445}.thor-option.wrong .radio-dot i{background:#d93445}.option-letter{font-size:18px;line-height:1.25;min-width:30px}.option-content{font-size:18px;line-height:1.4;min-width:0;flex:1}:global(.option-text p){margin:0}.option-content img{max-height:180px;margin-top:8px}.answer-tag{font-size:10px;font-weight:800;border-radius:999px;padding:4px 7px;white-space:nowrap}.correct-tag{background:#c9f8d9;color:#087738}.wrong-tag{background:#ffd9de;color:#b51d2d}.solution-box{margin-top:28px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:18px 20px}.solution-box>b{display:block;margin-bottom:10px;font-size:15px}.solution-box p{margin:0;color:var(--muted);font-size:14px}.solution-html{font-size:15px;line-height:1.55}
 
-  .palette-pane{min-width:0;background:var(--panel);display:grid;grid-template-rows:62px minmax(0,1fr) auto;overflow:hidden}.palette-pane>h2{font-size:18px;margin:0;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--line)}.review-message{padding:9px 12px;font-size:11px;color:#855b12;background:#fff5d8;border-bottom:1px solid #edd9a0}.palette-grid{align-content:start;overflow:auto;padding:16px 14px 22px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px 10px}.palette-grid button{width:46px;height:46px;border-radius:50%;border:0;background:var(--soft2);color:var(--text);font-weight:700;cursor:pointer;justify-self:center}.palette-grid button.active{outline:2px solid var(--text);outline-offset:3px}.palette-grid button.attempted{background:#101c37;color:#fff}.palette-grid button.review-correct{background:#15a34a;color:#fff}.palette-grid button.review-wrong{background:#e33f4e;color:#fff}.palette-legend{border-top:1px solid var(--line);padding:16px 20px;display:grid;gap:10px;font-size:13px}.palette-legend span{display:flex;align-items:center;gap:10px}.legend-dot{width:16px;height:16px;border-radius:50%;border:1px solid var(--line);background:var(--soft2)}.attempted-dot{background:#101c37;border-color:#101c37}.correct-dot{background:#15a34a;border-color:#15a34a}.wrong-dot{background:#e33f4e;border-color:#e33f4e}
+  .palette-pane{min-width:0;background:var(--panel);display:grid;grid-template-rows:62px minmax(0,1fr) auto;overflow:hidden}.palette-title-row{display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid var(--line)}.palette-title-row h2{font-size:18px;margin:0}.palette-close{display:none;position:absolute;right:10px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:8px;background:var(--soft);color:var(--text);font-size:24px;line-height:1;cursor:pointer}.palette-backdrop{display:none}.mobile-palette-btn{display:none}.review-message{padding:9px 12px;font-size:11px;color:#855b12;background:#fff5d8;border-bottom:1px solid #edd9a0}.palette-grid{align-content:start;overflow:auto;padding:16px 14px 22px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px 10px}.palette-grid button{width:46px;height:46px;border-radius:50%;border:0;background:var(--soft2);color:var(--text);font-weight:700;cursor:pointer;justify-self:center}.palette-grid button.active{outline:2px solid var(--text);outline-offset:3px}.palette-grid button.attempted{background:#101c37;color:#fff}.palette-grid button.review-correct{background:#15a34a;color:#fff}.palette-grid button.review-wrong{background:#e33f4e;color:#fff}.palette-legend{border-top:1px solid var(--line);padding:16px 20px;display:grid;gap:10px;font-size:13px}.palette-legend span{display:flex;align-items:center;gap:10px}.legend-dot{width:16px;height:16px;border-radius:50%;border:1px solid var(--line);background:var(--soft2)}.attempted-dot{background:#101c37;border-color:#101c37}.correct-dot{background:#15a34a;border-color:#15a34a}.wrong-dot{background:#e33f4e;border-color:#e33f4e}
 
-  .thor-footer{border-top:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:12}.thor-footer button{height:40px;border-radius:7px;cursor:pointer}.thor-footer button:disabled{opacity:.45;cursor:not-allowed}.clear-action{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:0 16px}.footer-right{display:flex;gap:12px}.prev-action{border:0;background:var(--soft);color:var(--muted);padding:0 16px}.next-action{border:0;background:#111c36;color:#fff;padding:0 18px;font-weight:700}.thor-shell[data-theme="dark"] .next-action{background:#eef3ff;color:#111827}
+  .thor-footer{border-top:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:12}.thor-footer button{height:40px;border-radius:7px;cursor:pointer}.mobile-palette-btn{border:1px solid var(--line);background:var(--soft);color:var(--text);padding:0 11px;align-items:center;gap:6px;font-size:12px;font-weight:800;white-space:nowrap}.palette-icon{font-size:16px}.thor-footer button:disabled{opacity:.45;cursor:not-allowed}.clear-action{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:0 16px}.footer-right{display:flex;gap:12px}.prev-action{border:0;background:var(--soft);color:var(--muted);padding:0 16px}.next-action{border:0;background:#111c36;color:#fff;padding:0 18px;font-weight:700}.thor-shell[data-theme="dark"] .next-action{background:#eef3ff;color:#111827}
 
   .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.56);z-index:100;display:grid;place-items:center;padding:20px}.result-modal{width:min(670px,96vw);max-height:90vh;overflow:auto;background:#fff;color:#121722;border-radius:24px;box-shadow:0 25px 90px rgba(0,0,0,.32);padding:34px 32px 32px;position:relative}.result-kicker{font-size:12px;font-weight:900;letter-spacing:.24em;margin-bottom:10px}.result-x{position:absolute;right:22px;top:20px;width:34px;height:34px;border:0;background:transparent;font-size:24px;cursor:pointer}.result-modal h2{font-size:30px;margin:0 0 6px;font-weight:850}.result-modal>p{margin:0 0 24px;color:#6f7d95;font-size:14px}.result-cards{display:grid;gap:12px;margin-bottom:16px}.result-cards.with-marks{grid-template-columns:repeat(3,1fr)}.result-cards.without-marks{grid-template-columns:repeat(2,1fr)}.result-card{min-height:122px;border:1px solid #dbe2ee;border-radius:16px;padding:20px 16px;display:flex;flex-direction:column;justify-content:center}.result-card span,.result-mini-grid span{font-size:12px;color:#68768e;font-weight:750}.result-card b{font-size:31px;line-height:1.1;margin-top:5px}.result-card small{font-size:12px;color:#8490a2}.marks-card{background:#edf5ff}.marks-card b{color:#1749d1}.accuracy-card{background:#eefcf4}.accuracy-card b{color:#0a8740}.attempted-card{background:#f5f1ff}.attempted-card b{color:#6326df}.result-mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.result-mini-grid>div{min-height:82px;border:1px solid #dbe2ee;border-radius:14px;padding:15px;display:grid;grid-template-columns:38px 1fr;grid-template-rows:auto auto;align-items:center}.result-mini-grid i{grid-row:1/3;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:900}.result-mini-grid b{font-size:25px}.ok-icon{background:#cff9e1;color:#0aa65a}.bad-icon{background:#ffe0e4;color:#f03d51}.skip-icon{background:#edf2f7;color:#6e7c91}.result-note{margin-top:14px;border-radius:10px;background:#fff5dd;color:#805d18;padding:10px 12px;font-size:12px;line-height:1.45}.continue-review{margin-top:24px;width:100%;height:50px;border:0;border-radius:14px;background:#111c36;color:#fff;font-weight:850;letter-spacing:.08em;cursor:pointer}.continue-review:disabled{opacity:.65;cursor:wait}
 
   @media(max-width:900px){
-    .thor-shell{grid-template-rows:auto minmax(0,1fr) 68px;min-height:100dvh}.thor-topbar{min-height:70px;padding:10px 12px;gap:8px;flex-wrap:wrap}.thor-topbar h1{font-size:16px;max-width:calc(100vw - 70px);order:1}.close-btn{order:0}.top-actions{order:2;width:100%;margin-left:0;gap:7px;overflow-x:auto;padding-bottom:2px}.network-chip{display:none}.timer-box,.select-box,.submit-btn{height:36px;flex:0 0 auto}.select-box select{min-width:60px}.submit-btn{margin-left:auto}.test-body{grid-template-columns:1fr}.question-pane{border-right:0}.question-scroll{padding:20px 18px 105px}.palette-pane{position:fixed;right:0;top:138px;bottom:68px;width:min(310px,88vw);z-index:40;border-left:1px solid var(--line);box-shadow:-10px 0 30px var(--shadow);display:none}.question-heading-row{margin-bottom:24px}:global(.question-text){font-size:18px}.option-letter,.option-content{font-size:17px}.marks-row span{padding:5px 8px}.result-modal{border-radius:18px;padding:26px 18px}.result-cards.with-marks,.result-cards.without-marks{grid-template-columns:1fr 1fr}.result-card:first-child:last-child{grid-column:1/-1}.result-mini-grid{grid-template-columns:1fr}.thor-footer{padding:0 10px}.footer-right{gap:8px}.prev-action span{display:none}
+    .thor-shell{height:100dvh;min-height:0;grid-template-rows:auto minmax(0,1fr) 64px}
+    .thor-topbar{min-height:68px;padding:8px 10px;gap:7px;flex-wrap:wrap}
+    .thor-topbar h1{font-size:15px;max-width:calc(100vw - 58px);order:1}
+    .close-btn{order:0}
+    .top-actions{order:2;width:100%;margin-left:0;gap:6px;overflow-x:auto;padding:1px 0 2px;scrollbar-width:none}
+    .top-actions::-webkit-scrollbar{display:none}
+    .network-chip{display:none}
+    .timer-box,.select-box,.submit-btn{height:36px;flex:0 0 auto}
+    .timer-box{min-width:104px;padding:0 10px;position:sticky;left:0;z-index:2}
+    .timer-box b{font-size:14px}
+    .select-box select{min-width:58px}
+    .compact-select select{min-width:68px}
+    .language-select select{min-width:72px}
+    .submit-btn{margin-left:auto;padding:0 15px}
+
+    .test-body{grid-template-columns:1fr}
+    .question-pane{border-right:0}
+    .question-scroll{padding:18px 14px 96px}
+    .question-heading-row{margin-bottom:22px;gap:10px}
+    .question-heading-row h2{font-size:18px}
+    :global(.question-text){font-size:17px;line-height:1.42}
+    :global(.question-text img),.question-image{max-height:42vh;margin:14px auto}
+    .thor-options{gap:10px;margin-top:22px}
+    .thor-option{min-height:54px;padding:12px 12px;border-radius:9px}
+    .option-letter,.option-content{font-size:16px}
+    .marks-row{gap:6px}
+    .marks-row span{padding:5px 8px;font-size:12px}
+    .solution-box{padding:15px 14px}
+
+    .palette-backdrop{display:block;position:fixed;inset:0;z-index:39;border:0;background:rgba(10,16,28,.42)}
+    .palette-pane{position:fixed;right:0;top:0;bottom:0;width:min(330px,90vw);z-index:40;border-left:1px solid var(--line);box-shadow:-10px 0 30px var(--shadow);display:grid;transform:translateX(105%);transition:transform .18s ease}
+    .palette-pane.mobile-open{transform:translateX(0)}
+    .palette-title-row{min-height:62px}
+    .palette-close{display:block}
+    .palette-grid{padding:14px 12px 18px;gap:10px 7px}
+    .palette-grid button{width:44px;height:44px}
+    .palette-legend{padding:13px 16px}
+
+    .result-modal{border-radius:18px;padding:25px 16px;max-height:92dvh}
+    .result-modal h2{font-size:25px}
+    .result-cards.with-marks,.result-cards.without-marks{grid-template-columns:1fr 1fr}
+    .result-card{min-height:105px;padding:16px 12px}
+    .result-card b{font-size:27px}
+    .result-mini-grid{grid-template-columns:1fr}
+
+    .thor-footer{padding:0 8px;gap:6px}
+    .mobile-palette-btn{display:flex}
+    .clear-action{padding:0 11px}
+    .footer-right{gap:6px;min-width:0}
+    .prev-action{padding:0 11px}
+    .prev-action span{display:none}
+    .next-action{padding:0 12px}
+  }
+
+  @media(max-width:520px){
+    .thor-shell{grid-template-rows:auto minmax(0,1fr) 60px}
+    .thor-topbar{padding:7px 8px}
+    .thor-topbar h1{font-size:14px}
+    .top-actions{gap:5px}
+    .timer-box,.select-box,.submit-btn{height:34px}
+    .timer-box{min-width:98px}
+    .timer-box b{font-size:13px}
+    .select-box{padding:0 6px}
+    .compact-select select{min-width:62px;font-size:12px}
+    .language-select select{min-width:64px;font-size:12px}
+    .submit-btn{padding:0 12px;font-size:12px}
+    .question-scroll{padding:15px 11px 88px}
+    .subject-line{margin:-12px 0 16px}
+    :global(.question-text){font-size:16px}
+    .option-letter,.option-content{font-size:15px}
+    .radio-dot{width:18px;height:18px}
+    .answer-tag{font-size:9px;padding:3px 6px}
+    .thor-footer button{height:38px}
+    .clear-action{font-size:12px;padding:0 9px}
+    .mobile-palette-btn{font-size:11px;padding:0 9px}
+    .prev-action{padding:0 9px}
+    .next-action{font-size:12px;padding:0 10px}
+    .result-cards.with-marks,.result-cards.without-marks{grid-template-columns:1fr}
   }
 `;
