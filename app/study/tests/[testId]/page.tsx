@@ -1792,11 +1792,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v7-curl-exact:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v8-worker-resolved:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v7-curl-exact:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v8-worker-resolved:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2350,7 +2350,7 @@ export default function UniversalTestPage() {
     setSubmitted(true);
     setSubmitReason(reason);
     setResultVerified(false);
-    setResultMessage("Checking answer key from preview...");
+    setResultMessage("Checking answer key from PW Preview...");
 
     let mappingId = state.mappingId;
     let mergedQuestions = state.questions;
@@ -2358,82 +2358,83 @@ export default function UniversalTestPage() {
     let message = "";
 
     try {
-      // First reuse the 100-day answer-key cache by TEST id. This survives a fresh local
-      // attempt even when the new page visit has not rediscovered the mapping id yet.
+      // 1) 100-day test-level answer-key cache first.
       let previewData = readLongCache(previewTestCacheKey);
       let previewSource = previewData != null ? "cached" : "";
 
-      if (previewData == null && !mappingId) {
-        mappingId = await ensureMappingForPreview(mappingId);
+      // 2) Cache miss => call ONLY Preview. Worker v2 resolves a previewable
+      // Completed/Submitted mapping for this test when the supplied/current
+      // mapping is Started or returns 403. No Start/Reattempt/Resume here.
+      if (previewData == null) {
+        const qs = new URLSearchParams({ testId });
+        if (mappingId) qs.set("mappingId", mappingId);
+        qs.set("_", String(Date.now()));
+
+        const preview = await apiGet(
+          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
+        );
+
+        if (preview.res.ok && preview.data?.success !== false) {
+          previewData = preview.data;
+          previewSource = "real";
+          mappingId = s(preview.data?.mappingId) || mappingId;
+        } else {
+          message =
+            s(preview.data?.message) ||
+            `PW Preview failed (${preview.res.status || 0}).`;
+        }
       }
 
-      if (previewData == null && mappingId) {
-        const mappingCacheKey = previewCacheKey(mappingId);
-        previewData = readLongCache(mappingCacheKey);
-        previewSource = previewData != null ? "cached" : "";
-
-        if (previewData == null) {
-          const previewPath =
-            `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-            `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
-          const preview = await apiGet(previewPath);
-          if (preview.res.ok && preview.data?.success !== false) {
-            previewData = preview.data;
-            previewSource = "real";
-          } else {
-            message = s(preview.data?.message) || "Preview answer key could not be loaded.";
-          }
-        }
-
-        if (previewData != null) {
-          // Preview supplies the answer key/solution. Marking remains driven by the
-          // already-loaded question/instruction configuration.
-          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-          const exactPreview = mergePwPreviewExact(
-            state.questions,
-            previewData,
-            globalMarks
-          );
-          mergedQuestions = exactPreview.questions;
-          verified = hasUsableAnswerKey(mergedQuestions, answers);
-          const anyKey = exactPreview.matched > 0 || mergedQuestions.some((q) => q.correctOptionIds.length > 0);
-          if (anyKey) {
-            writeLongCache(mappingCacheKey, previewData);
-            writeLongCache(previewTestCacheKey, previewData);
-          }
-        }
-      } else if (previewData != null) {
+      if (previewData != null) {
         const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
         const exactPreview = mergePwPreviewExact(
           state.questions,
           previewData,
           globalMarks
         );
+
         mergedQuestions = exactPreview.questions;
         verified = hasUsableAnswerKey(mergedQuestions, answers);
+
+        if (exactPreview.matched > 0 || mergedQuestions.some((q) => q.correctOptionIds.length > 0)) {
+          writeLongCache(previewTestCacheKey, previewData);
+          if (mappingId) writeLongCache(previewCacheKey(mappingId), previewData);
+        }
       }
 
       if (verified) {
-        message = `Result verified from ${previewSource || "preview"} answer key.`;
+        message = `Result verified from ${previewSource || "PW Preview"} answer key.`;
       } else if (mergedQuestions.some((q) => q.correctOptionIds.length > 0)) {
-        message = "Preview answer key was partial. Unknown questions are never guessed, so the final score stays unverified.";
-      } else if (!message && !mappingId && previewData == null) {
-        message = "Preview mapping is not available yet; score cannot be verified.";
+        message = "PW Preview answer key was partial. Unknown questions are not guessed.";
       } else if (!message) {
-        message = "PW Preview loaded, but data.questions[].question.solutions[] could not be matched to the local question options.";
+        message = "PW Preview did not return a previewable Completed/Submitted mapping for this test.";
       }
     } catch (e: any) {
-      message = s(e?.message) || "Preview answer key could not be loaded.";
+      message = s(e?.message) || "PW Preview answer key could not be loaded.";
     }
 
     const exactResult = resultSummary(mergedQuestions, answers);
-    setState((old) => ({ ...old, questions: mergedQuestions, mappingId: mappingId || old.mappingId }));
+    setState((old) => ({
+      ...old,
+      questions: mergedQuestions,
+      mappingId: mappingId || old.mappingId,
+    }));
     setResultSnapshot(exactResult);
     setResultVerified(verified);
     setResultMessage(message);
     setResultOpen(true);
     setSubmitting(false);
-  }, [submitting, state.mappingId, state.questions, state.instructionsHtml, testId, isDpp, previewCacheKey, previewTestCacheKey, answers, ensureMappingForPreview]);
+  }, [
+    submitting,
+    state.mappingId,
+    state.questions,
+    state.instructionsHtml,
+    testId,
+    isDpp,
+    previewCacheKey,
+    previewTestCacheKey,
+    answers,
+  ]);
   useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
     const sync = () => {
@@ -2473,22 +2474,26 @@ export default function UniversalTestPage() {
     let loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0);
 
     try {
-      // REVIEW ORDER: test-level 100-day cache -> mapping-level cache -> Preview API.
       let previewData = readLongCache(previewTestCacheKey);
 
-      if (previewData == null && !mappingId) {
-        mappingId = await ensureMappingForPreview(mappingId);
-      }
+      if (previewData == null) {
+        const qs = new URLSearchParams({ testId });
+        if (mappingId) qs.set("mappingId", mappingId);
+        qs.set("_", String(Date.now()));
 
-      let mappingCacheKey = mappingId ? previewCacheKey(mappingId) : "";
-      if (previewData == null && mappingCacheKey) previewData = readLongCache(mappingCacheKey);
+        const preview = await apiGet(
+          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
+        );
 
-      if (previewData == null && mappingId) {
-        const previewPath =
-          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-          `&testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
-        const preview = await apiGet(previewPath);
-        if (preview.res.ok && preview.data?.success !== false) previewData = preview.data;
+        if (preview.res.ok && preview.data?.success !== false) {
+          previewData = preview.data;
+          mappingId = s(preview.data?.mappingId) || mappingId;
+        } else {
+          setReviewMessage(
+            s(preview.data?.message) ||
+            `PW Preview failed (${preview.res.status || 0}).`
+          );
+        }
       }
 
       if (previewData != null) {
@@ -2498,22 +2503,34 @@ export default function UniversalTestPage() {
           previewData,
           globalMarks
         );
+
         nextQuestions = exactPreview.questions;
-        loaded = exactPreview.matched > 0 || nextQuestions.some((q) => q.correctOptionIds.length > 0);
+        loaded =
+          exactPreview.matched > 0 ||
+          nextQuestions.some((q) => q.correctOptionIds.length > 0);
+
         if (loaded) {
           writeLongCache(previewTestCacheKey, previewData);
-          if (mappingCacheKey) writeLongCache(mappingCacheKey, previewData);
+          if (mappingId) writeLongCache(previewCacheKey(mappingId), previewData);
         }
       }
 
       if (!loaded) {
-        setReviewMessage("PW Preview loaded, but data.questions[].question.solutions[] did not match the local cached questions.");
+        setReviewMessage(
+          "No previewable Completed/Submitted mapping was found. Start/Resume is not called from review."
+        );
       }
     } catch (e: any) {
-      setReviewMessage(s(e?.message) || "Preview answer key could not be loaded for review.");
+      setReviewMessage(
+        s(e?.message) || "PW Preview answer key could not be loaded for review."
+      );
     }
 
-    setState((old) => ({ ...old, questions: nextQuestions, mappingId: mappingId || old.mappingId }));
+    setState((old) => ({
+      ...old,
+      questions: nextQuestions,
+      mappingId: mappingId || old.mappingId,
+    }));
     setReviewMode(true);
     setReviewLoading(false);
   }
