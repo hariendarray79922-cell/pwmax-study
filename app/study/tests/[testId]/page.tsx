@@ -2219,11 +2219,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v14-mobile-focus:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v15-mobile-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v14-mobile-focus:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v15-mobile-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -3148,6 +3148,98 @@ export default function UniversalTestPage() {
     return (
       <main className="thor-loading">
         <style jsx>{styles}</style>
+      <style jsx global>{`
+        /* V15: real global content-fit rules.
+           The main styles string is dynamic, so :global(...) inside that string
+           is not transformed by styled-jsx. These selectors must live in an
+           actual jsx global style block. */
+        .question-text {
+          width: 100%;
+          max-width: 100%;
+          min-width: 0;
+          overflow-wrap: anywhere;
+          word-break: normal;
+        }
+
+        .question-text img,
+        img.question-image {
+          display: block;
+          width: auto !important;
+          height: auto !important;
+          max-width: 100% !important;
+          object-fit: contain !important;
+          box-sizing: border-box;
+        }
+
+        .question-text svg,
+        .question-text video,
+        .question-text canvas,
+        .question-text iframe {
+          max-width: 100% !important;
+          height: auto;
+          box-sizing: border-box;
+        }
+
+        .question-text table {
+          display: block;
+          width: 100%;
+          max-width: 100%;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+        }
+
+        .question-text pre {
+          max-width: 100%;
+          overflow-x: auto;
+          white-space: pre-wrap;
+        }
+
+        .question-text .katex-display,
+        .question-text mjx-container {
+          max-width: 100% !important;
+          overflow-x: auto;
+          overflow-y: hidden;
+          -webkit-overflow-scrolling: touch;
+        }
+
+        .option-text {
+          max-width: 100%;
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+
+        .option-content img,
+        .option-text img {
+          width: auto !important;
+          height: auto !important;
+          max-width: 100% !important;
+          object-fit: contain !important;
+        }
+
+        @media (max-width: 600px) {
+          .question-text {
+            width: 100% !important;
+            max-width: 100% !important;
+            overflow: visible;
+          }
+
+          .question-text img,
+          img.question-image {
+            width: auto !important;
+            height: auto !important;
+            max-width: 100% !important;
+            max-height: none !important;
+            margin-left: auto !important;
+            margin-right: auto !important;
+          }
+
+          .question-text > div,
+          .question-text > p,
+          .question-text > section {
+            max-width: 100%;
+          }
+        }
+      `}</style>
         <div className="loading-copy">Loading Test Panel...</div>
         <button type="button" className="cancel-link" onClick={closeLocalAttempt}>Cancel</button>
       </main>
@@ -4115,6 +4207,8 @@ const styles = `
     /* More vertical room for the question itself */
     .question-scroll{
       padding:9px 10px calc(12px + env(safe-area-inset-bottom));
+      overflow-x:hidden;
+      max-width:100%;
     }
 
     .question-heading-row{
