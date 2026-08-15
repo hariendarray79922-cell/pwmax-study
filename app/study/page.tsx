@@ -373,16 +373,46 @@ function sameLocalDay(a?: string, b?: string) {
   return safeString(a).slice(0, 10) === safeString(b).slice(0, 10);
 }
 
-function scheduleAttachmentsForLecture(_lecture: Lecture, allRows: Lecture[]) {
+function scheduleAttachmentsForLecture(lecture: Lecture, allRows: Lecture[]) {
+  const lectureIds = scheduleRelationIds(lecture);
+  const lectureTopic = normalizedTopicText(lecture.title);
+  const sameSubjectVideos = (allRows || []).filter(
+    (row) =>
+      lectureResourceKind(row) === "video" &&
+      safeString(row.subjectId) === safeString(lecture.subjectId) &&
+      sameLocalDay(row.startTime, lecture.startTime)
+  );
+
   const matched: LectureAttachment[] = [];
 
-  // NO FILTER:
-  // weekly schedule me jo bhi non-video Notes / PDF / DPP / Test row aata hai,
-  // usko attachment panel me allow karo.
-  //
-  // scheduleRowAsAttachment() khud video rows ko null karta hai,
-  // isliye yahan subject/day/title/relation matching ki zarurat nahi hai.
   for (const row of allRows || []) {
+    if (row === lecture || lectureResourceKind(row) === "video") continue;
+    if (safeString(row.batchId) && safeString(lecture.batchId) && safeString(row.batchId) !== safeString(lecture.batchId)) continue;
+
+    const rowIds = scheduleRelationIds(row);
+    const relationMatch = [...rowIds].some((id) => lectureIds.has(id));
+
+    const subjectMatch =
+      safeString(row.subjectId) &&
+      safeString(lecture.subjectId) &&
+      safeString(row.subjectId) === safeString(lecture.subjectId);
+    const dayMatch = sameLocalDay(row.startTime, lecture.startTime);
+    const rowTopic = normalizedTopicText(row.title);
+    const titleMatch = Boolean(
+      lectureTopic &&
+        rowTopic &&
+        (lectureTopic.includes(rowTopic) || rowTopic.includes(lectureTopic))
+    );
+
+    // If a subject has only one lecture on the selected day, its schedule-level
+    // Notes/DPP/PDF/Test rows can safely be treated as that lecture's resources.
+    const singleLectureSubjectFallback =
+      subjectMatch && dayMatch && sameSubjectVideos.length === 1;
+
+    if (!relationMatch && !(subjectMatch && dayMatch && titleMatch) && !singleLectureSubjectFallback) {
+      continue;
+    }
+
     const attachment = scheduleRowAsAttachment(row);
     if (attachment) matched.push(attachment);
   }
