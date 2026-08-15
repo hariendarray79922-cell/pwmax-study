@@ -2259,11 +2259,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v24-real-testid:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v26-dpp-countup:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v24-real-testid:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v26-dpp-countup:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2273,6 +2273,8 @@ export default function UniversalTestPage() {
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [dppElapsedSeconds, setDppElapsedSeconds] = useState(0);
+  const dppTimerStartedAtRef = useRef(0);
   const [selectedLanguage, setSelectedLanguage] = useState("en");
   const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">("system");
   const [systemDark, setSystemDark] = useState(false);
@@ -2830,9 +2832,17 @@ export default function UniversalTestPage() {
           instructionsPayload?.data,
           instructionsPayload
         );
+        const attemptStartedAt = Date.now();
+
         const endAt = timing.durationSeconds > 0
-          ? Date.now() + timing.durationSeconds * 1000
+          ? attemptStartedAt + timing.durationSeconds * 1000
           : 0;
+
+        // DPP stopwatch is always a fresh local timer on every open.
+        if (isDpp) {
+          dppTimerStartedAtRef.current = attemptStartedAt;
+          setDppElapsedSeconds(0);
+        }
 
         const markingSource = questions.some((q) => {
           const mark = questionMarking(q.raw);
@@ -3232,6 +3242,45 @@ export default function UniversalTestPage() {
     buildPreviewQuery,
   ]);
   useEffect(() => {
+    if (!isDpp || !ready || submitted) return;
+
+    if (!dppTimerStartedAtRef.current) {
+      dppTimerStartedAtRef.current = Date.now();
+    }
+
+    const syncElapsed = () => {
+      const elapsed = Math.max(
+        0,
+        Math.floor(
+          (Date.now() - dppTimerStartedAtRef.current) / 1000
+        )
+      );
+      setDppElapsedSeconds(elapsed);
+    };
+
+    syncElapsed();
+    const interval = window.setInterval(syncElapsed, 1000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncElapsed();
+      }
+    };
+    const onFocus = () => syncElapsed();
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onFocus);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onFocus);
+    };
+  }, [isDpp, ready, submitted]);
+
+  useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
 
     let deadlineTimer = 0;
@@ -3607,17 +3656,55 @@ export default function UniversalTestPage() {
             <i />{online ? "Online" : "Offline"}
           </div>
 
-          {state.durationSeconds > 0 || state.endAt > 0 ? (
+          {isDpp ? (
             <div
-              className={`timer-box ${remainingSeconds <= 60 && !submitted ? "danger" : ""}`}
-              title={`Instruction time: ${formatClock(state.durationSeconds)} • Auto-submit at 00:00`}
+              className={`timer-box ${
+                state.durationSeconds > 0 &&
+                remainingSeconds <= 60 &&
+                !submitted
+                  ? "danger"
+                  : ""
+              }`}
+              title={
+                state.durationSeconds > 0
+                  ? `Elapsed: ${formatClock(
+                      dppElapsedSeconds
+                    )} • Limit: ${formatClock(
+                      state.durationSeconds
+                    )} • Auto-submit at limit`
+                  : `Elapsed: ${formatClock(
+                      dppElapsedSeconds
+                    )}`
+              }
             >
               <span className="clock-icon">◷</span>
-              <b>{submitted ? "00:00" : formatClock(remainingSeconds)}</b>
+              <b>{formatClock(dppElapsedSeconds)}</b>
+            </div>
+          ) : state.durationSeconds > 0 || state.endAt > 0 ? (
+            <div
+              className={`timer-box ${
+                remainingSeconds <= 60 && !submitted
+                  ? "danger"
+                  : ""
+              }`}
+              title={`Instruction time: ${formatClock(
+                state.durationSeconds
+              )} • Auto-submit at 00:00`}
+            >
+              <span className="clock-icon">◷</span>
+              <b>
+                {submitted
+                  ? "00:00"
+                  : formatClock(remainingSeconds)}
+              </b>
             </div>
           ) : (
-            <div className="timer-box no-limit" title="No time limit found in test instructions">
-              <span className="clock-icon">◷</span><b>No limit</b>
+            <div
+              className="timer-box no-limit"
+              title="No time limit found in test instructions"
+            >
+              <span className="clock-icon">◷</span>
+              <b>No limit</b>
             </div>
           )}
 
