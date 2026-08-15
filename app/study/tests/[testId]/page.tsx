@@ -1139,8 +1139,39 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
 
   expandedRows.forEach((row: any, index: number) => {
     if (!row || typeof row !== "object") return;
-    const raw = row?.raw && typeof row.raw === "object" ? row.raw : row;
-    const rawOptions = raw?.options || raw?.option || raw?.answers || raw?.answerOptions || raw?.choices || raw?.mcqOptions || row?.options || [];
+    const rowBase =
+      row?.raw && typeof row.raw === "object"
+        ? row.raw
+        : row;
+
+    // PW /preview-test returns data.questions[] as:
+    // { question: { ...actual question with options... }, yourResult, ... }.
+    // When Preview is our ONLY question source, unwrap the nested question here.
+    const previewNestedQuestion =
+      rowBase?.question &&
+      typeof rowBase.question === "object" &&
+      !Array.isArray(rowBase.question) &&
+      Array.isArray(
+        rowBase.question?.options ||
+        rowBase.question?.option ||
+        rowBase.question?.answerOptions ||
+        rowBase.question?.choices ||
+        rowBase.question?.mcqOptions
+      )
+        ? rowBase.question
+        : null;
+
+    const raw = previewNestedQuestion || rowBase;
+
+    const rawOptions =
+      raw?.options ||
+      raw?.option ||
+      raw?.answers ||
+      raw?.answerOptions ||
+      raw?.choices ||
+      raw?.mcqOptions ||
+      row?.options ||
+      [];
 
     const options: TestOption[] = Array.isArray(rawOptions)
       ? rawOptions.map((option: any, optionIndex: number) => {
@@ -1209,7 +1240,12 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       subject: s(raw?.subject || raw?.subjectName || raw?.section || raw?.sectionName || row?.subject),
       correctOptionIds: resolveCorrectOptionIds(raw, options),
       solutionByLanguage: solutionMap(raw),
-      raw,
+      raw: previewNestedQuestion
+        ? {
+            ...raw,
+            __previewWrapper: rowBase,
+          }
+        : raw,
     });
   });
 
@@ -2223,11 +2259,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v22-dpp-preview-q:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v24-real-testid:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v22-dpp-preview-q:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v24-real-testid:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2480,6 +2516,7 @@ export default function UniversalTestPage() {
         let previewResult: ApiResult | null = null;
         let actionUsed = "";
         let dppFailureMessage = "";
+        let dppActionTestId = testId;
 
         // Q SOURCE ORDER:
         // 1) /api/test-questions or /api/dpp-questions
@@ -2520,6 +2557,20 @@ export default function UniversalTestPage() {
             previewResult.res.ok &&
             previewResult.data?.success !== false
           ) {
+            const previewActualTestId =
+              s(previewResult.data?.actualTestId) ||
+              s(previewResult.data?.testId) ||
+              s(
+                deepFindPrimitive(
+                  previewResult.data,
+                  ["actualTestId"]
+                )
+              );
+
+            if (previewActualTestId) {
+              dppActionTestId = previewActualTestId;
+            }
+
             const previewQuestions = normalizeQuestions(
               previewResult.data,
               globalMarks
@@ -2554,7 +2605,7 @@ export default function UniversalTestPage() {
             if (!resolvedSubjectId) throw new Error("DPP subjectId missing.");
 
             const qs = new URLSearchParams({
-              testId,
+              testId: dppActionTestId || testId,
               exerciseId,
               batchId,
               cohortId,
