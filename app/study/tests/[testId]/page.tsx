@@ -2219,11 +2219,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v18-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v19-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v18-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v19-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2340,11 +2340,11 @@ export default function UniversalTestPage() {
       try {
         const statusPath = `/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
         const instructionsPath =
-          `/api/test-instructions?testId=${encodeURIComponent(testId)}` +
+          `${isDpp ? "/api/dpp-instructions" : "/api/test-instructions"}?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
           `&_=${Date.now()}`;
         const questionsPath =
-          `/api/test-questions?testId=${encodeURIComponent(testId)}` +
+          `${isDpp ? "/api/dpp-questions" : "/api/test-questions"}?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
           `&source=${isDpp ? "dpp" : "test"}`;
         const batchDetailsPath = batchId
@@ -2429,18 +2429,43 @@ export default function UniversalTestPage() {
         );
 
         const queryCohortId = s(search.get("cohortId"));
+
+        // For DPP, mapping/status context belongs to the actual upstream attempt and
+        // is more trustworthy than a possibly stale URL copied from a listing card.
+        const statusCohortId =
+          s(statusInfo?.cohortId) ||
+          s(deepFindPrimitive(statusInfo, ["cohortId", "cohort_id"])) ||
+          s(deepFindPrimitive(statusPayload, ["cohortId", "cohort_id"]));
+
         const cohortId =
+          (isDpp ? statusCohortId : "") ||
           queryCohortId ||
           cohortIdFromRoots(testListRow, batchTestsPayload, batchDetailsPayload, instructionsPayload);
         if (cohortId) setResolvedCohortId(cohortId);
 
-        const exerciseId = s(search.get("exerciseId")) || testId;
-        const resolvedScheduleId =
-          batchScheduleId ||
+        const exerciseId =
+          s(statusInfo?.exerciseId) ||
+          s(search.get("exerciseId")) ||
+          testId;
+
+        const statusScheduleId =
+          s(statusInfo?.batchScheduleId) ||
+          s(statusInfo?.scheduleId) ||
+          s(deepFindPrimitive(statusInfo, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"])) ||
           s(deepFindPrimitive(statusPayload, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"]));
-        const resolvedSubjectId =
-          subjectId ||
+
+        const statusSubjectId =
+          s(statusInfo?.subjectId) ||
+          s(deepFindPrimitive(statusInfo, ["subjectId", "subject_id"])) ||
           s(deepFindPrimitive(statusPayload, ["subjectId", "subject_id"]));
+
+        const resolvedScheduleId =
+          (isDpp ? statusScheduleId : "") ||
+          batchScheduleId;
+
+        const resolvedSubjectId =
+          (isDpp ? statusSubjectId : "") ||
+          subjectId;
 
         if (resolvedScheduleId) setResolvedDppScheduleId(resolvedScheduleId);
         if (resolvedSubjectId) setResolvedDppSubjectId(resolvedSubjectId);
@@ -2480,6 +2505,8 @@ export default function UniversalTestPage() {
               ? ["resume", "start", "reattempt"]
               : ["start", "reattempt", "resume"];
 
+            const dppFailures: string[] = [];
+
             for (const action of dppSources) {
               const result = await apiGet(
                 `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
@@ -2489,6 +2516,14 @@ export default function UniversalTestPage() {
               actionResult = result;
 
               if (!result.res.ok || !result.data?.success) {
+                const upstreamStatus = Number(result.data?.upstreamStatus || 0);
+                const message =
+                  s(result.data?.message) ||
+                  s(result.data?.data?.message) ||
+                  `HTTP ${result.res.status}`;
+                dppFailures.push(
+                  `${action}: upstream ${upstreamStatus || "?"} ${message}`.trim()
+                );
                 continue;
               }
 
@@ -2500,6 +2535,14 @@ export default function UniversalTestPage() {
                 questions = fromAction;
                 break;
               }
+            }
+
+            // Keep the actual upstream failure visible instead of replacing it with
+            // the generic "Questions are not available" message.
+            if (!questions.length && !mappingId && dppFailures.length) {
+              throw new Error(
+                `DPP action failed — ${dppFailures.join(" | ")}`
+              );
             }
           } else {
             if (!batchId) throw new Error("Test batchId missing.");
