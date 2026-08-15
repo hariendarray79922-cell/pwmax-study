@@ -2219,11 +2219,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v17-device-adaptive:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v18-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v17-device-adaptive:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v18-dpp-complete:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2248,6 +2248,8 @@ export default function UniversalTestPage() {
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewMessage, setReviewMessage] = useState("");
   const [resolvedCohortId, setResolvedCohortId] = useState(s(search.get("cohortId")));
+  const [resolvedDppScheduleId, setResolvedDppScheduleId] = useState(batchScheduleId);
+  const [resolvedDppSubjectId, setResolvedDppSubjectId] = useState(subjectId);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const submittedRef = useRef(false);
 
@@ -2440,6 +2442,9 @@ export default function UniversalTestPage() {
           subjectId ||
           s(deepFindPrimitive(statusPayload, ["subjectId", "subject_id"]));
 
+        if (resolvedScheduleId) setResolvedDppScheduleId(resolvedScheduleId);
+        if (resolvedSubjectId) setResolvedDppSubjectId(resolvedSubjectId);
+
         let questionsResult: ApiResult = initialQuestionsResult;
         let questions: TestQuestion[] = normalizeQuestions(initialQuestionsResult.data, globalMarks);
         let actionResult: ApiResult | null = null;
@@ -2449,7 +2454,7 @@ export default function UniversalTestPage() {
         // Q SOURCE ORDER:
         // 1) /api/test-questions (already fetched above)
         // 2) Normal Test: Start -> Reattempt -> Resume, STOP at first response containing Q
-        // 3) DPP: Start/Resume according to current attempt state
+        // 3) DPP: Start/Reattempt/Resume (status-aware order), stop at first source containing Q
         // 4) Final read-only preview fallback when a mappingId is available
         // This keeps the normal fast path read-only, but uses the three observed action
         // responses as question sources when the direct endpoint is empty.
@@ -2460,7 +2465,6 @@ export default function UniversalTestPage() {
             if (!resolvedScheduleId) throw new Error("DPP batchScheduleId missing.");
             if (!resolvedSubjectId) throw new Error("DPP subjectId missing.");
 
-            const action = started ? "resume" : "start";
             const qs = new URLSearchParams({
               testId,
               exerciseId,
@@ -2470,16 +2474,32 @@ export default function UniversalTestPage() {
               subjectId: resolvedSubjectId,
             });
 
-            const result = await apiGet(
-              `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
-            );
-            if (cancelled) return;
+            // Same complete action family as Normal Test. Prefer Resume when
+            // status says an attempt is already started; otherwise Start first.
+            const dppSources = started
+              ? ["resume", "start", "reattempt"]
+              : ["start", "reattempt", "resume"];
 
-            actionResult = result;
-            if (result.res.ok && result.data?.success) {
-              actionUsed = action;
+            for (const action of dppSources) {
+              const result = await apiGet(
+                `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
+              );
+              if (cancelled) return;
+
+              actionResult = result;
+
+              if (!result.res.ok || !result.data?.success) {
+                continue;
+              }
+
               mappingId = mappingId || findMappingId(result.data, testId);
-              questions = normalizeQuestions(result.data, globalMarks);
+              const fromAction = normalizeQuestions(result.data, globalMarks);
+
+              if (fromAction.length) {
+                actionUsed = action;
+                questions = fromAction;
+                break;
+              }
             }
           } else {
             if (!batchId) throw new Error("Test batchId missing.");
@@ -2561,9 +2581,24 @@ export default function UniversalTestPage() {
           previewResult = cachedPreview != null
             ? cachedApiResult(cachedPreview)
             : await apiGet(
-                `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-                `&testId=${encodeURIComponent(testId)}` +
-                (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "")
+                (() => {
+                  const qs = new URLSearchParams({
+                    mappingId,
+                    testId,
+                    autoUnlock: "1",
+                  });
+                  if (batchId) qs.set("batchId", batchId);
+                  if (cohortId) qs.set("cohortId", cohortId);
+                  if (isDpp) {
+                    qs.set("exerciseId", exerciseId);
+                    if (resolvedScheduleId) qs.set("batchScheduleId", resolvedScheduleId);
+                    if (resolvedSubjectId) qs.set("subjectId", resolvedSubjectId);
+                    qs.set("testSource", "BATCH_QUIZ");
+                  } else {
+                    qs.set("testSource", source || "BATCH_TEST_SERIES");
+                  }
+                  return `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`;
+                })()
               );
           if (cancelled) return;
           questions = normalizeQuestions(previewResult.data, globalMarks);
@@ -2702,7 +2737,15 @@ export default function UniversalTestPage() {
     if (resolvedCohortId) qs.set("cohortId", resolvedCohortId);
     if (mappingId) qs.set("mappingId", mappingId);
 
-    qs.set("testSource", source || "BATCH_TEST_SERIES");
+    if (isDpp) {
+      qs.set("exerciseId", s(search.get("exerciseId")) || testId);
+      if (resolvedDppScheduleId) qs.set("batchScheduleId", resolvedDppScheduleId);
+      if (resolvedDppSubjectId) qs.set("subjectId", resolvedDppSubjectId);
+      qs.set("testSource", "BATCH_QUIZ");
+    } else {
+      qs.set("testSource", source || "BATCH_TEST_SERIES");
+    }
+
     qs.set("autoUnlock", "1");
 
     if (queryTitle) qs.set("testName", queryTitle);
@@ -2713,8 +2756,12 @@ export default function UniversalTestPage() {
     testId,
     batchId,
     resolvedCohortId,
+    isDpp,
+    resolvedDppScheduleId,
+    resolvedDppSubjectId,
     source,
     queryTitle,
+    search,
   ]);
 
 
@@ -2724,7 +2771,8 @@ export default function UniversalTestPage() {
   // UnAttempted upstream response, fetches Preview, then stores a 100-day safe
   // answer-key cache. This never submits the user's LOCAL answers.
   useEffect(() => {
-    if (!ready || isDpp || !testId || !batchId || !resolvedCohortId) return;
+    if (!ready || !testId || !batchId || !resolvedCohortId) return;
+    if (isDpp && (!resolvedDppScheduleId || !resolvedDppSubjectId)) return;
     if (readLongCache(previewTestCacheKey) != null) return;
 
     let cancelled = false;
@@ -2732,7 +2780,9 @@ export default function UniversalTestPage() {
     const warm = async () => {
       try {
         const qs = buildPreviewQuery(state.mappingId);
-        const preview = await apiGet(`/api/test-preview?${qs.toString()}`);
+        const preview = await apiGet(
+          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
+        );
 
         if (
           cancelled ||
@@ -2804,6 +2854,8 @@ export default function UniversalTestPage() {
     testId,
     batchId,
     resolvedCohortId,
+    resolvedDppScheduleId,
+    resolvedDppSubjectId,
     previewTestCacheKey,
     previewCacheKey,
     buildPreviewQuery,
@@ -2858,11 +2910,11 @@ export default function UniversalTestPage() {
 
     if (isDpp) {
       const exerciseId = s(search.get("exerciseId")) || testId;
-      const scheduleId = batchScheduleId || s(deepFindPrimitive(status.data, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"]));
-      const resolvedSubjectId = subjectId || s(deepFindPrimitive(status.data, ["subjectId", "subject_id"]));
+      const scheduleId = resolvedDppScheduleId || batchScheduleId || s(deepFindPrimitive(status.data, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"]));
+      const resolvedSubjectId = resolvedDppSubjectId || subjectId || s(deepFindPrimitive(status.data, ["subjectId", "subject_id"]));
       if (!scheduleId || !resolvedSubjectId) return "";
 
-      for (const action of ["start", "resume"] as const) {
+      for (const action of ["resume", "start", "reattempt"] as const) {
         const qs = new URLSearchParams({
           testId,
           exerciseId,
@@ -2900,7 +2952,7 @@ export default function UniversalTestPage() {
       if (mappingId) return mappingId;
     }
     return "";
-  }, [testId, batchId, isDpp, batchScheduleId, subjectId, source, search]);
+  }, [testId, batchId, isDpp, batchScheduleId, subjectId, resolvedDppScheduleId, resolvedDppSubjectId, source, search]);
 
   const submitWithPreview = useCallback(async (reason: "manual" | "timeout") => {
     if (submittedRef.current || submitting) return;
@@ -2931,15 +2983,7 @@ export default function UniversalTestPage() {
       // existing mapping read-only, then can Resume/Start/Reattempt + submit one
       // UnAttempted upstream response to unlock Preview. Local answers stay local.
       if (previewData == null) {
-        const qs = isDpp
-          ? new URLSearchParams({ testId })
-          : buildPreviewQuery(mappingId);
-
-        if (isDpp) {
-          if (batchId) qs.set("batchId", batchId);
-          if (mappingId) qs.set("mappingId", mappingId);
-          qs.set("_", String(Date.now()));
-        }
+        const qs = buildPreviewQuery(mappingId);
 
         const preview = await apiGet(
           `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
@@ -3081,15 +3125,7 @@ export default function UniversalTestPage() {
       let previewData = readLongCache(previewTestCacheKey);
 
       if (previewData == null) {
-        const qs = isDpp
-          ? new URLSearchParams({ testId })
-          : buildPreviewQuery(mappingId);
-
-        if (isDpp) {
-          if (batchId) qs.set("batchId", batchId);
-          if (mappingId) qs.set("mappingId", mappingId);
-          qs.set("_", String(Date.now()));
-        }
+        const qs = buildPreviewQuery(mappingId);
 
         const preview = await apiGet(
           `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
