@@ -2219,11 +2219,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v16-active-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v17-device-adaptive:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v16-active-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v17-device-adaptive:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -3339,7 +3339,7 @@ export default function UniversalTestPage() {
              width. This overrides inline width/min-width from the upstream HTML. */
           .question-text img,
           img.question-image {
-            width: 100% !important;
+            width: min(100%, var(--pw-natural-width, 100%)) !important;
             height: auto !important;
             min-width: 0 !important;
             max-width: 100% !important;
@@ -4602,6 +4602,227 @@ const styles = `
     .thor-footer button{
       height:38px;
       min-height:38px;
+    }
+  }
+
+
+  /* =========================================================
+     V17 DEVICE-WISE ADAPTIVE FIT
+     Fluid first, then device bands.
+     ========================================================= */
+
+  /* Fluid sizing shared by all screens */
+  .question-scroll{
+    --content-pad:clamp(10px,3.2vw,42px);
+    padding-left:var(--content-pad);
+    padding-right:var(--content-pad);
+  }
+
+  :global(.question-text){
+    font-size:clamp(16px,1.15vw + 13px,22px);
+    line-height:1.48;
+  }
+
+  .option-content{
+    font-size:clamp(15px,.75vw + 12px,19px);
+  }
+
+  .thor-option{
+    border-radius:clamp(10px,1vw,14px);
+  }
+
+  .question-image{
+    max-width:100%;
+    width:auto;
+    height:auto;
+  }
+
+  /* Tiny phones / narrow split-screen */
+  @media(max-width:359px){
+    .thor-topbar{
+      grid-template-columns:30px minmax(68px,1.1fr) minmax(50px,.72fr) minmax(52px,.76fr) auto;
+      gap:3px;
+      padding:4px;
+    }
+    .close-btn{width:30px;height:30px;font-size:20px}
+    .timer-box,.compact-select,.language-select,.submit-btn{height:30px}
+    .timer-box b{font-size:10.5px}
+    .select-box select{font-size:9.5px}
+    .submit-btn{min-width:46px;padding:0 4px;font-size:9.5px}
+    .question-scroll{--content-pad:8px;padding-top:7px}
+    :global(.question-text){font-size:16px}
+    .option-content{font-size:14px}
+    .thor-option{padding:9px 8px}
+    .mobile-palette-btn{min-width:52px}
+    .next-action{font-size:9.5px}
+  }
+
+  /* Standard phones */
+  @media(min-width:360px) and (max-width:599px){
+    .question-scroll{--content-pad:clamp(9px,2.6vw,14px)}
+    :global(.question-text){font-size:clamp(17px,4.45vw,20px)}
+    .option-content{font-size:clamp(14.5px,3.9vw,16px)}
+    .question-image{max-height:none}
+  }
+
+  /* Large phones / small foldables */
+  @media(min-width:600px) and (max-width:767px){
+    .thor-shell{
+      grid-template-rows:auto minmax(0,1fr) auto;
+    }
+    .thor-topbar{
+      min-height:56px;
+      padding:7px 10px;
+      gap:7px;
+    }
+    .thor-topbar h1{
+      display:block;
+      font-size:14px;
+      max-width:28vw;
+    }
+    .top-actions{gap:6px}
+    .timer-box,.select-box,.submit-btn{height:36px}
+    .question-scroll{--content-pad:clamp(16px,4vw,28px);padding-top:16px}
+    :global(.question-text){font-size:clamp(18px,2.7vw,21px)}
+    .option-content{font-size:clamp(15px,2.15vw,17px)}
+    .thor-options{max-width:none}
+    .palette-pane{width:min(360px,72vw)}
+  }
+
+  /* Tablets portrait / foldable inner screens */
+  @media(min-width:768px) and (max-width:1024px){
+    .thor-shell{
+      grid-template-rows:64px minmax(0,1fr) 64px;
+    }
+    .thor-topbar{
+      padding:0 14px;
+      gap:10px;
+    }
+    .thor-topbar h1{
+      display:block;
+      max-width:28vw;
+      font-size:16px;
+    }
+    .top-actions{gap:7px}
+    .timer-box,.select-box,.submit-btn{height:38px}
+    .test-body{
+      grid-template-columns:minmax(0,1fr) 280px;
+    }
+    .question-scroll{
+      --content-pad:clamp(24px,5vw,52px);
+      padding-top:24px;
+      padding-bottom:90px;
+    }
+    :global(.question-text){font-size:clamp(18px,2.1vw,22px)}
+    .option-content{font-size:clamp(16px,1.75vw,18px)}
+    .palette-pane{
+      position:static;
+      width:auto;
+      transform:none;
+      box-shadow:none;
+      border-radius:0;
+      display:grid;
+    }
+    .palette-backdrop,.palette-close,.mobile-palette-btn{display:none!important}
+    .palette-grid button{width:44px;height:44px}
+    .thor-footer{
+      grid-template-columns:auto 1fr;
+      padding:0 12px;
+    }
+  }
+
+  /* Small laptops */
+  @media(min-width:1025px) and (max-width:1365px){
+    .test-body{
+      grid-template-columns:minmax(0,1fr) clamp(280px,24vw,320px);
+    }
+    .question-scroll{
+      --content-pad:clamp(34px,5.4vw,72px);
+    }
+    :global(.question-text){font-size:clamp(19px,1.4vw,22px)}
+    .thor-options{max-width:900px}
+  }
+
+  /* Large desktop */
+  @media(min-width:1366px){
+    .test-body{
+      grid-template-columns:minmax(0,1fr) 330px;
+    }
+    .question-scroll{
+      --content-pad:clamp(72px,7vw,128px);
+    }
+    :global(.question-text){font-size:21px}
+    .thor-options{max-width:920px}
+  }
+
+  /* Short-height devices: Chromebook split-screen, landscape phones */
+  @media(max-height:560px){
+    .thor-shell{
+      grid-template-rows:auto minmax(0,1fr) auto;
+    }
+    .thor-topbar{
+      min-height:42px;
+    }
+    .question-scroll{
+      padding-top:8px;
+      padding-bottom:10px;
+    }
+    .question-heading-row{
+      margin-bottom:8px;
+      padding-bottom:6px;
+    }
+    .mobile-question-status{
+      margin-bottom:7px;
+    }
+    .thor-options{
+      margin-top:10px;
+      gap:7px;
+    }
+    .thor-footer{
+      min-height:48px;
+    }
+    .thor-footer button{
+      min-height:38px;
+      height:38px;
+    }
+  }
+
+  /* Touch devices: larger tap targets regardless of physical size */
+  @media(pointer:coarse){
+    .thor-option{
+      min-height:52px;
+    }
+    .palette-grid button{
+      min-width:42px;
+      min-height:42px;
+    }
+    button,select{
+      touch-action:manipulation;
+    }
+  }
+
+  /* Mouse/trackpad devices can stay denser */
+  @media(pointer:fine) and (min-width:768px){
+    .thor-option{
+      min-height:54px;
+    }
+  }
+
+  /* Notch / gesture safe areas */
+  @supports(padding:max(0px)){
+    @media(max-width:767px){
+      .thor-topbar{
+        padding-left:max(6px,env(safe-area-inset-left));
+        padding-right:max(6px,env(safe-area-inset-right));
+      }
+      .question-scroll{
+        padding-left:max(var(--content-pad),env(safe-area-inset-left));
+        padding-right:max(var(--content-pad),env(safe-area-inset-right));
+      }
+      .thor-footer{
+        padding-left:max(6px,env(safe-area-inset-left));
+        padding-right:max(6px,env(safe-area-inset-right));
+      }
     }
   }
 
