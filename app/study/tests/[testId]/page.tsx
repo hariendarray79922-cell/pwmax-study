@@ -2298,6 +2298,30 @@ export default function UniversalTestPage() {
   ]);
 
 
+  const buildPreviewQuery = useCallback((mappingId = "") => {
+    const qs = new URLSearchParams({ testId });
+
+    if (batchId) qs.set("batchId", batchId);
+    if (resolvedCohortId) qs.set("cohortId", resolvedCohortId);
+    if (mappingId) qs.set("mappingId", mappingId);
+
+    qs.set("testSource", source || "BATCH_TEST_SERIES");
+    qs.set("autoUnlock", "1");
+
+    if (queryTitle) qs.set("testName", queryTitle);
+    qs.set("_", String(Date.now()));
+
+    return qs;
+  }, [
+    testId,
+    batchId,
+    resolvedCohortId,
+    source,
+    queryTitle,
+  ]);
+
+
+
   // Warm the immutable Preview answer-key once per test. If PW has not unlocked
   // Preview yet, the Worker v4 performs Resume -> Start -> Reattempt, submits one
   // UnAttempted upstream response, fetches Preview, then stores a 100-day safe
@@ -2396,28 +2420,6 @@ export default function UniversalTestPage() {
     submittedRef.current = false;
     router.back();
   }
-
-  const buildPreviewQuery = useCallback((mappingId = "") => {
-    const qs = new URLSearchParams({ testId });
-
-    if (batchId) qs.set("batchId", batchId);
-    if (resolvedCohortId) qs.set("cohortId", resolvedCohortId);
-    if (mappingId) qs.set("mappingId", mappingId);
-
-    qs.set("testSource", source || "BATCH_TEST_SERIES");
-    qs.set("autoUnlock", "1");
-
-    if (queryTitle) qs.set("testName", queryTitle);
-    qs.set("_", String(Date.now()));
-
-    return qs;
-  }, [
-    testId,
-    batchId,
-    resolvedCohortId,
-    source,
-    queryTitle,
-  ]);
 
   const ensureMappingForPreview = useCallback(async (currentMappingId: string): Promise<string> => {
     if (currentMappingId) return currentMappingId;
