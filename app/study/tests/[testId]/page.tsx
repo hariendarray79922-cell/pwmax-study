@@ -51,6 +51,8 @@ type LoadState = {
 type ResultSummary = {
   attempted: number;
   unattempted: number;
+  verifiedAttempted: number;
+  unknownAttempted: number;
   correct: number | null;
   wrong: number | null;
   accuracy: number | null;
@@ -1718,47 +1720,92 @@ function formatClock(seconds: number) {
 }
 
 function resultSummary(questions: TestQuestion[], answers: Record<string, string>): ResultSummary {
-  const attempted = questions.filter((q) => Boolean(answers[q.id])).length;
-  const unattempted = Math.max(0, questions.length - attempted);
   const attemptedQuestions = questions.filter((q) => Boolean(answers[q.id]));
-  const scorable = attemptedQuestions.every((q) => q.correctOptionIds.length > 0);
+  const attempted = attemptedQuestions.length;
+  const unattempted = Math.max(0, questions.length - attempted);
 
+  let verifiedAttempted = 0;
+  let unknownAttempted = 0;
   let correct = 0;
   let wrong = 0;
   let marks = 0;
-  let maxMarks = 0;
-  let marksAvailable = questions.some((q) => q.positiveMarks !== undefined || q.negativeMarks !== undefined);
+  let attemptedMarksKnown = true;
 
-  for (const q of questions) {
-    if (q.positiveMarks !== undefined) maxMarks += q.positiveMarks;
+  for (const q of attemptedQuestions) {
     const selected = answers[q.id];
-    if (!selected) continue;
-    if (!q.correctOptionIds.length) continue;
+
+    // Never guess a result when Preview did not expose this question's key.
+    if (!q.correctOptionIds.length) {
+      unknownAttempted += 1;
+      attemptedMarksKnown = false;
+      continue;
+    }
+
+    verifiedAttempted += 1;
 
     if (q.correctOptionIds.includes(selected)) {
       correct += 1;
-      if (q.positiveMarks !== undefined) marks += q.positiveMarks;
-      else marksAvailable = false;
+
+      if (q.positiveMarks === undefined) {
+        attemptedMarksKnown = false;
+      } else {
+        marks += q.positiveMarks;
+      }
     } else {
       wrong += 1;
-      if (q.negativeMarks !== undefined) marks -= Math.abs(q.negativeMarks);
+
+      // undefined != zero. Only deduct when the actual question/instructions
+      // explicitly supplied a negative mark. `0` means no negative marking.
+      if (q.negativeMarks === undefined) {
+        attemptedMarksKnown = false;
+      } else {
+        marks -= Math.abs(q.negativeMarks);
+      }
     }
   }
 
-  const accuracy = scorable ? (attempted ? (correct / attempted) * 100 : 0) : null;
+  const scorable = unknownAttempted === 0;
+
+  const accuracy =
+    scorable
+      ? attempted > 0
+        ? (correct / attempted) * 100
+        : 0
+      : null;
+
+  const hasAnyMarking = questions.some(
+    (q) => q.positiveMarks !== undefined || q.negativeMarks !== undefined
+  );
+
+  const marksAvailable =
+    scorable &&
+    hasAnyMarking &&
+    (attempted === 0 || attemptedMarksKnown);
+
+  // Max marks is only shown when every question has an explicit positive mark.
+  // A partial max would be misleading.
+  const maxMarksKnown =
+    questions.length > 0 &&
+    questions.every((q) => q.positiveMarks !== undefined);
+
+  const maxMarks = maxMarksKnown
+    ? questions.reduce((sum, q) => sum + Number(q.positiveMarks || 0), 0)
+    : null;
+
   return {
     attempted,
     unattempted,
+    verifiedAttempted,
+    unknownAttempted,
     correct: scorable ? correct : null,
     wrong: scorable ? wrong : null,
     accuracy,
-    marks: scorable && marksAvailable ? marks : null,
-    maxMarks: marksAvailable ? maxMarks : null,
+    marks: marksAvailable ? marks : null,
+    maxMarks,
     scorable,
     marksAvailable,
   };
 }
-
 function HtmlBlock({ html, className = "" }: { html: string; className?: string }) {
   if (!html) return null;
   return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
@@ -1792,11 +1839,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v8-worker-resolved:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v10-auto-unlock:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v8-worker-resolved:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v10-auto-unlock:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -1820,6 +1867,7 @@ export default function UniversalTestPage() {
   const [reviewMode, setReviewMode] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewMessage, setReviewMessage] = useState("");
+  const [resolvedCohortId, setResolvedCohortId] = useState(s(search.get("cohortId")));
   const submittedRef = useRef(false);
 
   const [state, setState] = useState<LoadState>({
@@ -1985,6 +2033,7 @@ export default function UniversalTestPage() {
         const cohortId =
           queryCohortId ||
           cohortIdFromRoots(testListRow, batchTestsPayload, batchDetailsPayload, instructionsPayload);
+        if (cohortId) setResolvedCohortId(cohortId);
 
         const exerciseId = s(search.get("exerciseId")) || testId;
         const resolvedScheduleId =
@@ -2116,7 +2165,8 @@ export default function UniversalTestPage() {
             ? cachedApiResult(cachedPreview)
             : await apiGet(
                 `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?mappingId=${encodeURIComponent(mappingId)}` +
-                `&testId=${encodeURIComponent(testId)}`
+                `&testId=${encodeURIComponent(testId)}` +
+                (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "")
               );
           if (cancelled) return;
           questions = normalizeQuestions(previewResult.data, globalMarks);
@@ -2247,6 +2297,86 @@ export default function UniversalTestPage() {
     search,
   ]);
 
+
+  // Warm the immutable Preview answer-key once per test. If PW has not unlocked
+  // Preview yet, the Worker v4 performs Resume -> Start -> Reattempt, submits one
+  // UnAttempted upstream response, fetches Preview, then stores a 100-day safe
+  // answer-key cache. This never submits the user's LOCAL answers.
+  useEffect(() => {
+    if (!ready || isDpp || !testId || !batchId || !resolvedCohortId) return;
+    if (readLongCache(previewTestCacheKey) != null) return;
+
+    let cancelled = false;
+
+    const warm = async () => {
+      try {
+        const qs = buildPreviewQuery(state.mappingId);
+        const preview = await apiGet(`/api/test-preview?${qs.toString()}`);
+
+        if (
+          cancelled ||
+          !preview.res.ok ||
+          preview.data?.success === false
+        ) {
+          return;
+        }
+
+        const globalMarks = globalMarkingFromInstructions(
+          state.instructionsHtml
+        );
+
+        const exact = mergePwPreviewExact(
+          state.questions,
+          preview.data,
+          globalMarks
+        );
+
+        if (
+          exact.matched > 0 ||
+          exact.questions.some((q) => q.correctOptionIds.length > 0)
+        ) {
+          writeLongCache(previewTestCacheKey, preview.data);
+
+          const resolvedMappingId =
+            s(preview.data?.mappingId) ||
+            state.mappingId;
+
+          if (resolvedMappingId) {
+            writeLongCache(
+              previewCacheKey(resolvedMappingId),
+              preview.data
+            );
+
+            setState((old) => ({
+              ...old,
+              mappingId: resolvedMappingId || old.mappingId,
+            }));
+          }
+        }
+      } catch {
+        // Background warm-up must never block the local test UI.
+      }
+    };
+
+    void warm();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    ready,
+    isDpp,
+    testId,
+    batchId,
+    resolvedCohortId,
+    previewTestCacheKey,
+    previewCacheKey,
+    buildPreviewQuery,
+    state.mappingId,
+    state.instructionsHtml,
+    state.questions,
+  ]);
+
   function closeLocalAttempt() {
     // Close means discard only the local attempt. Long-lived Q/Preview caches are intentionally kept.
     try {
@@ -2266,6 +2396,28 @@ export default function UniversalTestPage() {
     submittedRef.current = false;
     router.back();
   }
+
+  const buildPreviewQuery = useCallback((mappingId = "") => {
+    const qs = new URLSearchParams({ testId });
+
+    if (batchId) qs.set("batchId", batchId);
+    if (resolvedCohortId) qs.set("cohortId", resolvedCohortId);
+    if (mappingId) qs.set("mappingId", mappingId);
+
+    qs.set("testSource", source || "BATCH_TEST_SERIES");
+    qs.set("autoUnlock", "1");
+
+    if (queryTitle) qs.set("testName", queryTitle);
+    qs.set("_", String(Date.now()));
+
+    return qs;
+  }, [
+    testId,
+    batchId,
+    resolvedCohortId,
+    source,
+    queryTitle,
+  ]);
 
   const ensureMappingForPreview = useCallback(async (currentMappingId: string): Promise<string> => {
     if (currentMappingId) return currentMappingId;
@@ -2362,13 +2514,19 @@ export default function UniversalTestPage() {
       let previewData = readLongCache(previewTestCacheKey);
       let previewSource = previewData != null ? "cached" : "";
 
-      // 2) Cache miss => call ONLY Preview. Worker v2 resolves a previewable
-      // Completed/Submitted mapping for this test when the supplied/current
-      // mapping is Started or returns 403. No Start/Reattempt/Resume here.
+      // 2) Cache miss => call Preview with autoUnlock. Worker v4 first tries the
+      // existing mapping read-only, then can Resume/Start/Reattempt + submit one
+      // UnAttempted upstream response to unlock Preview. Local answers stay local.
       if (previewData == null) {
-        const qs = new URLSearchParams({ testId });
-        if (mappingId) qs.set("mappingId", mappingId);
-        qs.set("_", String(Date.now()));
+        const qs = isDpp
+          ? new URLSearchParams({ testId })
+          : buildPreviewQuery(mappingId);
+
+        if (isDpp) {
+          if (batchId) qs.set("batchId", batchId);
+          if (mappingId) qs.set("mappingId", mappingId);
+          qs.set("_", String(Date.now()));
+        }
 
         const preview = await apiGet(
           `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
@@ -2434,6 +2592,7 @@ export default function UniversalTestPage() {
     previewCacheKey,
     previewTestCacheKey,
     answers,
+    buildPreviewQuery,
   ]);
   useEffect(() => {
     if (!ready || submitted || !state.endAt) return;
@@ -2477,9 +2636,15 @@ export default function UniversalTestPage() {
       let previewData = readLongCache(previewTestCacheKey);
 
       if (previewData == null) {
-        const qs = new URLSearchParams({ testId });
-        if (mappingId) qs.set("mappingId", mappingId);
-        qs.set("_", String(Date.now()));
+        const qs = isDpp
+          ? new URLSearchParams({ testId })
+          : buildPreviewQuery(mappingId);
+
+        if (isDpp) {
+          if (batchId) qs.set("batchId", batchId);
+          if (mappingId) qs.set("mappingId", mappingId);
+          qs.set("_", String(Date.now()));
+        }
 
         const preview = await apiGet(
           `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
@@ -2784,7 +2949,11 @@ export default function UniversalTestPage() {
             </div>
 
             {!result.scorable && result.attempted > 0 ? (
-              <div className="result-note">The preview did not expose a usable answer key, so marks/accuracy are intentionally left blank instead of showing a fake result.</div>
+              <div className="result-note">
+                {result.unknownAttempted > 0
+                  ? `${result.unknownAttempted} attempted question${result.unknownAttempted === 1 ? "" : "s"} still do not have a verified Preview answer key. Marks and accuracy stay blank instead of showing a fake result.`
+                  : "The Preview answer key is incomplete, so marks and accuracy stay blank instead of showing a fake result."}
+              </div>
             ) : null}
 
             <button type="button" className="continue-review" onClick={enterReview} disabled={reviewLoading}>
