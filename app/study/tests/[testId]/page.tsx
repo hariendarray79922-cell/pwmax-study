@@ -2219,11 +2219,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v13-mobile-pro:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v14-mobile-focus:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v13-mobile-pro:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v14-mobile-focus:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -3992,4 +3992,409 @@ const styles = `
     .question-scroll{padding-top:10px}
     .palette-pane{width:min(330px,60vw)}
   }
+
+  /* =========================================================
+     V14 MOBILE FOCUS MODE
+     Goal: give the QUESTION the maximum possible screen area.
+     Core logic is unchanged.
+     ========================================================= */
+
+  @media(max-width:600px){
+    .thor-shell{
+      grid-template-rows:auto minmax(0,1fr) auto;
+    }
+
+    /* One compact control bar. Test title is intentionally hidden on phones
+       so the student sees more of the actual question. */
+    .thor-topbar{
+      display:grid;
+      grid-template-columns:34px minmax(78px,1.25fr) minmax(62px,.85fr) minmax(64px,.9fr) auto;
+      grid-template-rows:36px;
+      gap:5px;
+      padding:5px 7px 6px;
+      min-height:47px;
+      border-bottom:1px solid var(--line);
+    }
+
+    .close-btn{
+      grid-column:1;
+      grid-row:1;
+      width:34px;
+      height:34px;
+      border-radius:10px;
+      font-size:22px;
+    }
+
+    .thor-topbar h1{
+      display:none;
+    }
+
+    .top-actions{
+      display:contents;
+    }
+
+    .network-chip{
+      display:none;
+    }
+
+    .timer-box{
+      grid-column:2;
+      grid-row:1;
+      height:34px;
+      min-width:0;
+      width:100%;
+      padding:0 5px;
+      border-radius:9px;
+      gap:5px;
+    }
+
+    .timer-box b{
+      font-size:12px;
+      letter-spacing:.025em;
+    }
+
+    .clock-icon{
+      font-size:14px;
+    }
+
+    .compact-select{
+      grid-column:3;
+      grid-row:1;
+      height:34px;
+      min-width:0;
+      padding:0 3px;
+      border-radius:9px;
+    }
+
+    .language-select{
+      grid-column:4;
+      grid-row:1;
+      height:34px;
+      min-width:0;
+      padding:0 3px;
+      border-radius:9px;
+    }
+
+    .compact-select select,
+    .language-select select{
+      width:100%;
+      min-width:0!important;
+      font-size:11px;
+      padding:0;
+      text-align:center;
+    }
+
+    .system-icon,
+    .language-icon{
+      display:none;
+    }
+
+    .submit-btn{
+      grid-column:5;
+      grid-row:1;
+      height:34px;
+      min-width:57px;
+      padding:0 8px;
+      border-radius:9px;
+      font-size:11px;
+      box-shadow:none;
+    }
+
+    .solution-mode-chip,
+    .review-score-chip{
+      grid-column:2/5;
+      grid-row:1;
+      height:34px;
+      min-width:0;
+      border-radius:9px;
+      padding:0 7px;
+      font-size:10px;
+      justify-content:center;
+    }
+
+    /* More vertical room for the question itself */
+    .question-scroll{
+      padding:9px 10px calc(12px + env(safe-area-inset-bottom));
+    }
+
+    .question-heading-row{
+      padding:0 0 6px;
+      margin:0;
+      min-height:26px;
+    }
+
+    .question-heading-row h2{
+      font-size:14px;
+      line-height:1.15;
+    }
+
+    .marks-row{
+      gap:4px;
+    }
+
+    .marks-row span{
+      padding:3px 6px;
+      border-radius:6px;
+      font-size:9px;
+    }
+
+    .mobile-question-status{
+      margin:0 0 8px;
+      font-size:9px;
+    }
+
+    .mobile-question-status-row{
+      margin-bottom:4px;
+    }
+
+    .mobile-question-progress{
+      height:3px;
+    }
+
+    .subject-line{
+      margin:0 0 7px;
+      padding:3px 7px;
+      font-size:9px;
+      line-height:1.2;
+    }
+
+    /* Question gets deliberately larger typography */
+    :global(.question-text){
+      font-size:clamp(18px,4.7vw,20px);
+      line-height:1.5;
+      letter-spacing:0;
+    }
+
+    :global(.question-text p){
+      margin:0 0 8px;
+    }
+
+    :global(.question-text table){
+      max-width:100%;
+      display:block;
+      overflow-x:auto;
+    }
+
+    :global(.question-text img),
+    .question-image{
+      max-width:100%;
+      max-height:55dvh;
+      width:auto;
+      height:auto;
+      margin:8px auto 10px;
+      object-fit:contain;
+    }
+
+    .thor-options{
+      gap:8px;
+      margin-top:12px;
+    }
+
+    .thor-option{
+      min-height:52px;
+      padding:10px 9px;
+      gap:8px;
+      border-radius:11px;
+    }
+
+    .radio-dot{
+      width:18px;
+      height:18px;
+      margin-top:2px;
+    }
+
+    .thor-option.selected .radio-dot i{
+      width:8px;
+      height:8px;
+    }
+
+    .option-letter{
+      min-width:21px;
+      font-size:15px;
+    }
+
+    .option-content{
+      font-size:15px;
+      line-height:1.42;
+    }
+
+    .option-content img{
+      max-height:32dvh;
+      margin-top:5px;
+    }
+
+    .answer-tag{
+      padding:3px 5px;
+      font-size:8px;
+    }
+
+    .solution-box{
+      margin-top:12px;
+      padding:11px 10px;
+      border-radius:11px;
+    }
+
+    /* Slim bottom bar: enough for fingers, less screen consumption */
+    .thor-footer{
+      min-height:52px;
+      padding:4px 6px calc(4px + env(safe-area-inset-bottom));
+      gap:4px;
+      grid-template-columns:auto minmax(0,1fr);
+      box-shadow:0 -1px 8px var(--shadow);
+    }
+
+    .thor-footer button{
+      height:42px;
+      min-height:42px;
+      border-radius:10px;
+    }
+
+    .clear-action{
+      min-width:44px;
+      padding:0 6px;
+      font-size:10px;
+    }
+
+    .footer-right{
+      gap:4px;
+      grid-template-columns:auto auto minmax(86px,1fr);
+    }
+
+    .mobile-palette-btn{
+      min-width:58px;
+      padding:0 5px;
+      font-size:9px;
+      gap:3px;
+    }
+
+    .palette-icon{
+      font-size:13px;
+    }
+
+    .prev-action{
+      min-width:38px;
+      padding:0 7px;
+      font-size:18px;
+    }
+
+    .next-action{
+      min-width:0;
+      padding:0 7px;
+      font-size:10px;
+    }
+
+    /* Drawer remains large enough to tap, but does not cover full width. */
+    .palette-pane{
+      width:min(330px,88vw);
+    }
+
+    .palette-title-row{
+      min-height:54px;
+    }
+
+    .palette-grid{
+      padding:12px 10px 16px;
+      gap:9px 5px;
+    }
+
+    .palette-grid button{
+      width:43px;
+      height:43px;
+    }
+  }
+
+  @media(max-width:380px){
+    .thor-topbar{
+      grid-template-columns:32px minmax(73px,1.15fr) minmax(55px,.75fr) minmax(57px,.8fr) auto;
+      gap:4px;
+      padding-left:5px;
+      padding-right:5px;
+    }
+
+    .close-btn{
+      width:32px;
+      height:32px;
+    }
+
+    .timer-box,
+    .compact-select,
+    .language-select,
+    .submit-btn{
+      height:32px;
+    }
+
+    .timer-box b{
+      font-size:11px;
+    }
+
+    .compact-select select,
+    .language-select select{
+      font-size:10px;
+    }
+
+    .submit-btn{
+      min-width:51px;
+      padding:0 5px;
+      font-size:10px;
+    }
+
+    :global(.question-text){
+      font-size:17px;
+    }
+
+    .option-content{
+      font-size:14.5px;
+    }
+
+    .mobile-palette-btn span:last-child{
+      font-size:0;
+    }
+
+    .mobile-palette-btn span:last-child:after{
+      content:"Q";
+      font-size:10px;
+    }
+  }
+
+  @media(max-width:600px) and (orientation:landscape){
+    .thor-topbar{
+      min-height:42px;
+      grid-template-rows:32px;
+      padding-top:4px;
+      padding-bottom:4px;
+    }
+
+    .close-btn,
+    .timer-box,
+    .compact-select,
+    .language-select,
+    .submit-btn{
+      height:32px;
+    }
+
+    .question-scroll{
+      padding-top:6px;
+    }
+
+    :global(.question-text){
+      font-size:16px;
+    }
+
+    :global(.question-text img),
+    .question-image{
+      max-height:60dvh;
+    }
+
+    .thor-footer{
+      min-height:48px;
+      padding-top:3px;
+      padding-bottom:calc(3px + env(safe-area-inset-bottom));
+    }
+
+    .thor-footer button{
+      height:38px;
+      min-height:38px;
+    }
+  }
+
 `;
