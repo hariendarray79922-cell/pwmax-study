@@ -712,6 +712,8 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     rawQuestion?.evaluation,
     rawQuestion?.correctAnswerData,
     rawQuestion?.answerData,
+    rawQuestion?.answer && typeof rawQuestion.answer === "object" ? rawQuestion.answer : null,
+    rawQuestion?.responseData,
     nestedQuestion,
     nestedQuestion?.solution,
     nestedQuestion?.answerKey,
@@ -724,25 +726,10 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     }
   }
 
-  // Preview variants sometimes expose `answer` while separately exposing the student's
-  // response. Treat it as a weak correct-key candidate only when it is distinguishable
-  // from the user-response value or when the row contains solution/correctness metadata.
-  const userResponse =
-    rawQuestion?.userAnswer ?? rawQuestion?.userAnswers ?? rawQuestion?.selectedOption ??
-    rawQuestion?.selectedOptions ?? rawQuestion?.markedOption ?? rawQuestion?.markedOptions ??
-    rawQuestion?.studentAnswer ?? rawQuestion?.studentAnswers ?? rawQuestion?.response ?? rawQuestion?.userResponse;
-  const weakAnswer = rawQuestion?.answer ?? rawQuestion?.answerValue ?? rawQuestion?.answer_value;
-  if (weakAnswer != null) {
-    const answerTokens = answerTokenStrings(weakAnswer);
-    const userTokens = answerTokenStrings(userResponse);
-    const differsFromUser = answerTokens.some((token) => !userTokens.includes(token));
-    const hasCorrectnessContext = Boolean(
-      rawQuestion?.solution || rawQuestion?.explanation || rawQuestion?.solutionDescription ||
-      rawQuestion?.isCorrect != null || rawQuestion?.correct != null || rawQuestion?.marksObtained != null
-    );
-    if (userResponse == null || differsFromUser || hasCorrectnessContext) addValues(weakAnswer);
-  }
-
+  // IMPORTANT: never trust a generic `answer`/`response` field as the correct key.
+  // PW preview payloads can use those fields for the STUDENT'S selected answer. Correct
+  // answers are accepted only from explicit correct/right/solution fields above or from
+  // option-level correctness flags. This prevents a wrong user choice from turning green.
   return { tokens, previewOptions: Array.isArray(rawOptions) ? rawOptions : [] };
 }
 
@@ -952,7 +939,9 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       imageUrl: imageValue(raw?.imageIds || raw?.image_ids || raw?.images || raw?.imageUrl || raw?.image || raw?.file || raw?.media || raw?.attachment || row?.imageUrl),
       options,
       positiveMarks: perQuestion.positive ?? globalMarks?.positive,
-      negativeMarks: perQuestion.negative ?? globalMarks?.negative,
+      // If instructions explicitly say NO negative marking, that rule wins even when an
+      // upstream question template still carries an old negativeMarks value.
+      negativeMarks: globalMarks?.negative === 0 ? 0 : (perQuestion.negative ?? globalMarks?.negative),
       subject: s(raw?.subject || raw?.subjectName || raw?.section || raw?.sectionName || row?.subject),
       correctOptionIds: resolveCorrectOptionIds(raw, options),
       solutionByLanguage: solutionMap(raw),
@@ -1151,8 +1140,10 @@ function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks
 
     return {
       ...question,
-      positiveMarks: matched.positiveMarks ?? question.positiveMarks ?? globalMarks?.positive,
-      negativeMarks: matched.negativeMarks ?? question.negativeMarks ?? globalMarks?.negative,
+      positiveMarks: question.positiveMarks ?? matched.positiveMarks ?? globalMarks?.positive,
+      negativeMarks: globalMarks?.negative === 0
+        ? 0
+        : (question.negativeMarks ?? matched.negativeMarks ?? globalMarks?.negative),
       correctOptionIds: translatedCorrect.length ? translatedCorrect : question.correctOptionIds,
       solutionByLanguage: Object.keys(matched.solutionByLanguage).length ? matched.solutionByLanguage : question.solutionByLanguage,
     };
@@ -1175,8 +1166,10 @@ function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks
     const translatedCorrect = mapAnswerTokensToOptions(entry.tokens, question.options, entry.previewOptions);
     return {
       ...question,
-      positiveMarks: entry.positiveMarks ?? question.positiveMarks ?? globalMarks?.positive,
-      negativeMarks: entry.negativeMarks ?? question.negativeMarks ?? globalMarks?.negative,
+      positiveMarks: question.positiveMarks ?? entry.positiveMarks ?? globalMarks?.positive,
+      negativeMarks: globalMarks?.negative === 0
+        ? 0
+        : (question.negativeMarks ?? entry.negativeMarks ?? globalMarks?.negative),
       correctOptionIds: translatedCorrect.length ? translatedCorrect : question.correctOptionIds,
       solutionByLanguage: Object.keys(entry.solutionByLanguage).length ? entry.solutionByLanguage : question.solutionByLanguage,
     };
@@ -1501,11 +1494,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v4-high:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v5-strict:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v4-high:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v5-strict:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -1525,6 +1518,7 @@ export default function UniversalTestPage() {
   const [submitting, setSubmitting] = useState(false);
   const [resultVerified, setResultVerified] = useState(false);
   const [resultMessage, setResultMessage] = useState("");
+  const [resultSnapshot, setResultSnapshot] = useState<ResultSummary | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewMessage, setReviewMessage] = useState("");
@@ -1578,6 +1572,7 @@ export default function UniversalTestPage() {
     setResultOpen(false);
     setResultVerified(false);
     setResultMessage("");
+    setResultSnapshot(null);
     setReviewMode(false);
     setReviewMessage("");
     submittedRef.current = false;
@@ -1967,6 +1962,7 @@ export default function UniversalTestPage() {
     setResultOpen(false);
     setResultVerified(false);
     setResultMessage("");
+    setResultSnapshot(null);
     setReviewMode(false);
     setReviewMessage("");
     submittedRef.current = false;
@@ -2090,7 +2086,9 @@ export default function UniversalTestPage() {
         }
 
         if (previewData != null) {
-          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, previewData?.data, previewData);
+          // Preview supplies the answer key/solution. Marking remains driven by the
+          // already-loaded question/instruction configuration.
+          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
           mergedQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
           verified = hasUsableAnswerKey(mergedQuestions, answers);
           const anyKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
@@ -2100,7 +2098,7 @@ export default function UniversalTestPage() {
           }
         }
       } else if (previewData != null) {
-        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, previewData?.data, previewData);
+        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
         mergedQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
         verified = hasUsableAnswerKey(mergedQuestions, answers);
       }
@@ -2108,7 +2106,7 @@ export default function UniversalTestPage() {
       if (verified) {
         message = `Result verified from ${previewSource || "preview"} answer key.`;
       } else if (mergedQuestions.some((q) => q.correctOptionIds.length > 0)) {
-        message = "Preview answer key was partial. Known questions are scored/reviewed; unknown keys are never guessed.";
+        message = "Preview answer key was partial. Unknown questions are never guessed, so the final score stays unverified.";
       } else if (!message && !mappingId && previewData == null) {
         message = "Preview mapping is not available yet; score cannot be verified.";
       } else if (!message) {
@@ -2118,7 +2116,9 @@ export default function UniversalTestPage() {
       message = s(e?.message) || "Preview answer key could not be loaded.";
     }
 
+    const exactResult = resultSummary(mergedQuestions, answers);
     setState((old) => ({ ...old, questions: mergedQuestions, mappingId: mappingId || old.mappingId }));
+    setResultSnapshot(exactResult);
     setResultVerified(verified);
     setResultMessage(message);
     setResultOpen(true);
@@ -2136,7 +2136,8 @@ export default function UniversalTestPage() {
     return () => window.clearInterval(timer);
   }, [ready, submitted, state.endAt, submitWithPreview]);
 
-  const result = useMemo(() => resultSummary(state.questions, answers), [state.questions, answers]);
+  const liveResult = useMemo(() => resultSummary(state.questions, answers), [state.questions, answers]);
+  const result = resultSnapshot || liveResult;
   const question = state.questions[current];
 
   function clearCurrent() {
@@ -2181,7 +2182,7 @@ export default function UniversalTestPage() {
       }
 
       if (previewData != null) {
-        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml, previewData?.data, previewData);
+        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
         nextQuestions = mergeReviewQuestions(state.questions, previewData?.data || previewData, globalMarks);
         loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0);
         if (loaded) {
@@ -2363,7 +2364,7 @@ export default function UniversalTestPage() {
                 <button
                   type="button"
                   key={q.id}
-                  className={`${attempted ? "attempted" : ""} ${active ? "active" : ""} ${correct ? "review-correct" : ""} ${wrong ? "review-wrong" : ""}`}
+                  className={`${!reviewMode && attempted ? "attempted" : ""} ${active ? "active" : ""} ${correct ? "review-correct" : ""} ${wrong ? "review-wrong" : ""}`}
                   onClick={() => setCurrent(index)}
                   aria-label={`Question ${index + 1}${attempted ? ", attempted" : ""}`}
                 >
@@ -2423,7 +2424,7 @@ export default function UniversalTestPage() {
             <div className="result-kicker">TEST SUBMITTED</div>
             <button type="button" className="result-x" onClick={() => setResultOpen(false)}>×</button>
             <h2>Your Result Summary</h2>
-            <p>{submitReason === "timeout" ? "Time completed. " : ""}{resultVerified ? "Result verified from preview. " : ""}{resultMessage || "Your selected answers were evaluated locally using the available answer key."}</p>
+            <p>{submitReason === "timeout" ? "Time completed. " : ""}{resultVerified ? "Your local answers were checked against the Preview answer key. " : ""}{resultMessage || "Your selected answers were evaluated locally using the available answer key."}</p>
 
             <div className={`result-cards ${result.marksAvailable ? "with-marks" : "without-marks"}`}>
               {result.marksAvailable ? (
