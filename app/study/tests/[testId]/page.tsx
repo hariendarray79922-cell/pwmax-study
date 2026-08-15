@@ -2219,11 +2219,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v15-mobile-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v16-active-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v15-mobile-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v16-active-image-fit:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -3268,6 +3268,120 @@ export default function UniversalTestPage() {
   return (
     <main className="thor-shell" data-theme={effectiveTheme}>
       <style jsx>{styles}</style>
+      <style jsx global>{`
+        /* V16 — active test-screen content fit.
+           IMPORTANT: this block lives in the final thor-shell render, not only
+           in the loading screen, so it remains active while the test is open. */
+
+        .question-text,
+        .option-text,
+        .option-content {
+          min-width: 0 !important;
+          max-width: 100% !important;
+          box-sizing: border-box !important;
+        }
+
+        .question-text {
+          width: 100% !important;
+          overflow-wrap: anywhere;
+          word-break: normal;
+        }
+
+        .question-text img,
+        img.question-image,
+        .option-text img,
+        .option-content img {
+          display: block !important;
+          width: auto !important;
+          height: auto !important;
+          min-width: 0 !important;
+          max-width: 100% !important;
+          object-fit: contain !important;
+          box-sizing: border-box !important;
+        }
+
+        .question-text svg,
+        .question-text video,
+        .question-text canvas,
+        .question-text iframe {
+          width: auto !important;
+          height: auto !important;
+          min-width: 0 !important;
+          max-width: 100% !important;
+          box-sizing: border-box !important;
+        }
+
+        .question-text table,
+        .question-text pre,
+        .question-text .katex-display,
+        .question-text mjx-container {
+          max-width: 100% !important;
+          overflow-x: auto !important;
+          overflow-y: hidden;
+          -webkit-overflow-scrolling: touch;
+        }
+
+        @media (max-width: 600px) {
+          .question-pane,
+          .question-scroll,
+          .question-text,
+          .option-content {
+            min-width: 0 !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+          }
+
+          .question-scroll {
+            overflow-x: hidden !important;
+          }
+
+          /* Force large PW question screenshots to scale to the actual phone
+             width. This overrides inline width/min-width from the upstream HTML. */
+          .question-text img,
+          img.question-image {
+            width: 100% !important;
+            height: auto !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            max-height: none !important;
+            margin: 8px auto 10px !important;
+            object-fit: contain !important;
+          }
+
+          .option-text img,
+          .option-content img {
+            width: 100% !important;
+            height: auto !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            object-fit: contain !important;
+          }
+
+          /* PW HTML sometimes wraps an image/content in an inline fixed-width
+             div/section. Override those wrappers as well. */
+          .question-text [style*="width"],
+          .question-text [style*="min-width"],
+          .question-text [width] {
+            min-width: 0 !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+          }
+
+          .question-text > div,
+          .question-text > section,
+          .question-text > p {
+            min-width: 0 !important;
+            max-width: 100% !important;
+          }
+
+          .question-text iframe,
+          .question-text video,
+          .question-text canvas,
+          .question-text svg {
+            max-width: 100% !important;
+          }
+        }
+      `}</style>
 
       <header className="thor-topbar">
         <button className="close-btn" type="button" onClick={closeLocalAttempt} aria-label="Close test">×</button>
