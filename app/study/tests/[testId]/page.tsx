@@ -8,6 +8,7 @@ type LocalizedText = Record<string, string>;
 type TestOption = {
   id: string;
   textByLanguage: LocalizedText;
+  imageByLanguage: LocalizedText;
   imageUrl?: string;
   raw?: any;
 };
@@ -15,6 +16,7 @@ type TestOption = {
 type TestQuestion = {
   id: string;
   textByLanguage: LocalizedText;
+  imageByLanguage: LocalizedText;
   imageUrl?: string;
   options: TestOption[];
   positiveMarks?: number;
@@ -320,67 +322,205 @@ function localizedValue(map: LocalizedText, code: string): string {
   return map[code] || map.default || map.en || map.hi || Object.values(map).find(Boolean) || "";
 }
 
+function mergeLocalizedMaps(base: LocalizedText = {}, extra: LocalizedText = {}): LocalizedText {
+  const out: LocalizedText = { ...base };
+  for (const [code, value] of Object.entries(extra || {})) {
+    const clean = s(value).trim();
+    if (clean) out[code] = clean;
+  }
+  return out;
+}
+
+function localizedImageMap(value: any, fallback = ""): LocalizedText {
+  const out: LocalizedText = {};
+
+  const add = (codeRaw: any, raw: any) => {
+    const code = languageCode(codeRaw);
+    const url = imageValue(raw);
+    if (code && url && !out[code]) out[code] = url;
+  };
+
+  const walk = (raw: any, depth = 0) => {
+    if (raw == null || depth > 5) return;
+
+    if (typeof raw === "string") {
+      const url = imageValue(raw);
+      if (url && !out.default) out.default = url;
+      return;
+    }
+
+    if (Array.isArray(raw)) {
+      raw.slice(0, 20).forEach((item) => walk(item, depth + 1));
+      return;
+    }
+
+    if (typeof raw !== "object") return;
+
+    for (const [key, child] of Object.entries(raw)) {
+      const code = languageCode(key);
+      if (code) add(code, child);
+    }
+
+    // A direct image object (baseUrl + key / url / src).
+    const direct = imageValue(raw);
+    const hasLanguageKey = Object.keys(raw).some((key) => Boolean(languageCode(key)));
+    if (direct && !hasLanguageKey && !out.default) out.default = direct;
+
+    for (const key of [
+      "imageIds",
+      "image_ids",
+      "images",
+      "imageUrl",
+      "image_url",
+      "image",
+      "file",
+      "media",
+      "attachment",
+    ]) {
+      if ((raw as any)?.[key] != null) walk((raw as any)[key], depth + 1);
+    }
+  };
+
+  walk(value);
+
+  if (!Object.keys(out).length && fallback) {
+    const url = imageValue(fallback);
+    if (url) out.default = url;
+  }
+
+  return out;
+}
+
 function htmlValue(value: any): string {
   const map = localizedMap(value);
   return localizedValue(map, "en");
 }
 
-function collectLanguagesFromValue(value: any, into: Set<string>, depth = 0) {
-  if (value == null || depth > 8) return;
+function collectDeclaredLanguages(value: any, into: Map<string, LanguageOption>, depth = 0) {
+  if (value == null || depth > 10) return;
+
+  const add = (codeRaw: any, labelRaw?: any) => {
+    const code = languageCode(codeRaw || labelRaw);
+    if (!code || into.has(code)) return;
+    const label = s(labelRaw) || languageLabel(code);
+    into.set(code, { code, label: label || languageLabel(code) });
+  };
 
   if (typeof value === "string") {
     const parts = value.split(/[,|/]+/).map((x) => x.trim()).filter(Boolean);
-    for (const part of parts) {
-      const code = languageCode(part);
-      if (code) into.add(code);
-    }
+    for (const part of parts) add(part, part);
     return;
   }
 
   if (Array.isArray(value)) {
-    value.slice(0, 50).forEach((x) => collectLanguagesFromValue(x, into, depth + 1));
+    value.slice(0, 100).forEach((item) => {
+      if (item && typeof item === "object") {
+        add(
+          (item as any)?.code ||
+          (item as any)?.languageCode ||
+          (item as any)?.lang ||
+          (item as any)?.value,
+          (item as any)?.language ||
+          (item as any)?.name ||
+          (item as any)?.label ||
+          (item as any)?.title
+        );
+      } else {
+        add(item, item);
+      }
+      collectDeclaredLanguages(item, into, depth + 1);
+    });
     return;
   }
 
   if (typeof value !== "object") return;
 
-  for (const [key, child] of Object.entries(value)) {
-    const keyCode = languageCode(key);
-    if (keyCode && (typeof child === "string" || typeof child === "number")) into.add(keyCode);
+  // Direct language-code object, e.g. {language:"Hindi", code:"hi"}.
+  add(
+    (value as any)?.code ||
+    (value as any)?.languageCode ||
+    (value as any)?.lang,
+    (value as any)?.language ||
+    (value as any)?.name ||
+    (value as any)?.label
+  );
 
-    const lower = key.toLowerCase();
+  for (const [key, child] of Object.entries(value)) {
+    const lower = key.toLowerCase().replace(/[_\s-]+/g, "");
+    const keyCode = languageCode(key);
+
+    // Localized payload keys like imageIds.en / texts.hi.
+    if (keyCode && child != null) add(keyCode, languageLabel(keyCode));
+
     if (
-      lower === "language" ||
+      lower === "languagecodes" ||
+      lower === "languagecode" ||
       lower === "languages" ||
-      lower === "availablelanguage" ||
+      lower === "language" ||
       lower === "availablelanguages" ||
-      lower === "testlanguage" ||
+      lower === "availablelanguage" ||
       lower === "testlanguages" ||
-      lower === "medium" ||
-      lower === "mediums"
+      lower === "testlanguage" ||
+      lower === "mediums" ||
+      lower === "medium"
     ) {
-      collectLanguagesFromValue(child, into, depth + 1);
+      collectDeclaredLanguages(child, into, depth + 1);
+      continue;
+    }
+
+    // Recurse so nested data.languageCodes / test.languageCodes are found.
+    if (child && typeof child === "object") {
+      collectDeclaredLanguages(child, into, depth + 1);
     }
   }
 }
 
 function detectLanguages(questions: TestQuestion[], ...roots: any[]): LanguageOption[] {
-  const found = new Set<string>();
-  for (const root of roots) collectLanguagesFromValue(root, found);
+  const declared = new Map<string, LanguageOption>();
+
+  for (const root of roots) collectDeclaredLanguages(root, declared);
+
+  const content = new Map<string, LanguageOption>();
+  const addContent = (codeRaw: any) => {
+    const code = languageCode(codeRaw);
+    if (code && !content.has(code)) {
+      content.set(code, { code, label: languageLabel(code) });
+    }
+  };
 
   for (const q of questions) {
     for (const code of Object.keys(q.textByLanguage || {})) {
-      if (code !== "default" && languageCode(code)) found.add(languageCode(code));
+      if (code !== "default") addContent(code);
     }
+    for (const code of Object.keys(q.imageByLanguage || {})) {
+      if (code !== "default") addContent(code);
+    }
+    for (const code of Object.keys(q.solutionByLanguage || {})) {
+      if (code !== "default") addContent(code);
+    }
+
     for (const option of q.options) {
       for (const code of Object.keys(option.textByLanguage || {})) {
-        if (code !== "default" && languageCode(code)) found.add(languageCode(code));
+        if (code !== "default") addContent(code);
+      }
+      for (const code of Object.keys(option.imageByLanguage || {})) {
+        if (code !== "default") addContent(code);
       }
     }
   }
 
-  if (!found.size) found.add("en");
-  return Array.from(found).map((code) => ({ code, label: languageLabel(code) }));
+  // If PW explicitly declares available languages, respect that list.
+  // Otherwise derive the selector from actual localized question content.
+  const result = declared.size ? Array.from(declared.values()) : Array.from(content.values());
+
+  if (!result.length) return [{ code: "en", label: "English" }];
+
+  // Prefer the language PW marks/returns first; otherwise English first for stability.
+  return result.sort((a, b) => {
+    if (a.code === "en" && b.code !== "en") return -1;
+    if (b.code === "en" && a.code !== "en") return 1;
+    return 0;
+  });
 }
 
 function looksLikeQuestion(value: any) {
@@ -1006,10 +1146,26 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       ? rawOptions.map((option: any, optionIndex: number) => {
           const fallbackRow = Array.isArray(row?.options) ? row.options[optionIndex] : null;
           const textCandidate = option?.texts ?? option?.text ?? option?.option ?? option?.value ?? option?.title ?? option?.name ?? fallbackRow?.text ?? option;
+          const optionImageSource =
+            option?.imageIds ||
+            option?.image_ids ||
+            option?.images ||
+            option?.imageUrl ||
+            option?.image ||
+            option?.file ||
+            option?.media ||
+            fallbackRow?.imageUrl;
+
+          const imageByLanguage = localizedImageMap(
+            optionImageSource,
+            fallbackRow?.imageUrl
+          );
+
           return {
             id: rawOptionId(option, optionIndex),
             textByLanguage: localizedMap(textCandidate, htmlValue(fallbackRow?.text)),
-            imageUrl: imageValue(option?.imageIds || option?.image_ids || option?.images || option?.imageUrl || option?.image || option?.file || option?.media || fallbackRow?.imageUrl),
+            imageByLanguage,
+            imageUrl: localizedValue(imageByLanguage, "en") || imageValue(optionImageSource),
             raw: option,
           };
         })
@@ -1024,10 +1180,27 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
     seen.add(id);
 
     const perQuestion = questionMarking(raw);
+    const questionImageSource =
+      raw?.imageIds ||
+      raw?.image_ids ||
+      raw?.images ||
+      raw?.imageUrl ||
+      raw?.image ||
+      raw?.file ||
+      raw?.media ||
+      raw?.attachment ||
+      row?.imageUrl;
+
+    const imageByLanguage = localizedImageMap(
+      questionImageSource,
+      row?.imageUrl
+    );
+
     out.push({
       id,
       textByLanguage,
-      imageUrl: imageValue(raw?.imageIds || raw?.image_ids || raw?.images || raw?.imageUrl || raw?.image || raw?.file || raw?.media || raw?.attachment || row?.imageUrl),
+      imageByLanguage,
+      imageUrl: localizedValue(imageByLanguage, "en") || imageValue(questionImageSource),
       options,
       positiveMarks: perQuestion.positive ?? globalMarks?.positive,
       // If instructions explicitly say NO negative marking, that rule wins even when an
@@ -1322,6 +1495,70 @@ function mergePwPreviewExact(
     const q = row.question;
     const previewOptions = Array.isArray(q?.options) ? q.options : [];
 
+    // Enrich the base Start/Resume questions with every localized variant that
+    // Preview exposes, while preserving the original option IDs used by local answers.
+    const previewText = localizedMap(
+      q?.texts ??
+      q?.question ??
+      q?.questionText ??
+      q?.text ??
+      q?.title ??
+      q?.description
+    );
+
+    const previewQuestionImages = localizedImageMap(
+      q?.imageIds ||
+      q?.image_ids ||
+      q?.images ||
+      q?.imageUrl ||
+      q?.image
+    );
+
+    const enrichedOptions = baseQuestion.options.map((baseOption, optionIndex) => {
+      const matchedPreviewOption =
+        previewOptions.find((option: any, previewIndex: number) =>
+          rawOptionId(option, previewIndex) === baseOption.id
+        ) ||
+        previewOptions[optionIndex] ||
+        null;
+
+      if (!matchedPreviewOption) return baseOption;
+
+      const previewOptionText = localizedMap(
+        matchedPreviewOption?.texts ??
+        matchedPreviewOption?.text ??
+        matchedPreviewOption?.option ??
+        matchedPreviewOption?.value ??
+        matchedPreviewOption?.title ??
+        matchedPreviewOption?.name
+      );
+
+      const previewOptionImages = localizedImageMap(
+        matchedPreviewOption?.imageIds ||
+        matchedPreviewOption?.image_ids ||
+        matchedPreviewOption?.images ||
+        matchedPreviewOption?.imageUrl ||
+        matchedPreviewOption?.image
+      );
+
+      const imageByLanguage = mergeLocalizedMaps(
+        baseOption.imageByLanguage,
+        previewOptionImages
+      );
+
+      return {
+        ...baseOption,
+        textByLanguage: mergeLocalizedMaps(
+          baseOption.textByLanguage,
+          previewOptionText
+        ),
+        imageByLanguage,
+        imageUrl:
+          localizedValue(imageByLanguage, "en") ||
+          baseOption.imageUrl,
+      };
+    });
+
     // SOURCE OF TRUTH from the user's captured PW curl:
     // question.solutions = [correct option id, ...]
     const solutionTokens = answerTokenStrings(q?.solutions);
@@ -1331,14 +1568,26 @@ function mergePwPreviewExact(
       previewOptions
     );
 
-    if (!correctOptionIds.length) return baseQuestion;
-    matchedCount += 1;
+    if (correctOptionIds.length) matchedCount += 1;
 
     const marks = questionMarking(q);
     const solutionByLanguage = pwSolutionDescriptionMap(q);
+    const imageByLanguage = mergeLocalizedMaps(
+      baseQuestion.imageByLanguage,
+      previewQuestionImages
+    );
 
     return {
       ...baseQuestion,
+      textByLanguage: mergeLocalizedMaps(
+        baseQuestion.textByLanguage,
+        previewText
+      ),
+      imageByLanguage,
+      imageUrl:
+        localizedValue(imageByLanguage, "en") ||
+        baseQuestion.imageUrl,
+      options: enrichedOptions,
       positiveMarks:
         baseQuestion.positiveMarks ??
         marks.positive ??
@@ -1351,9 +1600,11 @@ function mergePwPreviewExact(
               marks.negative ??
               globalMarks?.negative
             ),
-      correctOptionIds,
+      correctOptionIds: correctOptionIds.length
+        ? correctOptionIds
+        : baseQuestion.correctOptionIds,
       solutionByLanguage: Object.keys(solutionByLanguage).length
-        ? solutionByLanguage
+        ? mergeLocalizedMaps(baseQuestion.solutionByLanguage, solutionByLanguage)
         : baseQuestion.solutionByLanguage,
     };
   });
@@ -1394,8 +1645,34 @@ function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks
       negativeMarks: globalMarks?.negative === 0
         ? 0
         : (question.negativeMarks ?? matched.negativeMarks ?? globalMarks?.negative),
+      textByLanguage: mergeLocalizedMaps(question.textByLanguage, matched.textByLanguage),
+      imageByLanguage: mergeLocalizedMaps(question.imageByLanguage, matched.imageByLanguage),
+      imageUrl:
+        localizedValue(
+          mergeLocalizedMaps(question.imageByLanguage, matched.imageByLanguage),
+          "en"
+        ) || question.imageUrl,
+      options: question.options.map((option, optionIndex) => {
+        const matchedOption = matched.options[optionIndex];
+        if (!matchedOption) return option;
+        const imageByLanguage = mergeLocalizedMaps(
+          option.imageByLanguage,
+          matchedOption.imageByLanguage
+        );
+        return {
+          ...option,
+          textByLanguage: mergeLocalizedMaps(
+            option.textByLanguage,
+            matchedOption.textByLanguage
+          ),
+          imageByLanguage,
+          imageUrl: localizedValue(imageByLanguage, "en") || option.imageUrl,
+        };
+      }),
       correctOptionIds: translatedCorrect.length ? translatedCorrect : question.correctOptionIds,
-      solutionByLanguage: Object.keys(matched.solutionByLanguage).length ? matched.solutionByLanguage : question.solutionByLanguage,
+      solutionByLanguage: Object.keys(matched.solutionByLanguage).length
+        ? mergeLocalizedMaps(question.solutionByLanguage, matched.solutionByLanguage)
+        : question.solutionByLanguage,
     };
   });
 
@@ -1942,11 +2219,11 @@ export default function UniversalTestPage() {
     [isDpp, testId, batchId]
   );
   const previewCacheKey = useCallback(
-    (mappingId: string) => `preview-v11-timer-mobile:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
+    (mappingId: string) => `preview-v12-language-switch:${isDpp ? "dpp" : "test"}:${testId || "unknown"}:${mappingId || "none"}`,
     [isDpp, testId]
   );
   const previewTestCacheKey = useMemo(
-    () => `preview-by-test-v11-timer-mobile:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
+    () => `preview-by-test-v12-language-switch:${isDpp ? "dpp" : "test"}:${testId || "unknown"}`,
     [isDpp, testId]
   );
 
@@ -2490,12 +2767,26 @@ export default function UniversalTestPage() {
               previewCacheKey(resolvedMappingId),
               preview.data
             );
-
-            setState((old) => ({
-              ...old,
-              mappingId: resolvedMappingId || old.mappingId,
-            }));
           }
+
+          const enrichedLanguages = detectLanguages(
+            exact.questions,
+            preview.data,
+            state.languages
+          );
+
+          setState((old) => ({
+            ...old,
+            questions: exact.questions,
+            languages: enrichedLanguages,
+            mappingId: resolvedMappingId || old.mappingId,
+          }));
+
+          setSelectedLanguage((old) =>
+            enrichedLanguages.some((lang) => lang.code === old)
+              ? old
+              : enrichedLanguages[0]?.code || "en"
+          );
         }
       } catch {
         // Background warm-up must never block the local test UI.
@@ -2918,9 +3209,21 @@ export default function UniversalTestPage() {
           </label>
 
           {state.languages.length ? (
-            <label className="select-box language-select">
-              <select value={selectedLanguage} onChange={(e: any) => setSelectedLanguage(e.target.value)} aria-label="Language">
-                {state.languages.map((lang) => <option value={lang.code} key={lang.code}>{lang.label}</option>)}
+            <label
+              className="select-box language-select"
+              title="Question, options and solution language"
+            >
+              <span className="language-icon">文</span>
+              <select
+                value={selectedLanguage}
+                onChange={(e: any) => setSelectedLanguage(e.target.value)}
+                aria-label="Question language"
+              >
+                {state.languages.map((lang) => (
+                  <option value={lang.code} key={lang.code}>
+                    {lang.label}
+                  </option>
+                ))}
               </select>
             </label>
           ) : null}
@@ -2957,7 +3260,13 @@ export default function UniversalTestPage() {
               {question.subject ? <div className="subject-line">{question.subject}</div> : null}
 
               <HtmlBlock html={localizedValue(question.textByLanguage, selectedLanguage)} className="question-text" />
-              {question.imageUrl ? <img className="question-image" src={question.imageUrl} alt="Question" /> : null}
+              {localizedValue(question.imageByLanguage, selectedLanguage) || question.imageUrl ? (
+                <img
+                  className="question-image"
+                  src={localizedValue(question.imageByLanguage, selectedLanguage) || question.imageUrl}
+                  alt={`Question ${current + 1} (${languageLabel(selectedLanguage)})`}
+                />
+              ) : null}
 
               <div className="thor-options">
                 {question.options.map((option, index) => {
@@ -2979,7 +3288,12 @@ export default function UniversalTestPage() {
                       <span className="option-letter">({String.fromCharCode(65 + index)})</span>
                       <span className="option-content">
                         <HtmlBlock html={localizedValue(option.textByLanguage, selectedLanguage)} className="option-text" />
-                        {option.imageUrl ? <img src={option.imageUrl} alt={`Option ${index + 1}`} /> : null}
+                        {localizedValue(option.imageByLanguage, selectedLanguage) || option.imageUrl ? (
+                          <img
+                            src={localizedValue(option.imageByLanguage, selectedLanguage) || option.imageUrl}
+                            alt={`Option ${index + 1} (${languageLabel(selectedLanguage)})`}
+                          />
+                        ) : null}
                       </span>
                       {isCorrect ? <span className="answer-tag correct-tag">Correct</span> : null}
                       {isWrongSelected ? <span className="answer-tag wrong-tag">Your answer</span> : null}
@@ -3169,7 +3483,7 @@ const styles = `
 
   .thor-topbar{border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 22px 0 30px;background:var(--panel);z-index:10}.close-btn{width:30px;height:30px;border:0;background:transparent;font-size:25px;line-height:1;cursor:pointer;color:var(--text);padding:0}.thor-topbar h1{margin:0;font-size:20px;font-weight:780;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:34vw}.top-actions{margin-left:auto;display:flex;align-items:center;gap:10px}
   .network-chip{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:999px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--panel)}.network-chip i{width:7px;height:7px;border-radius:50%;background:#94a3b8}.network-chip.online i{background:#1db954}.network-chip.offline i{background:#ef4444}.timer-box{height:40px;border:1px solid var(--line);border-radius:6px;padding:0 12px;display:flex;align-items:center;gap:8px;background:var(--soft);min-width:88px;justify-content:center}.timer-box b{font-size:14px;letter-spacing:.04em}.timer-box.danger{border-color:#f2a6a6;color:#d82727}.timer-box.no-limit b{font-size:12px;letter-spacing:0;color:var(--muted)}.clock-icon{font-size:18px;color:var(--muted)}
-  .select-box{height:40px;border:1px solid var(--line);border-radius:6px;background:var(--panel);display:flex;align-items:center;padding:0 8px;gap:6px}.select-box select{border:0;outline:0;background:transparent;color:var(--text);height:100%;cursor:pointer}.select-box option{color:#111;background:#fff}.compact-select select{min-width:76px}.language-select select{min-width:82px}.system-icon{color:var(--muted);font-size:17px}.submit-btn{height:40px;border:0;border-radius:6px;background:#16a34a;color:#fff;font-weight:700;padding:0 20px;cursor:pointer}.submit-btn:disabled{opacity:.5;cursor:not-allowed}.solution-mode-chip{height:36px;border-radius:999px;background:#e9fff1;color:#07813a;padding:0 13px;display:flex;align-items:center;font-size:12px;font-weight:800}.review-score-chip{height:36px;border-radius:8px;background:#eef6ff;color:#2454a6;padding:0 12px;display:flex;align-items:center;font-size:12px;font-weight:800;white-space:nowrap}
+  .select-box{height:40px;border:1px solid var(--line);border-radius:6px;background:var(--panel);display:flex;align-items:center;padding:0 8px;gap:6px}.select-box select{border:0;outline:0;background:transparent;color:var(--text);height:100%;cursor:pointer}.select-box option{color:#111;background:#fff}.compact-select select{min-width:76px}.language-select select{min-width:82px}.language-icon{font-size:14px;color:var(--muted);font-weight:800}.system-icon{color:var(--muted);font-size:17px}.submit-btn{height:40px;border:0;border-radius:6px;background:#16a34a;color:#fff;font-weight:700;padding:0 20px;cursor:pointer}.submit-btn:disabled{opacity:.5;cursor:not-allowed}.solution-mode-chip{height:36px;border-radius:999px;background:#e9fff1;color:#07813a;padding:0 13px;display:flex;align-items:center;font-size:12px;font-weight:800}.review-score-chip{height:36px;border-radius:8px;background:#eef6ff;color:#2454a6;padding:0 12px;display:flex;align-items:center;font-size:12px;font-weight:800;white-space:nowrap}
 
   .test-body{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;background:var(--bg)}.question-pane{min-width:0;border-right:1px solid var(--line);background:var(--panel);overflow:hidden}.question-scroll{height:100%;overflow:auto;padding:27px 7.1vw 115px 7.1vw}.question-heading-row{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:46px}.question-heading-row h2{font-size:20px;margin:0;font-weight:760}.marks-row{display:flex;gap:12px}.marks-row span{padding:7px 12px;border-radius:5px;font-weight:780;font-size:14px}.positive{background:#dcfbe7;color:#0a9b3e}.negative{background:#ffe3e3;color:#e44343}.subject-line{font-size:12px;color:var(--muted);font-weight:700;margin:-30px 0 24px;text-transform:uppercase;letter-spacing:.04em}
   :global(.question-text){font-size:21px;line-height:1.36;color:var(--text);max-width:830px}:global(.question-text p){margin:0 0 12px}:global(.question-text img),.question-image{display:block;max-height:360px;margin:18px 0;object-fit:contain}.thor-options{display:flex;flex-direction:column;gap:12px;margin-top:28px;max-width:850px}.thor-option{width:100%;min-height:58px;border:1px solid var(--line);background:var(--option);color:var(--text);border-radius:10px;padding:13px 16px;display:flex;align-items:flex-start;gap:10px;text-align:left;cursor:pointer;position:relative}.thor-option:hover:not(:disabled){border-color:#a9b7cf;background:var(--soft)}.thor-option.selected{border-color:#35466a;box-shadow:0 0 0 1px #35466a inset}.thor-option.correct{border-color:#22a95a;background:#edfff3;box-shadow:none}.thor-option.wrong{border-color:#e44d5c;background:#fff1f2;box-shadow:none}.thor-shell[data-theme="dark"] .thor-option.correct{background:#123322}.thor-shell[data-theme="dark"] .thor-option.wrong{background:#3a1c22}.thor-option:disabled{cursor:default}.radio-dot{width:20px;height:20px;border:1.7px solid #8090a8;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;margin-top:2px}.thor-option.selected .radio-dot{border-color:#101b35}.thor-option.selected .radio-dot i{width:10px;height:10px;background:#101b35;border-radius:50%}.thor-option.correct .radio-dot{border-color:#0e9f4d}.thor-option.correct .radio-dot i{background:#0e9f4d}.thor-option.wrong .radio-dot{border-color:#d93445}.thor-option.wrong .radio-dot i{background:#d93445}.option-letter{font-size:18px;line-height:1.25;min-width:30px}.option-content{font-size:18px;line-height:1.4;min-width:0;flex:1}:global(.option-text p){margin:0}.option-content img{max-height:180px;margin-top:8px}.answer-tag{font-size:10px;font-weight:800;border-radius:999px;padding:4px 7px;white-space:nowrap}.correct-tag{background:#c9f8d9;color:#087738}.wrong-tag{background:#ffd9de;color:#b51d2d}.solution-box{margin-top:28px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:18px 20px}.solution-box>b{display:block;margin-bottom:10px;font-size:15px}.solution-box p{margin:0;color:var(--muted);font-size:14px}.solution-html{font-size:15px;line-height:1.55}
