@@ -1107,6 +1107,27 @@ type VideoScheduleAttachment = {
   testId?: string;
 };
 
+
+type ScheduleDetailAttachment = {
+  id: string;
+  kind: "note" | "dpp_pdf" | "dpp_test" | "file";
+  title: string;
+  url?: string;
+  testId?: string;
+  dppId?: string;
+};
+
+type ScheduleAttachmentPanelState = {
+  key: string;
+  lectureTitle: string;
+  batchId: string;
+  scheduleId: string;
+  subjectId: string;
+  loading: boolean;
+  items: ScheduleDetailAttachment[];
+  error: string;
+};
+
 function normalizeComparableUrl(value: string) {
   const input = String(value || "").trim();
   if (!input) return "";
@@ -1209,6 +1230,521 @@ function videoScheduleAttachments(item: ClassItem): VideoScheduleAttachment[] {
   }
 
   return attachments;
+}
+
+
+function scheduleAttachmentDirectUrl(
+  value: any,
+  inheritedBase = "",
+  seen = new Set<any>()
+): string {
+  if (!value) return "";
+
+  const combine = (base: string, key: string) => {
+    const b = firstText(base);
+    const k = firstText(key);
+
+    if (!k) return "";
+    if (/^https?:\/\//i.test(k)) return k;
+    if (k.startsWith("//")) return `https:${k}`;
+    if (/^static\.pw\.live\//i.test(k)) return `https://${k}`;
+    if (!/^https?:\/\//i.test(b)) return "";
+
+    return `${b.replace(/\/+$/, "")}/${k.replace(/^\/+/, "")}`;
+  };
+
+  if (typeof value === "string") {
+    return combine(inheritedBase, value);
+  }
+
+  if (typeof value !== "object" || seen.has(value)) return "";
+  seen.add(value);
+
+  const base = firstText(
+    value?.baseUrl,
+    value?.base_url,
+    value?.fileBaseUrl,
+    value?.file_base_url,
+    value?.host,
+    inheritedBase
+  );
+
+  const directCandidates = [
+    value?.url,
+    value?.pdfUrl,
+    value?.pdf_url,
+    value?.fileUrl,
+    value?.file_url,
+    value?.downloadUrl,
+    value?.download_url,
+    value?.documentUrl,
+    value?.attachmentUrl,
+    value?.link,
+    value?.src,
+  ];
+
+  for (const candidate of directCandidates) {
+    const found = scheduleAttachmentDirectUrl(
+      candidate,
+      base,
+      seen
+    );
+    if (found) return found;
+  }
+
+  const keyCandidates = [
+    value?.key,
+    value?.path,
+    value?.fileKey,
+    value?.file_key,
+    value?.filePath,
+    value?.file_path,
+  ];
+
+  for (const candidate of keyCandidates) {
+    const found = combine(base, firstText(candidate));
+    if (found) return found;
+  }
+
+  const nestedCandidates = [
+    value?.attachment,
+    value?.file,
+    value?.fileId,
+    value?.attachmentIds,
+    value?.attachments,
+    value?.files,
+    value?.fileIds,
+    value?.pdfs,
+    value?.pdfFiles,
+    value?.pdfAttachments,
+    value?.homework,
+    value?.homeworks,
+    value?.material,
+    value?.materials,
+    value?.notesDetails,
+    value?.dppDetails,
+    value?.testDetails,
+    value?.quizDetails,
+    value?.contentDetails,
+    value?.scheduleDetails,
+    value?.bulkScheduleDetails,
+    value?.data,
+  ];
+
+  for (const candidate of nestedCandidates) {
+    if (Array.isArray(candidate)) {
+      for (const item of candidate) {
+        const found = scheduleAttachmentDirectUrl(
+          item,
+          base,
+          seen
+        );
+        if (found) return found;
+      }
+    } else {
+      const found = scheduleAttachmentDirectUrl(
+        candidate,
+        base,
+        seen
+      );
+      if (found) return found;
+    }
+  }
+
+  return "";
+}
+
+function normalizeScheduleDetailAttachments(
+  payload: any
+): ScheduleDetailAttachment[] {
+  const candidates = [
+    payload?.items,
+    payload?.data?.items,
+    payload?.attachments,
+    payload?.data?.attachments,
+    payload?.resources,
+    payload?.data?.resources,
+  ];
+
+  const rows = candidates.find(Array.isArray) || [];
+  const seen = new Set<string>();
+
+  return (rows as any[])
+    .map((row, index) => {
+      const raw =
+        row && typeof row === "object"
+          ? row
+          : { url: row };
+
+      const title = firstText(
+        raw?.title,
+        raw?.topic,
+        raw?.name,
+        raw?.note,
+        raw?.label,
+        `Attachment ${index + 1}`
+      );
+
+      const url =
+        scheduleAttachmentDirectUrl(raw?.url) ||
+        scheduleAttachmentDirectUrl(raw) ||
+        scheduleAttachmentDirectUrl(raw?.file) ||
+        scheduleAttachmentDirectUrl(raw?.attachment) ||
+        scheduleAttachmentDirectUrl(raw?.attachmentIds);
+
+      const testId = firstText(
+        raw?.testId,
+        raw?.test_id,
+        raw?.dppTestId,
+        raw?.dpp_test_id,
+        raw?.test?._id,
+        raw?.test?.id
+      );
+
+      const dppId = firstText(
+        raw?.dppId,
+        raw?.dpp_id,
+        raw?.exerciseId,
+        raw?.exercise_id,
+        raw?._id,
+        raw?.id
+      );
+
+      const rawKind = firstText(
+        raw?.kind,
+        raw?.type,
+        raw?.contentType
+      ).toLowerCase();
+
+      const haystack = `${rawKind} ${title}`.toLowerCase();
+
+      let kind: ScheduleDetailAttachment["kind"] = "file";
+
+      if (
+        rawKind === "note" ||
+        rawKind === "notes" ||
+        haystack.includes("notes")
+      ) {
+        kind = "note";
+      }
+
+      if (
+        rawKind === "dpp_pdf" ||
+        rawKind.includes("dpp_pdf") ||
+        (haystack.includes("dpp") && Boolean(url))
+      ) {
+        kind = "dpp_pdf";
+      }
+
+      if (
+        rawKind === "dpp_test" ||
+        rawKind.includes("dpp_quiz") ||
+        (!url &&
+          Boolean(testId || dppId) &&
+          /dpp|quiz|test/.test(haystack))
+      ) {
+        kind = "dpp_test";
+      }
+
+      // Real file URL wins over a stale test label.
+      if (url && kind === "dpp_test") {
+        kind = /dpp|practice|assignment/.test(haystack)
+          ? "dpp_pdf"
+          : "file";
+      }
+
+      const normalizedUrl = firstText(url)
+        .replace(/^https?:\/\//i, "")
+        .replace(/[?#].*$/, "")
+        .replace(/\/+$/, "")
+        .toLowerCase();
+
+      const identity = normalizedUrl
+        ? `file|${normalizedUrl}`
+        : testId
+        ? `test|${testId.toLowerCase()}`
+        : kind === "dpp_test" && dppId
+        ? `dpp-test|${dppId.toLowerCase()}`
+        : `${kind}|${dppId.toLowerCase()}|${title.toLowerCase()}`;
+
+      if (seen.has(identity)) return null;
+      seen.add(identity);
+
+      return {
+        id:
+          firstText(raw?.id, raw?._id) ||
+          `attachment-${index + 1}`,
+        kind,
+        title,
+        url: url || undefined,
+        testId: testId || undefined,
+        dppId: dppId || undefined,
+      } satisfies ScheduleDetailAttachment;
+    })
+    .filter(Boolean) as ScheduleDetailAttachment[];
+}
+
+function scheduleAttachmentIdentity(
+  item: ScheduleDetailAttachment
+) {
+  const normalizedUrl = firstText(item.url)
+    .replace(/^https?:\/\//i, "")
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+
+  if (normalizedUrl) return `file|${normalizedUrl}`;
+
+  const testId = firstText(item.testId).toLowerCase();
+  if (testId) return `test|${testId}`;
+
+  const dppId = firstText(item.dppId).toLowerCase();
+  if (item.kind === "dpp_test" && dppId) {
+    return `dpp-test|${dppId}`;
+  }
+
+  return `${item.kind}|${firstText(item.title).toLowerCase()}|${dppId}`;
+}
+
+function mergeScheduleDetailAttachments(
+  ...groups: ScheduleDetailAttachment[][]
+) {
+  const seen = new Set<string>();
+  const out: ScheduleDetailAttachment[] = [];
+
+  for (const group of groups) {
+    for (const item of group || []) {
+      const key = scheduleAttachmentIdentity(item);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+  }
+
+  return out;
+}
+
+function classKnownAttachments(
+  item: ClassItem
+): ScheduleDetailAttachment[] {
+  return videoScheduleAttachments(item).map(
+    (attachment, index) => ({
+      id:
+        `known-${attachment.kind}-` +
+        `${attachment.testId || attachment.url || index}`,
+      kind:
+        attachment.kind === "notes"
+          ? "note"
+          : "dpp_test",
+      title:
+        attachment.title ||
+        (attachment.kind === "notes"
+          ? "Notes"
+          : "DPP"),
+      url: attachment.url,
+      testId: attachment.testId,
+      dppId: attachment.testId,
+    })
+  );
+}
+
+function resolvedScheduleAttachmentKind(
+  item: ScheduleDetailAttachment
+): ScheduleDetailAttachment["kind"] {
+  const url = firstText(item.url);
+  const title = firstText(item.title).toLowerCase();
+
+  const dppLike =
+    item.kind === "dpp_pdf" ||
+    item.kind === "dpp_test" ||
+    title.includes("dpp") ||
+    title.includes("practice sheet") ||
+    title.includes("assignment");
+
+  const noteLike =
+    item.kind === "note" ||
+    title.includes("note") ||
+    title.includes("notes");
+
+  if (url) {
+    if (dppLike) return "dpp_pdf";
+    if (noteLike) return "note";
+    return "file";
+  }
+
+  if (
+    item.kind === "dpp_test" ||
+    (Boolean(firstText(item.testId, item.dppId)) && dppLike)
+  ) {
+    return "dpp_test";
+  }
+
+  if (noteLike) return "note";
+  return item.kind || "file";
+}
+
+function scheduleAttachmentGroupTitle(
+  kind: ScheduleDetailAttachment["kind"]
+) {
+  if (kind === "note") return "NOTES";
+  if (kind === "dpp_test") return "DPP";
+  if (kind === "dpp_pdf") return "DPP PDF";
+  return "FILES";
+}
+
+function scheduleAttachmentKindLabel(
+  item: ScheduleDetailAttachment
+) {
+  const kind = resolvedScheduleAttachmentKind(item);
+
+  if (kind === "note") return "Notes PDF";
+  if (kind === "dpp_pdf") return "DPP PDF";
+  if (kind === "dpp_test") return "Quiz / Test";
+
+  return "PDF / Attachment";
+}
+
+function ScheduleAttachmentIcon({
+  item,
+}: {
+  item: ScheduleDetailAttachment;
+}) {
+  const kind = resolvedScheduleAttachmentKind(item);
+
+  if (kind === "dpp_test") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M9 11l2 2 4-4" />
+        <path d="M9 17h6" />
+        <rect x="5" y="3" width="14" height="18" rx="2" />
+        <path d="M9 3.5h6" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M8 13h8" />
+      <path d="M8 17h6" />
+    </svg>
+  );
+}
+
+function classSubjectPathCandidates(item: ClassItem) {
+  const raw: any = item.raw || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.bulkScheduleDetails ||
+    raw?.videoDetails ||
+    raw ||
+    {};
+
+  const subject =
+    detail?.subject ||
+    detail?.subjectId ||
+    detail?.batchSubject ||
+    raw?.subject ||
+    raw?.subjectId ||
+    {};
+
+  const out: string[] = [];
+
+  const add = (value: any) => {
+    const valueText = firstText(value);
+    if (!valueText || out.includes(valueText)) return;
+    out.push(valueText);
+  };
+
+  [
+    raw?.subjectPath,
+    raw?.subjectSlug,
+    raw?.topicSlug,
+    raw?.scheduleSlug,
+    raw?.contentSlug,
+    raw?.slug,
+    detail?.subjectPath,
+    detail?.subjectSlug,
+    detail?.topicSlug,
+    detail?.scheduleSlug,
+    detail?.contentSlug,
+    detail?.slug,
+    subject?.slug,
+    subject?.subjectSlug,
+  ].forEach(add);
+
+  const seen = new Set<any>();
+
+  const walk = (value: any, depth = 0) => {
+    if (depth > 7 || value == null) return;
+
+    if (Array.isArray(value)) {
+      value.slice(0, 80).forEach((child) =>
+        walk(child, depth + 1)
+      );
+      return;
+    }
+
+    if (
+      typeof value !== "object" ||
+      seen.has(value)
+    ) {
+      return;
+    }
+
+    seen.add(value);
+
+    for (const [key, child] of Object.entries(value)) {
+      const lower = key.toLowerCase();
+
+      if (
+        typeof child === "string" &&
+        (lower.includes("slug") ||
+          lower.includes("path") ||
+          lower === "topic" ||
+          lower === "title")
+      ) {
+        const childText = firstText(child);
+
+        if (
+          childText &&
+          (childText.includes("-") ||
+            lower.includes("slug") ||
+            lower.includes("path"))
+        ) {
+          add(childText);
+        }
+      }
+
+      if (child && typeof child === "object") {
+        walk(child, depth + 1);
+      }
+    }
+  };
+
+  walk(raw);
+  add(item.title);
+
+  return out.slice(0, 20);
 }
 
 function removeScheduleAttachmentDuplicates(items: ClassItem[]) {
@@ -5947,6 +6483,367 @@ html[data-pw-theme="dark"] .class-attachment-btn.dpp{
 }
 
 
+
+/* =========================================================
+   PW MAX Batch Detail v40 — REAL Study attachment system
+   ========================================================= */
+
+.attachment-trigger{
+  position:absolute!important;
+  top:8px!important;
+  right:8px!important;
+  z-index:18!important;
+  width:32px!important;
+  height:32px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  padding:0!important;
+  border:1px solid #dbe3f3!important;
+  border-radius:9px!important;
+  background:rgba(255,255,255,.95)!important;
+  color:#20242d!important;
+  box-shadow:0 5px 14px rgba(37,99,235,.10)!important;
+  cursor:pointer!important;
+  transition:
+    transform .16s ease,
+    box-shadow .16s ease,
+    border-color .16s ease!important;
+  -webkit-tap-highlight-color:transparent!important;
+}
+
+.attachment-trigger:hover{
+  transform:translateY(-1px)!important;
+  border-color:#c8d4ed!important;
+  box-shadow:0 7px 18px rgba(37,99,235,.16)!important;
+}
+
+.attachment-trigger:active{
+  transform:scale(.96)!important;
+}
+
+.attachment-trigger svg{
+  width:16px!important;
+  height:16px!important;
+}
+
+html[data-pw-theme="dark"] .attachment-trigger{
+  background:rgba(20,25,34,.94)!important;
+  border-color:#354052!important;
+  color:#eef3ff!important;
+}
+
+.attachment-overlay{
+  position:fixed!important;
+  inset:0!important;
+  z-index:3000!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  padding:18px!important;
+  background:rgba(15,23,42,.38)!important;
+  backdrop-filter:blur(2px)!important;
+}
+
+.attachment-panel{
+  width:min(388px,calc(100vw - 18px))!important;
+  max-height:min(560px,calc(100dvh - 22px))!important;
+  overflow:hidden!important;
+  border:1px solid #d5d9e0!important;
+  border-radius:7px!important;
+  background:var(--panel)!important;
+  color:var(--text)!important;
+  box-shadow:0 18px 54px rgba(15,23,42,.28)!important;
+}
+
+.attachment-panel-head{
+  min-height:52px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:10px!important;
+  padding:7px 10px!important;
+  border-bottom:1px solid #d9dde4!important;
+}
+
+.attachment-head-main{
+  min-width:0!important;
+  display:flex!important;
+  align-items:center!important;
+  gap:9px!important;
+}
+
+.attachment-head-icon{
+  width:34px!important;
+  height:34px!important;
+  flex:0 0 34px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:1px solid var(--border)!important;
+  border-radius:8px!important;
+  background:var(--soft)!important;
+  font-size:15px!important;
+}
+
+.attachment-head-copy{
+  min-width:0!important;
+  display:grid!important;
+  gap:3px!important;
+}
+
+.attachment-head-copy b{
+  font-size:14px!important;
+  font-weight:900!important;
+}
+
+.attachment-head-copy small{
+  max-width:275px!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  color:var(--muted)!important;
+  font-size:9.8px!important;
+}
+
+.attachment-close{
+  width:28px!important;
+  height:28px!important;
+  flex:0 0 28px!important;
+  border:0!important;
+  border-radius:6px!important;
+  background:transparent!important;
+  color:var(--text)!important;
+  font-size:22px!important;
+  line-height:1!important;
+  cursor:pointer!important;
+}
+
+.attachment-panel-body{
+  max-height:500px!important;
+  overflow:auto!important;
+  padding:9px 13px 13px!important;
+}
+
+.attachment-loading,
+.attachment-empty{
+  min-height:86px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:9px!important;
+  padding:14px!important;
+  text-align:center!important;
+  color:var(--muted)!important;
+  font-size:12px!important;
+}
+
+.attachment-spinner{
+  width:16px!important;
+  height:16px!important;
+  border:2px solid #dce5f5!important;
+  border-top-color:#5b6ee1!important;
+  border-radius:50%!important;
+  animation:pwBatchAttachmentSpin .7s linear infinite!important;
+}
+
+@keyframes pwBatchAttachmentSpin{
+  to{transform:rotate(360deg)}
+}
+
+.attachment-groups{
+  display:grid!important;
+  gap:8px!important;
+}
+
+.attachment-group{
+  display:grid!important;
+  gap:5px!important;
+}
+
+.attachment-group-head{
+  height:30px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  padding:0 8px!important;
+  color:var(--text)!important;
+}
+
+.attachment-group-head b{
+  font-size:11.5px!important;
+  font-weight:900!important;
+  letter-spacing:.01em!important;
+}
+
+.attachment-group-head span{
+  font-size:14px!important;
+  line-height:1!important;
+  color:var(--text)!important;
+}
+
+.attachment-group-list{
+  display:grid!important;
+  gap:6px!important;
+}
+
+.attachment-item{
+  width:100%!important;
+  min-height:54px!important;
+  display:grid!important;
+  grid-template-columns:22px minmax(0,1fr) 38px!important;
+  align-items:center!important;
+  gap:9px!important;
+  padding:7px 9px!important;
+  border:1px solid #dde2e9!important;
+  border-radius:6px!important;
+  background:var(--panel)!important;
+  color:var(--text)!important;
+  text-align:left!important;
+  box-shadow:none!important;
+  transform:none!important;
+  cursor:pointer!important;
+}
+
+.attachment-item:hover{
+  background:var(--soft)!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+
+.attachment-item-icon{
+  width:20px!important;
+  height:20px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  color:#4b5563!important;
+}
+
+.attachment-item-icon svg{
+  width:16px!important;
+  height:16px!important;
+}
+
+.attachment-item-copy{
+  min-width:0!important;
+  display:grid!important;
+  gap:4px!important;
+}
+
+.attachment-item-copy>b{
+  min-width:0!important;
+  display:-webkit-box!important;
+  -webkit-line-clamp:2!important;
+  -webkit-box-orient:vertical!important;
+  overflow:hidden!important;
+  white-space:normal!important;
+  text-overflow:ellipsis!important;
+  color:var(--text)!important;
+  font-size:10.8px!important;
+  line-height:1.35!important;
+  font-weight:600!important;
+}
+
+.attachment-item-copy>small{
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  color:var(--muted)!important;
+  font-size:9px!important;
+  line-height:1!important;
+}
+
+.attachment-start{
+  width:34px!important;
+  display:grid!important;
+  justify-items:center!important;
+  gap:2px!important;
+  color:#6978e8!important;
+}
+
+.attachment-start i{
+  width:20px!important;
+  height:20px!important;
+  border-radius:50%!important;
+  display:grid!important;
+  place-items:center!important;
+  background:#7786ee!important;
+  color:#fff!important;
+  font-style:normal!important;
+  font-size:13px!important;
+  line-height:1!important;
+  font-weight:900!important;
+}
+
+.attachment-start small{
+  font-size:8px!important;
+  color:#6978e8!important;
+  font-weight:700!important;
+}
+
+.attachment-download{
+  width:32px!important;
+  height:32px!important;
+  display:grid!important;
+  place-items:center!important;
+  justify-self:end!important;
+  color:#4b5563!important;
+}
+
+.attachment-download svg{
+  width:18px!important;
+  height:18px!important;
+}
+
+html[data-pw-theme="dark"] .attachment-panel{
+  border-color:#364152!important;
+}
+
+html[data-pw-theme="dark"] .attachment-panel-head{
+  border-bottom-color:#364152!important;
+}
+
+html[data-pw-theme="dark"] .attachment-item{
+  border-color:#364152!important;
+}
+
+html[data-pw-theme="dark"] .attachment-item-icon,
+html[data-pw-theme="dark"] .attachment-download{
+  color:#cbd5e1!important;
+}
+
+@media(max-width:560px){
+  .attachment-trigger{
+    width:30px!important;
+    height:30px!important;
+    top:7px!important;
+    right:7px!important;
+    border-radius:8px!important;
+  }
+
+  .attachment-overlay{
+    align-items:center!important;
+    padding:8px!important;
+  }
+
+  .attachment-panel{
+    width:100%!important;
+    border-radius:7px!important;
+  }
+
+  .attachment-panel-body{
+    max-height:calc(100dvh - 70px)!important;
+  }
+
+  .attachment-head-copy small{
+    max-width:210px!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -6703,6 +7600,8 @@ export default function BatchDetailPage() {
   const [announcementLoadMoreError, setAnnouncementLoadMoreError] = useState("");
   const [announcementImage, setAnnouncementImage] = useState<{ src: string; alt: string } | null>(null);
   const [announcementUnread, setAnnouncementUnread] = useState(0);
+  const [attachmentPanel, setAttachmentPanel] =
+    useState<ScheduleAttachmentPanelState | null>(null);
   const [toast, setToast] = useState("");
   const [batchMetaLoading, setBatchMetaLoading] = useState(true);
   const [batchMetaError, setBatchMetaError] = useState("");
@@ -7639,6 +8538,257 @@ export default function BatchDetailPage() {
     }
   }
 
+
+  function openScheduleAttachmentUrl(url: string) {
+    const href = firstText(url);
+    if (!href) return;
+
+    if (/^https?:\/\//i.test(href)) {
+      window.open(
+        href,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      return;
+    }
+
+    window.location.href = href;
+  }
+
+  function openScheduleAttachmentItem(
+    item: ScheduleDetailAttachment,
+    panel: ScheduleAttachmentPanelState
+  ) {
+    const kind = resolvedScheduleAttachmentKind(item);
+
+    if (
+      kind === "note" ||
+      kind === "dpp_pdf" ||
+      kind === "file"
+    ) {
+      if (!item.url) {
+        setToast(
+          kind === "note"
+            ? "Notes PDF link not available."
+            : kind === "dpp_pdf"
+            ? "DPP PDF link not available."
+            : "Attachment link not available."
+        );
+        window.setTimeout(() => setToast(""), 2600);
+        return;
+      }
+
+      openScheduleAttachmentUrl(item.url);
+      return;
+    }
+
+    if (kind === "dpp_test") {
+      const testId = firstText(
+        item.testId,
+        item.dppId
+      );
+
+      if (!testId) {
+        setToast("DPP/Test ID not available.");
+        window.setTimeout(() => setToast(""), 2600);
+        return;
+      }
+
+      const query = new URLSearchParams({
+        batchId: panel.batchId,
+        testId,
+        exerciseId: firstText(
+          item.dppId,
+          testId
+        ),
+        batchScheduleId: panel.scheduleId,
+      });
+
+      if (panel.subjectId) {
+        query.set("subjectId", panel.subjectId);
+      }
+
+      setAttachmentPanel(null);
+
+      router.push(
+        `/study/tests/${encodeURIComponent(
+          testId
+        )}?${query.toString()}`,
+        { scroll: false }
+      );
+      return;
+    }
+
+    if (item.url) {
+      openScheduleAttachmentUrl(item.url);
+      return;
+    }
+
+    setToast("Attachment link not available yet.");
+    window.setTimeout(() => setToast(""), 2600);
+  }
+
+  async function openClassAttachments(
+    event: React.MouseEvent<HTMLButtonElement>,
+    item: ClassItem
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const raw: any = item.raw || {};
+
+    const scheduleRowId = firstText(
+      raw?.scheduleId,
+      raw?.batchScheduleId,
+      raw?._id,
+      raw?.id,
+      item.id,
+      item.childId
+    );
+
+    const batchId = firstText(
+      apiBatchId,
+      raw?.batchId,
+      raw?.batch_id
+    );
+
+    if (!batchId || !scheduleRowId) {
+      setToast("Attachment details ID missing.");
+      window.setTimeout(() => setToast(""), 2600);
+      return;
+    }
+
+    const key = `${batchId}|${scheduleRowId}`;
+
+    if (attachmentPanel?.key === key) {
+      setAttachmentPanel(null);
+      return;
+    }
+
+    const fallbackItems = classKnownAttachments(item);
+
+    setAttachmentPanel({
+      key,
+      lectureTitle: item.title,
+      batchId,
+      scheduleId: scheduleRowId,
+      subjectId: firstText(item.subjectId),
+      loading: true,
+      items: fallbackItems,
+      error: "",
+    });
+
+    try {
+      const query = new URLSearchParams({
+        batchId,
+        scheduleId: scheduleRowId,
+        title: item.title || "",
+        date: firstText(
+          item.startTime
+            ? String(item.startTime).slice(0, 10)
+            : "",
+          localToday()
+        ),
+        subjectId: firstText(item.subjectId),
+        childId: firstText(
+          item.childId,
+          item.id
+        ),
+        scheduleSlug: firstText(
+          raw?.subjectPath,
+          raw?.subjectSlug,
+          raw?.slug,
+          raw?.data?.slug
+        ),
+        refresh: "1",
+        _ts: String(Date.now()),
+      });
+
+      for (const candidate of classSubjectPathCandidates(item)) {
+        query.append("subjectPath", candidate);
+      }
+
+      const response = await fetch(
+        apiUrl(
+          `/api/schedule-details?${query.toString()}`
+        ),
+        {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: {
+            accept:
+              "application/json, text/plain, */*",
+            "x-pwmax-client":
+              "batch-detail-study-attachments-v40",
+          },
+        }
+      );
+
+      const payload = await response
+        .json()
+        .catch(() => null);
+
+      const apiItems =
+        normalizeScheduleDetailAttachments(payload);
+
+      const items =
+        mergeScheduleDetailAttachments(
+          apiItems,
+          fallbackItems
+        );
+
+      if (
+        (!response.ok ||
+          payload?.success === false) &&
+        !items.length
+      ) {
+        setAttachmentPanel({
+          key,
+          lectureTitle: item.title,
+          batchId,
+          scheduleId: scheduleRowId,
+          subjectId: firstText(item.subjectId),
+          loading: false,
+          items: [],
+          error: firstText(
+            payload?.message,
+            payload?.detail,
+            payload?.error,
+            "Attachments could not be loaded."
+          ),
+        });
+        return;
+      }
+
+      setAttachmentPanel({
+        key,
+        lectureTitle: item.title,
+        batchId,
+        scheduleId: scheduleRowId,
+        subjectId: firstText(item.subjectId),
+        loading: false,
+        items,
+        error: "",
+      });
+    } catch (error: any) {
+      setAttachmentPanel({
+        key,
+        lectureTitle: item.title,
+        batchId,
+        scheduleId: scheduleRowId,
+        subjectId: firstText(item.subjectId),
+        loading: false,
+        items: fallbackItems,
+        error: fallbackItems.length
+          ? ""
+          : error?.name === "AbortError"
+          ? "Attachment request cancelled."
+          : "Attachments could not be loaded.",
+      });
+    }
+  }
+
   function openClass(item: ClassItem) {
     const visual = scheduleVisual(item);
     const exactType = scheduleContentType(item);
@@ -7953,27 +9103,21 @@ export default function BatchDetailPage() {
               {classes.map((item, index) => {
                 const status = classStatus(item);
                 const visual = scheduleVisual(item);
-                const attachments = visual.isVideo
-                  ? videoScheduleAttachments(item)
-                  : [];
-
-                const hasAttachments = attachments.length > 0;
+                const showAttachmentTrigger =
+                  visual.isVideo;
 
                 return (
                   <article
                     role="button"
                     tabIndex={0}
-                    className={
-                      `class-card schedule-${visual.kind}` +
-                      (hasAttachments ? " has-attachments" : "")
-                    }
+                    className={`class-card schedule-${visual.kind}`}
                     key={`${item.id}-${index}`}
                     onClick={() => openClass(item)}
                     onKeyDown={(event) => {
                       const target = event.target as HTMLElement;
 
                       if (
-                        target.closest(".class-attachment-btn")
+                        target.closest(".class-attachment-btn, .attachment-trigger")
                       ) {
                         return;
                       }
@@ -7987,6 +9131,33 @@ export default function BatchDetailPage() {
                       }
                     }}
                   >
+                    {showAttachmentTrigger ? (
+                      <button
+                        type="button"
+                        className="attachment-trigger"
+                        aria-label={`Attachments for ${item.title}`}
+                        title="Attachments"
+                        onClick={(event) =>
+                          void openClassAttachments(
+                            event,
+                            item
+                          )
+                        }
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m20.5 11.5-8.1 8.1a5 5 0 0 1-7.1-7.1l9-9a3.5 3.5 0 0 1 5 5l-9.1 9.1a2 2 0 0 1-2.8-2.8l8.4-8.4" />
+                        </svg>
+                      </button>
+                    ) : null}
+
                     <div
                       className={`class-image ${
                         visual.isVideo
@@ -8081,50 +9252,7 @@ export default function BatchDetailPage() {
                         {item.title}
                       </div>
 
-                      {hasAttachments ? (
-                        <div
-                          className="class-attachments"
-                          aria-label="Class attachments"
-                        >
-                          {attachments.map(
-                            (attachment, attachmentIndex) => (
-                              <button
-                                type="button"
-                                key={
-                                  `${attachment.kind}-` +
-                                  `${attachment.testId || attachment.url || attachmentIndex}`
-                                }
-                                className={
-                                  `class-attachment-btn ` +
-                                  attachment.kind
-                                }
-                                title={attachment.title}
-                                onClick={(event) =>
-                                  openVideoScheduleAttachment(
-                                    event,
-                                    attachment
-                                  )
-                                }
-                              >
-                                <Icon
-                                  name={
-                                    attachment.kind === "notes"
-                                      ? "book"
-                                      : "test"
-                                  }
-                                  size={12}
-                                />
 
-                                <span>
-                                  {attachment.kind === "notes"
-                                    ? "Notes"
-                                    : "DPP"}
-                                </span>
-                              </button>
-                            )
-                          )}
-                        </div>
-                      ) : null}
                     </div>
                   </article>
                 );
@@ -8738,7 +9866,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v39-attachment-polish">
+      <div className="pw-page" data-pw-version="batch-detail-v40-real-study-attachments">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -8757,12 +9885,193 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v39-attachment-polish">
+    <div className="pw-page" data-pw-version="batch-detail-v40-real-study-attachments">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
         <Header openMenu={() => setSideOpen(true)} />
         {toast ? <div className="toast">{toast}</div> : null}
+
+        {attachmentPanel ? (
+          <div
+            className="attachment-overlay"
+            onClick={() => setAttachmentPanel(null)}
+          >
+            <div
+              className="attachment-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Attachments for ${attachmentPanel.lectureTitle}`}
+              onClick={(event) =>
+                event.stopPropagation()
+              }
+            >
+              <div className="attachment-panel-head">
+                <div className="attachment-head-main">
+                  <span
+                    className="attachment-head-icon"
+                    aria-hidden="true"
+                  >
+                    📎
+                  </span>
+                  <div className="attachment-head-copy">
+                    <b>Attachments</b>
+                    <small
+                      title={attachmentPanel.lectureTitle}
+                    >
+                      {attachmentPanel.lectureTitle}
+                    </small>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="attachment-close"
+                  onClick={() =>
+                    setAttachmentPanel(null)
+                  }
+                  aria-label="Close attachments"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="attachment-panel-body">
+                {attachmentPanel.loading ? (
+                  <div className="attachment-loading">
+                    <span className="attachment-spinner" />
+                    <span>Loading attachments…</span>
+                  </div>
+                ) : attachmentPanel.error ? (
+                  <div className="attachment-empty">
+                    {attachmentPanel.error}
+                  </div>
+                ) : attachmentPanel.items.length ? (
+                  <div className="attachment-groups">
+                    {(
+                      [
+                        "note",
+                        "dpp_test",
+                        "dpp_pdf",
+                        "file",
+                      ] as const
+                    ).map((groupKind) => {
+                      const groupItems =
+                        attachmentPanel.items.filter(
+                          (attachment) =>
+                            resolvedScheduleAttachmentKind(
+                              attachment
+                            ) === groupKind
+                        );
+
+                      if (!groupItems.length) return null;
+
+                      return (
+                        <section
+                          className={
+                            `attachment-group ` +
+                            `attachment-group-${groupKind}`
+                          }
+                          key={groupKind}
+                        >
+                          <div className="attachment-group-head">
+                            <b>
+                              {scheduleAttachmentGroupTitle(
+                                groupKind
+                              )}
+                            </b>
+                            <span aria-hidden="true">⌃</span>
+                          </div>
+
+                          <div className="attachment-group-list">
+                            {groupItems.map(
+                              (attachment) => {
+                                const resolvedKind =
+                                  resolvedScheduleAttachmentKind(
+                                    attachment
+                                  );
+
+                                const isTest =
+                                  resolvedKind ===
+                                  "dpp_test";
+
+                                return (
+                                  <button
+                                    type="button"
+                                    className={
+                                      `attachment-item ` +
+                                      `attachment-item-${resolvedKind}`
+                                    }
+                                    key={attachment.id}
+                                    onClick={() =>
+                                      openScheduleAttachmentItem(
+                                        attachment,
+                                        attachmentPanel
+                                      )
+                                    }
+                                  >
+                                    <span className="attachment-item-icon">
+                                      <ScheduleAttachmentIcon
+                                        item={attachment}
+                                      />
+                                    </span>
+
+                                    <span className="attachment-item-copy">
+                                      <b title={attachment.title}>
+                                        {attachment.title}
+                                      </b>
+                                      <small>
+                                        {scheduleAttachmentKindLabel(
+                                          attachment
+                                        )}
+                                      </small>
+                                    </span>
+
+                                    {isTest ? (
+                                      <span
+                                        className="attachment-start"
+                                        aria-hidden="true"
+                                      >
+                                        <i>→</i>
+                                        <small>Start</small>
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className="attachment-download"
+                                        aria-hidden="true"
+                                      >
+                                        <svg
+                                          viewBox="0 0 24 24"
+                                          fill="none"
+                                          stroke="currentColor"
+                                          strokeWidth="1.8"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                        >
+                                          <path d="M12 3v12" />
+                                          <path d="m7 10 5 5 5-5" />
+                                          <path d="M5 20h14" />
+                                        </svg>
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              }
+                            )}
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="attachment-empty">
+                    Class Notes / attachment link was not returned by the API for this lecture.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {syllabusModal.open ? (
           <div className="syllabus-overlay" onClick={closeSyllabus}>
