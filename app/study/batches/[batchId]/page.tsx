@@ -5772,6 +5772,181 @@ html[data-pw-theme="dark"] .class-attachment-btn.dpp{
 }
 
 
+
+/* =========================================================
+   PW MAX Batch Detail v39 — improved schedule attachments
+   Attachment UI ONLY; schedule/sidebar/description stay unchanged
+   ========================================================= */
+
+.today-scroll .class-card.has-attachments{
+  height:202px!important;
+  min-height:202px!important;
+  max-height:202px!important;
+}
+
+.class-card.has-attachments .class-body{
+  padding-top:4px!important;
+}
+
+.class-attachments{
+  position:static!important;
+  width:100%!important;
+  margin-top:5px!important;
+  padding-top:5px!important;
+  border-top:1px solid #edf1f5!important;
+  display:grid!important;
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  gap:5px!important;
+}
+
+.class-attachment-btn{
+  position:relative!important;
+  width:100%!important;
+  min-width:0!important;
+  height:30px!important;
+  min-height:30px!important;
+  padding:0 7px!important;
+  display:grid!important;
+  grid-template-columns:18px minmax(0,1fr) 10px!important;
+  align-items:center!important;
+  justify-items:start!important;
+  gap:5px!important;
+  border:1px solid transparent!important;
+  border-radius:7px!important;
+  box-shadow:0 1px 2px rgba(15,23,42,.04)!important;
+  cursor:pointer!important;
+  overflow:hidden!important;
+  transition:
+    transform .15s ease,
+    box-shadow .15s ease,
+    border-color .15s ease,
+    background .15s ease!important;
+  -webkit-tap-highlight-color:transparent!important;
+}
+
+.class-attachment-btn > svg{
+  width:16px!important;
+  height:16px!important;
+  padding:3px!important;
+  box-sizing:border-box!important;
+  border-radius:5px!important;
+  background:rgba(255,255,255,.72)!important;
+  justify-self:start!important;
+}
+
+.class-attachment-btn span{
+  display:block!important;
+  width:100%!important;
+  min-width:0!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  text-align:left!important;
+  font-size:9px!important;
+  line-height:1!important;
+  font-weight:800!important;
+  letter-spacing:.01em!important;
+}
+
+/* Small action cue on the right. */
+.class-attachment-btn::after{
+  justify-self:end!important;
+  font-size:11px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  opacity:.72!important;
+}
+
+.class-attachment-btn.notes{
+  color:#1d4ed8!important;
+  background:linear-gradient(180deg,#f5f9ff,#edf5ff)!important;
+  border-color:#cfe0ff!important;
+}
+
+.class-attachment-btn.notes::after{
+  content:"↓"!important;
+}
+
+.class-attachment-btn.dpp{
+  color:#6d28d9!important;
+  background:linear-gradient(180deg,#faf7ff,#f4efff)!important;
+  border-color:#dfd2ff!important;
+}
+
+.class-attachment-btn.dpp::after{
+  content:"→"!important;
+}
+
+.class-attachment-btn:hover{
+  transform:translateY(-1px)!important;
+  box-shadow:0 4px 10px rgba(15,23,42,.08)!important;
+}
+
+.class-attachment-btn.notes:hover{
+  border-color:#93c5fd!important;
+  background:#eff6ff!important;
+}
+
+.class-attachment-btn.dpp:hover{
+  border-color:#c4b5fd!important;
+  background:#f5f3ff!important;
+}
+
+.class-attachment-btn:active{
+  transform:translateY(0) scale(.985)!important;
+  box-shadow:0 1px 3px rgba(15,23,42,.06)!important;
+}
+
+.class-attachment-btn:focus-visible{
+  outline:2px solid #2563eb!important;
+  outline-offset:2px!important;
+}
+
+html[data-pw-theme="dark"] .class-attachments{
+  border-top-color:#243244!important;
+}
+
+html[data-pw-theme="dark"] .class-attachment-btn > svg{
+  background:rgba(15,23,42,.50)!important;
+}
+
+html[data-pw-theme="dark"] .class-attachment-btn.notes{
+  color:#bfdbfe!important;
+  background:linear-gradient(180deg,#13294f,#102344)!important;
+  border-color:#234c83!important;
+}
+
+html[data-pw-theme="dark"] .class-attachment-btn.dpp{
+  color:#ddd6fe!important;
+  background:linear-gradient(180deg,#2c1b4f,#24163f)!important;
+  border-color:#5b3b8c!important;
+}
+
+@media(max-width:560px){
+  .today-scroll .class-card.has-attachments{
+    height:202px!important;
+    min-height:202px!important;
+    max-height:202px!important;
+  }
+
+  .class-attachments{
+    gap:4px!important;
+  }
+
+  .class-attachment-btn{
+    height:30px!important;
+    min-height:30px!important;
+    grid-template-columns:17px minmax(0,1fr) 9px!important;
+    padding:0 6px!important;
+    gap:4px!important;
+  }
+
+  .class-attachment-btn span{
+    font-size:8.5px!important;
+  }
+}
+
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -8563,7 +8738,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v38-study-reference-exact">
+      <div className="pw-page" data-pw-version="batch-detail-v39-attachment-polish">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -8582,7 +8757,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v38-study-reference-exact">
+    <div className="pw-page" data-pw-version="batch-detail-v39-attachment-polish">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
