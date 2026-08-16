@@ -5573,6 +5573,205 @@ html[data-pw-theme="dark"] .class-teacher{
 }
 
 
+
+/* =========================================================
+   PW MAX Batch Detail v37
+   V36 Study shell/schedule + OLD Description + OLD Attachments
+   ========================================================= */
+
+/* ---------- DESCRIPTION: old working presentation ---------- */
+.description-layout{
+  width:100%!important;
+  max-width:100%!important;
+}
+
+.simple-description-card{
+  margin:0!important;
+  min-height:410px!important;
+  padding:22px 24px!important;
+}
+
+.simple-description-title{
+  margin:0 0 18px!important;
+  font-size:20px!important;
+  font-weight:900!important;
+}
+
+.description-html{
+  width:100%!important;
+  max-width:100%!important;
+  color:var(--text)!important;
+  font-size:14px!important;
+  line-height:1.7!important;
+  white-space:normal!important;
+  overflow-wrap:anywhere!important;
+  word-break:normal!important;
+}
+
+.description-html>:first-child{
+  margin-top:0!important;
+}
+
+.description-html>:last-child{
+  margin-bottom:0!important;
+}
+
+.description-html p{
+  margin:0 0 12px!important;
+}
+
+.description-html h1,
+.description-html h2,
+.description-html h3,
+.description-html h4{
+  margin:18px 0 9px!important;
+  line-height:1.35!important;
+  color:var(--text)!important;
+}
+
+.description-html h1{font-size:21px!important}
+.description-html h2{font-size:19px!important}
+.description-html h3{font-size:17px!important}
+.description-html h4{font-size:15px!important}
+
+.description-html ul,
+.description-html ol{
+  margin:8px 0 14px!important;
+  padding-left:22px!important;
+}
+
+.description-html li{
+  margin:6px 0!important;
+}
+
+.description-html img{
+  max-width:100%!important;
+  height:auto!important;
+  border-radius:8px!important;
+}
+
+.description-html table{
+  width:100%!important;
+  border-collapse:collapse!important;
+  margin:12px 0!important;
+  display:block!important;
+  overflow-x:auto!important;
+}
+
+.description-html th,
+.description-html td{
+  border:1px solid var(--border)!important;
+  padding:8px 10px!important;
+  text-align:left!important;
+}
+
+/* ---------- ATTACHMENTS: old visible buttons under class card ---------- */
+/* V36 had converted these into tiny top-right icon-only controls.
+   Restore the earlier labeled Notes/DPP attachment buttons. */
+.today-scroll .class-card.has-attachments{
+  height:198px!important;
+  min-height:198px!important;
+  max-height:198px!important;
+}
+
+.class-card.has-attachments .class-body{
+  padding-top:5px!important;
+}
+
+.class-attachments{
+  position:static!important;
+  top:auto!important;
+  right:auto!important;
+  z-index:auto!important;
+  width:100%!important;
+  margin-top:5px!important;
+  padding:0!important;
+  display:grid!important;
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  gap:5px!important;
+}
+
+.class-attachment-btn{
+  width:auto!important;
+  min-width:0!important;
+  height:26px!important;
+  min-height:26px!important;
+  padding:0 6px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:4px!important;
+  border:1px solid var(--border)!important;
+  border-radius:5px!important;
+  background:var(--panel2)!important;
+  color:var(--text)!important;
+  box-shadow:none!important;
+  font-size:9px!important;
+  line-height:1!important;
+  font-weight:650!important;
+  cursor:pointer!important;
+  overflow:hidden!important;
+  white-space:nowrap!important;
+}
+
+.class-attachment-btn span{
+  display:inline!important;
+  min-width:0!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+}
+
+.class-attachment-btn.notes{
+  border-color:#bfdbfe!important;
+  background:#eff6ff!important;
+  color:#1d4ed8!important;
+}
+
+.class-attachment-btn.dpp{
+  border-color:#ddd6fe!important;
+  background:#f5f3ff!important;
+  color:#6d28d9!important;
+}
+
+.class-attachment-btn:hover{
+  filter:brightness(.98)!important;
+}
+
+html[data-pw-theme="dark"] .class-attachment-btn.notes{
+  border-color:#1e40af!important;
+  background:#172554!important;
+  color:#bfdbfe!important;
+}
+
+html[data-pw-theme="dark"] .class-attachment-btn.dpp{
+  border-color:#5b21b6!important;
+  background:#2e1065!important;
+  color:#ddd6fe!important;
+}
+
+@media(max-width:560px){
+  .simple-description-card{
+    min-height:0!important;
+    padding:16px!important;
+  }
+
+  .simple-description-title{
+    font-size:18px!important;
+  }
+
+  .description-html{
+    font-size:13px!important;
+    line-height:1.65!important;
+  }
+
+  .today-scroll .class-card.has-attachments{
+    height:198px!important;
+    min-height:198px!important;
+  }
+}
+
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -6626,7 +6825,14 @@ export default function BatchDetailPage() {
         writeSelectedBatch(details, routeId);
         setDescriptionHtml(
           sanitizeDescription(
-            bestBatchDescription(payload, details)
+            firstText(
+              payload?.data?.shortDescription,
+              payload?.data?.description,
+              payload?.shortDescription,
+              payload?.description,
+              details.shortDescription,
+              details.description
+            )
           )
         );
       }
@@ -8357,7 +8563,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v36-study-match-page-only">
+      <div className="pw-page" data-pw-version="batch-detail-v37-old-desc-attachments">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -8376,7 +8582,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v36-study-match-page-only">
+    <div className="pw-page" data-pw-version="batch-detail-v37-old-desc-attachments">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
