@@ -119,6 +119,10 @@ const TELEGRAM_URL = "https://t.me/pwmax";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 
+const ANNOUNCEMENT_SEEN_PREFIX = "pwmax:announcement-latest:v1:";
+const ANNOUNCEMENT_POLL_MS = 30_000;
+
+
 const ENROLLED_OBJECT_KEYS = [
   "pwmax:enrolled-batches",
   "enrolled_batches",
@@ -237,9 +241,29 @@ function normalizeBatch(raw: any, fallbackId = ""): Batch {
     imageUrl: image,
     image_url: image,
     language: firstText(raw?.language, raw?.lang, "Hinglish"),
-    description: firstText(raw?.description, raw?.subtitle, raw?.exam),
-    shortDescription: firstText(raw?.shortDescription, raw?.short_description),
-    subtitle: firstText(raw?.subtitle, raw?.description, raw?.exam),
+    description: firstText(
+      raw?.description,
+      raw?.longDescription,
+      raw?.long_description,
+      raw?.descriptionHtml,
+      raw?.description_html,
+      raw?.batchDescription,
+      raw?.batch_description,
+      raw?.subtitle,
+      raw?.exam
+    ),
+    shortDescription: firstText(
+      raw?.shortDescription,
+      raw?.short_description,
+      raw?.descriptionMeta,
+      raw?.description_meta
+    ),
+    subtitle: firstText(
+      raw?.subtitle,
+      raw?.description,
+      raw?.shortDescription,
+      raw?.exam
+    ),
     exam: firstText(raw?.exam, raw?.category, raw?.target),
     startDate: firstText(raw?.startDate, raw?.start_date, raw?.startsAt),
     start_date: firstText(raw?.start_date, raw?.startDate, raw?.startsAt),
@@ -1424,6 +1448,23 @@ function announcementCreatedAt(raw: any, nested: any) {
   return "";
 }
 
+
+function announcementObjectIdDate(id: any) {
+  const value = firstText(id);
+
+  // Mongo ObjectId stores Unix seconds in its first 8 hex characters.
+  // Use it only as a last fallback when PW omits createdAt/publishedAt.
+  if (!/^[0-9a-f]{24}$/i.test(value)) return "";
+
+  const seconds = Number.parseInt(value.slice(0, 8), 16);
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+
+  const date = new Date(seconds * 1000);
+  return Number.isFinite(date.getTime())
+    ? date.toISOString()
+    : "";
+}
+
 function normalizeAnnouncement(raw: any, index: number): Announcement {
   const nested =
     raw?.announcement ||
@@ -1442,16 +1483,22 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
     ])
   );
 
+  const id = firstText(
+    raw?._id,
+    raw?.id,
+    raw?.announcementId,
+    nested?._id,
+    nested?.id,
+    nested?.announcementId,
+    String(index)
+  );
+
+  const createdAt =
+    announcementCreatedAt(raw, nested) ||
+    announcementObjectIdDate(id);
+
   return {
-    id: firstText(
-      raw?._id,
-      raw?.id,
-      raw?.announcementId,
-      nested?._id,
-      nested?.id,
-      nested?.announcementId,
-      String(index)
-    ),
+    id,
     title: firstText(
       raw?.title,
       raw?.subject,
@@ -1480,7 +1527,7 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
       announcementTopicFromRaw(raw),
       announcementTopicFromRaw(nested)
     ),
-    createdAt: announcementCreatedAt(raw, nested),
+    createdAt,
     authorName: author.name,
     authorImageUrl: author.imageUrl,
     imageUrls,
@@ -4728,6 +4775,139 @@ html[data-pw-theme="dark"] .announcement-date{
     line-height:13px!important;
   }
 }
+
+/* =========================================================
+   PW MAX Batch Detail v34
+   Study-like schedule scroll + Description + live Announcements
+   ========================================================= */
+
+/* Today's Class behaves like Study page: horizontal overflow + mouse drag. */
+.today-scroll{
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  width:100%!important;
+  max-width:100%!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  overscroll-behavior-x:contain!important;
+  -webkit-overflow-scrolling:touch!important;
+  scroll-behavior:smooth!important;
+  cursor:grab!important;
+  scrollbar-width:thin!important;
+  touch-action:pan-x pan-y!important;
+}
+
+.today-scroll.is-dragging{
+  cursor:grabbing!important;
+  scroll-behavior:auto!important;
+  user-select:none!important;
+}
+
+.today-scroll.is-dragging .class-card{
+  cursor:grabbing!important;
+  pointer-events:none!important;
+}
+
+/* Keep cards from shrinking so additional schedule items really scroll. */
+.today-scroll .class-card{
+  flex:0 0 178px!important;
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+}
+
+/* Announcement action notification badge. */
+.announcement-action-btn{
+  position:relative!important;
+  overflow:visible!important;
+}
+
+.announcement-bell-wrap{
+  position:relative!important;
+  width:18px!important;
+  height:18px!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  flex:0 0 18px!important;
+}
+
+.announcement-unread-badge{
+  position:absolute!important;
+  top:-8px!important;
+  right:-9px!important;
+  min-width:16px!important;
+  height:16px!important;
+  padding:0 4px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:2px solid var(--panel)!important;
+  border-radius:999px!important;
+  background:#ef4444!important;
+  color:#fff!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  box-sizing:border-box!important;
+}
+
+/* Date must remain visible under PW Team, as in THOR. */
+.announcement-author-copy{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr)!important;
+  gap:3px!important;
+}
+
+.announcement-date{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:4px!important;
+  width:max-content!important;
+  max-width:100%!important;
+  color:#64748b!important;
+  font-size:10px!important;
+  line-height:1.25!important;
+  font-weight:500!important;
+  white-space:nowrap!important;
+}
+
+html[data-pw-theme="dark"] .announcement-date{
+  color:#94a3b8!important;
+}
+
+/* Description HTML keeps the old rich content layout instead of collapsing
+   to a short one-line summary. */
+.description-html{
+  width:100%!important;
+  max-width:100%!important;
+  white-space:normal!important;
+  overflow-wrap:anywhere!important;
+  word-break:normal!important;
+}
+
+@media(max-width:560px){
+  .today-scroll{
+    gap:10px!important;
+    scroll-snap-type:x proximity!important;
+    scrollbar-width:none!important;
+  }
+
+  .today-scroll::-webkit-scrollbar{
+    display:none!important;
+  }
+
+  .today-scroll .class-card{
+    scroll-snap-align:start!important;
+  }
+
+  .announcement-unread-badge{
+    top:-7px!important;
+    right:-8px!important;
+  }
+}
+
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -5483,6 +5663,7 @@ export default function BatchDetailPage() {
   const [announcementLoadingMore, setAnnouncementLoadingMore] = useState(false);
   const [announcementLoadMoreError, setAnnouncementLoadMoreError] = useState("");
   const [announcementImage, setAnnouncementImage] = useState<{ src: string; alt: string } | null>(null);
+  const [announcementUnread, setAnnouncementUnread] = useState(0);
   const [toast, setToast] = useState("");
   const [batchMetaLoading, setBatchMetaLoading] = useState(true);
   const [batchMetaError, setBatchMetaError] = useState("");
@@ -5497,7 +5678,16 @@ export default function BatchDetailPage() {
   const metadataSequence = useRef(0);
   const syllabusController = useRef<AbortController | null>(null);
   const announcementMoreController = useRef<AbortController | null>(null);
+  const announcementPollController = useRef<AbortController | null>(null);
   const syllabusCache = useRef<Record<string, string>>({});
+
+  const todayScrollRef = useRef<HTMLDivElement | null>(null);
+  const todayScrollDragState = useRef({
+    active: false,
+    startX: 0,
+    startScrollLeft: 0,
+    moved: false,
+  });
   const loadStateRef = useRef<Record<TabKey, LoadState>>({
     description: { loading: false, loaded: false, error: "" },
     classes: { loading: false, loaded: false, error: "" },
@@ -5507,6 +5697,94 @@ export default function BatchDetailPage() {
   });
   const controllers = useRef<Partial<Record<TabKey, AbortController>>>({});
   const requestSequence = useRef<Partial<Record<TabKey, number>>>({});
+
+
+  const beginTodayScrollDrag = (
+    event: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (event.pointerType === "touch") return;
+
+    const row = todayScrollRef.current;
+    if (!row) return;
+
+    todayScrollDragState.current = {
+      active: true,
+      startX: event.clientX,
+      startScrollLeft: row.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const moveTodayScrollDrag = (
+    event: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (event.pointerType === "touch") return;
+    if (!todayScrollDragState.current.active) return;
+
+    const row = todayScrollRef.current;
+    if (!row) return;
+
+    const delta =
+      event.clientX - todayScrollDragState.current.startX;
+
+    // Normal click remains a card click. Drag starts only after 6px.
+    if (
+      !todayScrollDragState.current.moved &&
+      Math.abs(delta) > 6
+    ) {
+      todayScrollDragState.current.moved = true;
+      row.classList.add("is-dragging");
+
+      try {
+        row.setPointerCapture?.(event.pointerId);
+      } catch {}
+    }
+
+    if (!todayScrollDragState.current.moved) return;
+
+    row.scrollLeft =
+      todayScrollDragState.current.startScrollLeft - delta;
+
+    event.preventDefault();
+  };
+
+  const endTodayScrollDrag = (
+    event: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (event.pointerType === "touch") return;
+
+    const row = todayScrollRef.current;
+    const wasDragging =
+      todayScrollDragState.current.moved;
+
+    todayScrollDragState.current.active = false;
+
+    if (row) {
+      row.classList.remove("is-dragging");
+
+      if (wasDragging) {
+        try {
+          row.releasePointerCapture?.(event.pointerId);
+        } catch {}
+      }
+    }
+
+    if (wasDragging) {
+      window.setTimeout(() => {
+        todayScrollDragState.current.moved = false;
+      }, 0);
+    }
+  };
+
+  const blockClassClickAfterDrag = (
+    event: React.MouseEvent<HTMLDivElement>
+  ) => {
+    if (!todayScrollDragState.current.moved) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    todayScrollDragState.current.moved = false;
+  };
 
   const apiBatchId = useMemo(() => {
     if (!routeId) return "";
@@ -5669,20 +5947,35 @@ export default function BatchDetailPage() {
 
     try {
       if (tab === "description") {
-        const payload = await fetchJson(`/api/batch-details?batchId=${encoded}`, controller.signal, force);
-        const details = normalizeBatch(payload?.data || payload?.batch || payload, routeId);
+        // Description is small and should stay fresh. Bypass the 30-minute
+        // in-memory tab cache so an old/empty description cannot stick.
+        const payload = await fetchJson(
+          `/api/batch-details?batchId=${encoded}`,
+          controller.signal,
+          true
+        );
+        const details = normalizeBatch(
+          payload?.data || payload?.batch || payload,
+          routeId
+        );
         if (requestSequence.current[tab] !== sequence) return;
         setBatch((current) => normalizeBatch({ ...current, ...details }, routeId));
         writeSelectedBatch(details, routeId);
         setDescriptionHtml(
           sanitizeDescription(
             firstText(
-              payload?.data?.shortDescription,
               payload?.data?.description,
-              payload?.shortDescription,
+              payload?.data?.longDescription,
+              payload?.data?.long_description,
+              payload?.data?.descriptionHtml,
+              payload?.data?.description_html,
               payload?.description,
-              details.shortDescription,
-              details.description
+              payload?.longDescription,
+              payload?.descriptionHtml,
+              details.description,
+              payload?.data?.shortDescription,
+              payload?.shortDescription,
+              details.shortDescription
             )
           )
         );
@@ -5875,7 +6168,9 @@ export default function BatchDetailPage() {
     setAnnouncementHasMore(false);
     setAnnouncementLoadingMore(false);
     setAnnouncementLoadMoreError("");
+    setAnnouncementUnread(0);
     announcementMoreController.current?.abort();
+    announcementPollController.current?.abort();
     announcementMoreController.current = null;
     syllabusController.current?.abort();
     syllabusController.current = null;
@@ -5952,6 +6247,236 @@ export default function BatchDetailPage() {
     !loadStates.infinity.loading &&
     !loadStates.infinity.error &&
     infinityItems.length === 0;
+
+
+  const announcementSeenKey = useCallback(
+    (batchId: string) =>
+      `${ANNOUNCEMENT_SEEN_PREFIX}${batchId}`,
+    []
+  );
+
+  const markAnnouncementsSeen = useCallback(
+    (rows: Announcement[]) => {
+      if (
+        typeof window === "undefined" ||
+        !apiBatchId ||
+        !rows.length
+      ) {
+        setAnnouncementUnread(0);
+        return;
+      }
+
+      localStorage.setItem(
+        announcementSeenKey(apiBatchId),
+        announcementUniqueKey(rows[0])
+      );
+
+      setAnnouncementUnread(0);
+    },
+    [announcementSeenKey, apiBatchId]
+  );
+
+  const requestAnnouncementPermission = useCallback(() => {
+    if (
+      typeof window === "undefined" ||
+      !("Notification" in window) ||
+      Notification.permission !== "default"
+    ) {
+      return;
+    }
+
+    // Permission requests are allowed here because this function is called
+    // from the user's Announcement button click.
+    void Notification.requestPermission().catch(
+      () => undefined
+    );
+  }, []);
+
+  const notifyNewAnnouncement = useCallback(
+    (item: Announcement, count: number) => {
+      const title =
+        item.title ||
+        "New PW MAX announcement";
+
+      const body =
+        firstText(item.message, "A new announcement was posted")
+          .replace(/\s+/g, " ")
+          .slice(0, 180);
+
+      setAnnouncementUnread((current) =>
+        Math.max(current, count)
+      );
+
+      setToast(
+        count > 1
+          ? `${count} new announcements`
+          : `New announcement: ${title}`
+      );
+
+      window.setTimeout(() => {
+        setToast("");
+      }, 4200);
+
+      if (
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          new Notification(title, {
+            body,
+            tag: `pwmax-announcement-${apiBatchId}`,
+          });
+        } catch {}
+      }
+    },
+    [apiBatchId]
+  );
+
+  useEffect(() => {
+    if (!apiBatchId || typeof window === "undefined") {
+      return;
+    }
+
+    let disposed = false;
+
+    const poll = async (initial = false) => {
+      announcementPollController.current?.abort();
+
+      const controller = new AbortController();
+      announcementPollController.current = controller;
+
+      try {
+        const encoded = encodeURIComponent(apiBatchId);
+
+        const payload = await fetchJson(
+          `/api/batch-announcements?batchId=${encoded}` +
+            `&page=1&limit=10&_fresh=${Date.now()}`,
+          controller.signal,
+          true
+        );
+
+        if (disposed || controller.signal.aborted) return;
+
+        const rawRows = extractArray(
+          payload,
+          ["announcements"]
+        );
+
+        const rows = rawRows.map(
+          (row, index) =>
+            normalizeAnnouncement(row, index)
+        );
+
+        if (!rows.length) return;
+
+        const newestKey =
+          announcementUniqueKey(rows[0]);
+
+        const storageKey =
+          announcementSeenKey(apiBatchId);
+
+        const previouslySeen =
+          localStorage.getItem(storageKey) || "";
+
+        // First visit creates a baseline. Do not notify old history.
+        if (!previouslySeen) {
+          localStorage.setItem(storageKey, newestKey);
+          return;
+        }
+
+        if (newestKey === previouslySeen) return;
+
+        const newRows: Announcement[] = [];
+
+        for (const row of rows) {
+          if (
+            announcementUniqueKey(row) === previouslySeen
+          ) {
+            break;
+          }
+          newRows.push(row);
+        }
+
+        if (!newRows.length) {
+          // Previous item may have moved outside the first page.
+          // Treat only the newest row as new rather than notifying all 10.
+          newRows.push(rows[0]);
+        }
+
+        if (!initial) {
+          notifyNewAnnouncement(
+            newRows[0],
+            newRows.length
+          );
+        }
+
+        // Keep the newest value as the notification baseline so the same
+        // announcement does not notify repeatedly every 30 seconds.
+        localStorage.setItem(storageKey, newestKey);
+      } catch (error: any) {
+        if (error?.name !== "AbortError") {
+          // Polling failure must never break the batch page.
+        }
+      }
+    };
+
+    void poll(true);
+
+    const interval = window.setInterval(
+      () => void poll(false),
+      ANNOUNCEMENT_POLL_MS
+    );
+
+    const onFocus = () => void poll(false);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void poll(false);
+      }
+    };
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener(
+      "visibilitychange",
+      onVisibility
+    );
+
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener(
+        "visibilitychange",
+        onVisibility
+      );
+      announcementPollController.current?.abort();
+    };
+  }, [
+    apiBatchId,
+    announcementSeenKey,
+    notifyNewAnnouncement,
+  ]);
+
+  useEffect(() => {
+    if (
+      activeTab !== "announcements" ||
+      !announcements.length
+    ) {
+      return;
+    }
+
+    markAnnouncementsSeen(announcements);
+  }, [
+    activeTab,
+    announcements,
+    markAnnouncementsSeen,
+  ]);
+
+  function openAnnouncementsTab() {
+    requestAnnouncementPermission();
+    markAnnouncementsSeen(announcements);
+    openTab("announcements");
+  }
 
   function openTab(tab: TabKey) {
     if (tab === "infinity" && infinityUnavailable) {
@@ -6377,7 +6902,23 @@ export default function BatchDetailPage() {
           ) : classes.length === 0 ? (
             <div className="empty-box">Classes not Scheduled yet</div>
           ) : (
-            <div className="today-scroll">
+            <div
+              className="today-scroll"
+              ref={todayScrollRef}
+              role="region"
+              aria-label="Today's schedule. Drag or scroll horizontally to view more."
+              tabIndex={0}
+              onPointerDown={beginTodayScrollDrag}
+              onPointerMove={moveTodayScrollDrag}
+              onPointerUp={endTodayScrollDrag}
+              onPointerCancel={endTodayScrollDrag}
+              onPointerLeave={(event) => {
+                if (todayScrollDragState.current.active) {
+                  endTodayScrollDrag(event);
+                }
+              }}
+              onClickCapture={blockClassClickAfterDrag}
+            >
               {classes.map((item, index) => {
                 const status = classStatus(item);
                 const visual = scheduleVisual(item);
@@ -7168,7 +7709,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v22-announcement-date-fix">
+      <div className="pw-page" data-pw-version="batch-detail-v34-scroll-description-announcement-notify">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -7187,7 +7728,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v22-announcement-date-fix">
+    <div className="pw-page" data-pw-version="batch-detail-v34-scroll-description-announcement-notify">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
@@ -7291,7 +7832,25 @@ export default function BatchDetailPage() {
 
                   <div className="batch-actions">
                     <button className="outline-btn" onClick={shareBatch}><Icon name="share" size={15} /> Share Batch</button>
-                    <button className="outline-btn" onClick={() => openTab("announcements")}><Icon name="bell" size={15} /> Announcement</button>
+                    <button
+                      className="outline-btn announcement-action-btn"
+                      onClick={openAnnouncementsTab}
+                    >
+                      <span className="announcement-bell-wrap">
+                        <Icon name="bell" size={15} />
+                        {announcementUnread > 0 ? (
+                          <span
+                            className="announcement-unread-badge"
+                            aria-label={`${announcementUnread} new announcement${announcementUnread === 1 ? "" : "s"}`}
+                          >
+                            {announcementUnread > 9
+                              ? "9+"
+                              : announcementUnread}
+                          </span>
+                        ) : null}
+                      </span>
+                      Announcement
+                    </button>
                   </div>
                 </div>
               </section>
