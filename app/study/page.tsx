@@ -747,7 +747,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-v65-no-cache-attachment-fix",
+      "x-pwmax-client": "study-v31-full-resource-equal-date",
     },
   });
 
@@ -6931,6 +6931,185 @@ html[data-pw-theme="dark"] .attachment-download{
 }
 
 
+
+/* =========================================================
+   PW MAX Study v31 — FULL resource image + exact equal controls
+   ========================================================= */
+
+/* Batch and Date: identical control geometry, side-by-side. */
+.study-top{
+  display:flex!important;
+  justify-content:flex-start!important;
+  align-items:flex-start!important;
+  gap:12px!important;
+}
+
+.select-box,
+.date-field{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+  display:grid!important;
+  grid-template-rows:auto 44px!important;
+  gap:8px!important;
+  height:auto!important;
+  align-content:start!important;
+}
+
+.select-box label,
+.date-field-label{
+  display:block!important;
+  margin:0!important;
+  padding:0!important;
+  color:var(--muted)!important;
+  font-size:11px!important;
+  font-weight:800!important;
+  line-height:1.1!important;
+  text-transform:uppercase!important;
+  letter-spacing:.05em!important;
+  white-space:nowrap!important;
+}
+
+.select-box select,
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+  height:44px!important;
+  min-height:44px!important;
+  max-height:44px!important;
+  box-sizing:border-box!important;
+  border-radius:10px!important;
+  margin:0!important;
+}
+
+.date-card{
+  padding:0 11px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:8px!important;
+  box-shadow:none!important;
+}
+
+.date-left{
+  min-width:0!important;
+  display:flex!important;
+  align-items:center!important;
+  gap:8px!important;
+}
+
+.date-text{
+  min-width:0!important;
+  display:flex!important;
+  align-items:center!important;
+}
+
+.date-value{
+  min-width:0!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  font-size:12px!important;
+  line-height:1!important;
+}
+
+.date-icon{
+  width:30px!important;
+  height:30px!important;
+  min-width:30px!important;
+  flex:0 0 30px!important;
+}
+
+/* Resource card image: the supplied blue notes artwork fills the WHOLE media box. */
+.resource-card-media{
+  padding:0!important;
+  overflow:hidden!important;
+  background:#eaf6ff!important;
+}
+
+.resource-card-icon-wrap{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  padding:0!important;
+  margin:0!important;
+  display:block!important;
+}
+
+.resource-card-media .resource-card-icon{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  min-width:100%!important;
+  min-height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  margin:0!important;
+  padding:0!important;
+  object-fit:fill!important;
+  object-position:center!important;
+  display:block!important;
+}
+
+/* Keep the existing bottom title strip above the full image. */
+.resource-card-media .teacher-name{
+  position:absolute!important;
+  left:0!important;
+  right:0!important;
+  bottom:0!important;
+  z-index:5!important;
+  margin:0!important;
+}
+
+/* Mobile: exact 50/50 controls, same visual size. */
+@media(max-width:560px){
+  .study-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+    gap:8px!important;
+    align-items:start!important;
+  }
+
+  .select-box,
+  .date-field{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    grid-template-rows:auto 42px!important;
+    gap:6px!important;
+  }
+
+  .select-box select,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:42px!important;
+    min-height:42px!important;
+    max-height:42px!important;
+  }
+
+  .select-box label,
+  .date-field-label{
+    font-size:9.5px!important;
+  }
+
+  .date-icon{
+    width:27px!important;
+    height:27px!important;
+    min-width:27px!important;
+    flex:0 0 27px!important;
+  }
+
+  .date-value{
+    font-size:10.5px!important;
+  }
+}
+
+
 `;
 
 function Logo() {
@@ -7158,7 +7337,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v65-no-cache-attachment-fix">
+    <div className="pw-page" data-pw-version="study-v31-full-resource-equal-date">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -8002,8 +8181,9 @@ export default function StudyPage() {
                   </select>
                 </div>
 
-                {/* ✅ UPDATED DATE CARD WITH ICON */}
+                {/* Schedule Date — same footprint/alignment as Select Batch */}
                 <div className="date-field">
+                  <label className="date-field-label">Schedule Date</label>
                   <div
                     className="date-card"
                     aria-label={`Select schedule date, currently ${formatDate(date)}`}
@@ -8027,7 +8207,6 @@ export default function StudyPage() {
                         </svg>
                       </span>
                       <span className="date-text">
-                        <span className="date-label">Schedule Date</span>
                         <span className="date-value">{formatDate(date)}</span>
                       </span>
                     </span>
