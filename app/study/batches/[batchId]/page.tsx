@@ -243,25 +243,16 @@ function normalizeBatch(raw: any, fallbackId = ""): Batch {
     language: firstText(raw?.language, raw?.lang, "Hinglish"),
     description: firstText(
       raw?.description,
-      raw?.longDescription,
-      raw?.long_description,
-      raw?.descriptionHtml,
-      raw?.description_html,
-      raw?.batchDescription,
-      raw?.batch_description,
       raw?.subtitle,
       raw?.exam
     ),
     shortDescription: firstText(
       raw?.shortDescription,
-      raw?.short_description,
-      raw?.descriptionMeta,
-      raw?.description_meta
+      raw?.short_description
     ),
     subtitle: firstText(
       raw?.subtitle,
       raw?.description,
-      raw?.shortDescription,
       raw?.exam
     ),
     exam: firstText(raw?.exam, raw?.category, raw?.target),
@@ -334,24 +325,109 @@ function writeEnrolledBatches(rows: Batch[]) {
   window.dispatchEvent(new Event("pwmax_enrolled_update"));
 }
 
+
+function compactSelectedBatch(
+  batch: Batch,
+  routeId: string
+): Batch {
+  const normalized = normalizeBatch(batch, routeId);
+
+  // IMPORTANT:
+  // Do not persist `...raw`, subjects, description HTML, schedules,
+  // announcements, or any other large API payload in localStorage.
+  // This object is only a small navigation/header summary.
+  return {
+    id: normalized.id || routeId,
+    batchId:
+      normalized.batchId ||
+      normalized.scheduleBatchId ||
+      normalized.externalId ||
+      normalized.id ||
+      routeId,
+    scheduleBatchId:
+      normalized.scheduleBatchId ||
+      normalized.batchId ||
+      normalized.externalId ||
+      normalized.id ||
+      routeId,
+    externalId:
+      normalized.externalId ||
+      normalized.scheduleBatchId ||
+      normalized.batchId ||
+      normalized.id ||
+      routeId,
+    name: normalized.name,
+    title: normalized.title || normalized.name,
+    imageUrl: normalized.imageUrl,
+    image_url: normalized.image_url,
+    language: normalized.language,
+    subtitle: normalized.subtitle,
+    exam: normalized.exam,
+    startDate: normalized.startDate,
+    start_date: normalized.start_date,
+    endDate: normalized.endDate,
+    end_date: normalized.end_date,
+    price: normalized.price,
+    isFree: normalized.isFree,
+  };
+}
+
+function safeStorageSet(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (error: any) {
+    const quota =
+      error?.name === "QuotaExceededError" ||
+      error?.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      Number(error?.code) === 22 ||
+      Number(error?.code) === 1014;
+
+    if (!quota) return false;
+
+    // Old builds may have left a huge selected batch object behind.
+    // Remove only our selected-summary keys, then retry the compact write.
+    try {
+      for (const oldKey of SELECTED_OBJECT_KEYS) {
+        localStorage.removeItem(oldKey);
+      }
+      localStorage.setItem(key, value);
+      return true;
+    } catch {
+      // Storage is optional. IDs/cookie/API still keep the page functional.
+      return false;
+    }
+  }
+}
+
 function writeSelectedBatch(batch: Batch, routeId: string) {
   const normalized = normalizeBatch(batch, routeId);
+  const compact = compactSelectedBatch(normalized, routeId);
+
   const selectedId =
-    normalized.scheduleBatchId ||
-    normalized.batchId ||
-    normalized.externalId ||
-    normalized.id ||
+    compact.scheduleBatchId ||
+    compact.batchId ||
+    compact.externalId ||
+    compact.id ||
     routeId;
 
   for (const key of SELECTED_ID_KEYS) {
-    localStorage.setItem(key, selectedId);
-  }
-  for (const key of SELECTED_OBJECT_KEYS) {
-    localStorage.setItem(key, JSON.stringify(normalized));
+    safeStorageSet(key, selectedId);
   }
 
-  document.cookie = `selected_batch=${encodeURIComponent(selectedId)}; path=/; max-age=7776000; SameSite=Lax`;
-  window.dispatchEvent(new Event("pwmax_selected_batch_update"));
+  const compactJson = JSON.stringify(compact);
+
+  for (const key of SELECTED_OBJECT_KEYS) {
+    safeStorageSet(key, compactJson);
+  }
+
+  document.cookie =
+    `selected_batch=${encodeURIComponent(selectedId)}; ` +
+    "path=/; max-age=7776000; SameSite=Lax";
+
+  window.dispatchEvent(
+    new Event("pwmax_selected_batch_update")
+  );
 }
 
 function clearSelectedBatch(routeId: string) {
@@ -1535,6 +1611,25 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
   };
 }
 
+
+function announcementAvatarUrl(item: Announcement) {
+  const name = firstText(
+    item.authorName,
+    "PW Team"
+  ).toLowerCase();
+
+  // PW / PW Team / Physics Wallah announcements use our own PW MAX brand logo.
+  if (
+    !name ||
+    name.includes("pw") ||
+    name.includes("physics wallah")
+  ) {
+    return LOGO_URL;
+  }
+
+  return item.authorImageUrl || LOGO_URL;
+}
+
 function announcementUniqueKey(item: Announcement) {
   return [
     item.id,
@@ -1693,6 +1788,111 @@ function announcementMessageHtml(value?: string) {
     /(https?:\/\/[^\s<]+)/g,
     '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
   );
+}
+
+
+function descriptionTextValue(value: any): string {
+  if (value == null) return "";
+
+  if (typeof value === "string") {
+    return value.trim();
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = descriptionTextValue(item);
+      if (found) return found;
+    }
+    return "";
+  }
+
+  if (typeof value === "object") {
+    const candidates = [
+      value?.html,
+      value?.description,
+      value?.longDescription,
+      value?.long_description,
+      value?.descriptionHtml,
+      value?.description_html,
+      value?.shortDescription,
+      value?.short_description,
+      value?.content,
+      value?.text,
+      value?.value,
+      value?.body,
+    ];
+
+    for (const candidate of candidates) {
+      const found = descriptionTextValue(candidate);
+      if (found) return found;
+    }
+  }
+
+  return "";
+}
+
+function descriptionVisibleLength(value: string) {
+  if (!value) return 0;
+
+  return value
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/p>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ")
+    .trim()
+    .length;
+}
+
+function bestBatchDescription(payload: any, details: Batch) {
+  const candidates = [
+    payload?.data?.shortDescription,
+    payload?.data?.short_description,
+    payload?.data?.description,
+    payload?.data?.longDescription,
+    payload?.data?.long_description,
+    payload?.data?.descriptionHtml,
+    payload?.data?.description_html,
+
+    payload?.batch?.shortDescription,
+    payload?.batch?.description,
+    payload?.batch?.longDescription,
+
+    payload?.item?.shortDescription,
+    payload?.item?.description,
+    payload?.item?.longDescription,
+
+    payload?.shortDescription,
+    payload?.short_description,
+    payload?.description,
+    payload?.longDescription,
+    payload?.long_description,
+
+    details?.shortDescription,
+    details?.description,
+    details?.subtitle,
+  ]
+    .map(descriptionTextValue)
+    .filter(Boolean);
+
+  if (!candidates.length) return "";
+
+  // The old API sometimes puts the full formatted description in
+  // shortDescription and sometimes in description. Pick the richest
+  // actual content instead of hardcoding one field name.
+  return candidates
+    .map((value, index) => ({
+      value,
+      index,
+      score:
+        descriptionVisibleLength(value) +
+        (/<(?:p|ul|ol|li|br|strong|b|h[1-6])\b/i.test(value)
+          ? 120
+          : 0),
+    }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)[0]
+    ?.value || "";
 }
 
 function sanitizeDescription(html: string) {
@@ -4908,6 +5108,471 @@ html[data-pw-theme="dark"] .announcement-date{
 }
 
 
+
+/* =========================================================
+   PW MAX Batch Detail v36 — matched to CURRENT Study page
+   ========================================================= */
+
+/* ---------- SHELL / SIDEBAR / PAGE GAP ---------- */
+.pw-page{
+  background:#f8fafc!important;
+}
+
+.pw-side{
+  width:256px!important;
+  min-width:256px!important;
+  height:100vh!important;
+  background:#fff!important;
+  border-right:1px solid #e5e7eb!important;
+  box-shadow:0 1px 3px rgba(0,0,0,.08)!important;
+}
+
+.pw-brand{
+  height:72px!important;
+  padding:16px!important;
+  display:flex!important;
+  align-items:center!important;
+  gap:12px!important;
+  border-bottom:1px solid #e5e7eb!important;
+  background:#fff!important;
+}
+
+.pw-logo{
+  width:40px!important;
+  height:40px!important;
+  border-radius:999px!important;
+  object-fit:cover!important;
+  box-shadow:none!important;
+}
+
+.pw-brand-name{
+  font-size:15px!important;
+  font-weight:650!important;
+}
+
+.pw-nav{
+  padding:8px!important;
+  gap:8px!important;
+}
+
+.pw-nav a{
+  min-height:44px!important;
+  padding:0 16px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+  font-weight:500!important;
+  gap:12px!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+
+.pw-nav a:hover{
+  background:rgba(17,24,39,.08)!important;
+  color:#111827!important;
+}
+
+.pw-nav a.active{
+  background:rgba(17,24,39,.90)!important;
+  color:#fff!important;
+  box-shadow:none!important;
+}
+
+.pw-main{
+  min-width:0!important;
+  background:#f8fafc!important;
+}
+
+.pw-head{
+  min-height:64px!important;
+  height:64px!important;
+  padding:8px 16px!important;
+  background:rgba(255,255,255,.94)!important;
+  border-bottom:1px solid #e5e7eb!important;
+  box-shadow:0 1px 3px rgba(15,23,42,.05)!important;
+}
+
+.pw-wrap{
+  width:100%!important;
+  max-width:1400px!important;
+  margin:0 auto!important;
+  padding:22px 16px 30px!important;
+}
+
+/* Batch body uses the same clean page rhythm as Study. */
+.batch-shell{
+  border:1px solid #dfe5ec!important;
+  border-radius:8px!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.05)!important;
+}
+
+.content-grid{
+  gap:18px!important;
+  margin-top:18px!important;
+}
+
+.content-card{
+  border:1px solid #dfe5ec!important;
+  border-radius:8px!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.045)!important;
+}
+
+/* ---------- TODAY'S CLASS = STUDY SCHEDULE RAIL ---------- */
+.today-scroll{
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  gap:12px!important;
+  width:100%!important;
+  max-width:100%!important;
+  padding:0 24px 10px 8px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  scroll-behavior:smooth!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+  overscroll-behavior-x:contain!important;
+  -webkit-overflow-scrolling:touch!important;
+  cursor:grab!important;
+}
+
+.today-scroll::-webkit-scrollbar{
+  display:none!important;
+}
+
+.today-scroll.is-dragging{
+  cursor:grabbing!important;
+  scroll-behavior:auto!important;
+  user-select:none!important;
+}
+
+.today-scroll.is-dragging .class-card{
+  cursor:grabbing!important;
+  pointer-events:none!important;
+}
+
+/* Study lecture-card proportions */
+.today-scroll .class-card{
+  position:relative!important;
+  width:188px!important;
+  min-width:188px!important;
+  max-width:188px!important;
+  flex:0 0 188px!important;
+  height:188px!important;
+  min-height:188px!important;
+  padding:7px!important;
+  border:1px solid #dbe2ea!important;
+  border-radius:6px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+  overflow:hidden!important;
+}
+
+.today-scroll .class-card:hover{
+  transform:translateY(-1px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 4px 12px rgba(15,23,42,.06)!important;
+}
+
+/* Study teacher image box */
+.class-image{
+  position:relative!important;
+  width:100%!important;
+  height:100px!important;
+  min-height:100px!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:3px 3px 0 0!important;
+  background:
+    radial-gradient(circle at 12% 18%,rgba(148,163,184,.24) 0 6px,transparent 6.5px),
+    radial-gradient(circle at 32% 28%,rgba(148,163,184,.17) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 79% 20%,rgba(148,163,184,.19) 0 7px,transparent 7.5px),
+    radial-gradient(circle at 91% 39%,rgba(148,163,184,.14) 0 5px,transparent 5.5px),
+    linear-gradient(145deg,#eeeeee,#e5e7eb)!important;
+}
+
+.class-image img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+  filter:none!important;
+}
+
+/* Resource cards also occupy the exact same Study image box. */
+.class-image-resource{
+  align-items:center!important;
+  justify-content:center!important;
+}
+
+.schedule-resource-visual{
+  width:100%!important;
+  height:100%!important;
+  min-height:0!important;
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:5px!important;
+}
+
+/* Black teacher strip exactly like Study */
+.class-teacher{
+  position:absolute!important;
+  z-index:4!important;
+  left:0!important;
+  right:0!important;
+  bottom:0!important;
+  width:100%!important;
+  min-height:25px!important;
+  margin:0!important;
+  padding:5px 6px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#111820!important;
+  color:#fff!important;
+  font-size:10px!important;
+  line-height:15px!important;
+  font-weight:900!important;
+  text-align:center!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Batch card's inner body becomes Study's meta/title section. */
+.class-body{
+  padding:0!important;
+  height:auto!important;
+}
+
+.class-meta{
+  min-height:34px!important;
+  height:34px!important;
+  margin:0!important;
+  padding:7px 0 6px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:5px!important;
+  border-bottom:1px solid #dfe5ec!important;
+}
+
+.status{
+  min-height:20px!important;
+  padding:4px 8px!important;
+  border-radius:4px!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:900!important;
+}
+
+.status.ended{
+  background:#10b981!important;
+}
+
+.status.live{
+  background:#ef2b2b!important;
+}
+
+.status.upcoming{
+  background:#9b2be8!important;
+}
+
+.class-time{
+  color:#64748b!important;
+  font-size:8.5px!important;
+  line-height:1!important;
+  font-weight:650!important;
+  gap:3px!important;
+  white-space:nowrap!important;
+}
+
+.class-title{
+  min-height:29px!important;
+  height:29px!important;
+  margin:6px 0 0!important;
+  padding:0!important;
+  color:#111827!important;
+  font-size:10px!important;
+  line-height:13px!important;
+  font-weight:900!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:2!important;
+  overflow:hidden!important;
+}
+
+/* Attachments must not make the Study-sized schedule card grow. */
+.class-attachments{
+  position:absolute!important;
+  top:8px!important;
+  right:8px!important;
+  z-index:12!important;
+  margin:0!important;
+  padding:0!important;
+  display:flex!important;
+  gap:4px!important;
+}
+
+.class-attachment-btn{
+  width:27px!important;
+  height:27px!important;
+  min-width:27px!important;
+  padding:0!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:7px!important;
+  background:rgba(255,255,255,.94)!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.10)!important;
+}
+
+.class-attachment-btn span{
+  display:none!important;
+}
+
+/* ---------- DESCRIPTION FIX ---------- */
+.description-layout{
+  width:100%!important;
+  max-width:100%!important;
+}
+
+.simple-description-card{
+  min-width:0!important;
+}
+
+.description-html{
+  width:100%!important;
+  max-width:100%!important;
+  color:var(--text)!important;
+  font-size:14px!important;
+  line-height:1.7!important;
+  white-space:normal!important;
+  overflow-wrap:anywhere!important;
+  word-break:normal!important;
+}
+
+.description-html p{
+  margin:0 0 12px!important;
+}
+
+.description-html ul,
+.description-html ol{
+  padding-left:22px!important;
+}
+
+.description-html img{
+  max-width:100%!important;
+  height:auto!important;
+}
+
+/* ---------- ANNOUNCEMENT BRAND ---------- */
+.announcement-avatar{
+  width:38px!important;
+  height:38px!important;
+  border-radius:50%!important;
+  object-fit:cover!important;
+  background:#fff!important;
+  border:1px solid #dfe5ec!important;
+  padding:2px!important;
+}
+
+.announcement-date{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:4px!important;
+  color:#64748b!important;
+  font-size:10px!important;
+  font-weight:500!important;
+}
+
+/* ---------- DARK ---------- */
+html[data-pw-theme="dark"] .pw-page,
+html[data-pw-theme="dark"] .pw-main{
+  background:#020617!important;
+}
+
+html[data-pw-theme="dark"] .pw-side,
+html[data-pw-theme="dark"] .pw-brand,
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .today-scroll .class-card{
+  background:#0b1220!important;
+  border-color:#243244!important;
+}
+
+html[data-pw-theme="dark"] .class-title{
+  color:#e5e7eb!important;
+}
+
+html[data-pw-theme="dark"] .class-teacher{
+  background:#020617!important;
+}
+
+/* ---------- RESPONSIVE: same Study behavior ---------- */
+@media(max-width:900px){
+  .pw-side{
+    position:fixed!important;
+    left:0!important;
+    top:0!important;
+    width:256px!important;
+    min-width:256px!important;
+    height:100vh!important;
+    transform:translateX(-105%)!important;
+    transition:transform .2s ease-in-out!important;
+    z-index:90!important;
+  }
+
+  .pw-side.open{
+    transform:translateX(0)!important;
+  }
+
+  .pw-head{
+    height:58px!important;
+    min-height:58px!important;
+    padding:8px 10px!important;
+  }
+
+  .pw-wrap{
+    padding:16px 10px!important;
+  }
+
+  .today-scroll{
+    gap:10px!important;
+    padding-left:0!important;
+    padding-right:16px!important;
+    scroll-snap-type:x mandatory!important;
+    cursor:auto!important;
+    touch-action:pan-x pan-y!important;
+  }
+
+  .today-scroll .class-card{
+    width:182px!important;
+    min-width:182px!important;
+    max-width:182px!important;
+    flex-basis:182px!important;
+    scroll-snap-align:start!important;
+  }
+}
+
+@media(max-width:520px){
+  .pw-wrap{
+    padding:12px 8px!important;
+  }
+
+  .today-scroll .class-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .content-card{
+    padding:14px!important;
+  }
+}
+
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -5947,12 +6612,10 @@ export default function BatchDetailPage() {
 
     try {
       if (tab === "description") {
-        // Description is small and should stay fresh. Bypass the 30-minute
-        // in-memory tab cache so an old/empty description cannot stick.
         const payload = await fetchJson(
           `/api/batch-details?batchId=${encoded}`,
           controller.signal,
-          true
+          force
         );
         const details = normalizeBatch(
           payload?.data || payload?.batch || payload,
@@ -5963,20 +6626,7 @@ export default function BatchDetailPage() {
         writeSelectedBatch(details, routeId);
         setDescriptionHtml(
           sanitizeDescription(
-            firstText(
-              payload?.data?.description,
-              payload?.data?.longDescription,
-              payload?.data?.long_description,
-              payload?.data?.descriptionHtml,
-              payload?.data?.description_html,
-              payload?.description,
-              payload?.longDescription,
-              payload?.descriptionHtml,
-              details.description,
-              payload?.data?.shortDescription,
-              payload?.shortDescription,
-              details.shortDescription
-            )
+            bestBatchDescription(payload, details)
           )
         );
       }
@@ -7600,18 +8250,16 @@ export default function BatchDetailPage() {
               return (
                 <article className="announcement-card" key={item.id}>
                   <div className="announcement-author">
-                    {item.authorImageUrl ? (
-                      <img
-                        className="announcement-avatar"
-                        src={item.authorImageUrl}
-                        alt={item.authorName || "PW Team"}
-                        onError={(event) => {
-                          event.currentTarget.style.display = "none";
-                        }}
-                      />
-                    ) : (
-                      <div className="announcement-avatar-fallback">PW</div>
-                    )}
+                    <img
+                      className="announcement-avatar"
+                      src={announcementAvatarUrl(item)}
+                      alt={item.authorName || "PW Team"}
+                      onError={(event) => {
+                        if (event.currentTarget.src !== LOGO_URL) {
+                          event.currentTarget.src = LOGO_URL;
+                        }
+                      }}
+                    />
                     <div className="announcement-author-copy">
                       <strong>{item.authorName || "PW Team"}</strong>
                       {announcementDateValue(item.createdAt) ? (
@@ -7709,7 +8357,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v34-scroll-description-announcement-notify">
+      <div className="pw-page" data-pw-version="batch-detail-v36-study-match-page-only">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -7728,7 +8376,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v34-scroll-description-announcement-notify">
+    <div className="pw-page" data-pw-version="batch-detail-v36-study-match-page-only">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
