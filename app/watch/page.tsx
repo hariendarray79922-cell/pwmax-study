@@ -1,5 +1,7 @@
 "use client";
 
+// PW MAX WATCH PLAYER FINAL V47 — no shaka-player npm dependency
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -69,6 +71,63 @@ function formatTime(sec: number) {
   const ss = total % 60;
   if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+}
+
+
+const SHAKA_CDN =
+  "https://cdn.jsdelivr.net/npm/shaka-player@5.1.6/dist/shaka-player.compiled.min.js";
+
+let shakaLoadPromise: Promise<any> | null = null;
+
+function loadShakaFromCdn(): Promise<any> {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Shaka Player can only load in the browser."));
+  }
+
+  const current = (window as any).shaka;
+  if (current?.Player) return Promise.resolve(current);
+  if (shakaLoadPromise) return shakaLoadPromise;
+
+  shakaLoadPromise = new Promise((resolve, reject) => {
+    const done = () => {
+      const shaka = (window as any).shaka;
+      if (shaka?.Player) resolve(shaka);
+      else {
+        shakaLoadPromise = null;
+        reject(new Error("Shaka Player loaded but window.shaka is unavailable."));
+      }
+    };
+
+    const failed = () => {
+      shakaLoadPromise = null;
+      reject(new Error("Unable to load the video player library."));
+    };
+
+    const old = document.querySelector(
+      'script[data-pwmax-shaka="1"]'
+    ) as HTMLScriptElement | null;
+
+    if (old) {
+      if ((window as any).shaka?.Player) {
+        done();
+        return;
+      }
+      old.addEventListener("load", done, { once: true });
+      old.addEventListener("error", failed, { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = SHAKA_CDN;
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    script.dataset.pwmaxShaka = "1";
+    script.addEventListener("load", done, { once: true });
+    script.addEventListener("error", failed, { once: true });
+    document.head.appendChild(script);
+  });
+
+  return shakaLoadPromise;
 }
 
 function WatchVideoInner() {
@@ -243,8 +302,9 @@ function WatchVideoInner() {
 
         setStatus("Starting player…");
 
-        const mod: any = await import("shaka-player");
-        const shaka: any = mod?.default || mod;
+        // Package-free runtime load so Cloudflare build does not need
+        // shaka-player in package.json/node_modules.
+        const shaka: any = await loadShakaFromCdn();
 
         shaka.polyfill.installAll();
 
