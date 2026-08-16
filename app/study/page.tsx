@@ -747,7 +747,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-v32-generated-notes-full-fill",
+      "x-pwmax-client": "study-v33-batch-date-download",
     },
   });
 
@@ -7190,6 +7190,147 @@ html[data-pw-theme="dark"] .attachment-download{
   }
 }
 
+
+/* =========================================================
+   PW MAX Study v33 — batch/date together + resource download
+   ========================================================= */
+
+.study-top{
+  display:grid!important;
+  grid-template-columns:200px 200px!important;
+  width:max-content!important;
+  max-width:100%!important;
+  justify-content:start!important;
+  justify-items:stretch!important;
+  align-items:end!important;
+  column-gap:10px!important;
+  row-gap:0!important;
+  margin-left:0!important;
+  margin-right:auto!important;
+}
+
+.select-box,
+.date-field{
+  width:200px!important;
+  min-width:200px!important;
+  max-width:200px!important;
+  margin:0!important;
+  padding:0!important;
+}
+
+.select-box select,
+.date-card{
+  width:200px!important;
+  min-width:200px!important;
+  max-width:200px!important;
+  height:42px!important;
+  min-height:42px!important;
+  max-height:42px!important;
+  box-sizing:border-box!important;
+  border-radius:9px!important;
+  margin:0!important;
+}
+
+/* Keep both controls visually aligned on the same baseline. */
+.select-box{
+  display:grid!important;
+  grid-template-rows:auto 42px!important;
+  gap:6px!important;
+}
+
+.date-field{
+  display:grid!important;
+  grid-template-rows:auto 42px!important;
+  gap:6px!important;
+  height:auto!important;
+  position:relative!important;
+}
+
+.select-box label,
+.date-field-label{
+  height:12px!important;
+  line-height:12px!important;
+  margin:0!important;
+}
+
+/* Standalone Notes/PDF download button. */
+.resource-download-trigger{
+  position:absolute!important;
+  top:8px!important;
+  right:8px!important;
+  z-index:12!important;
+  width:31px!important;
+  height:31px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  padding:0!important;
+  border:1px solid rgba(148,163,184,.42)!important;
+  border-radius:9px!important;
+  background:rgba(255,255,255,.92)!important;
+  color:#475569!important;
+  box-shadow:0 4px 12px rgba(15,23,42,.10)!important;
+  cursor:pointer!important;
+  backdrop-filter:blur(4px)!important;
+}
+
+.resource-download-trigger:hover{
+  background:#fff!important;
+  color:#2563eb!important;
+  border-color:#93c5fd!important;
+}
+
+.resource-download-trigger svg{
+  width:17px!important;
+  height:17px!important;
+  display:block!important;
+}
+
+html[data-pw-theme="dark"] .resource-download-trigger{
+  background:rgba(15,23,42,.88)!important;
+  color:#cbd5e1!important;
+  border-color:rgba(148,163,184,.32)!important;
+}
+
+/* Tablet/mobile: still side by side and exactly equal. */
+@media(max-width:560px){
+  .study-top{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+    width:100%!important;
+    max-width:100%!important;
+    column-gap:8px!important;
+  }
+
+  .select-box,
+  .date-field,
+  .select-box select,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .select-box,
+  .date-field{
+    grid-template-rows:auto 40px!important;
+    gap:5px!important;
+  }
+
+  .select-box select,
+  .date-card{
+    height:40px!important;
+    min-height:40px!important;
+    max-height:40px!important;
+  }
+
+  .resource-download-trigger{
+    top:6px!important;
+    right:6px!important;
+    width:29px!important;
+    height:29px!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -7417,7 +7558,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="pw-page" data-pw-version="study-v32-generated-notes-full-fill">
+    <div className="pw-page" data-pw-version="study-v33-batch-date-download">
       <style>{CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
@@ -8374,6 +8515,34 @@ export default function StudyPage() {
                             aria-hidden="true"
                           >
                             <path d="m20.5 11.5-8.1 8.1a5 5 0 0 1-7.1-7.1l9-9a3.5 3.5 0 0 1 5 5l-9.1 9.1a2 2 0 0 1-2.8-2.8l8.4-8.4" />
+                          </svg>
+                        </button>
+                      ) : resourceKind === "note" ||
+                        resourceKind === "dpp_pdf" ||
+                        resourceKind === "file" ? (
+                        <button
+                          type="button"
+                          className="resource-download-trigger"
+                          aria-label={`Download ${lecture.title}`}
+                          title="Download"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            openDirectUrl(lectureDirectUrl(lecture));
+                          }}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M12 3v11" />
+                            <path d="m7.5 10 4.5 4.5 4.5-4.5" />
+                            <path d="M5 20h14" />
                           </svg>
                         </button>
                       ) : null}
