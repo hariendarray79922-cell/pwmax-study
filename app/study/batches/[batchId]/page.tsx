@@ -8563,7 +8563,7 @@ export default function BatchDetailPage() {
 
   if (!routeId) {
     return (
-      <div className="pw-page" data-pw-version="batch-detail-v37-old-desc-attachments">
+      <div className="pw-page" data-pw-version="batch-detail-v38-study-reference-exact">
         <style>{CSS}</style>
         <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
         <div className="pw-main">
@@ -8582,7 +8582,7 @@ export default function BatchDetailPage() {
   }
 
   return (
-    <div className="pw-page" data-pw-version="batch-detail-v37-old-desc-attachments">
+    <div className="pw-page" data-pw-version="batch-detail-v38-study-reference-exact">
       <style>{CSS}</style>
       <Sidebar open={sideOpen} close={() => setSideOpen(false)} />
       <div className="pw-main">
