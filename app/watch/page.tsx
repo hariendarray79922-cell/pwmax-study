@@ -1,6 +1,6 @@
 "use client";
 
-// PW MAX WATCH PLAYER V49 — stable live DVR scrub + double-tap 10s + PW-style live clock
+// PW MAX WATCH PLAYER FINAL V47 — no shaka-player npm dependency
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -43,7 +43,7 @@ function firstUrl(values: unknown[]) {
   return "";
 }
 
-function strictLicenseUrl(payload: SignedPayload, streamUrl: string, queryLicenseUrl: string) {
+function strictLicenseUrl(payload: SignedPayload, masterUrl: string, queryLicenseUrl: string) {
   const candidates = [
     queryLicenseUrl,
     payload?.data?.data?.licenseUrl,
@@ -56,11 +56,10 @@ function strictLicenseUrl(payload: SignedPayload, streamUrl: string, queryLicens
   for (const raw of candidates) {
     const value = s(raw);
     if (!isHttpUrl(value)) continue;
-    if (value === streamUrl) continue;
-    if (/\.(?:mpd|m3u8)(?:[?#]|$)/i.test(value)) continue;
+    if (value === masterUrl) continue;
+    if (/\.mpd(?:[?#]|$)/i.test(value)) continue;
     return value;
   }
-
   return "";
 }
 
@@ -74,67 +73,6 @@ function formatTime(sec: number) {
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }
 
-function epochMs(raw: unknown) {
-  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
-    return raw < 1e12 ? raw * 1000 : raw;
-  }
-
-  const text = s(raw);
-  if (!text) return 0;
-
-  if (/^\d+(?:\.\d+)?$/.test(text)) {
-    const n = Number(text);
-    if (Number.isFinite(n) && n > 0) return n < 1e12 ? n * 1000 : n;
-  }
-
-  const value = Date.parse(text);
-  return Number.isFinite(value) ? value : 0;
-}
-
-function deepStartEpoch(payload: any) {
-  const wanted = new Set([
-    "starttime",
-    "videostarttime",
-    "schedulestarttime",
-    "schedule_start_time",
-    "video_start_time",
-    "livestarttime",
-    "live_start_time",
-  ]);
-
-  const seen = new Set<any>();
-
-  const walk = (node: any, depth: number): number => {
-    if (!node || depth > 8) return 0;
-    if (typeof node !== "object") return 0;
-    if (seen.has(node)) return 0;
-    seen.add(node);
-
-    for (const [key, value] of Object.entries(node)) {
-      if (wanted.has(String(key).toLowerCase())) {
-        const found = epochMs(value);
-        if (found > 0) return found;
-      }
-    }
-
-    for (const value of Object.values(node)) {
-      const found = walk(value, depth + 1);
-      if (found > 0) return found;
-    }
-
-    return 0;
-  };
-
-  return walk(payload, 0);
-}
-
-function numberValue(...values: unknown[]) {
-  for (const value of values) {
-    const n = Number(value);
-    if (Number.isFinite(n) && n > 0) return n;
-  }
-  return 0;
-}
 
 const SHAKA_CDN =
   "https://cdn.jsdelivr.net/npm/shaka-player@5.1.6/dist/shaka-player.compiled.min.js";
@@ -143,7 +81,7 @@ let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
   if (typeof window === "undefined") {
-    return Promise.reject(new Error("Player can only load in the browser."));
+    return Promise.reject(new Error("Shaka Player can only load in the browser."));
   }
 
   const current = (window as any).shaka;
@@ -156,7 +94,7 @@ function loadShakaFromCdn(): Promise<any> {
       if (shaka?.Player) resolve(shaka);
       else {
         shakaLoadPromise = null;
-        reject(new Error("Video player loaded but is unavailable."));
+        reject(new Error("Shaka Player loaded but window.shaka is unavailable."));
       }
     };
 
@@ -198,19 +136,11 @@ function WatchVideoInner() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<any>(null);
 
-  const isLiveRef = useRef(false);
-  const rateRef = useRef(1);
-  const liveStartEpochRef = useRef(0);
-  const serverOffsetRef = useRef(0);
-  const scrubbingRef = useRef(false);
-  const tapRef = useRef<{ at: number; side: "left" | "center" | "right" } | null>(null);
-  const singleTapTimerRef = useRef<number | null>(null);
-  const seekFlashTimerRef = useRef<number | null>(null);
-
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("Preparing class…");
   const [error, setError] = useState("");
   const [isDrm, setIsDrm] = useState(false);
+  const [masterReady, setMasterReady] = useState(false);
   const [qualities, setQualities] = useState<Quality[]>([]);
   const [quality, setQuality] = useState("auto");
   const [playing, setPlaying] = useState(false);
@@ -218,14 +148,6 @@ function WatchVideoInner() {
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
-
-  const [isLive, setIsLive] = useState(false);
-  const [seekStart, setSeekStart] = useState(0);
-  const [seekEnd, setSeekEnd] = useState(0);
-  const [behindLive, setBehindLive] = useState(0);
-  const [liveElapsed, setLiveElapsed] = useState(0);
-  const [scrubValue, setScrubValue] = useState(0);
-  const [seekFlash, setSeekFlash] = useState<"" | "back" | "forward">("");
 
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -238,21 +160,8 @@ function WatchVideoInner() {
     const subjectId = s(search.get("subjectId")) || s(search.get("SubjectId"));
     const title = s(search.get("title")) || "PW MAX Class";
     const queryLicenseUrl = s(search.get("licenseUrl"));
-    const sourceType = s(search.get("type")) || s(search.get("Type"));
-    const startTime = s(search.get("startTime"));
-    const liveHint = /awsvideo/i.test(sourceType) || /^live$/i.test(sourceType);
 
-    return {
-      batchId,
-      parentId,
-      childId,
-      subjectId,
-      title,
-      queryLicenseUrl,
-      sourceType,
-      startTime,
-      liveHint,
-    };
+    return { batchId, parentId, childId, subjectId, title, queryLicenseUrl };
   }, [search]);
 
   const destroyPlayer = useCallback(async () => {
@@ -263,20 +172,6 @@ function WatchVideoInner() {
         await old.destroy();
       } catch {}
     }
-  }, []);
-
-  const applyRate = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const wanted = rateRef.current;
-    try {
-      video.defaultPlaybackRate = wanted;
-      video.playbackRate = wanted;
-      if ("preservesPitch" in video) {
-        (video as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
-      }
-    } catch {}
   }, []);
 
   const syncQualities = useCallback((player: any) => {
@@ -307,67 +202,15 @@ function WatchVideoInner() {
     }
   }, []);
 
-  const refreshLiveMetrics = useCallback(() => {
-    if (!isLiveRef.current) return;
-
-    const player = playerRef.current;
-    const video = videoRef.current;
-    if (!player || !video) return;
-
-    let rangeStart = 0;
-    let rangeEnd = 0;
-
-    try {
-      const range = player.seekRange?.();
-      const start = Number(range?.start);
-      const end = Number(range?.end);
-
-      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-        rangeStart = start;
-        rangeEnd = end;
-        setSeekStart(start);
-        setSeekEnd(end);
-
-        const behind = Math.max(0, end - Number(video.currentTime || 0));
-        setBehindLive(behind);
-      }
-    } catch {}
-
-    const startEpoch = liveStartEpochRef.current;
-
-    if (startEpoch > 0) {
-      const serverNow = Date.now() + serverOffsetRef.current;
-      setLiveElapsed(Math.max(0, (serverNow - startEpoch) / 1000));
-    } else if (rangeEnd > rangeStart) {
-      // For HLS EVENT playlists Shaka's media timeline normally grows from
-      // the event start. Use that as a fallback if schedule startTime is absent.
-      setLiveElapsed(Math.max(0, rangeEnd));
-    }
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
 
     async function boot() {
       setLoading(true);
       setError("");
+      setMasterReady(false);
       setIsDrm(false);
-      setQualities([]);
-      setQuality("auto");
-      setStatus("Getting video…");
-      setCurrentTime(0);
-      setDuration(0);
-      setSeekStart(0);
-      setSeekEnd(0);
-      setBehindLive(0);
-      setLiveElapsed(0);
-      setScrubValue(0);
-      setSeekFlash("");
-      scrubbingRef.current = false;
-      setIsLive(false);
-      isLiveRef.current = false;
-      liveStartEpochRef.current = 0;
-      serverOffsetRef.current = 0;
+      setStatus("Getting signed video URL…");
 
       if (!params.parentId || !params.childId) {
         setError("Missing parentId/batchId or childId/scheduleId in the watch URL.");
@@ -381,10 +224,9 @@ function WatchVideoInner() {
       try {
         await destroyPlayer();
 
-        const wantedContainer = params.liveHint ? "HLS" : "DASH";
         const qs = new URLSearchParams({
           type: "BATCHES",
-          videoContainerType: wantedContainer,
+          videoContainerType: "DASH",
           reqType: "query",
           childId: params.childId,
           parentId: params.parentId,
@@ -402,59 +244,68 @@ function WatchVideoInner() {
         if (!signedRes.ok || payload?.success === false) {
           throw new Error(
             s(payload?.message || payload?.error) ||
-              `Video request failed (${signedRes.status}).`
+              `Signed video request failed (${signedRes.status}).`
           );
         }
 
-        const streamUrl = params.liveHint
-          ? firstUrl([
-              payload?.hlsUrl,
-              payload?.videoUrl,
-              payload?.signedUrl,
-              payload?.masterUrl,
-              payload?.data?.data?.url,
-              payload?.data?.url,
-            ])
-          : firstUrl([
-              payload?.masterUrl,
-              payload?.videoUrl,
-              payload?.signedUrl,
-              payload?.mpdUrl,
-              payload?.dashUrl,
-              payload?.data?.data?.url,
-              payload?.data?.url,
-            ]);
+        const masterUrl = firstUrl([
+          payload?.masterUrl,
+          payload?.videoUrl,
+          payload?.signedUrl,
+          payload?.mpdUrl,
+          payload?.dashUrl,
+          payload?.data?.data?.url,
+          payload?.data?.url,
+        ]);
 
-        if (!streamUrl) {
-          throw new Error("Video response did not contain a playable stream URL.");
+        if (!masterUrl) {
+          throw new Error("Signed response did not contain a playable master URL.");
         }
 
-        const serverTimeRaw = numberValue(
-          payload?.data?.data?.serverTime,
-          payload?.data?.serverTime,
-          payload?.data?.data?.scheduleInfo?.serverTime,
-          (payload as any)?.serverTime
-        );
-        const serverTime = epochMs(serverTimeRaw);
-        if (serverTime > 0) serverOffsetRef.current = serverTime - Date.now();
+        setStatus("Checking master MPD…");
 
-        const startEpoch =
-          epochMs(params.startTime) ||
-          epochMs(payload?.data?.data?.scheduleInfo?.startTime) ||
-          epochMs(payload?.data?.scheduleInfo?.startTime) ||
-          epochMs((payload as any)?.scheduleInfo?.startTime) ||
-          deepStartEpoch(payload);
-        liveStartEpochRef.current = startEpoch;
+        let drmDetected = false;
+        try {
+          const mpdRes = await fetch(
+            `/api/proxy-mpd?url=${encodeURIComponent(masterUrl)}&_=${Date.now()}`,
+            { cache: "no-store", credentials: "same-origin" }
+          );
+
+          const mpdText = await mpdRes.text();
+          if (mpdRes.ok && /<MPD[\s>]/i.test(mpdText)) {
+            setMasterReady(true);
+            drmDetected =
+              /<ContentProtection[\s>]/i.test(mpdText) ||
+              /cenc:default_KID\s*=/i.test(mpdText) ||
+              /<cenc:pssh[\s>]/i.test(mpdText);
+            setIsDrm(drmDetected);
+          }
+        } catch {
+          // MPD inspection is diagnostic only. Playback can still try the signed URL.
+        }
 
         const licenseUrl = strictLicenseUrl(
           payload,
-          streamUrl,
+          masterUrl,
           params.queryLicenseUrl
         );
 
+        if (drmDetected && !licenseUrl) {
+          setStatus("Protected stream detected");
+          setError(
+            "Signed URL and master MPD are working, but this DASH stream is protected. " +
+              "The page needs the authorized DRM license-server URL before playback can start."
+          );
+          setLoading(false);
+          return;
+        }
+
         setStatus("Starting player…");
 
+        // Package-free runtime load so Cloudflare build does not need
+        // shaka-player in package.json/node_modules.
         const shaka: any = await loadShakaFromCdn();
+
         shaka.polyfill.installAll();
 
         if (!shaka.Player.isBrowserSupported()) {
@@ -468,7 +319,7 @@ function WatchVideoInner() {
         player.configure({
           abr: { enabled: true },
           streaming: {
-            bufferingGoal: params.liveHint ? 12 : 30,
+            bufferingGoal: 30,
             rebufferingGoal: 2,
           },
         });
@@ -483,10 +334,11 @@ function WatchVideoInner() {
           });
         }
 
-        // Keep already-issued CloudFront signed query parameters on relative
-        // playlist/segment requests from the same CDN host.
+        // Preserve the CloudFront signed query on same-CDN manifest/segment requests.
+        // This only forwards the already-issued signed access parameters; it does not
+        // derive or create DRM keys.
         try {
-          const master = new URL(streamUrl);
+          const master = new URL(masterUrl);
           const signedKeys = ["Policy", "Signature", "Key-Pair-Id"];
           const net = player.getNetworkingEngine?.();
 
@@ -500,7 +352,7 @@ function WatchVideoInner() {
               }
 
               request.uris = request.uris.map((raw: string) => {
-                const u = new URL(raw, streamUrl);
+                const u = new URL(raw, masterUrl);
                 if (u.hostname !== master.hostname) return u.toString();
 
                 for (const key of signedKeys) {
@@ -518,15 +370,10 @@ function WatchVideoInner() {
         player.addEventListener("error", (event: any) => {
           const detail = event?.detail;
           const code = detail?.code ? ` (${detail.code})` : "";
-          const drmLike = [6001, 6007, 6012, 6014].includes(Number(detail?.code));
-          if (drmLike) setIsDrm(true);
           setError(`Player error${code}.`);
         });
 
-        const refreshTracks = () => {
-          syncQualities(player);
-          applyRate();
-        };
+        const refreshTracks = () => syncQualities(player);
         player.addEventListener("trackschanged", refreshTracks);
         player.addEventListener("adaptation", refreshTracks);
 
@@ -535,50 +382,21 @@ function WatchVideoInner() {
           return;
         }
 
-        await player.load(streamUrl);
+        await player.load(masterUrl);
 
         if (cancelled) {
           await player.destroy();
           return;
         }
 
-        const liveNow = Boolean(params.liveHint || player.isLive?.());
-        isLiveRef.current = liveNow;
-        setIsLive(liveNow);
-
-        if (liveNow) {
-          try {
-            const range = player.seekRange?.();
-            const start = Number(range?.start || 0);
-            const end = Number(range?.end || 0);
-            if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-              setSeekStart(start);
-              setSeekEnd(end);
-              // Open a live class at the current live edge. The user can drag
-              // the same timeline backwards through all DVR history retained
-              // by the HLS EVENT playlist.
-              video.currentTime = Math.max(start, end - 0.5);
-              setCurrentTime(video.currentTime);
-            }
-          } catch {}
-        } else {
-          // Every recorded class opens from the beginning.
-          try {
-            video.currentTime = 0;
-          } catch {}
-        }
-
         syncQualities(player);
-        applyRate();
-        refreshLiveMetrics();
-        setStatus(liveNow ? "LIVE" : "Ready");
+        setStatus("Ready");
         setLoading(false);
 
         try {
           await video.play();
-          applyRate();
         } catch {
-          // Browser autoplay policy can still require a user gesture.
+          // Autoplay can be blocked; the play control remains available.
         }
       } catch (e: any) {
         if (cancelled) return;
@@ -598,36 +416,20 @@ function WatchVideoInner() {
     params.parentId,
     params.childId,
     params.queryLicenseUrl,
-    params.liveHint,
-    params.startTime,
     destroyPlayer,
     syncQualities,
-    applyRate,
-    refreshLiveMetrics,
   ]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
-    const onPlay = () => {
-      setPlaying(true);
-      applyRate();
-    };
+    const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
-    const onTime = () => {
-      if (!scrubbingRef.current) {
-        setCurrentTime(video.currentTime || 0);
-      }
-      if (isLiveRef.current) refreshLiveMetrics();
-    };
-    const onDuration = () => {
-      const d = Number(video.duration);
-      setDuration(Number.isFinite(d) ? Math.max(0, d) : 0);
-    };
+    const onTime = () => setCurrentTime(video.currentTime || 0);
+    const onDuration = () => setDuration(video.duration || 0);
     const onVolume = () => setVolume(video.volume);
-    const onRate = () => setRate(video.playbackRate || rateRef.current || 1);
-    const keepRate = () => applyRate();
+    const onRate = () => setRate(video.playbackRate || 1);
 
     video.addEventListener("play", onPlay);
     video.addEventListener("pause", onPause);
@@ -636,9 +438,6 @@ function WatchVideoInner() {
     video.addEventListener("loadedmetadata", onDuration);
     video.addEventListener("volumechange", onVolume);
     video.addEventListener("ratechange", onRate);
-    video.addEventListener("canplay", keepRate);
-    video.addEventListener("playing", keepRate);
-    video.addEventListener("seeked", keepRate);
 
     return () => {
       video.removeEventListener("play", onPlay);
@@ -648,29 +447,6 @@ function WatchVideoInner() {
       video.removeEventListener("loadedmetadata", onDuration);
       video.removeEventListener("volumechange", onVolume);
       video.removeEventListener("ratechange", onRate);
-      video.removeEventListener("canplay", keepRate);
-      video.removeEventListener("playing", keepRate);
-      video.removeEventListener("seeked", keepRate);
-    };
-  }, [applyRate, refreshLiveMetrics]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (isLiveRef.current) refreshLiveMetrics();
-
-      const video = videoRef.current;
-      if (video && !video.paused && Math.abs(video.playbackRate - rateRef.current) > 0.02) {
-        applyRate();
-      }
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, [applyRate, refreshLiveMetrics]);
-
-  useEffect(() => {
-    return () => {
-      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
-      if (seekFlashTimerRef.current) window.clearTimeout(seekFlashTimerRef.current);
     };
   }, []);
 
@@ -678,12 +454,8 @@ function WatchVideoInner() {
     const video = videoRef.current;
     if (!video) return;
     try {
-      if (video.paused) {
-        await video.play();
-        applyRate();
-      } else {
-        video.pause();
-      }
+      if (video.paused) await video.play();
+      else video.pause();
     } catch {}
   };
 
@@ -695,7 +467,6 @@ function WatchVideoInner() {
 
     if (value === "auto") {
       player.configure({ abr: { enabled: true } });
-      applyRate();
       return;
     }
 
@@ -709,159 +480,12 @@ function WatchVideoInner() {
     player.configure({ abr: { enabled: false } });
     player.selectVariantTrack(tracks[0], true);
     syncQualities(player);
-    applyRate();
   };
 
-  const liveLogicalBounds = () => {
-    const elapsed = Math.max(0, liveElapsed);
-    const windowSize = Math.max(0, seekEnd - seekStart);
-    const min = Math.max(0, elapsed - windowSize);
-    const max = Math.max(min + 0.1, elapsed || windowSize || 0.1);
-    return { min, max };
-  };
-
-  const mediaToLiveLogical = (mediaTime: number) => {
-    if (!isLiveRef.current) return mediaTime;
-    const behind = Math.max(0, seekEnd - mediaTime);
-    return Math.max(0, liveElapsed - behind);
-  };
-
-  const liveLogicalToMedia = (logicalTime: number) => {
-    const { min, max } = liveLogicalBounds();
-    const wanted = Math.max(min, Math.min(max, logicalTime));
-    const behind = Math.max(0, liveElapsed - wanted);
-    return Math.max(seekStart, Math.min(seekEnd, seekEnd - behind));
-  };
-
-  const commitSeek = (logicalOrMedia: number) => {
+  const seek = (value: number) => {
     const video = videoRef.current;
-    if (!video || !Number.isFinite(logicalOrMedia)) return;
-
-    let mediaTime = logicalOrMedia;
-
-    if (isLiveRef.current) {
-      mediaTime = liveLogicalToMedia(logicalOrMedia);
-    } else {
-      mediaTime = Math.max(0, Math.min(Math.max(duration, 0), logicalOrMedia));
-    }
-
-    try {
-      video.currentTime = mediaTime;
-    } catch {}
-
-    setCurrentTime(mediaTime);
-    scrubbingRef.current = false;
-    if (isLiveRef.current) refreshLiveMetrics();
-  };
-
-  const beginScrub = () => {
-    scrubbingRef.current = true;
-  };
-
-  const updateScrub = (value: number) => {
-    scrubbingRef.current = true;
-    setScrubValue(value);
-  };
-
-  const finishScrub = (value: number) => {
-    setScrubValue(value);
-    commitSeek(value);
-  };
-
-  const flashSeekBy = (seconds: number) => {
-    setSeekFlash(seconds < 0 ? "back" : "forward");
-
-    if (seekFlashTimerRef.current) {
-      window.clearTimeout(seekFlashTimerRef.current);
-    }
-
-    seekFlashTimerRef.current = window.setTimeout(() => {
-      setSeekFlash("");
-      seekFlashTimerRef.current = null;
-    }, 650);
-  };
-
-  const skipBy = (seconds: number) => {
-    const video = videoRef.current;
-    if (!video || !Number.isFinite(seconds)) return;
-
-    if (isLiveRef.current) {
-      const target = Math.max(seekStart, Math.min(seekEnd, video.currentTime + seconds));
-      try {
-        video.currentTime = target;
-      } catch {}
-      setCurrentTime(target);
-      refreshLiveMetrics();
-    } else {
-      const target = Math.max(0, Math.min(Math.max(duration, 0), video.currentTime + seconds));
-      try {
-        video.currentTime = target;
-      } catch {}
-      setCurrentTime(target);
-    }
-
-    flashSeekBy(seconds);
-  };
-
-  const goLive = async () => {
-    const video = videoRef.current;
-    const player = playerRef.current;
-    if (!video || !player) return;
-
-    try {
-      const range = player.seekRange?.();
-      const start = Number(range?.start || 0);
-      const end = Number(range?.end || 0);
-      if (Number.isFinite(end) && end > start) {
-        video.currentTime = Math.max(start, end - 0.35);
-        setCurrentTime(video.currentTime);
-        await video.play().catch(() => {});
-        applyRate();
-        refreshLiveMetrics();
-      }
-    } catch {}
-  };
-
-  const handleTapSurface = (event: React.MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width) return;
-
-    const ratio = (event.clientX - rect.left) / rect.width;
-    const side: "left" | "center" | "right" =
-      ratio < 0.38 ? "left" : ratio > 0.62 ? "right" : "center";
-
-    const now = Date.now();
-    const previous = tapRef.current;
-    const isDouble =
-      previous &&
-      previous.side === side &&
-      now - previous.at <= 330;
-
-    if (isDouble) {
-      tapRef.current = null;
-      if (singleTapTimerRef.current) {
-        window.clearTimeout(singleTapTimerRef.current);
-        singleTapTimerRef.current = null;
-      }
-
-      if (side === "left") skipBy(-10);
-      else if (side === "right") skipBy(10);
-      else void togglePlay();
-
-      return;
-    }
-
-    tapRef.current = { at: now, side };
-
-    if (singleTapTimerRef.current) {
-      window.clearTimeout(singleTapTimerRef.current);
-    }
-
-    singleTapTimerRef.current = window.setTimeout(() => {
-      tapRef.current = null;
-      singleTapTimerRef.current = null;
-      void togglePlay();
-    }, 335);
+    if (!video || !Number.isFinite(value)) return;
+    video.currentTime = value;
   };
 
   const changeVolume = (value: number) => {
@@ -872,11 +496,8 @@ function WatchVideoInner() {
 
   const changeRate = (value: number) => {
     const video = videoRef.current;
-    const safe = Math.max(0.5, Math.min(2, value));
-    rateRef.current = safe;
-    setRate(safe);
     if (!video) return;
-    applyRate();
+    video.playbackRate = value;
   };
 
   const fullscreen = async () => {
@@ -887,19 +508,6 @@ function WatchVideoInner() {
       else await box.requestFullscreen();
     } catch {}
   };
-
-  const liveWindow = Math.max(0, seekEnd - seekStart);
-  const liveSeekMin = Math.max(0, liveElapsed - liveWindow);
-  const liveSeekMax = Math.max(liveSeekMin + 0.1, liveElapsed || liveWindow || 0.1);
-  const livePosition = Math.max(liveSeekMin, Math.min(liveSeekMax, mediaToLiveLogical(currentTime)));
-  const seekMin = isLive ? liveSeekMin : 0;
-  const seekMax = isLive ? liveSeekMax : Math.max(duration, 0.1);
-  const naturalSeekValue = isLive ? livePosition : Math.max(0, Math.min(seekMax, currentTime || 0));
-  const seekValue = scrubbingRef.current ? Math.max(seekMin, Math.min(seekMax, scrubValue)) : naturalSeekValue;
-  const displayedTime = scrubbingRef.current ? seekValue : (isLive ? livePosition : currentTime);
-  const displayedBehindLive = isLive
-    ? Math.max(0, liveElapsed - displayedTime)
-    : 0;
 
   return (
     <main className="watch-page">
@@ -925,28 +533,15 @@ function WatchVideoInner() {
             ref={videoRef}
             className="video"
             playsInline
-            autoPlay
-            preload="auto"
+            preload="metadata"
+            onDoubleClick={fullscreen}
           />
-
-          <div
-            className="tap-surface"
-            onClick={handleTapSurface}
-            aria-label="Video tap area"
-          >
-            {seekFlash === "back" ? (
-              <div className="seek-flash left">↶<strong>10</strong></div>
-            ) : null}
-            {seekFlash === "forward" ? (
-              <div className="seek-flash right"><strong>10</strong>↷</div>
-            ) : null}
-          </div>
 
           {loading ? (
             <div className="center-layer">
               <div className="spinner" />
               <strong>{status}</strong>
-              <span>Video is being prepared.</span>
+              <span>Secure stream is being prepared.</span>
             </div>
           ) : null}
 
@@ -963,19 +558,12 @@ function WatchVideoInner() {
             <input
               className="seek"
               type="range"
-              min={seekMin}
-              max={seekMax}
+              min={0}
+              max={Math.max(duration || 0, 0)}
               step="0.1"
-              value={seekValue}
-              onPointerDown={beginScrub}
-              onInput={(e) => updateScrub(Number((e.currentTarget as HTMLInputElement).value))}
-              onChange={(e) => updateScrub(Number(e.target.value))}
-              onPointerUp={(e) => finishScrub(Number((e.currentTarget as HTMLInputElement).value))}
-              onKeyUp={(e) => finishScrub(Number((e.currentTarget as HTMLInputElement).value))}
-              onBlur={(e) => {
-                if (scrubbingRef.current) finishScrub(Number((e.currentTarget as HTMLInputElement).value));
-              }}
-              aria-label={isLive ? "Live rewind" : "Seek"}
+              value={Math.min(currentTime, duration || currentTime || 0)}
+              onChange={(e) => seek(Number(e.target.value))}
+              aria-label="Seek"
             />
 
             <div className="controls">
@@ -984,26 +572,8 @@ function WatchVideoInner() {
               </button>
 
               <span className="time">
-                {isLive ? (
-                  <>
-                    {formatTime(displayedTime)} / --:--
-                  </>
-                ) : (
-                  <>
-                    {formatTime(displayedTime)} / {formatTime(duration)}
-                  </>
-                )}
+                {formatTime(currentTime)} / {formatTime(duration)}
               </span>
-
-              {isLive ? (
-                displayedBehindLive > 3 ? (
-                  <button className="go-live" onClick={goLive} title="Jump to current live point">
-                    LIVE&nbsp; -{formatTime(displayedBehindLive)} · Go Live
-                  </button>
-                ) : (
-                  <span className="live-badge"><i />LIVE</span>
-                )
-              ) : null}
 
               <div className="grow" />
 
@@ -1051,6 +621,25 @@ function WatchVideoInner() {
             </div>
           </div>
         </div>
+
+        <div className="meta-row">
+          <div>
+            <strong>Stream</strong>
+            <span>DASH</span>
+          </div>
+          <div>
+            <strong>Master MPD</strong>
+            <span className={masterReady ? "ok" : ""}>{masterReady ? "Ready" : "Checking"}</span>
+          </div>
+          <div>
+            <strong>Protection</strong>
+            <span>{isDrm ? "DRM" : "Clear / not detected"}</span>
+          </div>
+          <div>
+            <strong>Class ID</strong>
+            <span className="mono">{params.childId || "—"}</span>
+          </div>
+        </div>
       </section>
 
       <style jsx>{`
@@ -1068,15 +657,9 @@ function WatchVideoInner() {
         .dot.wait { background: #f4bd4f; }
         .dot.bad { background: #ff6378; }
         .stage { width: min(1500px, 100%); margin: 0 auto; padding: 22px; }
-        .player-shell { position: relative; width: 100%; aspect-ratio: 16/9; max-height: calc(100vh - 118px); background: #000; border-radius: 16px; overflow: hidden; box-shadow: 0 22px 70px rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.08); }
+        .player-shell { position: relative; width: 100%; aspect-ratio: 16/9; max-height: calc(100vh - 155px); background: #000; border-radius: 16px; overflow: hidden; box-shadow: 0 22px 70px rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.08); }
         .player-shell:fullscreen { border-radius: 0; border: 0; max-height: none; aspect-ratio: auto; width: 100vw; height: 100vh; }
         .video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
-        .tap-surface { position: absolute; z-index: 3; inset: 0 0 64px; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-        .seek-flash { position: absolute; top: 50%; transform: translateY(-50%); width: 86px; height: 86px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 5px; background: rgba(0,0,0,.55); color: #fff; font-size: 22px; pointer-events: none; animation: seekPop .65s ease both; }
-        .seek-flash strong { font-size: 17px; }
-        .seek-flash.left { left: 12%; }
-        .seek-flash.right { right: 12%; }
-        @keyframes seekPop { 0% { opacity: 0; transform: translateY(-50%) scale(.72); } 25% { opacity: 1; transform: translateY(-50%) scale(1); } 100% { opacity: 0; transform: translateY(-50%) scale(1.08); } }
         .center-layer { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 28px; gap: 10px; background: radial-gradient(circle at center, rgba(25,31,48,.72), rgba(0,0,0,.92)); z-index: 4; }
         .center-layer strong { font-size: 17px; }
         .center-layer span { color: #aab1c3; font-size: 13px; max-width: 680px; line-height: 1.5; }
@@ -1085,18 +668,20 @@ function WatchVideoInner() {
         .error-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,84,108,.14); border: 1px solid rgba(255,99,120,.45); color: #ff7084; font-size: 24px; font-weight: 800; }
         .error-layer button { margin-top: 10px; border: 0; border-radius: 10px; background: #fff; color: #0b0d12; padding: 10px 18px; font-weight: 750; cursor: pointer; }
         .control-wrap { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; padding: 46px 14px 12px; background: linear-gradient(transparent, rgba(0,0,0,.88)); }
-        .seek { width: 100%; height: 18px; margin: -7px 0 0; accent-color: #fff; cursor: pointer; display: block; touch-action: none; }
-        .controls { min-height: 42px; display: flex; align-items: center; gap: 10px; margin-top: 3px; }
+        .seek { width: 100%; height: 4px; accent-color: #fff; cursor: pointer; display: block; }
+        .controls { height: 42px; display: flex; align-items: center; gap: 10px; margin-top: 3px; }
         .icon-btn { width: 38px; height: 38px; border: 0; background: transparent; color: white; font-size: 18px; cursor: pointer; }
-        .time { font-size: 12px; color: #e4e7ee; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .time { font-size: 12px; color: #e4e7ee; font-variant-numeric: tabular-nums; }
         .grow { flex: 1; }
         .volume-icon { font-size: 13px; }
         .volume { width: 82px; accent-color: #fff; }
         select { height: 32px; color: #fff; background: rgba(22,24,31,.92); border: 1px solid rgba(255,255,255,.16); border-radius: 8px; padding: 0 8px; outline: none; cursor: pointer; }
-        .live-badge { display: inline-flex; align-items: center; gap: 6px; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
-        .live-badge i { width: 8px; height: 8px; border-radius: 999px; background: #ff405b; box-shadow: 0 0 9px rgba(255,64,91,.65); }
-        .go-live { height: 30px; border-radius: 8px; padding: 0 10px; border: 1px solid rgba(255,64,91,.55); background: rgba(255,64,91,.15); color: #fff; font-size: 11px; font-weight: 750; cursor: pointer; white-space: nowrap; }
-        .go-live:hover { background: rgba(255,64,91,.25); }
+        .meta-row { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin-top: 12px; }
+        .meta-row > div { min-width: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.075); background: rgba(255,255,255,.035); }
+        .meta-row strong { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #7f889e; margin-bottom: 5px; }
+        .meta-row span { display: block; font-size: 12px; color: #d6d9e2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .meta-row .ok { color: #49dc94; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
         @media (max-width: 760px) {
           .topbar { height: 62px; padding: 0 12px; }
           .back { width: 38px; height: 38px; }
@@ -1108,16 +693,7 @@ function WatchVideoInner() {
           .time { font-size: 10px; }
           .volume, .volume-icon { display: none; }
           select { max-width: 72px; padding: 0 5px; font-size: 11px; }
-          .go-live { max-width: 126px; overflow: hidden; text-overflow: ellipsis; padding: 0 7px; }
-        }
-        @media (max-width: 480px) {
-          .control-wrap { padding-left: 8px; padding-right: 8px; }
-          .icon-btn { width: 32px; }
-          .controls { gap: 2px; }
-          .go-live { font-size: 10px; max-width: 98px; }
-          .seek-flash { width: 70px; height: 70px; font-size: 18px; }
-          .seek-flash.left { left: 9%; }
-          .seek-flash.right { right: 9%; }
+          .meta-row { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0 12px 18px; }
         }
       `}</style>
     </main>
