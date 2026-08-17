@@ -1,5 +1,7 @@
 "use client";
 
+// PW MAX WATCH V2: sticky speed + exact live clock + DVR timeline mapping
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 declare global {
@@ -77,6 +79,8 @@ export default function WatchPage() {
   const hlsRef = useRef<any>(null);
   const dashRef = useRef<any>(null);
   const mountedRef = useRef(true);
+  const speedRef = useRef(1);
+  const streamStartMsRef = useRef(0);
 
   const [ctx, setCtx] = useState<WatchContext>({
     childId: "",
@@ -104,10 +108,23 @@ export default function WatchPage() {
 
   const [isLive, setIsLive] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
+  const [streamStartMs, setStreamStartMs] = useState(0);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [qualities, setQualities] = useState<QualityOption[]>([]);
   const [qualityIndex, setQualityIndex] = useState(-1);
   const [showQuality, setShowQuality] = useState(false);
   const [showSpeed, setShowSpeed] = useState(false);
+
+
+  const applyPlaybackSpeed = useCallback((value?: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = value ?? speedRef.current;
+    try {
+      video.defaultPlaybackRate = next;
+      video.playbackRate = next;
+    } catch {}
+  }, []);
 
   const destroyPlayers = useCallback(() => {
     try {
@@ -160,25 +177,41 @@ export default function WatchPage() {
       setMuted(video.muted);
     };
     const onTime = () => updateTimeline();
+    const onReady = () => {
+      applyPlaybackSpeed();
+      updateTimeline();
+    };
+    const onPlaying = () => applyPlaybackSpeed();
+    const onRateChange = () => {
+      if (Math.abs(video.playbackRate - speedRef.current) > 0.01) {
+        applyPlaybackSpeed();
+      }
+    };
 
     video.addEventListener("play", onPlay);
+    video.addEventListener("playing", onPlaying);
     video.addEventListener("pause", onPause);
     video.addEventListener("volumechange", onVolume);
+    video.addEventListener("ratechange", onRateChange);
     video.addEventListener("timeupdate", onTime);
     video.addEventListener("progress", onTime);
     video.addEventListener("durationchange", onTime);
-    video.addEventListener("loadedmetadata", onTime);
+    video.addEventListener("loadedmetadata", onReady);
+    video.addEventListener("canplay", onReady);
 
     return () => {
       video.removeEventListener("play", onPlay);
+      video.removeEventListener("playing", onPlaying);
       video.removeEventListener("pause", onPause);
       video.removeEventListener("volumechange", onVolume);
+      video.removeEventListener("ratechange", onRateChange);
       video.removeEventListener("timeupdate", onTime);
       video.removeEventListener("progress", onTime);
       video.removeEventListener("durationchange", onTime);
-      video.removeEventListener("loadedmetadata", onTime);
+      video.removeEventListener("loadedmetadata", onReady);
+      video.removeEventListener("canplay", onReady);
     };
-  }, [updateTimeline]);
+  }, [updateTimeline, applyPlaybackSpeed]);
 
   useEffect(() => {
     if (!isLive) return;
@@ -195,19 +228,24 @@ export default function WatchPage() {
   }, [isLive, seekEnd, currentTime]);
 
   const wallLiveElapsed = useMemo(() => {
-    if (!isLive || !ctx.startTime) return 0;
-    const start = new Date(ctx.startTime).getTime();
-    if (!Number.isFinite(start) || start <= 0) return 0;
-    return Math.max(0, (nowTick - start) / 1000);
-  }, [isLive, ctx.startTime, nowTick]);
+    if (!isLive) return 0;
+    const fallbackStart = ctx.startTime ? new Date(ctx.startTime).getTime() : 0;
+    const start = streamStartMs || (Number.isFinite(fallbackStart) ? fallbackStart : 0);
+    if (!start || start <= 0) return 0;
+    const authoritativeNow = nowTick + serverOffsetMs;
+    return Math.max(0, (authoritativeNow - start) / 1000);
+  }, [isLive, ctx.startTime, streamStartMs, nowTick, serverOffsetMs]);
 
   const availableLiveWindow = Math.max(0, seekEnd - seekStart);
-  const liveTotal = wallLiveElapsed > 0 ? wallLiveElapsed : Math.max(seekEnd, availableLiveWindow);
-  const livePosition = Math.max(0, liveTotal - behindLive);
+  const liveTotal = wallLiveElapsed > 0 ? wallLiveElapsed : availableLiveWindow;
+  const liveWindowStart = Math.max(0, liveTotal - availableLiveWindow);
+  const livePosition = clamp(liveTotal - behindLive, liveWindowStart, Math.max(liveTotal, liveWindowStart));
 
-  const playerSeekMin = isLive ? seekStart : 0;
-  const playerSeekMax = isLive ? Math.max(seekEnd, seekStart + 0.1) : Math.max(duration, 0.1);
-  const playerSeekValue = clamp(currentTime, playerSeekMin, playerSeekMax);
+  const playerSeekMin = isLive ? liveWindowStart : 0;
+  const playerSeekMax = isLive ? Math.max(liveTotal, liveWindowStart + 0.1) : Math.max(duration, 0.1);
+  const playerSeekValue = isLive
+    ? clamp(livePosition, playerSeekMin, playerSeekMax)
+    : clamp(currentTime, playerSeekMin, playerSeekMax);
 
   const selectedQualityLabel =
     qualityIndex < 0
@@ -265,16 +303,36 @@ export default function WatchPage() {
         setQualities(Array.from(byHeight.values()).sort((a, b) => b.height - a.height));
         setQualityIndex(-1);
         setStatus("Ready");
+        applyPlaybackSpeed();
         try {
           await video.play();
+          applyPlaybackSpeed();
         } catch {}
       });
 
       hls.on(Hls.Events.LEVEL_LOADED, (_evt: any, data: any) => {
-        const live = Boolean(data?.details?.live);
+        const details = data?.details;
+        const live = Boolean(details?.live) || /awsvideo|live/i.test(ctx.sourceType);
         setIsLive(live);
+
+        // If EXT-X-PROGRAM-DATE-TIME exists, use it as a fallback wall-clock anchor.
+        // URL/API schedule start remains preferred when available.
+        if (live && !streamStartMsRef.current) {
+          const firstFrag = details?.fragments?.[0];
+          const pdt = firstFrag?.programDateTime ? new Date(firstFrag.programDateTime).getTime() : 0;
+          const fragStart = Number(firstFrag?.start || 0) * 1000;
+          if (Number.isFinite(pdt) && pdt > 0) {
+            const inferredStart = Math.max(0, pdt - fragStart);
+            streamStartMsRef.current = inferredStart;
+            setStreamStartMs(inferredStart);
+          }
+        }
+
+        applyPlaybackSpeed();
         window.setTimeout(updateTimeline, 0);
       });
+
+      hls.on(Hls.Events.LEVEL_SWITCHED, () => applyPlaybackSpeed());
 
       hls.on(Hls.Events.ERROR, (_evt: any, data: any) => {
         if (!data?.fatal) return;
@@ -314,7 +372,7 @@ export default function WatchPage() {
       },
       { once: true }
     );
-  }, [updateTimeline]);
+  }, [updateTimeline, applyPlaybackSpeed, ctx.sourceType]);
 
   const attachClearDash = useCallback(async (url: string) => {
     const video = videoRef.current;
@@ -331,6 +389,7 @@ export default function WatchPage() {
     player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
       setStatus("Ready");
       setIsLive(false);
+      applyPlaybackSpeed();
       try {
         const reps = player.getRepresentationsByType?.("video") || [];
         const q: QualityOption[] = reps
@@ -343,7 +402,7 @@ export default function WatchPage() {
         setQualities(q.sort((a, b) => b.height - a.height));
       } catch {}
     });
-  }, []);
+  }, [applyPlaybackSpeed]);
 
   const resolveSignedUrl = useCallback(async (container: "HLS" | "DASH") => {
     const qs = new URLSearchParams({
@@ -369,8 +428,17 @@ export default function WatchPage() {
       data?.data?.data?.url ||
       "";
     if (!url) throw new Error(`${container} URL missing`);
-    return String(url);
-  }, [ctx.childId, ctx.parentId]);
+
+    const upstream = data?.data?.data || {};
+    const serverTime = Number(upstream?.serverTime || data?.serverTime || 0);
+    const scheduleStartTime =
+      upstream?.scheduleInfo?.startTime ||
+      data?.scheduleInfo?.startTime ||
+      ctx.startTime ||
+      "";
+
+    return { url: String(url), serverTime, scheduleStartTime: String(scheduleStartTime || "") };
+  }, [ctx.childId, ctx.parentId, ctx.startTime]);
 
   const loadVideo = useCallback(async () => {
     if (!ctx.childId || !ctx.parentId) return;
@@ -396,17 +464,32 @@ export default function WatchPage() {
     setDuration(0);
     setSeekStart(0);
     setSeekEnd(0);
-    setIsLive(false);
+    streamStartMsRef.current = 0;
+    setStreamStartMs(0);
+    setServerOffsetMs(0);
 
     const prefersHls = /awsvideo|live/i.test(ctx.sourceType);
+    setIsLive(prefersHls);
     const order: Array<"HLS" | "DASH"> = prefersHls ? ["HLS", "DASH"] : ["DASH", "HLS"];
 
     let lastError: unknown = null;
     for (const requestedContainer of order) {
       try {
-        const url = await resolveSignedUrl(requestedContainer);
+        const resolved = await resolveSignedUrl(requestedContainer);
         if (!mountedRef.current) return;
+        const url = resolved.url;
         setResolvedUrl(url);
+
+        if (Number.isFinite(resolved.serverTime) && resolved.serverTime > 0) {
+          setServerOffsetMs(resolved.serverTime - Date.now());
+        }
+        if (resolved.scheduleStartTime) {
+          const parsedStart = new Date(resolved.scheduleStartTime).getTime();
+          if (Number.isFinite(parsedStart) && parsedStart > 0) {
+            streamStartMsRef.current = parsedStart;
+            setStreamStartMs(parsedStart);
+          }
+        }
 
         const base = url.split("?")[0].toLowerCase();
         if (base.endsWith(".m3u8") || base.includes(".m3u8")) {
@@ -459,7 +542,16 @@ export default function WatchPage() {
     const video = videoRef.current;
     if (!video) return;
     try {
-      video.currentTime = value;
+      if (isLive && video.seekable?.length) {
+        const i = video.seekable.length - 1;
+        const mediaStart = video.seekable.start(i);
+        const mediaEnd = video.seekable.end(i);
+        const desiredBehind = Math.max(0, liveTotal - value);
+        const mediaTarget = clamp(mediaEnd - desiredBehind, mediaStart, mediaEnd);
+        video.currentTime = mediaTarget;
+      } else {
+        video.currentTime = value;
+      }
       updateTimeline();
     } catch {}
   };
@@ -476,8 +568,13 @@ export default function WatchPage() {
   };
 
   const setPlaybackSpeed = (value: number) => {
+    speedRef.current = value;
     setSpeed(value);
-    if (videoRef.current) videoRef.current.playbackRate = value;
+    applyPlaybackSpeed(value);
+    // Some HLS/native media pipelines reset playbackRate during a rendition switch.
+    // Re-apply after the current event loop and once more shortly after.
+    window.setTimeout(() => applyPlaybackSpeed(value), 0);
+    window.setTimeout(() => applyPlaybackSpeed(value), 250);
     setShowSpeed(false);
   };
 
@@ -523,6 +620,16 @@ export default function WatchPage() {
   const timeLeft = isLive ? livePosition : currentTime;
   const timeRight = isLive ? liveTotal : duration;
   const nearLive = isLive && behindLive <= 3;
+  const liveStartLabel = useMemo(() => {
+    const fallbackStart = ctx.startTime ? new Date(ctx.startTime).getTime() : 0;
+    const start = streamStartMs || (Number.isFinite(fallbackStart) ? fallbackStart : 0);
+    if (!start) return "--:--";
+    try {
+      return new Date(start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch {
+      return "--:--";
+    }
+  }, [streamStartMs, ctx.startTime]);
 
   return (
     <main className="page">
@@ -667,6 +774,7 @@ export default function WatchPage() {
 
         {isLive && (
           <div className="liveStats">
+            <div><span>LIVE START</span><strong>{liveStartLabel}</strong></div>
             <div><span>LIVE FOR</span><strong>{formatClock(liveTotal)}</strong></div>
             <div><span>REWIND AVAILABLE</span><strong>{formatClock(availableLiveWindow)}</strong></div>
             <div><span>POSITION</span><strong>{nearLive ? "LIVE" : `-${formatClock(behindLive)}`}</strong></div>
@@ -728,7 +836,7 @@ export default function WatchPage() {
         .card, .liveStats > div { min-height: 58px; padding: 13px; border: 1px solid #242a35; border-radius: 12px; background: #0c1017; }
         .card span, .liveStats span { display: block; margin-bottom: 5px; color: #7486b9; font-size: 9px; font-weight: 900; letter-spacing: .8px; }
         .card strong { display: block; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; }
-        .liveStats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-top: 10px; }
+        .liveStats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-top: 10px; }
         .liveStats strong { font-size: 14px; }
         .debug { margin-top: 12px; color: #8992a4; font-size: 11px; }
         .debug code { display: block; margin-top: 8px; padding: 10px; overflow-wrap: anywhere; border-radius: 8px; background: #090d13; }
