@@ -1,6 +1,6 @@
 "use client";
 
-// STUDYELITE WATCH PLAYER FINAL V50 — With Val Town Proxy & ClearKeys
+// STUDYELITE WATCH PLAYER FINAL V51 — Fixed Error 1001 (403 Forbidden Chunks)
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -207,6 +207,33 @@ function WatchVideoInner() {
             clearKeys: clearKeysConfig
           }
         });
+
+        // ========================================================
+        // AWS CLOUDFRONT TOKEN FORWARDER (FIX FOR ERROR 1001/403)
+        // ========================================================
+        const netEngine = player.getNetworkingEngine();
+        if (netEngine) {
+          netEngine.registerRequestFilter((type: any, request: any) => {
+            if (type !== shaka.net.NetworkingEngine.RequestType.LICENSE && Array.isArray(request.uris)) {
+              try {
+                const masterUrlObj = new URL(proxyUrl);
+                const signedKeys = ["Policy", "Signature", "Key-Pair-Id"];
+                
+                request.uris = request.uris.map((uri: string) => {
+                  const reqUrl = new URL(uri, proxyUrl);
+                  signedKeys.forEach(key => {
+                    const val = masterUrlObj.searchParams.get(key);
+                    if (val && !reqUrl.searchParams.has(key)) {
+                      reqUrl.searchParams.set(key, val);
+                    }
+                  });
+                  return reqUrl.toString();
+                });
+              } catch (e) {}
+            }
+          });
+        }
+        // ========================================================
 
         player.addEventListener("error", (event: any) => {
           const detail = event?.detail;
