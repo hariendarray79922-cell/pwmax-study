@@ -1,6 +1,6 @@
 "use client";
 
-// STUDYELITE WATCH PLAYER FINAL V51 — Fixed Error 1001 (403 Forbidden Chunks)
+// STUDYELITE WATCH PLAYER FINAL V7.0 — Thor Security (IP, Time Expiry & Encrypted URLs)
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -154,12 +154,13 @@ function WatchVideoInner() {
       try {
         await destroyPlayer();
 
-        // 1. Fetch from StudyElite API
+        // 1. Fetch from StudyElite API with Security Timer
         const qs = new URLSearchParams({
           type: "BATCHES",
           videoContainerType: "DASH",
           childId: params.childId,
           parentId: params.parentId,
+          reqTime: Date.now().toString() // Thor Mode: Passes current timestamp to bypass the 60-second expiry lock
         });
 
         const apiRes = await fetch(`https://studyelite.shop/api/get-video-url?${qs.toString()}`);
@@ -207,33 +208,6 @@ function WatchVideoInner() {
             clearKeys: clearKeysConfig
           }
         });
-
-        // ========================================================
-        // AWS CLOUDFRONT TOKEN FORWARDER (FIX FOR ERROR 1001/403)
-        // ========================================================
-        const netEngine = player.getNetworkingEngine();
-        if (netEngine) {
-          netEngine.registerRequestFilter((type: any, request: any) => {
-            if (type !== shaka.net.NetworkingEngine.RequestType.LICENSE && Array.isArray(request.uris)) {
-              try {
-                const masterUrlObj = new URL(proxyUrl);
-                const signedKeys = ["Policy", "Signature", "Key-Pair-Id"];
-                
-                request.uris = request.uris.map((uri: string) => {
-                  const reqUrl = new URL(uri, proxyUrl);
-                  signedKeys.forEach(key => {
-                    const val = masterUrlObj.searchParams.get(key);
-                    if (val && !reqUrl.searchParams.has(key)) {
-                      reqUrl.searchParams.set(key, val);
-                    }
-                  });
-                  return reqUrl.toString();
-                });
-              } catch (e) {}
-            }
-          });
-        }
-        // ========================================================
 
         player.addEventListener("error", (event: any) => {
           const detail = event?.detail;
@@ -302,9 +276,8 @@ function WatchVideoInner() {
     video.addEventListener("volumechange", onVolume);
     video.addEventListener("ratechange", onRate);
 
-    // KEYBOARD SHORTCUTS FOR SEEKING (AAGE PEECHE)
+    // KEYBOARD SHORTCUTS FOR SEEKING
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if user is typing in an input
       if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
       
       switch(e.code) {
