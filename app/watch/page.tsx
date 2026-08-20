@@ -1,6 +1,6 @@
 "use client";
 
-// PW MAX WATCH PLAYER FINAL V47 — no shaka-player npm dependency
+// PW MAX WATCH FINAL — live HLS skips MPD; recorded DASH keeps authorized DRM flow
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -141,6 +141,7 @@ function WatchVideoInner() {
   const [error, setError] = useState("");
   const [isDrm, setIsDrm] = useState(false);
   const [masterReady, setMasterReady] = useState(false);
+  const [streamKind, setStreamKind] = useState<"HLS" | "DASH" | "Checking">("Checking");
   const [qualities, setQualities] = useState<Quality[]>([]);
   const [quality, setQuality] = useState("auto");
   const [playing, setPlaying] = useState(false);
@@ -160,8 +161,14 @@ function WatchVideoInner() {
     const subjectId = s(search.get("subjectId")) || s(search.get("SubjectId"));
     const title = s(search.get("title")) || "PW MAX Class";
     const queryLicenseUrl = s(search.get("licenseUrl"));
+    const sourceType =
+      s(search.get("type")) ||
+      s(search.get("sourceType")) ||
+      s(search.get("urlType")) ||
+      s(search.get("scheduleType"));
+    const liveHint = /awsvideo|live/i.test(sourceType);
 
-    return { batchId, parentId, childId, subjectId, title, queryLicenseUrl };
+    return { batchId, parentId, childId, subjectId, title, queryLicenseUrl, sourceType, liveHint };
   }, [search]);
 
   const destroyPlayer = useCallback(async () => {
@@ -210,6 +217,7 @@ function WatchVideoInner() {
       setError("");
       setMasterReady(false);
       setIsDrm(false);
+      setStreamKind("Checking");
       setStatus("Getting signed video URL…");
 
       if (!params.parentId || !params.childId) {
@@ -226,7 +234,7 @@ function WatchVideoInner() {
 
         const qs = new URLSearchParams({
           type: "BATCHES",
-          videoContainerType: "DASH",
+          videoContainerType: params.liveHint ? "HLS" : "DASH",
           reqType: "query",
           childId: params.childId,
           parentId: params.parentId,
@@ -252,6 +260,7 @@ function WatchVideoInner() {
           payload?.masterUrl,
           payload?.videoUrl,
           payload?.signedUrl,
+          payload?.hlsUrl,
           payload?.mpdUrl,
           payload?.dashUrl,
           payload?.data?.data?.url,
@@ -262,45 +271,68 @@ function WatchVideoInner() {
           throw new Error("Signed response did not contain a playable master URL.");
         }
 
-        setStatus("Checking master MPD…");
+        const cleanUrl = masterUrl.split("?")[0].toLowerCase();
+        const isHls = cleanUrl.includes(".m3u8");
+        const isDash = cleanUrl.includes(".mpd");
+        const resolvedKind: "HLS" | "DASH" = isHls
+          ? "HLS"
+          : isDash
+          ? "DASH"
+          : params.liveHint
+          ? "HLS"
+          : "DASH";
+
+        setStreamKind(resolvedKind);
 
         let drmDetected = false;
-        try {
-          const mpdRes = await fetch(
-            `/api/proxy-mpd?url=${encodeURIComponent(masterUrl)}&_=${Date.now()}`,
-            { cache: "no-store", credentials: "same-origin" }
-          );
+        let licenseUrl = "";
 
-          const mpdText = await mpdRes.text();
-          if (mpdRes.ok && /<MPD[\s>]/i.test(mpdText)) {
-            setMasterReady(true);
-            drmDetected =
-              /<ContentProtection[\s>]/i.test(mpdText) ||
-              /cenc:default_KID\s*=/i.test(mpdText) ||
-              /<cenc:pssh[\s>]/i.test(mpdText);
-            setIsDrm(drmDetected);
+        if (resolvedKind === "HLS") {
+          // Live awsVideo/HLS does not use the DASH MPD inspection path.
+          // The signed .m3u8 is handed straight to the player.
+          setMasterReady(true);
+          setIsDrm(false);
+          setStatus("Starting live HLS…");
+        } else {
+          setStatus("Checking master MPD…");
+
+          try {
+            const mpdRes = await fetch(
+              `/api/proxy-mpd?url=${encodeURIComponent(masterUrl)}&_=${Date.now()}`,
+              { cache: "no-store", credentials: "same-origin" }
+            );
+
+            const mpdText = await mpdRes.text();
+            if (mpdRes.ok && /<MPD[\s>]/i.test(mpdText)) {
+              setMasterReady(true);
+              drmDetected =
+                /<ContentProtection[\s>]/i.test(mpdText) ||
+                /cenc:default_KID\s*=/i.test(mpdText) ||
+                /<cenc:pssh[\s>]/i.test(mpdText);
+              setIsDrm(drmDetected);
+            }
+          } catch {
+            // DASH MPD inspection is diagnostic only. Playback can still try the signed URL.
           }
-        } catch {
-          // MPD inspection is diagnostic only. Playback can still try the signed URL.
-        }
 
-        const licenseUrl = strictLicenseUrl(
-          payload,
-          masterUrl,
-          params.queryLicenseUrl
-        );
-
-        if (drmDetected && !licenseUrl) {
-          setStatus("Protected stream detected");
-          setError(
-            "Signed URL and master MPD are working, but this DASH stream is protected. " +
-              "The page needs the authorized DRM license-server URL before playback can start."
+          licenseUrl = strictLicenseUrl(
+            payload,
+            masterUrl,
+            params.queryLicenseUrl
           );
-          setLoading(false);
-          return;
-        }
 
-        setStatus("Starting player…");
+          if (drmDetected && !licenseUrl) {
+            setStatus("Protected stream detected");
+            setError(
+              "Signed URL and master MPD are working, but this DASH stream is protected. " +
+                "The page needs the authorized DRM license-server URL before playback can start."
+            );
+            setLoading(false);
+            return;
+          }
+
+          setStatus("Starting recorded DASH…");
+        }
 
         // Package-free runtime load so Cloudflare build does not need
         // shaka-player in package.json/node_modules.
@@ -416,6 +448,7 @@ function WatchVideoInner() {
     params.parentId,
     params.childId,
     params.queryLicenseUrl,
+    params.liveHint,
     destroyPlayer,
     syncQualities,
   ]);
@@ -625,10 +658,10 @@ function WatchVideoInner() {
         <div className="meta-row">
           <div>
             <strong>Stream</strong>
-            <span>DASH</span>
+            <span>{streamKind}</span>
           </div>
           <div>
-            <strong>Master MPD</strong>
+            <strong>{streamKind === "HLS" ? "HLS Playlist" : "Master MPD"}</strong>
             <span className={masterReady ? "ok" : ""}>{masterReady ? "Ready" : "Checking"}</span>
           </div>
           <div>
