@@ -102,17 +102,80 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= SILENT SLUG FETCHER =================
+  // ================= GLOBAL SLIDE & SLUG FETCHER (Background Sync) =================
   useEffect(() => {
-    const fetchInitialData = async () => {
+    let interval: any;
+    const fetchTimelineAndSlug = async () => {
       if (!params.parentId || !params.childId) return;
       try {
         const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
         const json = await res.json();
+        
+        // Save Slug for Attachments
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
+
+        // 🔥 Bulletproof PW Slide Extraction
+        let slidesArray = [];
+        if (json?.data?.slides && Array.isArray(json.data.slides)) slidesArray = json.data.slides;
+        else if (json?.data && Array.isArray(json.data)) slidesArray = json.data;
+        else if (json?.slides && Array.isArray(json.slides)) slidesArray = json.slides;
+        else if (Array.isArray(json)) slidesArray = json;
+        
+        if (slidesArray.length > 0) {
+          const mappedSlides = slidesArray.map((s: any, index: number) => {
+            let imgUrl = "";
+
+            // 1. Try img object (PW Standard)
+            if (s.img) {
+              const base = String(s.img.baseUrl || s.img.base_url || "").trim();
+              const key = String(s.img.key || s.img.path || "").trim();
+              if (base && key) {
+                imgUrl = `${base.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
+              } else if (s.img.url) {
+                imgUrl = String(s.img.url);
+              }
+            }
+
+            // 2. Try direct fields
+            if (!imgUrl) {
+              imgUrl = String(s.imageUrl || s.image || s.url || "").trim();
+            }
+
+            // 3. FALLBACK: PW CDN Builder
+            if (!imgUrl && s.img?.key) {
+              const key = String(s.img.key).trim();
+              if (key.startsWith('5eb393ee95fab7468a79d189')) {
+                imgUrl = `https://static.pw.live/${key}`;
+              } else {
+                imgUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key}`;
+              }
+            }
+
+            // 🔥 TIMESTAMP FIX: Convert Milliseconds to Seconds
+            let timeRaw = s.timeStamp ?? s.time ?? s.timestamp ?? 0;
+            let timeInSec = Number(timeRaw);
+            if (Number.isNaN(timeInSec)) timeInSec = 0;
+            
+            // Agar time 20000 (approx 5 hours in seconds) se zyada hai, matlab wo Milliseconds me hai.
+            if (timeInSec > 20000) {
+              timeInSec = Math.floor(timeInSec / 1000); 
+            }
+
+            return {
+              id: String(s._id || s.id || `slide-${index}`),
+              url: imgUrl,
+              time: timeInSec
+            };
+          }).filter((s: any) => s.url); 
+          
+          setSlides(mappedSlides);
+        }
       } catch (e) {}
     };
-    fetchInitialData();
+
+    fetchTimelineAndSlug(); // Fetch immediately on load
+    interval = setInterval(fetchTimelineAndSlug, 15000); // 15s polling
+    return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
   // ================= CHAT POLLING (5s) =================
@@ -156,74 +219,6 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= TIMELINE / SLIDES POLLING & EXTRACTION =================
-  useEffect(() => {
-    if (activePanel !== 'timeline') return;
-    let interval: any;
-    
-    const fetchTimeline = async () => {
-      if (!params.parentId || !params.childId) return;
-      try {
-        const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
-        const json = await res.json();
-        
-        let slidesArray = [];
-        if (json?.data?.slides && Array.isArray(json.data.slides)) slidesArray = json.data.slides;
-        else if (json?.data && Array.isArray(json.data)) slidesArray = json.data;
-        else if (json?.slides && Array.isArray(json.slides)) slidesArray = json.slides;
-        else if (Array.isArray(json)) slidesArray = json;
-        
-        if (slidesArray.length > 0) {
-          const mappedSlides = slidesArray.map((s: any, index: number) => {
-            // 🔥 ROBUST IMAGE EXTRACTION (DEEPSEEK LOGIC)
-            let imgUrl = "";
-
-            if (s.img) {
-              const base = String(s.img.baseUrl || s.img.base_url || "").trim();
-              const key = String(s.img.key || s.img.path || "").trim();
-              if (base && key) {
-                imgUrl = `${base.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
-              } else if (s.img.url) {
-                imgUrl = String(s.img.url);
-              }
-            }
-
-            if (!imgUrl) {
-              imgUrl = String(s.imageUrl || s.image || s.url || "").trim();
-            }
-
-            if (!imgUrl && s.img?.key) {
-              const key = String(s.img.key).trim();
-              if (key.startsWith('5eb393ee95fab7468a79d189')) {
-                imgUrl = `https://static.pw.live/${key}`;
-              } else {
-                imgUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key}`;
-              }
-            }
-
-            // Time Extraction
-            let timeRaw = s.timeStamp ?? s.time ?? s.timestamp ?? 0;
-            let timeInSec = Number(timeRaw);
-            if (Number.isNaN(timeInSec)) timeInSec = 0;
-            if (timeInSec > 10000000) timeInSec = Math.floor(timeInSec / 1000); 
-
-            return {
-              id: String(s._id || s.id || `slide-${index}`),
-              url: imgUrl,
-              time: timeInSec
-            };
-          }).filter((s: any) => s.url); // filter out broken ones
-          
-          setSlides(mappedSlides);
-        }
-      } catch (e) {}
-    };
-
-    fetchTimeline();
-    interval = setInterval(fetchTimeline, 10000); // 10s polling
-    return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.subjectId, activePanel]);
-
   // ================= FETCH ATTACHMENTS (On Click) =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
@@ -235,7 +230,7 @@ function WatchVideoInner() {
         scheduleId: params.childId,
         subjectId: params.subjectId,
         title: params.title,
-        scheduleSlug: scheduleSlug 
+        scheduleSlug: scheduleSlug // Extracted silently from Timeline API
       });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`);
       const json = await res.json();
@@ -375,12 +370,13 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
-  // 🔥 SMART SEEK (For both Normal Progress Bar & Timeline Clicks)
+  // 🔥 PERFECT SLIDE SEEKER
   const seek = (val: number, isAbsoluteFromTimeline: boolean = false) => {
     if (!videoRef.current) return;
     
     if (isAbsoluteFromTimeline) {
-       if (isLiveStream && val < 100000) {
+       // Live class me Timeline API absolute time bhejti hai from actual stream start
+       if (isLiveStream && val > 0 && val < 100000) {
            videoRef.current.currentTime = seekStart + val;
        } else {
            videoRef.current.currentTime = val;
@@ -434,7 +430,6 @@ function WatchVideoInner() {
     }
   };
 
-  // Settings
   const applyQuality = (val: string) => {
     const player = playerRef.current; if (!player) return;
     setQuality(val);
@@ -512,7 +507,7 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Slider (Like PW Original) */}
+              {/* PURPLE Progress Slider (PW Original Theme) */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
@@ -760,7 +755,7 @@ function WatchVideoInner() {
         .settings-menu .back-item { border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 5px; color: #ccc; }
 
         /* ================= LIGHT MODE SIDE PANEL ================= */
-        .side-panel { display: none; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30;}
+        .side-panel { display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30;}
         .panel-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff;}
         .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; }
         
