@@ -115,23 +115,36 @@ function WatchVideoInner() {
         const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&page=1`);
         const json = await res.json();
         
-        if (json && Array.isArray(json)) {
-          // Parse Real Messages
-          const realMsgs = json.reverse().map((c: any) => ({
-            id: c._id || Math.random().toString(),
-            user: c.firstName + (c.lastName ? ` ${c.lastName}` : ""),
-            text: c.message,
-            time: "less than a minute ago",
-            badge1: Math.floor(Math.random() * 150), // Fake badges matching screenshot
-            badge2: Math.floor(Math.random() * 10),
+        // API kabhi direct array, kabhi { data: [] } / { chats: [] } return kar sakti hai.
+        // Sirf server se aaye messages ko "real" chat maana jayega.
+        const rawChats = Array.isArray(json)
+          ? json
+          : Array.isArray(json?.data)
+            ? json.data
+            : Array.isArray(json?.chats)
+              ? json.chats
+              : Array.isArray(json?.messages)
+                ? json.messages
+                : [];
+
+        if (rawChats.length) {
+          const realMsgs: ChatMessage[] = [...rawChats].reverse().map((c: any, index: number) => ({
+            id: String(c?._id || c?.id || `remote_${c?.createdAt || c?.timestamp || "x"}_${index}`),
+            user: s(`${c?.firstName || c?.user?.firstName || c?.name || "Student"} ${c?.lastName || c?.user?.lastName || ""}`),
+            text: s(c?.message || c?.text || c?.content),
+            time: s(c?.timeAgo || c?.createdAtText) || "less than a minute ago",
+            badge1: typeof c?.badge1 === "number" ? c.badge1 : undefined,
+            badge2: typeof c?.badge2 === "number" ? c.badge2 : undefined,
             isLocal: false
-          }));
+          })).filter((m: ChatMessage) => m.text);
 
           setChatMessages(prev => {
-            // Keep local trap messages safe, merge with real ones and prevent duplicates
-            const existingIds = new Set(prev.map(m => m.id));
-            const newUnique = realMsgs.filter(m => !existingIds.has(m.id));
-            return [...prev, ...newUnique].slice(-100); // Keep last 100 max
+            // Local fake-send messages ko rakho; remote chat ko duplicate-free merge karo.
+            const localMsgs = prev.filter(m => m.isLocal);
+            const remoteById = new Map<string, ChatMessage>();
+            for (const m of prev) if (!m.isLocal) remoteById.set(m.id, m);
+            for (const m of realMsgs) remoteById.set(m.id, m);
+            return [...remoteById.values(), ...localMsgs].slice(-100);
           });
         }
       } catch (e) {}
@@ -229,17 +242,25 @@ function WatchVideoInner() {
     const onRate = () => setRate(video.playbackRate || 1);
     
     const onTime = () => {
-      setCurrentTime(video.currentTime || 0);
+      const now = Number(video.currentTime || 0);
       const player = playerRef.current;
+
       if (player && player.isLive()) {
         const seekRange = player.seekRange();
-        setSeekStart(seekRange.start);
-        setDuration(seekRange.end);
-        // If user is more than 10 seconds behind live edge
-        setShowGoLive(video.currentTime < seekRange.end - 15);
+        const start = Number(seekRange?.start || 0);
+        const end = Number(seekRange?.end || 0);
+
+        setSeekStart(start);
+        setDuration(end);
+        // Keep UI value inside the moving DVR window.
+        setCurrentTime(Math.min(Math.max(now, start), end));
+        // User is considered behind live edge after ~8 seconds.
+        setShowGoLive(now < end - 8);
       } else {
-        setDuration(video.duration || 0);
+        setCurrentTime(now);
+        setDuration(Number.isFinite(video.duration) ? video.duration : 0);
         setSeekStart(0);
+        setShowGoLive(false);
       }
     };
 
@@ -255,7 +276,30 @@ function WatchVideoInner() {
   }, []);
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
-  const seek = (val: number) => videoRef.current && (videoRef.current.currentTime = val);
+
+  const seek = (val: number) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(val)) return;
+
+    let min = 0;
+    let max = Number.isFinite(video.duration) ? video.duration : val;
+    const player = playerRef.current;
+
+    if (player?.isLive?.()) {
+      const range = player.seekRange();
+      min = Number(range?.start || 0);
+      max = Number(range?.end || val);
+    }
+
+    video.currentTime = Math.min(Math.max(val, min), max);
+  };
+
+  const skipBy = (seconds: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    seek(Number(video.currentTime || 0) + seconds);
+  };
+
   const changeVolume = (val: number) => videoRef.current && (videoRef.current.volume = val);
   const changeRate = (val: number) => videoRef.current && (videoRef.current.playbackRate = val);
   const fullscreen = () => document.getElementById("pwmax-player-shell")?.requestFullscreen().catch(()=>{});
@@ -307,8 +351,12 @@ function WatchVideoInner() {
   };
 
   // Time Formatter for UI
-  const displayTime = isLiveStream ? (showGoLive ? `-${formatTime(duration - currentTime)}` : "LIVE") : formatTime(currentTime);
-  const displayDur = isLiveStream ? `LIVE ${formatTime(duration - seekStart)}` : formatTime(duration);
+  // Live stream me current media position / live-edge position dikhayenge.
+  // DVR window alag se batata hai ki kitna seek-back available hai.
+  const liveWindow = Math.max(0, duration - seekStart);
+  const behindLive = Math.max(0, duration - currentTime);
+  const displayTime = formatTime(currentTime);
+  const displayDur = formatTime(duration);
 
   return (
     <main className="watch-page">
@@ -344,19 +392,33 @@ function WatchVideoInner() {
 
             <div className="control-wrap">
               {/* DVR Seekbar */}
-              <input className="seek" type="range" min={seekStart || 0} max={duration || 0} step="0.1" value={currentTime} onChange={(e) => seek(Number(e.target.value))} />
+              <input
+                className="seek"
+                type="range"
+                min={seekStart || 0}
+                max={Math.max(duration || 0, seekStart || 0)}
+                step="0.1"
+                value={Math.min(Math.max(currentTime, seekStart || 0), Math.max(duration || 0, seekStart || 0))}
+                onChange={(e) => seek(Number(e.target.value))}
+              />
               <div className="controls">
                 <button onClick={togglePlay} className="icon-btn">{playing ? "❚❚" : "▶"}</button>
-                
+                <button onClick={() => skipBy(-10)} className="skip-btn" title="10 seconds back">↶ 10</button>
+                <button onClick={() => skipBy(10)} className="skip-btn" title="10 seconds forward">10 ↷</button>
+
                 {isLiveStream ? (
                   showGoLive ? (
-                     <button className="go-live-btn" onClick={jumpToLive}>Go Live</button>
+                    <>
+                      <button className="go-live-btn" onClick={jumpToLive}>Go Live</button>
+                      <span className="behind-live">-{formatTime(behindLive)}</span>
+                    </>
                   ) : (
-                     <span className="live-indicator"><span className="red-dot"/> LIVE</span>
+                    <span className="live-indicator"><span className="red-dot"/> LIVE</span>
                   )
                 ) : null}
 
                 <span className="time">{displayTime} / {displayDur}</span>
+                {isLiveStream && <span className="dvr-window">DVR {formatTime(liveWindow)}</span>}
                 <div className="grow" />
                 
                 <span className="volume-icon">🔊</span><input className="volume" type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
@@ -471,7 +533,10 @@ function WatchVideoInner() {
         .seek { width: 100%; accent-color: #8ea4ff; cursor: pointer; margin-bottom: 5px;}
         .controls { display: flex; align-items: center; gap: 15px;}
         .icon-btn { background: transparent; border: none; color: white; font-size: 20px; cursor: pointer;}
-        .time { font-size: 13px; color: #ccc;} .grow { flex: 1; }
+        .skip-btn { background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.16); color: white; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+        .behind-live { color: #ffb3b3; font-size: 12px; font-variant-numeric: tabular-nums; }
+        .dvr-window { color: #9aa3b8; font-size: 11px; white-space: nowrap; }
+        .time { font-size: 13px; color: #ccc; font-variant-numeric: tabular-nums;} .grow { flex: 1; }
         .volume { width: 80px; accent-color: white;}
         select { background: #1f222e; color: white; border: 1px solid #333; padding: 5px; border-radius: 5px; cursor: pointer;}
 
