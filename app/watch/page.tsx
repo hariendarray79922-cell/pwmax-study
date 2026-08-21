@@ -186,9 +186,13 @@ function WatchVideoInner() {
               url: imgUrl,
               time: timeInSec
             };
-          }).filter((s: any) => s.url); 
-          
+          }); // 🔥 FILTER HATAYA – ab saare slides state mein aayenge, chahe url ho ya na ho
+
           console.log(`✅ Successfully mapped ${mappedSlides.length} slides.`);
+          // Debug: pehle 3 slides ki URL check karo
+          if (mappedSlides.length > 0) {
+            console.log("🔍 First slide URL:", mappedSlides[0].url);
+          }
           setSlides(mappedSlides);
         } else {
           console.warn("⚠️ No slides found in response.");
@@ -661,7 +665,13 @@ function WatchVideoInner() {
                   ) : (
                     slides.map((slide, index) => (
                       <div key={slide.id} className="slide-card" onClick={() => seek(slide.time, true)}>
-                        <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
+                        {slide.url ? (
+                          <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
+                        ) : (
+                          <div className="slide-img" style={{background: '#222', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#888'}}>
+                            <span>Slide {index+1}</span>
+                          </div>
+                        )}
                         <div className="slide-badge">Slide No. {index + 1}</div>
                       </div>
                     ))
