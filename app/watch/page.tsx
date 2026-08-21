@@ -102,32 +102,57 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= GLOBAL SLIDE & SLUG FETCHER (Background Sync) =================
+  // ================= ROBUST SLUG & TIMELINE FETCHER WITH CREDENTIALS =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
-      if (!params.parentId || !params.childId) return;
+      if (!params.parentId || !params.childId) {
+        console.warn("⚠️ Missing parentId or childId, skipping timeline fetch.");
+        return;
+      }
       try {
-        const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
+        console.log(`🔍 Fetching timeline for parent=${params.parentId}, child=${params.childId}`);
+        const res = await fetch(
+          `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`,
+          {
+            credentials: 'include', // 🔥 Essential to send cookies/auth to Cloudflare Worker
+            headers: {
+              'Cache-Control': 'no-cache',
+            },
+          }
+        );
+
+        if (!res.ok) {
+          console.error(`❌ Timeline API returned ${res.status}: ${res.statusText}`);
+          return;
+        }
+
         const json = await res.json();
-        
-        // Save Slug for Attachments
+        console.log("📦 Raw Timeline API response:", json);
+
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
 
-        // 🔥 Bulletproof PW Slide Extraction
+        // 🔥 Deep Bulletproof Extraction for PW Slides
         let slidesArray = [];
-        if (json?.data?.slides && Array.isArray(json.data.slides)) slidesArray = json.data.slides;
-        else if (json?.data && Array.isArray(json.data)) slidesArray = json.data;
-        else if (json?.slides && Array.isArray(json.slides)) slidesArray = json.slides;
-        else if (Array.isArray(json)) slidesArray = json;
-        
-        console.log("🔍 Raw slidesArray:", slidesArray); // Debug
+        if (json?.data?.slides && Array.isArray(json.data.slides)) {
+          slidesArray = json.data.slides;
+        } else if (json?.data && Array.isArray(json.data)) {
+          slidesArray = json.data;
+        } else if (json?.slides && Array.isArray(json.slides)) {
+          slidesArray = json.slides;
+        } else if (Array.isArray(json)) {
+          slidesArray = json;
+        } else if (json?.data && typeof json.data === 'object') {
+          if (Array.isArray(json.data.data)) slidesArray = json.data.data;
+          else if (Array.isArray(json.data.items)) slidesArray = json.data.items;
+        }
 
-        if (slidesArray.length > 0) {
+        console.log(`🔍 Extracted slidesArray length: ${slidesArray?.length || 0}`);
+
+        if (slidesArray && slidesArray.length > 0) {
           const mappedSlides = slidesArray.map((s: any, index: number) => {
             let imgUrl = "";
 
-            // 1. Try img object (PW Standard)
             if (s.img) {
               const base = String(s.img.baseUrl || s.img.base_url || "").trim();
               const key = String(s.img.key || s.img.path || "").trim();
@@ -138,12 +163,10 @@ function WatchVideoInner() {
               }
             }
 
-            // 2. Try direct fields
             if (!imgUrl) {
               imgUrl = String(s.imageUrl || s.image || s.url || "").trim();
             }
 
-            // 3. FALLBACK: PW CDN Builder
             if (!imgUrl && s.img?.key) {
               const key = String(s.img.key).trim();
               if (key.startsWith('5eb393ee95fab7468a79d189')) {
@@ -153,36 +176,30 @@ function WatchVideoInner() {
               }
             }
 
-            // 🔥 TIMESTAMP FIX: Convert Milliseconds to Seconds
             let timeRaw = s.timeStamp ?? s.time ?? s.timestamp ?? 0;
             let timeInSec = Number(timeRaw);
             if (Number.isNaN(timeInSec)) timeInSec = 0;
-            
-            // Agar time 20000 (approx 5 hours in seconds) se zyada hai, matlab wo Milliseconds me hai.
-            if (timeInSec > 20000) {
-              timeInSec = Math.floor(timeInSec / 1000); 
-            }
+            if (timeInSec > 20000) timeInSec = Math.floor(timeInSec / 1000); 
 
-            // Keep slide even if no image URL – we'll show a placeholder
             return {
               id: String(s._id || s.id || `slide-${index}`),
               url: imgUrl,
               time: timeInSec
             };
-          }); // ❌ REMOVED the filter – we want to keep all slides even if URL is empty
+          }).filter((s: any) => s.url); 
           
-          console.log("✅ Mapped Slides:", mappedSlides); // Debug
+          console.log(`✅ Successfully mapped ${mappedSlides.length} slides.`);
           setSlides(mappedSlides);
         } else {
-          console.warn("⚠️ No slides array found in response.");
+          console.warn("⚠️ No slides found in response.");
         }
       } catch (e) {
-        console.error("❌ Timeline Error:", e);
+        console.error("❌ Timeline Fetch Error:", e);
       }
     };
 
-    fetchTimelineAndSlug(); // Fetch immediately on load
-    interval = setInterval(fetchTimelineAndSlug, 15000); // 15s polling
+    fetchTimelineAndSlug();
+    interval = setInterval(fetchTimelineAndSlug, 15000); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
@@ -193,7 +210,7 @@ function WatchVideoInner() {
     const fetchChat = async () => {
       if (!params.parentId || !params.childId) return;
       try {
-        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`);
+        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`, { credentials: 'include' });
         const json = await res.json();
         let commentsArray = [];
         if (Array.isArray(json)) commentsArray = json;
@@ -227,7 +244,7 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= FETCH ATTACHMENTS (On Click) =================
+  // ================= FETCH ATTACHMENTS =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -238,9 +255,9 @@ function WatchVideoInner() {
         scheduleId: params.childId,
         subjectId: params.subjectId,
         title: params.title,
-        scheduleSlug: scheduleSlug // Extracted silently from Timeline API
+        scheduleSlug: scheduleSlug 
       });
-      const res = await fetch(`/api/schedule-details?${qs.toString()}`);
+      const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) {
         setAttachments(json.items);
@@ -284,7 +301,7 @@ function WatchVideoInner() {
       try {
         await destroyPlayer();
         const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
-        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`);
+        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
         const payload = await apiRes.json().catch(() => ({}));
         if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to start stream.");
 
@@ -332,7 +349,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= VIDEO EVENTS & LIVE SYNC =================
+  // ================= VIDEO EVENTS =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -378,12 +395,9 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
-  // 🔥 PERFECT SLIDE SEEKER
   const seek = (val: number, isAbsoluteFromTimeline: boolean = false) => {
     if (!videoRef.current) return;
-    
     if (isAbsoluteFromTimeline) {
-       // Live class me Timeline API absolute time bhejti hai from actual stream start
        if (isLiveStream && val > 0 && val < 100000) {
            videoRef.current.currentTime = seekStart + val;
        } else {
@@ -508,14 +522,12 @@ function WatchVideoInner() {
                  <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
               </button>
               
-              {/* 3 DOT MENU AT TOP RIGHT FOR ATTACHMENTS */}
               <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                  <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
               </button>
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Bar (PW Original Theme) */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
@@ -523,7 +535,6 @@ function WatchVideoInner() {
               </div>
               
               <div className="control-row">
-                {/* Left Side */}
                 <div className="left-controls">
                   <button className="ctrl-btn" onClick={togglePlay}>
                     {playing ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg> 
@@ -553,20 +564,15 @@ function WatchVideoInner() {
                   )}
                 </div>
 
-                {/* Right Side */}
                 <div className="right-controls">
-                  
-                  {/* Real Chat Icon */}
                   <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
                   </button>
 
-                  {/* Timeline (Slides) Toggle */}
                   <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#7a63ff' : 'white'}}>
                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
                   </button>
 
-                  {/* Settings Toggle */}
                   <button className="ctrl-btn" onClick={() => setShowSettings(!showSettings)}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
                   </button>
@@ -606,11 +612,10 @@ function WatchVideoInner() {
           </div>
         </div>
 
-        {/* ================= DYNAMIC SIDE PANEL ================= */}
+        {/* ================= SIDE PANEL ================= */}
         {activePanel !== 'none' && (
           <div className="side-panel">
             
-            {/* --- CHAT VIEW --- */}
             {activePanel === 'chat' && (
               <>
                 <div className="panel-head">
@@ -642,7 +647,6 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* --- TIMELINE (SLIDES) VIEW --- */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -652,24 +656,20 @@ function WatchVideoInner() {
                   </div>
                 </div>
                 <div className="panel-body timeline-body">
-                  {slides.length === 0 && <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>}
-                  {slides.map((slide, index) => (
-                    <div key={slide.id} className="slide-card" onClick={() => seek(slide.time, true)}>
-                      {slide.url ? (
+                  {slides.length === 0 ? (
+                    <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
+                  ) : (
+                    slides.map((slide, index) => (
+                      <div key={slide.id} className="slide-card" onClick={() => seek(slide.time, true)}>
                         <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
-                      ) : (
-                        <div className="slide-img" style={{background: '#222', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#888'}}>
-                          <span>Slide {index+1}</span>
-                        </div>
-                      )}
-                      <div className="slide-badge">Slide No. {index + 1}</div>
-                    </div>
-                  ))}
+                        <div className="slide-badge">Slide No. {index + 1}</div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </>
             )}
 
-            {/* --- ATTACHMENTS VIEW --- */}
             {activePanel === 'attachments' && (
               <>
                 <div className="panel-head">
@@ -768,14 +768,14 @@ function WatchVideoInner() {
         .settings-menu button span { color: #aaa; }
         .settings-menu .back-item { border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 5px; color: #ccc; }
 
-        /* ================= LIGHT MODE SIDE PANEL ================= */
+        /* ================= SIDE PANEL ================= */
         .side-panel { display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30;}
         .panel-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff;}
         .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; }
         
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; }
         
-        /* Chat Items */
+        /* Chat */
         .chat-body { padding: 0 20px; }
         .chat-msg { display: flex; flex-direction: column; padding: 12px 0; border-bottom: 1px solid #f5f5f5;}
         .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -807,7 +807,7 @@ function WatchVideoInner() {
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
-        /* MOBILE SPECIFIC UI */
+        /* MOBILE SPECIFIC */
         @media (max-width: 900px) {
           .player-wrapper { flex-direction: column; }
           .player-wrapper.panel-open .video-area { width: 100%; height: auto; aspect-ratio: 16/9; }
