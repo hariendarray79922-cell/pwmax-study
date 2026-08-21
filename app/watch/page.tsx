@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
+type Slide = { id: string; url: string; time: number; title: string };
+type Attachment = { id: string; title: string; url: string; kind: string };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
 
@@ -79,10 +81,13 @@ function WatchVideoInner() {
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  // Chat State
-  const [showChat, setShowChat] = useState(false);
+  // Multi-Panel State (Chat / Timeline / Attachments)
+  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments'>('none');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
+  const [slides, setSlides] = useState<Slide[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [loadingAttachments, setLoadingAttachments] = useState(false);
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -92,12 +97,13 @@ function WatchVideoInner() {
       parentId: s(search.get("parentId")) || batchId,
       childId,
       videoId: s(search.get("videoId")) || childId,
+      subjectId: s(search.get("subjectId")) || "",
     };
   }, [search]);
 
-  // ================= CHAT POLLING =================
+  // ================= CHAT POLLING (5s) =================
   useEffect(() => {
-    if (!showChat) return;
+    if (activePanel !== 'chat') return;
     let interval: any;
     const fetchChat = async () => {
       if (!params.parentId || !params.childId) return;
@@ -132,10 +138,60 @@ function WatchVideoInner() {
     fetchChat(); 
     interval = setInterval(fetchChat, 5000); 
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.videoId, showChat]);
+  }, [params.parentId, params.childId, params.videoId, activePanel]);
 
-  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages]);
+  useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
+  // ================= TIMELINE / SLIDES POLLING (10s) =================
+  useEffect(() => {
+    if (activePanel !== 'timeline') return;
+    let interval: any;
+    const fetchTimeline = async () => {
+      if (!params.parentId || !params.childId) return;
+      try {
+        const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
+        const json = await res.json();
+        let slidesArray = [];
+        if (Array.isArray(json)) slidesArray = json;
+        else if (Array.isArray(json?.data)) slidesArray = json.data;
+        
+        if (slidesArray.length > 0) {
+          const mappedSlides = slidesArray.map((s: any) => ({
+            id: String(s._id || s.id || Math.random()),
+            url: String(s.url || s.image || s.imageUrl || ""),
+            time: Number(s.time || s.timestamp || 0),
+            title: String(s.title || s.topic || "Slide")
+          })).filter((s: any) => s.url);
+          setSlides(mappedSlides);
+        }
+      } catch (e) {}
+    };
+
+    fetchTimeline();
+    interval = setInterval(fetchTimeline, 10000); // 10s polling
+    return () => clearInterval(interval);
+  }, [params.parentId, params.childId, params.subjectId, activePanel]);
+
+  // ================= FETCH ATTACHMENTS (On Click) =================
+  const fetchAttachments = async () => {
+    if (activePanel === 'attachments') { setActivePanel('none'); return; }
+    setActivePanel('attachments');
+    setLoadingAttachments(true);
+    try {
+      const res = await fetch(`/api/schedule-details?batchId=${params.parentId}&scheduleId=${params.childId}`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.items)) {
+        setAttachments(json.items);
+      } else {
+        setAttachments([]);
+      }
+    } catch (e) {
+      setAttachments([]);
+    }
+    setLoadingAttachments(false);
+  };
+
+  // ================= VIDEO INIT =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -156,7 +212,6 @@ function WatchVideoInner() {
     } catch { setQualities([]); }
   }, []);
 
-  // ================= VIDEO INIT =================
   useEffect(() => {
     let cancelled = false;
     async function boot() {
@@ -188,7 +243,7 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 Default Auto set to ~360p (400,000 bits/sec)
+        // Auto default to ~360p
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 400000 }, 
           streaming: { bufferingGoal: 30, rebufferingGoal: 2 }, 
@@ -234,7 +289,7 @@ function WatchVideoInner() {
         // Go Live visible if > 15s behind
         setShowGoLive(video.currentTime < seekRange.end - 15);
 
-        // 🔥 LIVE CATCHUP MAGIC: Auto reset speed to 1x when hitting live edge
+        // 🔥 LIVE CATCHUP: Auto reset speed to 1x when hitting live edge
         if (video.playbackRate > 1 && !isHoldingRef.current && video.currentTime >= seekRange.end - 3) {
           setRate(1);
           video.playbackRate = 1;
@@ -275,7 +330,6 @@ function WatchVideoInner() {
   const jumpToLive = () => {
     if (playerRef.current && videoRef.current) {
       videoRef.current.currentTime = playerRef.current.seekRange().end;
-      // Reset speed to 1x when manually jumping to live
       setRate(1);
       videoRef.current.playbackRate = 1;
     }
@@ -287,7 +341,7 @@ function WatchVideoInner() {
     else document.exitFullscreen().catch(()=>{});
   };
 
-  // ✅ ERROR FIX: changeVolume added here
+  // ✅ changeVolume FIXED (TypeScript Error solved)
   const changeVolume = (val: number) => {
     setVolume(val);
     if (videoRef.current) {
@@ -308,13 +362,13 @@ function WatchVideoInner() {
   const handlePointerUp = () => {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     if (isHoldingRef.current) {
-      if (videoRef.current) videoRef.current.playbackRate = rate; // Reset to selected speed
+      if (videoRef.current) videoRef.current.playbackRate = rate; // Reset
       setShowHoldIndicator(false);
       isHoldingRef.current = false;
     }
   };
 
-  // Settings Appliers
+  // Settings
   const applyQuality = (val: string) => {
     const player = playerRef.current; if (!player) return;
     setQuality(val);
@@ -342,11 +396,12 @@ function WatchVideoInner() {
 
   const safeCurrent = isLiveStream ? Math.max(0, currentTime - seekStart) : currentTime;
   const safeDuration = isLiveStream ? Math.max(0, duration - seekStart) : duration;
+  const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
 
   return (
     <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
       
-      <div id="player-wrapper" className={`player-wrapper ${showChat ? 'chat-open' : ''}`}>
+      <div id="player-wrapper" className={`player-wrapper ${activePanel !== 'none' ? 'panel-open' : ''}`}>
         
         {/* ================= VIDEO AREA ================= */}
         <div 
@@ -386,8 +441,12 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              {/* Progress Slider */}
-              <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value))} />
+              {/* RED Progress Slider (Like YouTube/PW) */}
+              <div className="progress-container">
+                 <div className="progress-bg"></div>
+                 <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value))} />
+              </div>
               
               <div className="control-row">
                 {/* Left Side */}
@@ -416,15 +475,29 @@ function WatchVideoInner() {
                   </span>
                   
                   {isLiveStream && showGoLive && (
-                    <button className="go-live-badge" onClick={jumpToLive}>• Go Live</button>
+                    <button className="go-live-badge" onClick={jumpToLive}>• LIVE</button>
                   )}
                 </div>
 
                 {/* Right Side */}
                 <div className="right-controls">
-                  <button className="ctrl-btn" onClick={() => setShowChat(!showChat)} style={{color: showChat ? '#8ea4ff' : 'white'}}>
+                  
+                  {/* Chat Toggle */}
+                  <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#ff0000' : 'white'}}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
                   </button>
+
+                  {/* Timeline (Slides) Toggle */}
+                  <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#ff0000' : 'white'}}>
+                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+                  </button>
+
+                  {/* Attachments (3-dot) Toggle */}
+                  <button className="ctrl-btn" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#ff0000' : 'white'}}>
+                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                  </button>
+
+                  {/* Settings Toggle */}
                   <button className="ctrl-btn" onClick={() => setShowSettings(!showSettings)}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
                   </button>
@@ -464,44 +537,96 @@ function WatchVideoInner() {
           </div>
         </div>
 
-        {/* ================= EXACT PW MOBILE CHAT UI ================= */}
-        {showChat && (
-          <div className="chat-panel">
-            <div className="chat-head">
-              <span>Comments</span>
-              <div style={{display:'flex', gap:'15px', color: '#333'}}>
-                 <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
-                 <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setShowChat(false)} style={{cursor:'pointer'}}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-              </div>
-            </div>
+        {/* ================= DYNAMIC SIDE PANEL ================= */}
+        {activePanel !== 'none' && (
+          <div className="side-panel">
             
-            <div className="chat-body">
-              {chatMessages.map(msg => (
-                <div key={msg.id} className="chat-msg">
-                  <div className="chat-meta">
-                    <div className="avatar">👤</div>
-                    <span className="user">{msg.user}</span>
-                    {msg.badge1 !== undefined && <span className="badge badge-orange">{msg.badge1}</span>}
-                    <span className="time">• {msg.time}</span>
-                  </div>
-                  <div className="text">{msg.text}</div>
-                  <div className="chat-actions">
-                     <span>👍 0</span>
-                     <span>🗑️</span>
+            {/* --- CHAT VIEW --- */}
+            {activePanel === 'chat' && (
+              <>
+                <div className="panel-head">
+                  <span>Comments</span>
+                  <div className="panel-actions">
+                     <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setActivePanel('none')}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                   </div>
                 </div>
-              ))}
-              <div ref={chatEndRef} />
-            </div>
+                <div className="panel-body chat-body">
+                  {chatMessages.map(msg => (
+                    <div key={msg.id} className="chat-msg">
+                      <div className="chat-meta">
+                        <div className="avatar">👤</div>
+                        <span className="user">{msg.user}</span>
+                        {msg.badge1 !== undefined && <span className="badge badge-orange">{msg.badge1}</span>}
+                        <span className="time">• {msg.time}</span>
+                      </div>
+                      <div className="text">{msg.text}</div>
+                    </div>
+                  ))}
+                  <div ref={chatEndRef} />
+                </div>
+                <div className="panel-foot chat-foot">
+                  <form onSubmit={handleSendChat} className="chat-input-box">
+                    <input type="text" placeholder="Add a comment" value={chatInput} onChange={e => setChatInput(e.target.value)} />
+                    <button type="submit">➤</button>
+                  </form>
+                </div>
+              </>
+            )}
 
-            <div className="chat-foot">
-              <form onSubmit={handleSendChat} className="chat-input-box">
-                <input type="text" placeholder="Add a comment" value={chatInput} onChange={e => setChatInput(e.target.value)} />
-                <button type="submit">
-                  <svg viewBox="0 0 24 24" width="24" height="24"><path fill="#a39bfb" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-                </button>
-              </form>
-            </div>
+            {/* --- TIMELINE (SLIDES) VIEW --- */}
+            {activePanel === 'timeline' && (
+              <>
+                <div className="panel-head">
+                  <span>Timeline</span>
+                  <div className="panel-actions">
+                     <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setActivePanel('none')}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                  </div>
+                </div>
+                <div className="panel-body timeline-body">
+                  {slides.length === 0 && <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>}
+                  {slides.map((slide, index) => (
+                    <div key={slide.id} className="slide-card" onClick={() => seek(slide.time)}>
+                      <div className="slide-badge">Slide No. {index + 1}</div>
+                      <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
+                      <div className="slide-meta">
+                        <span className="slide-title">{slide.title}</span>
+                        <span className="slide-time">{formatTime(slide.time)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* --- ATTACHMENTS VIEW --- */}
+            {activePanel === 'attachments' && (
+              <>
+                <div className="panel-head">
+                  <span>Attachments</span>
+                  <div className="panel-actions">
+                     <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setActivePanel('none')}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                  </div>
+                </div>
+                <div className="panel-body attachments-body">
+                  {loadingAttachments ? (
+                    <div style={{padding: '20px', textAlign: 'center'}}>Loading attachments...</div>
+                  ) : attachments.length === 0 ? (
+                    <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No attachments found.</p>
+                  ) : (
+                    attachments.map(att => (
+                      <a key={att.id} href={att.url} target="_blank" rel="noopener noreferrer" className="attachment-card">
+                        <div className="att-icon">📄</div>
+                        <div className="att-info">
+                          <div className="att-title">{att.title}</div>
+                          <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()}</div>
+                        </div>
+                      </a>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
+
           </div>
         )}
       </div>
@@ -512,15 +637,15 @@ function WatchVideoInner() {
         .watch-page { width: 100vw; height: 100vh; display: flex; background: #000; color: white;}
         
         .player-wrapper { display: flex; width: 100%; height: 100%; transition: all 0.3s ease; }
-        .player-wrapper.chat-open .video-area { width: 70%; }
-        .player-wrapper.chat-open .chat-panel { width: 30%; display: flex; }
+        .player-wrapper.panel-open .video-area { width: 70%; }
+        .player-wrapper.panel-open .side-panel { width: 30%; display: flex; }
         
         .video-area { position: relative; width: 100%; height: 100%; background: #000; flex-shrink: 0; display:flex; align-items:center; justify-content:center;}
         .video-element { width: 100%; max-height: 100%; object-fit: contain; }
 
         /* Goal-Goal Spinner */
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
-        .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #ffffff; animation: spin 1s infinite linear; }
+        .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #ff0000; animation: spin 1s infinite linear; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
         
         .error { pointer-events: auto; background: rgba(0,0,0,0.8); }
@@ -529,7 +654,7 @@ function WatchVideoInner() {
         .hold-indicator { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 6px 16px; border-radius: 20px; font-size: 14px; font-weight: bold; z-index: 15; pointer-events: none; }
 
         /* Controls */
-        .controls-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.3s; background: linear-gradient(rgba(0,0,0,0.6) 0%, transparent 15%, transparent 80%, rgba(0,0,0,0.8) 100%); z-index: 20; }
+        .controls-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.3s; background: linear-gradient(rgba(0,0,0,0.6) 0%, transparent 20%, transparent 75%, rgba(0,0,0,0.8) 100%); z-index: 20; }
         .controls-overlay.hidden { opacity: 0; pointer-events: none; }
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
 
@@ -539,13 +664,17 @@ function WatchVideoInner() {
         
         .bottom-bar { padding: 0 20px 20px 20px; display: flex; flex-direction: column; gap: 10px; }
         
-        .progress-slider { width: 100%; height: 4px; -webkit-appearance: none; background: rgba(255,255,255,0.3); border-radius: 2px; cursor: pointer; outline: none; }
-        .progress-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #ff3b3b; cursor: pointer; }
+        /* 🔥 RED Progress Bar (YouTube/PW Theme) */
+        .progress-container { position: relative; width: 100%; height: 16px; display: flex; align-items: center; cursor: pointer; }
+        .progress-bg { position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; pointer-events: none; }
+        .progress-fill { position: absolute; left: 0; height: 4px; background: #ff0000; border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
+        .progress-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; -webkit-appearance: none; }
+        .progress-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #ff0000; cursor: pointer; }
 
         .control-row { display: flex; justify-content: space-between; align-items: center; }
         .left-controls, .right-controls { display: flex; align-items: center; gap: 15px; }
         
-        .ctrl-btn { background: transparent; border: none; color: white; width: 32px; height: 32px; cursor: pointer; display:flex; align-items:center; justify-content:center; }
+        .ctrl-btn { background: transparent; border: none; color: white; width: 32px; height: 32px; cursor: pointer; display:flex; align-items:center; justify-content:center; transition: color 0.2s;}
         .ctrl-btn:hover { transform: scale(1.1); }
         .ctrl-btn svg { width: 24px; height: 24px; }
         
@@ -555,45 +684,63 @@ function WatchVideoInner() {
         
         .time-display { font-size: 13px; font-weight: 500; font-family: monospace; }
         
-        .go-live-badge { background: #ff3b3b; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; }
+        .go-live-badge { background: #ff0000; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; }
 
         /* Settings Menu */
         .settings-menu { position: absolute; bottom: 70px; right: 20px; background: rgba(28,28,28,0.95); border-radius: 8px; padding: 8px 0; min-width: 180px; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(10px); }
         .settings-menu button { background: transparent; border: none; color: white; padding: 10px 16px; text-align: left; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; }
         .settings-menu button:hover { background: rgba(255,255,255,0.1); }
-        .settings-menu button.active { color: #ff3b3b; font-weight: bold; }
+        .settings-menu button.active { color: #ff0000; font-weight: bold; }
         .settings-menu button span { color: #aaa; }
         .settings-menu .back-item { border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 5px; color: #ccc; }
 
-        /* ================= LIGHT MODE CHAT PANEL (Matches image_767703) ================= */
-        .chat-panel { display: none; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30;}
-        .chat-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff;}
+        /* ================= LIGHT MODE SIDE PANEL ================= */
+        .side-panel { display: none; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30;}
+        .panel-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff;}
+        .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; }
         
-        .chat-body { flex: 1; overflow-y: auto; padding: 0 20px; display: flex; flex-direction: column; background: #fff; }
-        .chat-msg { display: flex; flex-direction: column; padding: 16px 0; border-bottom: 1px solid #f5f5f5;}
+        .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; }
         
+        /* Chat Items */
+        .chat-body { padding: 0 20px; }
+        .chat-msg { display: flex; flex-direction: column; padding: 12px 0; border-bottom: 1px solid #f5f5f5;}
         .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
         .chat-meta .avatar { width: 24px; height: 24px; background: #eee; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:12px;}
         .chat-meta .user { font-weight: 600; color: #333; }
         .chat-meta .time { color: #999; }
         .chat-meta .badge { padding: 2px 6px; border-radius: 12px; color: white; font-size: 10px; font-weight: bold;}
         .badge-orange { background: #f77f00; }
-        
         .chat-msg .text { font-size: 14px; color: #222; margin-top: 6px; padding-left: 32px; word-break: break-word;}
-        .chat-actions { display: flex; justify-content: space-between; padding-left: 32px; margin-top: 8px; color: #777; font-size: 12px;}
-
-        .chat-foot { padding: 15px 20px; background: #fff;}
+        
+        .chat-foot { padding: 15px 20px; background: #fff; border-top: 1px solid #eee;}
         .chat-input-box { display: flex; align-items: center; background: #f4f5f8; border-radius: 24px; padding: 4px 16px; }
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
-        .chat-input-box button { background: none; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;}
+        .chat-input-box button { background: none; border: none; color: #ff0000; font-weight: bold; cursor: pointer; font-size: 18px;}
+
+        /* Timeline Items (Matches image_761548) */
+        .timeline-body { padding: 10px; display: flex; flex-direction: column; gap: 12px; background: #fff;}
+        .slide-card { position: relative; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; border: 1px solid #eee; transition: transform 0.2s;}
+        .slide-card:hover { transform: scale(1.02); }
+        .slide-badge { position: absolute; top: 0; left: 0; background: #5c4cdb; color: white; padding: 4px 8px; font-size: 11px; font-weight: bold; border-bottom-right-radius: 8px;}
+        .slide-img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
+        .slide-meta { display: flex; justify-content: space-between; padding: 10px; background: #fff; font-size: 13px; color: #333;}
+        .slide-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%;}
+        .slide-time { color: #888; }
+
+        /* Attachment Items */
+        .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+        .attachment-card { display: flex; align-items: center; gap: 15px; padding: 15px; background: #fff; border: 1px solid #eee; border-radius: 8px; text-decoration: none; color: #333; transition: background 0.2s;}
+        .attachment-card:hover { background: #f9f9f9; }
+        .att-icon { font-size: 24px; }
+        .att-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; line-height: 1.3;}
+        .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
         /* MOBILE SPECIFIC UI */
         @media (max-width: 900px) {
           .player-wrapper { flex-direction: column; }
-          .player-wrapper.chat-open .video-area { width: 100%; height: auto; aspect-ratio: 16/9; }
-          .player-wrapper.chat-open .chat-panel { width: 100%; flex: 1; display: flex; border-left: none; }
-          .vol-slider { display: none; } /* Hide volume slider on mobile, keep icon */
-          .controls-overlay { background: linear-gradient(rgba(0,0,0,0.8) 0%, transparent 20%, transparent 70%, rgba(0,0,0,0.8) 100%); }
+          .player-wrapper.panel-open .video-area { width: 100%; height: auto; aspect-ratio: 16/9; }
+          .player-wrapper.panel-open .side-panel { width: 100%; flex: 1; display: flex; border-left: none; }
+          .vol-slider { display: none; } 
         }
       `}</style>
     </main>
