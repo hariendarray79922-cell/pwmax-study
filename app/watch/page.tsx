@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
-type Slide = { id: string; url: string; time: number; title: string };
+type Slide = { id: string; url: string; time: number };
 type Attachment = { id: string; title: string; url: string; kind: string };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
@@ -58,7 +58,6 @@ function WatchVideoInner() {
 
   // Core State
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState("Preparing Class…");
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -88,6 +87,7 @@ function WatchVideoInner() {
   const [slides, setSlides] = useState<Slide[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
+  const [scheduleSlug, setScheduleSlug] = useState(""); // Extracted from Timeline API
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -98,13 +98,11 @@ function WatchVideoInner() {
       childId,
       videoId: s(search.get("videoId")) || childId,
       subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
-      subjectSlug: s(search.get("subjectSlug")) || s(search.get("slug")) || "",
-      scheduleSlug: s(search.get("scheduleSlug")) || "",
       title: s(search.get("title")) || "Class",
     };
   }, [search]);
 
-  // ================= CHAT POLLING (5s) =================
+  // ================= CHAT POLLING =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -145,9 +143,8 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= TIMELINE / SLIDES FETCHING =================
+  // ================= TIMELINE (SLIDES) POLLING & SLUG EXTRACTOR =================
   useEffect(() => {
-    // We fetch timeline immediately so it's ready, and then poll every 10s
     let interval: any;
     const fetchTimeline = async () => {
       if (!params.parentId || !params.childId) return;
@@ -155,7 +152,12 @@ function WatchVideoInner() {
         const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
         const json = await res.json();
         
-        // 🔥 PERFECT EXTRACTION FOR PW SLIDES STRUCTURE
+        // Save Slug for Attachments API
+        if (json?.data?.slug) {
+          setScheduleSlug(json.data.slug);
+        }
+
+        // Deep Array Extraction
         let slidesArray = [];
         if (json?.data?.slides && Array.isArray(json.data.slides)) slidesArray = json.data.slides;
         else if (json?.data && Array.isArray(json.data)) slidesArray = json.data;
@@ -170,15 +172,14 @@ function WatchVideoInner() {
                imgUrl = String(s.url || s.image || s.imageUrl);
             }
 
-            // Handle MS vs SEC robustly
+            // PW sends Time in MS or Sec. Convert securely to Seconds.
             let timeInSec = Number(s.timeStamp || s.time || s.timestamp || 0);
             if (timeInSec > 100000) timeInSec = Math.floor(timeInSec / 1000); 
 
             return {
               id: String(s._id || s.id || Math.random()),
               url: imgUrl,
-              time: timeInSec,
-              title: String(s.name || s.title || s.topic || "Slide")
+              time: timeInSec
             };
           }).filter((s: any) => s.url);
           
@@ -187,8 +188,8 @@ function WatchVideoInner() {
       } catch (e) {}
     };
 
-    fetchTimeline();
-    interval = setInterval(fetchTimeline, 10000); // 10s polling for live classes
+    fetchTimeline(); // Runs immediately on load to get Slug
+    interval = setInterval(fetchTimeline, 10000); // Polls every 10 sec
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
@@ -203,8 +204,7 @@ function WatchVideoInner() {
         scheduleId: params.childId,
         subjectId: params.subjectId,
         title: params.title,
-        subjectSlug: params.subjectSlug,
-        scheduleSlug: params.scheduleSlug
+        scheduleSlug: scheduleSlug // Perfect slug fetched from timeline API!
       });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`);
       const json = await res.json();
@@ -298,7 +298,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= VIDEO EVENTS & LIVE SYNC =================
+  // ================= VIDEO EVENTS =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -312,7 +312,6 @@ function WatchVideoInner() {
         const seekRange = player.seekRange();
         setSeekStart(seekRange.start);
         setDuration(seekRange.end);
-        
         setShowGoLive(video.currentTime < seekRange.end - 15);
 
         // 🔥 LIVE CATCHUP MAGIC
@@ -345,6 +344,7 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
+  // 🎯 BULLETPROOF SEEK FUNCTION FOR SLIDES & SLIDER
   const seek = (val: number) => {
     if (!videoRef.current) return;
     const targetTime = isLiveStream ? (seekStart + val) : val;
@@ -395,7 +395,6 @@ function WatchVideoInner() {
     }
   };
 
-  // Settings
   const applyQuality = (val: string) => {
     const player = playerRef.current; if (!player) return;
     setQuality(val);
@@ -473,7 +472,7 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Slider (Like PW/Youtube) */}
+              {/* PURPLE Progress Slider (Like PW Original) */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
@@ -632,7 +631,7 @@ function WatchVideoInner() {
                 </div>
                 <div className="panel-body attachments-body">
                   {loadingAttachments ? (
-                    <div style={{padding: '20px', textAlign: 'center'}}>Loading attachments...</div>
+                    <div className="spinner-center"><div className="goal-goal-spinner" style={{width:'30px', height:'30px', borderWidth:'3px'}}/></div>
                   ) : attachments.length === 0 ? (
                     <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No attachments found.</p>
                   ) : (
@@ -667,6 +666,7 @@ function WatchVideoInner() {
         .video-element { width: 100%; max-height: 100%; object-fit: contain; }
 
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
+        .spinner-center { display: flex; justify-content: center; padding: 30px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
         
@@ -684,7 +684,8 @@ function WatchVideoInner() {
         .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; }
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
         
-        .dot-menu { cursor: pointer; background: transparent; border: none; padding: 5px; display:flex; align-items:center; justify-content:center; }
+        .dot-menu { cursor: pointer; background: transparent; border: none; padding: 5px; display:flex; align-items:center; justify-content:center; transition: transform 0.1s;}
+        .dot-menu:hover { transform: scale(1.1); }
 
         .bottom-bar { padding: 0 20px 20px 20px; display: flex; flex-direction: column; gap: 10px; }
         
