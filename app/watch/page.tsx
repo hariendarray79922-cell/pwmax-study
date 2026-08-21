@@ -145,9 +145,9 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= TIMELINE / SLIDES POLLING (10s) =================
+  // ================= TIMELINE / SLIDES FETCHING =================
   useEffect(() => {
-    if (activePanel !== 'timeline') return;
+    // We fetch timeline immediately so it's ready, and then poll every 10s
     let interval: any;
     const fetchTimeline = async () => {
       if (!params.parentId || !params.childId) return;
@@ -157,8 +157,8 @@ function WatchVideoInner() {
         
         // 🔥 PERFECT EXTRACTION FOR PW SLIDES STRUCTURE
         let slidesArray = [];
-        if (Array.isArray(json?.data?.slides)) slidesArray = json.data.slides;
-        else if (Array.isArray(json?.data)) slidesArray = json.data;
+        if (json?.data?.slides && Array.isArray(json.data.slides)) slidesArray = json.data.slides;
+        else if (json?.data && Array.isArray(json.data)) slidesArray = json.data;
         else if (Array.isArray(json)) slidesArray = json;
         
         if (slidesArray.length > 0) {
@@ -170,10 +170,14 @@ function WatchVideoInner() {
                imgUrl = String(s.url || s.image || s.imageUrl);
             }
 
+            // Handle MS vs SEC robustly
+            let timeInSec = Number(s.timeStamp || s.time || s.timestamp || 0);
+            if (timeInSec > 100000) timeInSec = Math.floor(timeInSec / 1000); 
+
             return {
               id: String(s._id || s.id || Math.random()),
               url: imgUrl,
-              time: Number(s.timeStamp || s.time || s.timestamp || 0),
+              time: timeInSec,
               title: String(s.name || s.title || s.topic || "Slide")
             };
           }).filter((s: any) => s.url);
@@ -184,11 +188,11 @@ function WatchVideoInner() {
     };
 
     fetchTimeline();
-    interval = setInterval(fetchTimeline, 10000); // 10s polling
+    interval = setInterval(fetchTimeline, 10000); // 10s polling for live classes
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.subjectId, activePanel]);
+  }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= FETCH ATTACHMENTS (On Click) =================
+  // ================= FETCH ATTACHMENTS =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -340,10 +344,13 @@ function WatchVideoInner() {
   };
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
+  
   const seek = (val: number) => {
     if (!videoRef.current) return;
-    videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
+    const targetTime = isLiveStream ? (seekStart + val) : val;
+    videoRef.current.currentTime = targetTime;
   };
+  
   const skip = (sec: number) => {
     if (!videoRef.current) return;
     videoRef.current.currentTime += sec;
@@ -371,7 +378,6 @@ function WatchVideoInner() {
     }
   };
 
-  // HOLD TO 2X LOGIC
   const handlePointerDown = () => {
     holdTimerRef.current = setTimeout(() => {
       isHoldingRef.current = true;
@@ -383,7 +389,7 @@ function WatchVideoInner() {
   const handlePointerUp = () => {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     if (isHoldingRef.current) {
-      if (videoRef.current) videoRef.current.playbackRate = rate; // Reset
+      if (videoRef.current) videoRef.current.playbackRate = rate; 
       setShowHoldIndicator(false);
       isHoldingRef.current = false;
     }
@@ -607,12 +613,8 @@ function WatchVideoInner() {
                   {slides.length === 0 && <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>}
                   {slides.map((slide, index) => (
                     <div key={slide.id} className="slide-card" onClick={() => seek(slide.time)}>
-                      <div className="slide-badge">Slide No. {index + 1}</div>
                       <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
-                      <div className="slide-meta">
-                        <span className="slide-title">{slide.title}</span>
-                        <span className="slide-time">{formatTime(slide.time)}</span>
-                      </div>
+                      <div className="slide-badge">Slide No. {index + 1}</div>
                     </div>
                   ))}
                 </div>
@@ -739,15 +741,12 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* Timeline Items (Matches image_761548) */
-        .timeline-body { padding: 10px; display: flex; flex-direction: column; gap: 12px; background: #fff;}
-        .slide-card { position: relative; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; border: 1px solid #eee; transition: transform 0.2s;}
+        /* 🔥 EXACT PW TIMELINE UI 🔥 */
+        .timeline-body { padding: 10px; display: flex; flex-direction: column; gap: 12px; background: #f4f5f8;}
+        .slide-card { position: relative; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; border: 1px solid #e0e0e0; margin-bottom: 5px; transition: transform 0.2s; line-height: 0;}
         .slide-card:hover { transform: scale(1.02); }
-        .slide-badge { position: absolute; top: 0; left: 0; background: #7a63ff; color: white; padding: 4px 8px; font-size: 11px; font-weight: bold; border-bottom-right-radius: 8px;}
-        .slide-img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
-        .slide-meta { display: flex; justify-content: space-between; padding: 10px; background: #fff; font-size: 13px; color: #333;}
-        .slide-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%;}
-        .slide-time { color: #888; }
+        .slide-img { width: 100%; aspect-ratio: 16/9; object-fit: contain; display: block; background: #000; }
+        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 6px; border-bottom-left-radius: 8px;}
 
         /* Attachment Items */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
