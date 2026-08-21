@@ -121,6 +121,8 @@ function WatchVideoInner() {
         else if (json?.slides && Array.isArray(json.slides)) slidesArray = json.slides;
         else if (Array.isArray(json)) slidesArray = json;
         
+        console.log("🔍 Raw slidesArray:", slidesArray); // Debug
+
         if (slidesArray.length > 0) {
           const mappedSlides = slidesArray.map((s: any, index: number) => {
             let imgUrl = "";
@@ -161,16 +163,22 @@ function WatchVideoInner() {
               timeInSec = Math.floor(timeInSec / 1000); 
             }
 
+            // Keep slide even if no image URL – we'll show a placeholder
             return {
               id: String(s._id || s.id || `slide-${index}`),
               url: imgUrl,
               time: timeInSec
             };
-          }).filter((s: any) => s.url); 
+          }); // ❌ REMOVED the filter – we want to keep all slides even if URL is empty
           
+          console.log("✅ Mapped Slides:", mappedSlides); // Debug
           setSlides(mappedSlides);
+        } else {
+          console.warn("⚠️ No slides array found in response.");
         }
-      } catch (e) {}
+      } catch (e) {
+        console.error("❌ Timeline Error:", e);
+      }
     };
 
     fetchTimelineAndSlug(); // Fetch immediately on load
@@ -507,7 +515,7 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Slider (PW Original Theme) */}
+              {/* PURPLE Progress Bar (PW Original Theme) */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
@@ -647,7 +655,13 @@ function WatchVideoInner() {
                   {slides.length === 0 && <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>}
                   {slides.map((slide, index) => (
                     <div key={slide.id} className="slide-card" onClick={() => seek(slide.time, true)}>
-                      <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
+                      {slide.url ? (
+                        <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
+                      ) : (
+                        <div className="slide-img" style={{background: '#222', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#888'}}>
+                          <span>Slide {index+1}</span>
+                        </div>
+                      )}
                       <div className="slide-badge">Slide No. {index + 1}</div>
                     </div>
                   ))}
