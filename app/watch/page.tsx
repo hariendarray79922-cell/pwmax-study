@@ -1,20 +1,19 @@
 "use client";
 
-// STUDYELITE WATCH PLAYER FINAL V7.0 — Thor Security (IP, Time Expiry & Encrypted URLs)
+// ============================================================
+// STUDYELITE WATCH PLAYER FINAL V11.0 — PRO MAX EDITION
+// Features: Thor Security, Live Seeking, Go Live, Network Status,
+// Buffering Spinner, & FAKE CHAT/REACTION TRAP! 🚀
+// ============================================================
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-type Quality = {
-  id: number;
-  height: number;
-  bandwidth: number;
-  label: string;
-  active: boolean;
-};
+type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
+type ChatMessage = { id: number; user: string; text: string; isMe: boolean };
+type Reaction = { id: number; icon: string; left: number };
 
-function s(v: unknown) {
-  return String(v ?? "").trim();
-}
+function s(v: unknown) { return String(v ?? "").trim(); }
 
 function formatTime(sec: number) {
   if (!Number.isFinite(sec) || sec < 0) return "00:00";
@@ -26,16 +25,11 @@ function formatTime(sec: number) {
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }
 
-const SHAKA_CDN =
-  "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
-
+const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
-  if (typeof window === "undefined") {
-    return Promise.reject(new Error("Shaka Player can only load in the browser."));
-  }
-
+  if (typeof window === "undefined") return Promise.reject(new Error("Browser only."));
   const current = (window as any).shaka;
   if (current?.Player) return Promise.resolve(current);
   if (shakaLoadPromise) return shakaLoadPromise;
@@ -44,35 +38,31 @@ function loadShakaFromCdn(): Promise<any> {
     const done = () => {
       const shaka = (window as any).shaka;
       if (shaka?.Player) resolve(shaka);
-      else {
-        shakaLoadPromise = null;
-        reject(new Error("Shaka Player loaded but window.shaka is unavailable."));
-      }
+      else reject(new Error("Shaka Player unavailable."));
     };
-
-    const failed = () => {
-      shakaLoadPromise = null;
-      reject(new Error("Unable to load the video player library."));
-    };
-
     const script = document.createElement("script");
     script.src = SHAKA_CDN;
     script.async = true;
     script.crossOrigin = "anonymous";
     script.addEventListener("load", done, { once: true });
-    script.addEventListener("error", failed, { once: true });
+    script.addEventListener("error", () => reject(new Error("Network Error.")), { once: true });
     document.head.appendChild(script);
   });
-
   return shakaLoadPromise;
 }
+
+// Random fake users to simulate live chat
+const FAKE_USERS = ["Rohan", "Priya", "Amit_99", "Neha", "Rahul Kumar", "Anjali"];
+const FAKE_MSGS = ["Yes sir clear!", "Samajh aa gaya", "Repeat please?", "Done sir", "🔥🔥", "Next question", "Mera answer A hai"];
 
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<any>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
+  // Core Video State
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("Preparing StudyElite class…");
   const [error, setError] = useState("");
@@ -85,495 +75,364 @@ function WatchVideoInner() {
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
 
+  // Pro Features State
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const [networkMsg, setNetworkMsg] = useState("");
+  const [isLiveStream, setIsLiveStream] = useState(false);
+  const [showGoLive, setShowGoLive] = useState(false);
+
+  // Chat & Reaction Trap State
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
-    const parentId = s(search.get("parentId")) || batchId;
-    const childId = s(search.get("childId")) || s(search.get("ChildId")) || s(search.get("scheduleId"));
-    const title = s(search.get("title")) || "StudyElite Live Class";
-
-    return { batchId, parentId, childId, title };
+    return {
+      batchId,
+      parentId: s(search.get("parentId")) || batchId,
+      childId: s(search.get("childId")) || s(search.get("scheduleId")),
+      title: s(search.get("title")) || "StudyElite Live Class",
+    };
   }, [search]);
+
+  // Network Offline/Online Detector
+  useEffect(() => {
+    const handleOnline = () => { setIsOnline(true); setNetworkMsg("Back Online! Connection restored."); setTimeout(() => setNetworkMsg(""), 3000); };
+    const handleOffline = () => { setIsOnline(false); setNetworkMsg("You are Offline. Please check your internet."); };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => { window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); };
+  }, []);
+
+  // Fake Chat Auto-Generator (To make it look alive)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (Math.random() > 0.6) { // 40% chance to generate a message every 3 secs
+        const user = FAKE_USERS[Math.floor(Math.random() * FAKE_USERS.length)];
+        const text = FAKE_MSGS[Math.floor(Math.random() * FAKE_MSGS.length)];
+        setChatMessages(prev => [...prev.slice(-49), { id: Date.now(), user, text, isMe: false }]);
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Scroll to bottom when new chat arrives
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages]);
 
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
-    if (old) {
-      try {
-        await old.destroy();
-      } catch {}
-    }
+    if (old) { try { await old.destroy(); } catch {} }
   }, []);
 
   const syncQualities = useCallback((player: any) => {
     try {
-      const tracks = (player.getVariantTracks?.() || [])
-        .filter((t: any) => Number(t?.height || 0) > 0)
-        .sort((a: any, b: any) => Number(b.height || 0) - Number(a.height || 0));
-
-      const seen = new Set<number>();
-      const rows: Quality[] = [];
-
+      const tracks = (player.getVariantTracks?.() || []).filter((t: any) => Number(t?.height || 0) > 0).sort((a: any, b: any) => Number(b.height || 0) - Number(a.height || 0));
+      const seen = new Set<number>(); const rows: Quality[] = [];
       for (const t of tracks) {
         const height = Number(t.height || 0);
         if (!height || seen.has(height)) continue;
         seen.add(height);
-        rows.push({
-          id: Number(t.id),
-          height,
-          bandwidth: Number(t.bandwidth || 0),
-          label: `${height}p`,
-          active: Boolean(t.active),
-        });
+        rows.push({ id: Number(t.id), height, bandwidth: Number(t.bandwidth || 0), label: `${height}p`, active: Boolean(t.active) });
       }
-
       setQualities(rows);
-    } catch {
-      setQualities([]);
-    }
+    } catch { setQualities([]); }
   }, []);
 
-  // Main Boot Logic
   useEffect(() => {
     let cancelled = false;
-
     async function boot() {
-      setLoading(true);
-      setError("");
-      setIsDrm(false);
-      setStatus("Connecting to StudyElite API…");
-
-      if (!params.parentId || !params.childId) {
-        setError("Missing parentId or childId in the watch URL.");
-        setLoading(false);
-        return;
-      }
-
-      const video = videoRef.current;
-      if (!video) return;
+      setLoading(true); setError("");
+      if (!params.parentId || !params.childId) { setError("Missing URL parameters."); setLoading(false); return; }
+      const video = videoRef.current; if (!video) return;
 
       try {
         await destroyPlayer();
-
-        // 1. Fetch from StudyElite API with Security Timer
-        const qs = new URLSearchParams({
-          type: "BATCHES",
-          videoContainerType: "DASH",
-          childId: params.childId,
-          parentId: params.parentId,
-          reqTime: Date.now().toString() // Thor Mode: Passes current timestamp to bypass the 60-second expiry lock
-        });
-
+        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
         const apiRes = await fetch(`https://studyelite.shop/api/get-video-url?${qs.toString()}`);
         const payload = await apiRes.json().catch(() => ({}));
-
-        if (!apiRes.ok || !payload?.success || !payload?.data?.url) {
-          throw new Error(s(payload?.message) || "Failed to fetch secure stream from API.");
-        }
+        if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to fetch secure stream.");
 
         const proxyUrl = payload.data.url;
-        const clearKeysArray = payload.data.clearKeys || [];
-        const hasDrm = payload.data.hasClearKey;
-        setIsDrm(hasDrm);
-
-        setStatus("Initializing Shaka Player…");
+        setIsDrm(payload.data.hasClearKey);
 
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
-
-        if (!shaka.Player.isBrowserSupported()) {
-          throw new Error("Your browser does not support secure playback.");
-        }
-
         const player = new shaka.Player();
         await player.attach(video);
         playerRef.current = player;
 
-        // 2. Map ClearKeys
+        // Buffering Event for "Gol Gol Spinner"
+        player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
+
         const clearKeysConfig: Record<string, string> = {};
-        if (hasDrm && clearKeysArray.length > 0) {
-            for (const keyPair of clearKeysArray) {
+        if (payload.data.hasClearKey) {
+            for (const keyPair of payload.data.clearKeys || []) {
                 const [kid, key] = keyPair.split(":");
                 if (kid && key) clearKeysConfig[kid.trim()] = key.trim();
             }
         }
+        player.configure({ abr: { enabled: true }, streaming: { bufferingGoal: 30, rebufferingGoal: 2 }, drm: { clearKeys: clearKeysConfig } });
 
-        // 3. Configure Player
-        player.configure({
-          abr: { enabled: true },
-          streaming: {
-            bufferingGoal: 30,
-            rebufferingGoal: 2,
-          },
-          drm: {
-            clearKeys: clearKeysConfig
-          }
-        });
+        player.addEventListener("trackschanged", () => syncQualities(player));
+        player.addEventListener("adaptation", () => syncQualities(player));
 
-        player.addEventListener("error", (event: any) => {
-          const detail = event?.detail;
-          const code = detail?.code ? `(Error ${detail.code})` : "";
-          console.error("Shaka Error:", detail);
-          setError(`Stream disconnected ${code}. Retrying might help.`);
-        });
-
-        const refreshTracks = () => syncQualities(player);
-        player.addEventListener("trackschanged", refreshTracks);
-        player.addEventListener("adaptation", refreshTracks);
-
-        if (cancelled) {
-          await player.destroy();
-          return;
-        }
-
-        setStatus("Loading secure stream via Proxy…");
+        if (cancelled) return;
         await player.load(proxyUrl);
+        if (cancelled) return;
 
-        if (cancelled) {
-          await player.destroy();
-          return;
-        }
-
+        // Check if stream is LIVE
+        setIsLiveStream(player.isLive());
+        
         syncQualities(player);
-        setStatus("Ready");
         setLoading(false);
-
-        try {
-          await video.play();
-        } catch {}
+        try { await video.play(); } catch {}
       } catch (e: any) {
         if (cancelled) return;
-        setError(s(e?.message || e) || "Unable to start video.");
-        setStatus("Unable to play");
+        setError(e?.message || "Unable to start video.");
         setLoading(false);
       }
     }
-
     void boot();
-
-    return () => {
-      cancelled = true;
-      void destroyPlayer();
-    };
+    return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // Video Events & Keyboard Shortcuts
+  // Video Time Update & Go Live Logic
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
+    const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
-    const onTime = () => setCurrentTime(video.currentTime || 0);
-    const onDuration = () => setDuration(video.duration || 0);
     const onVolume = () => setVolume(video.volume);
     const onRate = () => setRate(video.playbackRate || 1);
-
-    video.addEventListener("play", onPlay);
-    video.addEventListener("pause", onPause);
-    video.addEventListener("timeupdate", onTime);
-    video.addEventListener("durationchange", onDuration);
-    video.addEventListener("loadedmetadata", onDuration);
-    video.addEventListener("volumechange", onVolume);
-    video.addEventListener("ratechange", onRate);
-
-    // KEYBOARD SHORTCUTS FOR SEEKING
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") return;
-      
-      switch(e.code) {
-        case "Space":
-          e.preventDefault();
-          if (video.paused) video.play();
-          else video.pause();
-          break;
-        case "ArrowRight":
-          e.preventDefault();
-          video.currentTime = Math.min(video.duration, video.currentTime + 10);
-          break;
-        case "ArrowLeft":
-          e.preventDefault();
-          video.currentTime = Math.max(0, video.currentTime - 10);
-          break;
+    
+    const onTime = () => {
+      setCurrentTime(video.currentTime || 0);
+      const player = playerRef.current;
+      if (player && player.isLive()) {
+        const seekRange = player.seekRange();
+        // If user is more than 10 seconds behind the live edge, show "Go Live"
+        setShowGoLive(video.currentTime < seekRange.end - 10);
+        setDuration(seekRange.end); // Max seekable time
+      } else {
+        setDuration(video.duration || 0);
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
+
+    video.addEventListener("play", onPlay); video.addEventListener("pause", onPause);
+    video.addEventListener("timeupdate", onTime); video.addEventListener("durationchange", onTime);
+    video.addEventListener("volumechange", onVolume); video.addEventListener("ratechange", onRate);
 
     return () => {
-      video.removeEventListener("play", onPlay);
-      video.removeEventListener("pause", onPause);
-      video.removeEventListener("timeupdate", onTime);
-      video.removeEventListener("durationchange", onDuration);
-      video.removeEventListener("loadedmetadata", onDuration);
-      video.removeEventListener("volumechange", onVolume);
-      video.removeEventListener("ratechange", onRate);
-      window.removeEventListener("keydown", handleKeyDown);
+      video.removeEventListener("play", onPlay); video.removeEventListener("pause", onPause);
+      video.removeEventListener("timeupdate", onTime); video.removeEventListener("durationchange", onTime);
+      video.removeEventListener("volumechange", onVolume); video.removeEventListener("ratechange", onRate);
     };
   }, []);
 
-  const togglePlay = async () => {
-    const video = videoRef.current;
-    if (!video) return;
-    try {
-      if (video.paused) await video.play();
-      else video.pause();
-    } catch {}
-  };
+  // Controls
+  const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
+  const seek = (val: number) => videoRef.current && (videoRef.current.currentTime = val);
+  const changeVolume = (val: number) => videoRef.current && (videoRef.current.volume = val);
+  const changeRate = (val: number) => videoRef.current && (videoRef.current.playbackRate = val);
+  const fullscreen = () => document.getElementById("pwmax-player-shell")?.requestFullscreen().catch(()=>{});
 
-  const chooseQuality = (value: string) => {
-    const player = playerRef.current;
-    if (!player) return;
-
-    setQuality(value);
-
-    if (value === "auto") {
-      player.configure({ abr: { enabled: true } });
-      return;
+  const jumpToLive = () => {
+    if (playerRef.current && videoRef.current) {
+      videoRef.current.currentTime = playerRef.current.seekRange().end;
     }
-
-    const height = Number(value);
-    const tracks = (player.getVariantTracks?.() || []).filter(
-      (t: any) => Number(t?.height || 0) === height
-    );
-    if (!tracks.length) return;
-
-    tracks.sort((a: any, b: any) => Number(b.bandwidth || 0) - Number(a.bandwidth || 0));
-    player.configure({ abr: { enabled: false } });
-    player.selectVariantTrack(tracks[0], true);
-    syncQualities(player);
   };
 
-  const seek = (value: number) => {
-    const video = videoRef.current;
-    if (!video || !Number.isFinite(value)) return;
-    video.currentTime = value;
+  const chooseQuality = (val: string) => {
+    const player = playerRef.current; if (!player) return;
+    setQuality(val);
+    if (val === "auto") { player.configure({ abr: { enabled: true } }); return; }
+    const tracks = (player.getVariantTracks?.() || []).filter((t: any) => Number(t?.height) === Number(val));
+    if (tracks.length) {
+      tracks.sort((a: any, b: any) => Number(b.bandwidth) - Number(a.bandwidth));
+      player.configure({ abr: { enabled: false } });
+      player.selectVariantTrack(tracks[0], true);
+      syncQualities(player);
+    }
   };
 
-  const changeVolume = (value: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.volume = Math.max(0, Math.min(1, value));
+  // Fake Trap Handlers
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    setChatMessages(prev => [...prev.slice(-49), { id: Date.now(), user: "You", text: chatInput, isMe: true }]);
+    setChatInput("");
   };
 
-  const changeRate = (value: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.playbackRate = value;
-  };
-
-  const fullscreen = async () => {
-    const box = document.getElementById("pwmax-player-shell");
-    if (!box) return;
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await box.requestFullscreen();
-    } catch {}
+  const handleReaction = () => {
+    const id = Date.now();
+    const icons = ["❤️", "🔥", "👍", "😂"];
+    const randomIcon = icons[Math.floor(Math.random() * icons.length)];
+    const randomLeft = Math.floor(Math.random() * 40) + 10; // 10% to 50% from left
+    setReactions(prev => [...prev, { id, icon: randomIcon, left: randomLeft }]);
+    setTimeout(() => setReactions(prev => prev.filter(r => r.id !== id)), 2000); // Remove after animation
   };
 
   return (
     <main className="watch-page">
+      {/* Network Alert Banner */}
+      {networkMsg && (
+        <div className={`network-banner ${!isOnline ? "offline" : "online"}`}>
+          {networkMsg}
+        </div>
+      )}
+
       <header className="topbar">
-        <button className="back" onClick={() => router.back()} aria-label="Go back">
-          ‹
-        </button>
-
-        <div className="heading">
-          <div className="brand">STUDYELITE</div>
-          <h1>{params.title}</h1>
-        </div>
-
-        <div className="top-status">
-          <span className={`dot ${error ? "bad" : loading ? "wait" : "good"}`} />
-          {status}
-        </div>
+        <button className="back" onClick={() => router.back()}>‹</button>
+        <div className="heading"><div className="brand">STUDYELITE</div><h1>{params.title}</h1></div>
       </header>
 
-      <section className="stage">
-        <div id="pwmax-player-shell" className="player-shell">
-          <video
-            ref={videoRef}
-            className="video"
-            playsInline
-            preload="metadata"
-            onDoubleClick={fullscreen}
-            onClick={togglePlay}
-          />
+      <div className="layout">
+        <section className="stage">
+          <div id="pwmax-player-shell" className="player-shell">
+            <video ref={videoRef} className="video" playsInline onDoubleClick={fullscreen} onClick={togglePlay} />
+            
+            {/* Loading / Buffering Spinner (Gol Gol) */}
+            {(loading || isBuffering) && (
+              <div className="center-layer">
+                <div className="spinner" />
+                {loading && <strong>{status}</strong>}
+              </div>
+            )}
 
-          {loading ? (
-            <div className="center-layer">
-              <div className="spinner" />
-              <strong>{status}</strong>
-              <span>Fetching and decoding DRM stream...</span>
+            {!loading && error && (
+              <div className="center-layer error-layer">
+                <div className="error-icon">!</div><strong>Error</strong><span>{error}</span>
+                <button onClick={() => window.location.reload()}>Retry</button>
+              </div>
+            )}
+
+            <div className="control-wrap">
+              <input className="seek" type="range" min={0} max={duration || 0} step="0.1" value={currentTime} onChange={(e) => seek(Number(e.target.value))} />
+              <div className="controls">
+                <button onClick={togglePlay} className="icon-btn">{playing ? "❚❚" : "▶"}</button>
+                
+                {/* Live / Go Live Button (As requested in screenshots) */}
+                {isLiveStream ? (
+                  showGoLive ? (
+                     <button className="go-live-btn" onClick={jumpToLive}>Go Live</button>
+                  ) : (
+                     <span className="live-indicator"><span className="red-dot"/> LIVE</span>
+                  )
+                ) : null}
+
+                <span className="time">{formatTime(currentTime)} {duration > 0 ? `/ ${formatTime(duration)}` : ''}</span>
+                <div className="grow" />
+                
+                <span className="volume-icon">🔊</span><input className="volume" type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
+                <select value={rate} onChange={(e) => changeRate(Number(e.target.value))}>{[0.5, 1, 1.25, 1.5, 2].map(x => <option key={x} value={x}>{x}x</option>)}</select>
+                <select value={quality} onChange={(e) => chooseQuality(e.target.value)} disabled={!qualities.length}>
+                  <option value="auto">Auto</option>
+                  {qualities.map(q => <option key={q.height} value={q.height}>{q.label}</option>)}
+                </select>
+                <button onClick={fullscreen} className="icon-btn">⛶</button>
+              </div>
             </div>
-          ) : null}
-
-          {!loading && error ? (
-            <div className="center-layer error-layer">
-              <div className="error-icon">!</div>
-              <strong>Stream Error</strong>
-              <span>{error}</span>
-              <button onClick={() => window.location.reload()}>Retry Connection</button>
-            </div>
-          ) : null}
-
-          <div className="control-wrap">
-            <input
-              className="seek"
-              type="range"
-              min={0}
-              max={Math.max(duration || 0, 0)}
-              step="0.1"
-              value={Math.min(currentTime, duration || currentTime || 0)}
-              onChange={(e) => seek(Number(e.target.value))}
-              aria-label="Seek"
-            />
-
-            <div className="controls">
-              <button onClick={togglePlay} className="icon-btn">
-                {playing ? "❚❚" : "▶"}
-              </button>
-
-              <span className="time">
-                {formatTime(currentTime)} / {formatTime(duration)}
-              </span>
-
-              <div className="grow" />
-
-              <span className="volume-icon">🔊</span>
-              <input
-                className="volume"
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={volume}
-                onChange={(e) => changeVolume(Number(e.target.value))}
-                aria-label="Volume"
-              />
-
-              <select
-                value={rate}
-                onChange={(e) => changeRate(Number(e.target.value))}
-                aria-label="Playback speed"
-              >
-                {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((x) => (
-                  <option key={x} value={x}>
-                    {x}x
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={quality}
-                onChange={(e) => chooseQuality(e.target.value)}
-                aria-label="Video quality"
-                disabled={!qualities.length}
-              >
-                <option value="auto">Auto</option>
-                {qualities.map((q) => (
-                  <option key={q.height} value={q.height}>
-                    {q.label}
-                  </option>
-                ))}
-              </select>
-
-              <button onClick={fullscreen} className="icon-btn" aria-label="Fullscreen">
-                ⛶
-              </button>
+            
+            {/* Floating Reactions Trap */}
+            <div className="reaction-container">
+              {reactions.map(r => (
+                <div key={r.id} className="floating-reaction" style={{ left: `${r.left}%` }}>{r.icon}</div>
+              ))}
             </div>
           </div>
-        </div>
+        </section>
 
-        <div className="meta-row">
-          <div>
-            <strong>Stream Engine</strong>
-            <span className="ok">Val Town Proxy</span>
+        {/* FAKE CHAT TRAP UI */}
+        <aside className="chat-panel">
+          <div className="chat-header">Live Chat 🔴</div>
+          <div className="chat-body">
+            {chatMessages.map(msg => (
+              <div key={msg.id} className={`chat-msg ${msg.isMe ? "me" : ""}`}>
+                <span className="user">{msg.user}:</span> <span className="text">{msg.text}</span>
+              </div>
+            ))}
+            <div ref={chatEndRef} />
           </div>
-          <div>
-            <strong>Security</strong>
-            <span className={isDrm ? "ok" : ""}>{isDrm ? "ClearKey Decrypted" : "Clear"}</span>
-          </div>
-          <div>
-            <strong>Shortcuts</strong>
-            <span>Left/Right Arrow to Seek</span>
-          </div>
-          <div>
-            <strong>Class ID</strong>
-            <span className="mono">{params.childId || "—"}</span>
-          </div>
-        </div>
-      </section>
+          <form className="chat-footer" onSubmit={handleSendChat}>
+            <button type="button" className="react-btn" onClick={handleReaction}>❤️</button>
+            <input type="text" placeholder="Chat as Student..." value={chatInput} onChange={e => setChatInput(e.target.value)} maxLength={100} />
+            <button type="submit" className="send-btn">➤</button>
+          </form>
+        </aside>
+      </div>
 
       <style jsx>{`
         :global(*) { box-sizing: border-box; }
         :global(html), :global(body) { margin: 0; background: #080a0f; }
-        .watch-page { min-height: 100vh; background: radial-gradient(circle at 50% -20%, rgba(66,85,150,.22), transparent 38%), #080a0f; color: #fff; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-        .topbar { height: 72px; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid rgba(255,255,255,.08); background: rgba(8,10,15,.92); backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 20; }
-        .back { width: 42px; height: 42px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.06); color: #fff; border-radius: 12px; font-size: 31px; line-height: 30px; cursor: pointer; }
-        .heading { min-width: 0; }
-        .brand { font-size: 10px; letter-spacing: .18em; font-weight: 800; color: #8ea4ff; margin-bottom: 2px; }
-        h1 { margin: 0; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 720px; }
-        .top-status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #aeb5c6; white-space: nowrap; }
-        .dot { width: 8px; height: 8px; border-radius: 999px; background: #6f7a94; }
-        .dot.good { background: #2ed384; box-shadow: 0 0 13px rgba(46,211,132,.55); }
-        .dot.wait { background: #f4bd4f; }
-        .dot.bad { background: #ff6378; }
-        .stage { width: min(1500px, 100%); margin: 0 auto; padding: 22px; }
-        .player-shell { position: relative; width: 100%; aspect-ratio: 16/9; max-height: calc(100vh - 155px); background: #000; border-radius: 16px; overflow: hidden; box-shadow: 0 22px 70px rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.08); }
-        .player-shell:fullscreen { border-radius: 0; border: 0; max-height: none; aspect-ratio: auto; width: 100vw; height: 100vh; }
-        .video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; cursor: pointer; }
-        .center-layer { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 28px; gap: 10px; background: radial-gradient(circle at center, rgba(25,31,48,.72), rgba(0,0,0,.92)); z-index: 4; pointer-events: none;}
-        .center-layer strong { font-size: 17px; }
-        .center-layer span { color: #aab1c3; font-size: 13px; max-width: 680px; line-height: 1.5; }
-        .spinner { width: 34px; height: 34px; border: 3px solid rgba(255,255,255,.16); border-top-color: #8ea4ff; border-radius: 50%; animation: spin .8s linear infinite; margin-bottom: 5px; }
+        .watch-page { min-height: 100vh; color: #fff; font-family: system-ui, sans-serif; display: flex; flex-direction: column;}
+        
+        .network-banner { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 6px; font-size: 13px; font-weight: bold; z-index: 100; animation: slideDown 0.3s; }
+        .network-banner.offline { background: #ff4757; color: white; }
+        .network-banner.online { background: #2ed573; color: white; }
+        @keyframes slideDown { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+
+        .topbar { height: 60px; display: flex; align-items: center; gap: 14px; padding: 0 22px; background: #0b0d12; border-bottom: 1px solid #1f222e;}
+        .back { width: 36px; height: 36px; border-radius: 8px; border: 1px solid #1f222e; background: #161822; color: #fff; font-size: 24px; cursor: pointer;}
+        .brand { font-size: 10px; color: #8ea4ff; letter-spacing: 2px; font-weight: bold;}
+        h1 { margin: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 500px;}
+        
+        .layout { display: flex; flex: 1; overflow: hidden; max-width: 1600px; margin: 0 auto; width: 100%; }
+        .stage { flex: 1; padding: 20px; display: flex; flex-direction: column; justify-content: center;}
+        
+        .player-shell { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.5);}
+        .player-shell:fullscreen { border-radius: 0; }
+        .video { width: 100%; height: 100%; display: block;}
+        
+        .center-layer { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.5); z-index: 10; pointer-events: none;}
+        .spinner { width: 50px; height: 50px; border: 4px solid rgba(255,255,255,0.2); border-top-color: #8ea4ff; border-radius: 50%; animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
-        .error-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,84,108,.14); border: 1px solid rgba(255,99,120,.45); color: #ff7084; font-size: 24px; font-weight: 800; }
-        .error-layer button { pointer-events: auto; margin-top: 10px; border: 0; border-radius: 10px; background: #fff; color: #0b0d12; padding: 10px 18px; font-weight: 750; cursor: pointer; }
-        .control-wrap { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; padding: 46px 14px 12px; background: linear-gradient(transparent, rgba(0,0,0,.88)); transition: opacity 0.3s; }
-        .seek { width: 100%; height: 4px; accent-color: #8ea4ff; cursor: pointer; display: block; }
-        .controls { height: 42px; display: flex; align-items: center; gap: 10px; margin-top: 3px; }
-        .icon-btn { width: 38px; height: 38px; border: 0; background: transparent; color: white; font-size: 18px; cursor: pointer; }
-        .time { font-size: 12px; color: #e4e7ee; font-variant-numeric: tabular-nums; }
-        .grow { flex: 1; }
-        .volume-icon { font-size: 13px; }
-        .volume { width: 82px; accent-color: #fff; }
-        select { height: 32px; color: #fff; background: rgba(22,24,31,.92); border: 1px solid rgba(255,255,255,.16); border-radius: 8px; padding: 0 8px; outline: none; cursor: pointer; }
-        .meta-row { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin-top: 12px; }
-        .meta-row > div { min-width: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.075); background: rgba(255,255,255,.035); }
-        .meta-row strong { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #7f889e; margin-bottom: 5px; }
-        .meta-row span { display: block; font-size: 12px; color: #d6d9e2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .meta-row .ok { color: #49dc94; }
-        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-        @media (max-width: 760px) {
-          .topbar { height: 62px; padding: 0 12px; }
-          .back { width: 38px; height: 38px; }
-          h1 { max-width: 52vw; font-size: 13px; }
-          .top-status { font-size: 0; gap: 0; }
+        
+        .error-layer button { pointer-events: auto; margin-top: 15px; padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; }
+        
+        .control-wrap { position: absolute; bottom: 0; left: 0; right: 0; padding: 40px 15px 15px; background: linear-gradient(transparent, rgba(0,0,0,0.9)); z-index: 5;}
+        .seek { width: 100%; accent-color: #8ea4ff; cursor: pointer; margin-bottom: 5px;}
+        .controls { display: flex; align-items: center; gap: 15px;}
+        .icon-btn { background: transparent; border: none; color: white; font-size: 20px; cursor: pointer;}
+        .time { font-size: 13px; color: #ccc;} .grow { flex: 1; }
+        .volume { width: 80px; accent-color: white;}
+        select { background: #1f222e; color: white; border: 1px solid #333; padding: 5px; border-radius: 5px; cursor: pointer;}
+
+        .go-live-btn { background: #fff; color: #000; font-weight: bold; padding: 4px 10px; border-radius: 4px; border: none; cursor: pointer; font-size: 12px;}
+        .live-indicator { color: white; font-weight: bold; font-size: 12px; display: flex; align-items: center; gap: 5px; }
+        .red-dot { width: 8px; height: 8px; background: red; border-radius: 50%; display: inline-block; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.3; } }
+
+        /* Fake Reactions CSS */
+        .reaction-container { position: absolute; bottom: 80px; left: 0; width: 300px; height: 200px; pointer-events: none; z-index: 15; overflow: hidden; }
+        .floating-reaction { position: absolute; bottom: 0; font-size: 24px; animation: floatUp 2s ease-out forwards; opacity: 1; }
+        @keyframes floatUp { to { transform: translateY(-150px) scale(1.5); opacity: 0; } }
+
+        /* Fake Chat Panel CSS */
+        .chat-panel { width: 340px; background: #12141d; border-left: 1px solid #1f222e; display: flex; flex-direction: column; }
+        .chat-header { padding: 15px; font-weight: bold; border-bottom: 1px solid #1f222e; background: #161822;}
+        .chat-body { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; font-size: 13px;}
+        .chat-msg { background: #1a1d27; padding: 8px 12px; border-radius: 8px; width: fit-content; max-width: 90%; word-wrap: break-word;}
+        .chat-msg.me { background: #2b3b75; align-self: flex-end; }
+        .chat-msg .user { font-weight: bold; color: #8ea4ff; margin-right: 5px;}
+        .chat-msg.me .user { color: #fff;}
+        .chat-footer { padding: 15px; background: #161822; display: flex; gap: 10px; border-top: 1px solid #1f222e;}
+        .chat-footer input { flex: 1; padding: 10px; border-radius: 20px; border: 1px solid #333; background: #0b0d12; color: white; outline: none;}
+        .send-btn, .react-btn { background: #3b5bdb; border: none; color: white; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; font-size: 16px;}
+        .react-btn { background: #2d3242; }
+
+        @media (max-width: 900px) {
+          .layout { flex-direction: column; }
+          .chat-panel { width: 100%; height: 40vh; border-left: none; border-top: 1px solid #1f222e; }
           .stage { padding: 0; }
-          .player-shell { border-radius: 0; border-left: 0; border-right: 0; max-height: none; }
-          .controls { gap: 4px; }
-          .time { font-size: 10px; }
-          .volume, .volume-icon { display: none; }
-          select { max-width: 72px; padding: 0 5px; font-size: 11px; }
-          .meta-row { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0 12px 18px; }
+          .player-shell { border-radius: 0; }
         }
       `}</style>
     </main>
   );
 }
 
-function WatchFallback() {
-  return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#080a0f", color: "#fff", fontFamily: "system-ui, sans-serif" }}>
-      <div className="spinner" style={{ width: 40, height: 40, border: "3px solid rgba(255,255,255,.16)", borderTopColor: "#8ea4ff", borderRadius: "50%", animation: "spin .8s linear infinite" }}/>
-      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-    </main>
-  );
-}
-
 export default function WatchPage() {
-  return (
-    <Suspense fallback={<WatchFallback />}>
-      <WatchVideoInner />
-    </Suspense>
-  );
+  return <Suspense fallback={<div>Loading...</div>}><WatchVideoInner /></Suspense>;
 }
