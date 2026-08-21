@@ -91,14 +91,15 @@ function WatchVideoInner() {
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
-    const childId = s(search.get("childId")) || s(search.get("scheduleId"));
+    const childId = s(search.get("childId")) || s(search.get("scheduleId")) || s(search.get("ChildId"));
     return {
       batchId,
       parentId: s(search.get("parentId")) || batchId,
       childId,
       videoId: s(search.get("videoId")) || childId,
-      subjectId: s(search.get("subjectId")) || "",
+      subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
       subjectSlug: s(search.get("subjectSlug")) || s(search.get("slug")) || "",
+      scheduleSlug: s(search.get("scheduleSlug")) || "",
       title: s(search.get("title")) || "Class",
     };
   }, [search]);
@@ -154,19 +155,29 @@ function WatchVideoInner() {
         const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
         const json = await res.json();
         
-        // Deep Extraction for Slides
+        // 🔥 PERFECT EXTRACTION FOR PW SLIDES STRUCTURE
         let slidesArray = [];
-        if (Array.isArray(json)) slidesArray = json;
+        if (Array.isArray(json?.data?.slides)) slidesArray = json.data.slides;
         else if (Array.isArray(json?.data)) slidesArray = json.data;
-        else if (Array.isArray(json?.data?.data)) slidesArray = json.data.data;
+        else if (Array.isArray(json)) slidesArray = json;
         
         if (slidesArray.length > 0) {
-          const mappedSlides = slidesArray.map((s: any) => ({
-            id: String(s._id || s.id || Math.random()),
-            url: String(s.url || s.image || s.imageUrl || ""),
-            time: Number(s.time || s.timestamp || 0),
-            title: String(s.title || s.topic || "Slide")
-          })).filter((s: any) => s.url);
+          const mappedSlides = slidesArray.map((s: any) => {
+            let imgUrl = "";
+            if (s.img && s.img.baseUrl && s.img.key) {
+               imgUrl = `${s.img.baseUrl.replace(/\/+$/, '')}/${s.img.key.replace(/^\/+/, '')}`;
+            } else if (s.url || s.image || s.imageUrl) {
+               imgUrl = String(s.url || s.image || s.imageUrl);
+            }
+
+            return {
+              id: String(s._id || s.id || Math.random()),
+              url: imgUrl,
+              time: Number(s.timeStamp || s.time || s.timestamp || 0),
+              title: String(s.name || s.title || s.topic || "Slide")
+            };
+          }).filter((s: any) => s.url);
+          
           setSlides(mappedSlides);
         }
       } catch (e) {}
@@ -183,13 +194,13 @@ function WatchVideoInner() {
     setActivePanel('attachments');
     setLoadingAttachments(true);
     try {
-      // Complete payload as required by index.js for accurate mapping
       const qs = new URLSearchParams({
         batchId: params.parentId,
         scheduleId: params.childId,
         subjectId: params.subjectId,
         title: params.title,
-        subjectSlug: params.subjectSlug
+        subjectSlug: params.subjectSlug,
+        scheduleSlug: params.scheduleSlug
       });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`);
       const json = await res.json();
@@ -372,7 +383,7 @@ function WatchVideoInner() {
   const handlePointerUp = () => {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     if (isHoldingRef.current) {
-      if (videoRef.current) videoRef.current.playbackRate = rate;
+      if (videoRef.current) videoRef.current.playbackRate = rate; // Reset
       setShowHoldIndicator(false);
       isHoldingRef.current = false;
     }
@@ -449,14 +460,14 @@ function WatchVideoInner() {
                  <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
               </button>
               
-              {/* 3 DOT MENU AT TOP RIGHT */}
+              {/* 3 DOT MENU AT TOP RIGHT FOR ATTACHMENTS */}
               <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
-                 <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                 <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
               </button>
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Slider */}
+              {/* PURPLE Progress Slider (Like PW/Youtube) */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
@@ -720,7 +731,7 @@ function WatchVideoInner() {
         .chat-meta .user { font-weight: 600; color: #333; }
         .chat-meta .time { color: #999; }
         .chat-meta .badge { padding: 2px 6px; border-radius: 12px; color: white; font-size: 10px; font-weight: bold;}
-        .badge-purple { background: #5c4cdb; }
+        .badge-purple { background: #7a63ff; }
         .chat-msg .text { font-size: 14px; color: #222; margin-top: 6px; padding-left: 32px; word-break: break-word;}
         
         .chat-foot { padding: 15px 20px; background: #fff; border-top: 1px solid #eee;}
@@ -728,11 +739,11 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* Timeline Items */
+        /* Timeline Items (Matches image_761548) */
         .timeline-body { padding: 10px; display: flex; flex-direction: column; gap: 12px; background: #fff;}
         .slide-card { position: relative; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; border: 1px solid #eee; transition: transform 0.2s;}
         .slide-card:hover { transform: scale(1.02); }
-        .slide-badge { position: absolute; top: 0; left: 0; background: #5c4cdb; color: white; padding: 4px 8px; font-size: 11px; font-weight: bold; border-bottom-right-radius: 8px;}
+        .slide-badge { position: absolute; top: 0; left: 0; background: #7a63ff; color: white; padding: 4px 8px; font-size: 11px; font-weight: bold; border-bottom-right-radius: 8px;}
         .slide-img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
         .slide-meta { display: flex; justify-content: space-between; padding: 10px; background: #fff; font-size: 13px; color: #333;}
         .slide-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%;}
