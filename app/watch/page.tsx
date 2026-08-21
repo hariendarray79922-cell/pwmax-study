@@ -188,7 +188,7 @@ function WatchVideoInner() {
             }
         }
         
-        // Force Auto to start at ~360p bandwidth (approx 400kbps)
+        // 🔥 Default Auto set to ~360p (400,000 bits/sec)
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 400000 }, 
           streaming: { bufferingGoal: 30, rebufferingGoal: 2 }, 
@@ -221,7 +221,6 @@ function WatchVideoInner() {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
-    const onVolume = () => setVolume(video.volume);
     
     const onTime = () => {
       const player = playerRef.current;
@@ -235,7 +234,7 @@ function WatchVideoInner() {
         // Go Live visible if > 15s behind
         setShowGoLive(video.currentTime < seekRange.end - 15);
 
-        // 🔥 MAGIC: Auto reset speed to 1x when hitting live edge
+        // 🔥 LIVE CATCHUP MAGIC: Auto reset speed to 1x when hitting live edge
         if (video.playbackRate > 1 && !isHoldingRef.current && video.currentTime >= seekRange.end - 3) {
           setRate(1);
           video.playbackRate = 1;
@@ -249,12 +248,10 @@ function WatchVideoInner() {
 
     video.addEventListener("play", onPlay); video.addEventListener("pause", onPause);
     video.addEventListener("timeupdate", onTime); video.addEventListener("durationchange", onTime);
-    video.addEventListener("volumechange", onVolume);
 
     return () => {
       video.removeEventListener("play", onPlay); video.removeEventListener("pause", onPause);
       video.removeEventListener("timeupdate", onTime); video.removeEventListener("durationchange", onTime);
-      video.removeEventListener("volumechange", onVolume);
     };
   }, []);
 
@@ -274,15 +271,29 @@ function WatchVideoInner() {
     if (!videoRef.current) return;
     videoRef.current.currentTime += sec;
   };
+  
   const jumpToLive = () => {
     if (playerRef.current && videoRef.current) {
       videoRef.current.currentTime = playerRef.current.seekRange().end;
+      // Reset speed to 1x when manually jumping to live
+      setRate(1);
+      videoRef.current.playbackRate = 1;
     }
   };
+  
   const fullscreen = () => {
     const el = document.getElementById("player-wrapper");
     if (!document.fullscreenElement) el?.requestFullscreen().catch(()=>{});
     else document.exitFullscreen().catch(()=>{});
+  };
+
+  // ✅ ERROR FIX: changeVolume added here
+  const changeVolume = (val: number) => {
+    setVolume(val);
+    if (videoRef.current) {
+        videoRef.current.volume = val;
+        videoRef.current.muted = val === 0;
+    }
   };
 
   // HOLD TO 2X LOGIC
@@ -325,7 +336,7 @@ function WatchVideoInner() {
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-    setChatMessages(prev => [...prev, { id: "l_"+Date.now(), user: "PW Max", text: chatInput, time: "now", isLocal: true }]);
+    setChatMessages(prev => [...prev, { id: "l_"+Date.now(), user: "PW Max", text: chatInput, time: "now", badge1: 10, isLocal: true }]);
     setChatInput("");
   };
 
@@ -333,11 +344,11 @@ function WatchVideoInner() {
   const safeDuration = isLiveStream ? Math.max(0, duration - seekStart) : duration;
 
   return (
-    <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)}>
+    <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
       
       <div id="player-wrapper" className={`player-wrapper ${showChat ? 'chat-open' : ''}`}>
         
-        {/* Video Area */}
+        {/* ================= VIDEO AREA ================= */}
         <div 
           className="video-area" 
           onPointerDown={handlePointerDown} 
@@ -397,7 +408,7 @@ function WatchVideoInner() {
                       {volume > 0 ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
                                   : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>}
                     </button>
-                    <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
+                    <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
                   </div>
 
                   <span className="time-display">
@@ -411,7 +422,7 @@ function WatchVideoInner() {
 
                 {/* Right Side */}
                 <div className="right-controls">
-                  <button className="ctrl-btn" onClick={() => setShowChat(!showChat)}>
+                  <button className="ctrl-btn" onClick={() => setShowChat(!showChat)} style={{color: showChat ? '#8ea4ff' : 'white'}}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
                   </button>
                   <button className="ctrl-btn" onClick={() => setShowSettings(!showSettings)}>
@@ -453,51 +464,63 @@ function WatchVideoInner() {
           </div>
         </div>
 
-        {/* CHAT PANEL */}
+        {/* ================= EXACT PW MOBILE CHAT UI ================= */}
         {showChat && (
           <div className="chat-panel">
             <div className="chat-head">
-              <span>Live Chat</span>
-              <button onClick={() => setShowChat(false)}>✖</button>
+              <span>Comments</span>
+              <div style={{display:'flex', gap:'15px', color: '#333'}}>
+                 <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
+                 <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setShowChat(false)} style={{cursor:'pointer'}}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+              </div>
             </div>
+            
             <div className="chat-body">
               {chatMessages.map(msg => (
                 <div key={msg.id} className="chat-msg">
                   <div className="chat-meta">
+                    <div className="avatar">👤</div>
                     <span className="user">{msg.user}</span>
                     {msg.badge1 !== undefined && <span className="badge badge-orange">{msg.badge1}</span>}
-                    <span className="time">{msg.time}</span>
+                    <span className="time">• {msg.time}</span>
                   </div>
                   <div className="text">{msg.text}</div>
+                  <div className="chat-actions">
+                     <span>👍 0</span>
+                     <span>🗑️</span>
+                  </div>
                 </div>
               ))}
               <div ref={chatEndRef} />
             </div>
+
             <div className="chat-foot">
-              <form onSubmit={handleSendChat}>
-                <input type="text" placeholder="Type a message..." value={chatInput} onChange={e => setChatInput(e.target.value)} />
-                <button type="submit">➤</button>
+              <form onSubmit={handleSendChat} className="chat-input-box">
+                <input type="text" placeholder="Add a comment" value={chatInput} onChange={e => setChatInput(e.target.value)} />
+                <button type="submit">
+                  <svg viewBox="0 0 24 24" width="24" height="24"><path fill="#a39bfb" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                </button>
               </form>
             </div>
           </div>
         )}
       </div>
 
-      {/* STYLES */}
+      {/* ================= STYLES ================= */}
       <style jsx>{`
         :global(body) { margin: 0; background: #000; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
         .watch-page { width: 100vw; height: 100vh; display: flex; background: #000; color: white;}
         
         .player-wrapper { display: flex; width: 100%; height: 100%; transition: all 0.3s ease; }
-        .player-wrapper.chat-open .video-area { width: 75%; }
-        .player-wrapper.chat-open .chat-panel { width: 25%; display: flex; }
+        .player-wrapper.chat-open .video-area { width: 70%; }
+        .player-wrapper.chat-open .chat-panel { width: 30%; display: flex; }
         
-        .video-area { position: relative; width: 100%; height: 100%; background: #000; flex-shrink: 0; }
-        .video-element { width: 100%; height: 100%; object-fit: contain; }
+        .video-area { position: relative; width: 100%; height: 100%; background: #000; flex-shrink: 0; display:flex; align-items:center; justify-content:center;}
+        .video-element { width: 100%; max-height: 100%; object-fit: contain; }
 
         /* Goal-Goal Spinner */
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
-        .goal-goal-spinner { width: 50px; height: 50px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #ff3b3b; animation: spin 1s infinite linear; }
+        .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #ffffff; animation: spin 1s infinite linear; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
         
         .error { pointer-events: auto; background: rgba(0,0,0,0.8); }
@@ -511,8 +534,8 @@ function WatchVideoInner() {
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
 
         .top-bar { padding: 20px; display: flex; }
-        .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; border-radius: 50%; display:flex; align-items:center; justify-content:center; }
-        .back-btn:hover { background: rgba(255,255,255,0.1); }
+        .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; }
+        .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
         
         .bottom-bar { padding: 0 20px 20px 20px; display: flex; flex-direction: column; gap: 10px; }
         
@@ -542,30 +565,35 @@ function WatchVideoInner() {
         .settings-menu button span { color: #aaa; }
         .settings-menu .back-item { border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 5px; color: #ccc; }
 
-        /* Chat Panel (Light Mode like Screenshot) */
-        .chat-panel { display: none; flex-direction: column; background: #ffffff; color: #000; height: 100%; border-left: 1px solid #ddd; z-index: 30;}
-        .chat-head { padding: 15px; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center; font-weight: bold; font-size: 16px; background: #f9f9f9;}
-        .chat-head button { background: none; border: none; font-size: 18px; cursor: pointer; color: #555; }
+        /* ================= LIGHT MODE CHAT PANEL (Matches image_767703) ================= */
+        .chat-panel { display: none; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30;}
+        .chat-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff;}
         
-        .chat-body { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #fff; }
-        .chat-msg { display: flex; flex-direction: column; gap: 4px; }
-        .chat-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-        .chat-meta .user { font-weight: bold; color: #555; }
+        .chat-body { flex: 1; overflow-y: auto; padding: 0 20px; display: flex; flex-direction: column; background: #fff; }
+        .chat-msg { display: flex; flex-direction: column; padding: 16px 0; border-bottom: 1px solid #f5f5f5;}
+        
+        .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+        .chat-meta .avatar { width: 24px; height: 24px; background: #eee; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:12px;}
+        .chat-meta .user { font-weight: 600; color: #333; }
         .chat-meta .time { color: #999; }
-        .chat-meta .badge { padding: 2px 6px; border-radius: 10px; color: white; font-size: 10px; font-weight: bold;}
-        .badge-orange { background: #f0932b; }
-        .chat-msg .text { font-size: 14px; color: #111; line-height: 1.4; word-break: break-word;}
+        .chat-meta .badge { padding: 2px 6px; border-radius: 12px; color: white; font-size: 10px; font-weight: bold;}
+        .badge-orange { background: #f77f00; }
+        
+        .chat-msg .text { font-size: 14px; color: #222; margin-top: 6px; padding-left: 32px; word-break: break-word;}
+        .chat-actions { display: flex; justify-content: space-between; padding-left: 32px; margin-top: 8px; color: #777; font-size: 12px;}
 
-        .chat-foot { padding: 12px; border-top: 1px solid #ddd; background: #f9f9f9;}
-        .chat-foot form { display: flex; gap: 8px; }
-        .chat-foot input { flex: 1; padding: 10px 14px; border: 1px solid #ccc; border-radius: 20px; outline: none; font-size: 14px;}
-        .chat-foot button { background: #5c4cdb; color: white; border: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .chat-foot { padding: 15px 20px; background: #fff;}
+        .chat-input-box { display: flex; align-items: center; background: #f4f5f8; border-radius: 24px; padding: 4px 16px; }
+        .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
+        .chat-input-box button { background: none; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;}
 
+        /* MOBILE SPECIFIC UI */
         @media (max-width: 900px) {
           .player-wrapper { flex-direction: column; }
-          .player-wrapper.chat-open .video-area { width: 100%; height: 35vh; }
-          .player-wrapper.chat-open .chat-panel { width: 100%; height: 65vh; border-left: none; border-top: 1px solid #ddd; }
-          .vol-slider { display: none; } /* Hide slider on mobile, keep icon */
+          .player-wrapper.chat-open .video-area { width: 100%; height: auto; aspect-ratio: 16/9; }
+          .player-wrapper.chat-open .chat-panel { width: 100%; flex: 1; display: flex; border-left: none; }
+          .vol-slider { display: none; } /* Hide volume slider on mobile, keep icon */
+          .controls-overlay { background: linear-gradient(rgba(0,0,0,0.8) 0%, transparent 20%, transparent 70%, rgba(0,0,0,0.8) 100%); }
         }
       `}</style>
     </main>
