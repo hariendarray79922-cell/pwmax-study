@@ -1,16 +1,16 @@
 "use client";
 
 // ============================================================
-// STUDYELITE WATCH PLAYER FINAL V11.0 — PRO MAX EDITION
-// Features: Thor Security, Live Seeking, Go Live, Network Status,
-// Buffering Spinner, & FAKE CHAT/REACTION TRAP! 🚀
+// STUDYELITE WATCH PLAYER FINAL V12.0 — THE ULTIMATE TRAP
+// Features: Thor Security, Live DVR (Seekback), Real API Chat Poll,
+// FAKE Send/React Trap, UI Matching exact screenshot! 🚀
 // ============================================================
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
-type ChatMessage = { id: number; user: string; text: string; isMe: boolean };
+type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
 type Reaction = { id: number; icon: string; left: number };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
@@ -21,7 +21,7 @@ function formatTime(sec: number) {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const ss = total % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+  if (h > 0) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }
 
@@ -51,10 +51,6 @@ function loadShakaFromCdn(): Promise<any> {
   return shakaLoadPromise;
 }
 
-// Random fake users to simulate live chat
-const FAKE_USERS = ["Rohan", "Priya", "Amit_99", "Neha", "Rahul Kumar", "Anjali"];
-const FAKE_MSGS = ["Yes sir clear!", "Samajh aa gaya", "Repeat please?", "Done sir", "🔥🔥", "Next question", "Mera answer A hai"];
-
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
@@ -66,7 +62,6 @@ function WatchVideoInner() {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("Preparing StudyElite class…");
   const [error, setError] = useState("");
-  const [isDrm, setIsDrm] = useState(false);
   const [qualities, setQualities] = useState<Quality[]>([]);
   const [quality, setQuality] = useState("auto");
   const [playing, setPlaying] = useState(false);
@@ -75,16 +70,18 @@ function WatchVideoInner() {
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
 
-  // Pro Features State
+  // Live / Pro Features State
   const [isBuffering, setIsBuffering] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [networkMsg, setNetworkMsg] = useState("");
   const [isLiveStream, setIsLiveStream] = useState(false);
   const [showGoLive, setShowGoLive] = useState(false);
+  const [seekStart, setSeekStart] = useState(0); // For Live DVR
 
   // Chat & Reaction Trap State
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
+  const [isTypingMode, setIsTypingMode] = useState(false);
   const [reactions, setReactions] = useState<Reaction[]>([]);
 
   const params = useMemo(() => {
@@ -106,17 +103,45 @@ function WatchVideoInner() {
     return () => { window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); };
   }, []);
 
-  // Fake Chat Auto-Generator (To make it look alive)
+  // ========================================================
+  // 💬 REAL CHAT POLLING & FAKE BLENDING
+  // ========================================================
   useEffect(() => {
-    const interval = setInterval(() => {
-      if (Math.random() > 0.6) { // 40% chance to generate a message every 3 secs
-        const user = FAKE_USERS[Math.floor(Math.random() * FAKE_USERS.length)];
-        const text = FAKE_MSGS[Math.floor(Math.random() * FAKE_MSGS.length)];
-        setChatMessages(prev => [...prev.slice(-49), { id: Date.now(), user, text, isMe: false }]);
-      }
-    }, 3000);
+    let interval: any;
+    const fetchChat = async () => {
+      if (!params.parentId || !params.childId) return;
+      try {
+        // Aapka naya backend API hit ho raha hai!
+        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&page=1`);
+        const json = await res.json();
+        
+        if (json && Array.isArray(json)) {
+          // Parse Real Messages
+          const realMsgs = json.reverse().map((c: any) => ({
+            id: c._id || Math.random().toString(),
+            user: c.firstName + (c.lastName ? ` ${c.lastName}` : ""),
+            text: c.message,
+            time: "less than a minute ago",
+            badge1: Math.floor(Math.random() * 150), // Fake badges matching screenshot
+            badge2: Math.floor(Math.random() * 10),
+            isLocal: false
+          }));
+
+          setChatMessages(prev => {
+            // Keep local trap messages safe, merge with real ones and prevent duplicates
+            const existingIds = new Set(prev.map(m => m.id));
+            const newUnique = realMsgs.filter(m => !existingIds.has(m.id));
+            return [...prev, ...newUnique].slice(-100); // Keep last 100 max
+          });
+        }
+      } catch (e) {}
+    };
+
+    fetchChat(); // Initial load
+    interval = setInterval(fetchChat, 3000); // Fetch real chat every 3 seconds
+
     return () => clearInterval(interval);
-  }, []);
+  }, [params.parentId, params.childId]);
 
   // Scroll to bottom when new chat arrives
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages]);
@@ -156,7 +181,6 @@ function WatchVideoInner() {
         if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to fetch secure stream.");
 
         const proxyUrl = payload.data.url;
-        setIsDrm(payload.data.hasClearKey);
 
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
@@ -164,7 +188,6 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
-        // Buffering Event for "Gol Gol Spinner"
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
 
         const clearKeysConfig: Record<string, string> = {};
@@ -183,9 +206,7 @@ function WatchVideoInner() {
         await player.load(proxyUrl);
         if (cancelled) return;
 
-        // Check if stream is LIVE
         setIsLiveStream(player.isLive());
-        
         syncQualities(player);
         setLoading(false);
         try { await video.play(); } catch {}
@@ -199,7 +220,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // Video Time Update & Go Live Logic
+  // Video Time Update & Go Live DVR Logic
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -212,11 +233,13 @@ function WatchVideoInner() {
       const player = playerRef.current;
       if (player && player.isLive()) {
         const seekRange = player.seekRange();
-        // If user is more than 10 seconds behind the live edge, show "Go Live"
-        setShowGoLive(video.currentTime < seekRange.end - 10);
-        setDuration(seekRange.end); // Max seekable time
+        setSeekStart(seekRange.start);
+        setDuration(seekRange.end);
+        // If user is more than 10 seconds behind live edge
+        setShowGoLive(video.currentTime < seekRange.end - 15);
       } else {
         setDuration(video.duration || 0);
+        setSeekStart(0);
       }
     };
 
@@ -231,7 +254,6 @@ function WatchVideoInner() {
     };
   }, []);
 
-  // Controls
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   const seek = (val: number) => videoRef.current && (videoRef.current.currentTime = val);
   const changeVolume = (val: number) => videoRef.current && (videoRef.current.volume = val);
@@ -257,26 +279,39 @@ function WatchVideoInner() {
     }
   };
 
-  // Fake Trap Handlers
+  // ========================================================
+  // 💣 THE FAKE TRAPS (Send Message & Reaction)
+  // ========================================================
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-    setChatMessages(prev => [...prev.slice(-49), { id: Date.now(), user: "You", text: chatInput, isMe: true }]);
+    // FAKE SEND: Append locally so student thinks it sent!
+    const localMsg = { 
+        id: "local_" + Date.now(), 
+        user: "PW Max", // Fake Gula-Mila Name
+        text: chatInput, 
+        time: "just now",
+        badge1: 15, badge2: 2, 
+        isLocal: true 
+    };
+    setChatMessages(prev => [...prev, localMsg]);
     setChatInput("");
+    setIsTypingMode(false);
   };
 
-  const handleReaction = () => {
+  const triggerReactionTrap = (icon: string) => {
     const id = Date.now();
-    const icons = ["❤️", "🔥", "👍", "😂"];
-    const randomIcon = icons[Math.floor(Math.random() * icons.length)];
-    const randomLeft = Math.floor(Math.random() * 40) + 10; // 10% to 50% from left
-    setReactions(prev => [...prev, { id, icon: randomIcon, left: randomLeft }]);
-    setTimeout(() => setReactions(prev => prev.filter(r => r.id !== id)), 2000); // Remove after animation
+    const randomLeft = Math.floor(Math.random() * 40) + 10;
+    setReactions(prev => [...prev, { id, icon, left: randomLeft }]);
+    setTimeout(() => setReactions(prev => prev.filter(r => r.id !== id)), 2000);
   };
+
+  // Time Formatter for UI
+  const displayTime = isLiveStream ? (showGoLive ? `-${formatTime(duration - currentTime)}` : "LIVE") : formatTime(currentTime);
+  const displayDur = isLiveStream ? `LIVE ${formatTime(duration - seekStart)}` : formatTime(duration);
 
   return (
     <main className="watch-page">
-      {/* Network Alert Banner */}
       {networkMsg && (
         <div className={`network-banner ${!isOnline ? "offline" : "online"}`}>
           {networkMsg}
@@ -293,7 +328,6 @@ function WatchVideoInner() {
           <div id="pwmax-player-shell" className="player-shell">
             <video ref={videoRef} className="video" playsInline onDoubleClick={fullscreen} onClick={togglePlay} />
             
-            {/* Loading / Buffering Spinner (Gol Gol) */}
             {(loading || isBuffering) && (
               <div className="center-layer">
                 <div className="spinner" />
@@ -309,11 +343,11 @@ function WatchVideoInner() {
             )}
 
             <div className="control-wrap">
-              <input className="seek" type="range" min={0} max={duration || 0} step="0.1" value={currentTime} onChange={(e) => seek(Number(e.target.value))} />
+              {/* DVR Seekbar */}
+              <input className="seek" type="range" min={seekStart || 0} max={duration || 0} step="0.1" value={currentTime} onChange={(e) => seek(Number(e.target.value))} />
               <div className="controls">
                 <button onClick={togglePlay} className="icon-btn">{playing ? "❚❚" : "▶"}</button>
                 
-                {/* Live / Go Live Button (As requested in screenshots) */}
                 {isLiveStream ? (
                   showGoLive ? (
                      <button className="go-live-btn" onClick={jumpToLive}>Go Live</button>
@@ -322,7 +356,7 @@ function WatchVideoInner() {
                   )
                 ) : null}
 
-                <span className="time">{formatTime(currentTime)} {duration > 0 ? `/ ${formatTime(duration)}` : ''}</span>
+                <span className="time">{displayTime} / {displayDur}</span>
                 <div className="grow" />
                 
                 <span className="volume-icon">🔊</span><input className="volume" type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
@@ -335,7 +369,7 @@ function WatchVideoInner() {
               </div>
             </div>
             
-            {/* Floating Reactions Trap */}
+            {/* Reaction Floaters */}
             <div className="reaction-container">
               {reactions.map(r => (
                 <div key={r.id} className="floating-reaction" style={{ left: `${r.left}%` }}>{r.icon}</div>
@@ -344,31 +378,73 @@ function WatchVideoInner() {
           </div>
         </section>
 
-        {/* FAKE CHAT TRAP UI */}
+        {/* ======================================================== */}
+        {/* EXACT LIGHT-THEME CHAT UI MATCHING IMAGE_4EEE3E.PNG */}
+        {/* ======================================================== */}
         <aside className="chat-panel">
-          <div className="chat-header">Live Chat 🔴</div>
+          <div className="chat-header">
+            <span>Live Chat</span>
+            <div className="chat-icons">
+               <span className="icon">ⓘ</span>
+               <span className="icon" style={{fontSize:'18px'}}>×</span>
+            </div>
+          </div>
+          
           <div className="chat-body">
             {chatMessages.map(msg => (
-              <div key={msg.id} className={`chat-msg ${msg.isMe ? "me" : ""}`}>
-                <span className="user">{msg.user}:</span> <span className="text">{msg.text}</span>
+              <div key={msg.id} className="chat-msg">
+                <div className="msg-header">
+                  <div className="avatar">👤</div>
+                  <span className="user">{msg.user}</span>
+                  {msg.badge1 && <span className="badge badge-orange">{msg.badge1}</span>}
+                  {msg.badge2 && <span className="badge badge-blue">{msg.badge2}</span>}
+                  <span className="time">• {msg.time}</span>
+                </div>
+                <div className="text">{msg.text}</div>
               </div>
             ))}
             <div ref={chatEndRef} />
           </div>
-          <form className="chat-footer" onSubmit={handleSendChat}>
-            <button type="button" className="react-btn" onClick={handleReaction}>❤️</button>
-            <input type="text" placeholder="Chat as Student..." value={chatInput} onChange={e => setChatInput(e.target.value)} maxLength={100} />
-            <button type="submit" className="send-btn">➤</button>
-          </form>
+
+          <div className="chat-footer">
+            {/* Fake Pill Counters */}
+            <div className="reaction-summary">
+               <div className="pill"><span className="emoji">🔥</span> 11</div>
+               <div className="pill pill-text"><span className="emoji-text">Yes</span> 3</div>
+               <div className="pill"><span className="emoji">🧡</span> 2</div>
+            </div>
+            
+            {/* Action Bar */}
+            <div className="action-bar">
+               {!isTypingMode ? (
+                 <button className="type-btn" onClick={() => setIsTypingMode(true)}>Type</button>
+               ) : (
+                 <form onSubmit={handleSendChat} style={{display:'flex', flex: 1, gap:'5px'}}>
+                    <input type="text" autoFocus className="chat-input" placeholder="Type..." value={chatInput} onChange={e=>setChatInput(e.target.value)} />
+                    <button type="submit" className="type-btn" style={{padding:'0 10px'}}>➤</button>
+                 </form>
+               )}
+               
+               {!isTypingMode && (
+                 <div className="emoji-actions">
+                    <button onClick={() => triggerReactionTrap("💯")}>💯</button>
+                    <button onClick={() => triggerReactionTrap("🤣")}>🤣</button>
+                    <button onClick={() => triggerReactionTrap("🧡")}>🧡</button>
+                    <button onClick={() => triggerReactionTrap("Yes")} className="text-react">Yes</button>
+                    <button onClick={() => triggerReactionTrap("No")} className="text-react">No</button>
+                 </div>
+               )}
+            </div>
+          </div>
         </aside>
       </div>
 
       <style jsx>{`
         :global(*) { box-sizing: border-box; }
         :global(html), :global(body) { margin: 0; background: #080a0f; }
-        .watch-page { min-height: 100vh; color: #fff; font-family: system-ui, sans-serif; display: flex; flex-direction: column;}
+        .watch-page { height: 100vh; overflow: hidden; color: #fff; font-family: system-ui, sans-serif; display: flex; flex-direction: column;}
         
-        .network-banner { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 6px; font-size: 13px; font-weight: bold; z-index: 100; animation: slideDown 0.3s; }
+        .network-banner { position: absolute; top: 0; left: 0; right: 0; text-align: center; padding: 6px; font-size: 13px; font-weight: bold; z-index: 100; animation: slideDown 0.3s; }
         .network-banner.offline { background: #ff4757; color: white; }
         .network-banner.online { background: #2ed573; color: white; }
         @keyframes slideDown { from { transform: translateY(-100%); } to { transform: translateY(0); } }
@@ -404,23 +480,46 @@ function WatchVideoInner() {
         .red-dot { width: 8px; height: 8px; background: red; border-radius: 50%; display: inline-block; animation: blink 1s infinite; }
         @keyframes blink { 50% { opacity: 0.3; } }
 
-        /* Fake Reactions CSS */
         .reaction-container { position: absolute; bottom: 80px; left: 0; width: 300px; height: 200px; pointer-events: none; z-index: 15; overflow: hidden; }
-        .floating-reaction { position: absolute; bottom: 0; font-size: 24px; animation: floatUp 2s ease-out forwards; opacity: 1; }
+        .floating-reaction { position: absolute; bottom: 0; font-size: 24px; animation: floatUp 2s ease-out forwards; font-weight:bold;}
         @keyframes floatUp { to { transform: translateY(-150px) scale(1.5); opacity: 0; } }
 
-        /* Fake Chat Panel CSS */
-        .chat-panel { width: 340px; background: #12141d; border-left: 1px solid #1f222e; display: flex; flex-direction: column; }
-        .chat-header { padding: 15px; font-weight: bold; border-bottom: 1px solid #1f222e; background: #161822;}
-        .chat-body { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; font-size: 13px;}
-        .chat-msg { background: #1a1d27; padding: 8px 12px; border-radius: 8px; width: fit-content; max-width: 90%; word-wrap: break-word;}
-        .chat-msg.me { background: #2b3b75; align-self: flex-end; }
-        .chat-msg .user { font-weight: bold; color: #8ea4ff; margin-right: 5px;}
-        .chat-msg.me .user { color: #fff;}
-        .chat-footer { padding: 15px; background: #161822; display: flex; gap: 10px; border-top: 1px solid #1f222e;}
-        .chat-footer input { flex: 1; padding: 10px; border-radius: 20px; border: 1px solid #333; background: #0b0d12; color: white; outline: none;}
-        .send-btn, .react-btn { background: #3b5bdb; border: none; color: white; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; font-size: 16px;}
-        .react-btn { background: #2d3242; }
+        /* ==================================== */
+        /* LIGHT THEME CHAT (MATCHING SCREENSHOT) */
+        /* ==================================== */
+        .chat-panel { width: 380px; background: #ffffff; color: #000; border-left: 1px solid #e0e0e0; display: flex; flex-direction: column; font-family: sans-serif;}
+        
+        .chat-header { padding: 15px; font-weight: 600; font-size: 18px; border-bottom: 1px solid #e0e0e0; display: flex; justify-content: space-between; align-items: center;}
+        .chat-icons { display: flex; gap: 15px; color: #555; }
+        .icon { cursor: pointer; font-weight: bold;}
+        
+        .chat-body { flex: 1; padding: 15px; overflow-y: auto; background: #fdfdfd; display: flex; flex-direction: column; gap: 10px; }
+        .chat-msg { background: #f4f5f7; padding: 12px; border-radius: 6px; display: flex; flex-direction: column; gap: 8px;}
+        
+        .msg-header { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+        .avatar { width: 20px; height: 20px; background: #ccc; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:12px;}
+        .user { font-weight: 600; color: #111;}
+        .badge { color: white; padding: 1px 4px; border-radius: 4px; font-size: 10px; font-weight: bold;}
+        .badge-orange { background: #f77f00; border-radius: 50%; padding: 2px 4px;}
+        .badge-blue { background: #4361ee; clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%); padding: 3px 6px;}
+        .time { color: #888; font-size: 11px;}
+        
+        .text { font-size: 14px; color: #333; line-height: 1.4; padding-left: 2px;}
+
+        .chat-footer { padding: 10px 15px; border-top: 1px solid #e0e0e0; background: #fff;}
+        .reaction-summary { display: flex; gap: 10px; margin-bottom: 15px; }
+        .pill { border: 1px solid #ddd; border-radius: 20px; padding: 4px 12px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 5px; color: #000; box-shadow: 0 1px 3px rgba(0,0,0,0.05);}
+        .emoji { font-size: 16px;}
+        .emoji-text { color: #007bff;}
+
+        .action-bar { display: flex; align-items: center; gap: 15px;}
+        .type-btn { background: #5c4cdb; color: white; border: none; padding: 10px 24px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px;}
+        .chat-input { flex: 1; padding: 10px; border: 1px solid #ccc; border-radius: 4px; outline: none; font-size:14px;}
+        
+        .emoji-actions { display: flex; flex: 1; justify-content: space-between; align-items: center; }
+        .emoji-actions button { background: transparent; border: none; font-size: 22px; cursor: pointer; transition: transform 0.1s;}
+        .emoji-actions button:active { transform: scale(1.2); }
+        .emoji-actions .text-react { font-size: 16px; font-weight: bold; color: #007bff;}
 
         @media (max-width: 900px) {
           .layout { flex-direction: column; }
