@@ -87,7 +87,7 @@ function WatchVideoInner() {
   const [slides, setSlides] = useState<Slide[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
-  const [scheduleSlug, setScheduleSlug] = useState(""); // Extracted from Timeline API
+  const [scheduleSlug, setScheduleSlug] = useState(""); // Background fetched Slug
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -102,7 +102,20 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= CHAT POLLING =================
+  // ================= SILENT SLUG FETCHER =================
+  useEffect(() => {
+    const fetchInitialData = async () => {
+      if (!params.parentId || !params.childId) return;
+      try {
+        const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
+        const json = await res.json();
+        if (json?.data?.slug) setScheduleSlug(json.data.slug);
+      } catch (e) {}
+    };
+    fetchInitialData();
+  }, [params.parentId, params.childId, params.subjectId]);
+
+  // ================= CHAT POLLING (5s) =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -143,8 +156,9 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= TIMELINE (SLIDES) POLLING & SLUG EXTRACTOR =================
+  // ================= TIMELINE / SLIDES POLLING (10s) =================
   useEffect(() => {
+    if (activePanel !== 'timeline') return;
     let interval: any;
     const fetchTimeline = async () => {
       if (!params.parentId || !params.childId) return;
@@ -152,29 +166,29 @@ function WatchVideoInner() {
         const res = await fetch(`/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}`);
         const json = await res.json();
         
-        // Save Slug for Attachments API
-        if (json?.data?.slug) {
-          setScheduleSlug(json.data.slug);
-        }
-
-        // Deep Array Extraction
+        // 🔥 Deep Bulletproof Extraction for PW Slides
         let slidesArray = [];
         if (json?.data?.slides && Array.isArray(json.data.slides)) slidesArray = json.data.slides;
         else if (json?.data && Array.isArray(json.data)) slidesArray = json.data;
+        else if (json?.slides && Array.isArray(json.slides)) slidesArray = json.slides;
         else if (Array.isArray(json)) slidesArray = json;
         
         if (slidesArray.length > 0) {
           const mappedSlides = slidesArray.map((s: any) => {
             let imgUrl = "";
-            if (s.img && s.img.baseUrl && s.img.key) {
-               imgUrl = `${s.img.baseUrl.replace(/\/+$/, '')}/${s.img.key.replace(/^\/+/, '')}`;
+            if (s.img?.baseUrl && s.img?.key) {
+               const b = String(s.img.baseUrl).trim();
+               const k = String(s.img.key).trim();
+               imgUrl = k.startsWith("http") ? k : `${b.replace(/\/+$/, '')}/${k.replace(/^\/+/, '')}`;
             } else if (s.url || s.image || s.imageUrl) {
                imgUrl = String(s.url || s.image || s.imageUrl);
             }
 
-            // PW sends Time in MS or Sec. Convert securely to Seconds.
-            let timeInSec = Number(s.timeStamp || s.time || s.timestamp || 0);
-            if (timeInSec > 100000) timeInSec = Math.floor(timeInSec / 1000); 
+            // PW sends timeStamp as string "0", "15", or ms "15000"
+            let timeRaw = s.timeStamp ?? s.time ?? s.timestamp ?? 0;
+            let timeInSec = Number(timeRaw);
+            if (Number.isNaN(timeInSec)) timeInSec = 0;
+            if (timeInSec > 10000000) timeInSec = Math.floor(timeInSec / 1000); 
 
             return {
               id: String(s._id || s.id || Math.random()),
@@ -184,16 +198,19 @@ function WatchVideoInner() {
           }).filter((s: any) => s.url);
           
           setSlides(mappedSlides);
+          console.log("Timeline Fetched:", mappedSlides);
         }
-      } catch (e) {}
+      } catch (e) {
+        console.error("Timeline Error:", e);
+      }
     };
 
-    fetchTimeline(); // Runs immediately on load to get Slug
-    interval = setInterval(fetchTimeline, 10000); // Polls every 10 sec
+    fetchTimeline();
+    interval = setInterval(fetchTimeline, 10000); // 10s polling
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.subjectId]);
+  }, [params.parentId, params.childId, params.subjectId, activePanel]);
 
-  // ================= FETCH ATTACHMENTS =================
+  // ================= FETCH ATTACHMENTS (On Click) =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -204,7 +221,7 @@ function WatchVideoInner() {
         scheduleId: params.childId,
         subjectId: params.subjectId,
         title: params.title,
-        scheduleSlug: scheduleSlug // Perfect slug fetched from timeline API!
+        scheduleSlug: scheduleSlug // Extracted silently
       });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`);
       const json = await res.json();
@@ -298,7 +315,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= VIDEO EVENTS =================
+  // ================= VIDEO EVENTS & LIVE SYNC =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -312,6 +329,7 @@ function WatchVideoInner() {
         const seekRange = player.seekRange();
         setSeekStart(seekRange.start);
         setDuration(seekRange.end);
+        
         setShowGoLive(video.currentTime < seekRange.end - 15);
 
         // 🔥 LIVE CATCHUP MAGIC
@@ -344,13 +362,23 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
-  // 🎯 BULLETPROOF SEEK FUNCTION FOR SLIDES & SLIDER
-  const seek = (val: number) => {
+  // 🔥 SMART SEEK (For both Normal Progress Bar & Timeline Clicks)
+  const seek = (val: number, isAbsoluteFromTimeline: boolean = false) => {
     if (!videoRef.current) return;
-    const targetTime = isLiveStream ? (seekStart + val) : val;
-    videoRef.current.currentTime = targetTime;
+    
+    if (isAbsoluteFromTimeline) {
+       // If timeline sends actual timestamp from start
+       if (isLiveStream && val < 100000) {
+           videoRef.current.currentTime = seekStart + val;
+       } else {
+           videoRef.current.currentTime = val;
+       }
+    } else {
+       // From progress slider (val is safeCurrent)
+       videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
+    }
   };
-  
+
   const skip = (sec: number) => {
     if (!videoRef.current) return;
     videoRef.current.currentTime += sec;
@@ -395,6 +423,7 @@ function WatchVideoInner() {
     }
   };
 
+  // Settings
   const applyQuality = (val: string) => {
     const player = playerRef.current; if (!player) return;
     setQuality(val);
@@ -472,11 +501,11 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Slider (Like PW Original) */}
+              {/* PURPLE Progress Slider */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value))} />
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value), false)} />
               </div>
               
               <div className="control-row">
@@ -611,7 +640,7 @@ function WatchVideoInner() {
                 <div className="panel-body timeline-body">
                   {slides.length === 0 && <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>}
                   {slides.map((slide, index) => (
-                    <div key={slide.id} className="slide-card" onClick={() => seek(slide.time)}>
+                    <div key={slide.id} className="slide-card" onClick={() => seek(slide.time, true)}>
                       <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
                       <div className="slide-badge">Slide No. {index + 1}</div>
                     </div>
