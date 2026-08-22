@@ -102,17 +102,18 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 BULLETPROOF SLIDES FETCHER (NO PROXY, DIRECT URL) 🔥 =================
+  // ================= 🔥 BULLETPROOF DIRECT SLIDES FETCHER 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
       if (!params.parentId || !params.childId) return;
       try {
+        // Cache bust query parameter so Next.js never caches this
         const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
         const res = await fetch(fetchUrl, { 
           credentials: 'include', 
           cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' } 
+          headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' } 
         });
         const json = await res.json();
         
@@ -136,11 +137,13 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            // 🔥 Direct URL binding without proxy
-            if (s.img?.baseUrl && s.img?.key) {
-                rawUrl = `${String(s.img.baseUrl).replace(/\/+$/, '')}/${String(s.img.key).replace(/^\/+/, '')}`;
-            } else {
-                rawUrl = s.url || s.imageUrl || s.image || "";
+            // 🔥 SEEDHA PW KA DIRECT URL BANAO, KOI PROXY NAHI 🔥
+            if (s.img && s.img.baseUrl && s.img.key) {
+                let base = s.img.baseUrl.endsWith("/") ? s.img.baseUrl : s.img.baseUrl + "/";
+                let key = s.img.key.startsWith("/") ? s.img.key.slice(1) : s.img.key;
+                rawUrl = base + key; // Direct d2bps9p1kiy4ka.cloudfront.net/...
+            } else if (s.url || s.imageUrl || s.image) {
+                rawUrl = s.url || s.imageUrl || s.image;
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -149,7 +152,7 @@ function WatchVideoInner() {
             if (rawUrl) {
               validSlides.push({
                 id: String(s._id || s.id || `slide-${i}`),
-                url: rawUrl, // Direct PW CloudFront URL
+                url: rawUrl, // Yahi Direct URL <img> tag me jayega
                 time: time,
                 label: `Slide ${s.serialNumber || i + 1}`
               });
@@ -164,7 +167,7 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    interval = setInterval(fetchTimelineAndSlug, 15000); // Poll every 15s
+    interval = setInterval(fetchTimelineAndSlug, 15000); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
@@ -287,9 +290,15 @@ function WatchVideoInner() {
             }
         }
         
+        // 🔥 SUPER FAST SEEKING CONFIGURATION 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 400000 }, 
-          streaming: { bufferingGoal: 30, rebufferingGoal: 2 }, 
+          streaming: { 
+             bufferingGoal: 15, 
+             rebufferingGoal: 0.1, // Jump aur seek makkhan ki tarah hoga
+             bufferBehind: 30,
+             jumpLargeGaps: true 
+          }, 
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -610,6 +619,7 @@ function WatchVideoInner() {
               </>
             )}
 
+            {/* 🔥 EXACT SIMPLE TIMELINE UI 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -628,7 +638,7 @@ function WatchVideoInner() {
                            {/* 🔥 MAGIC FIX: Add referrerPolicy="no-referrer" to bypass CloudFront */}
                            <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
                         </div>
-                        <div className="slide-badge">{slide.label}</div>
+                        <div className="slide-label">{slide.label}</div>
                       </div>
                     ))
                   )}
@@ -759,12 +769,11 @@ function WatchVideoInner() {
 
         /* 🔥 EXACT PW TIMELINE UI 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
-        .slide-box { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;}
+        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;}
         .slide-box:hover { transform: scale(1.02); border-color: #7a63ff; }
         .slide-img-wrapper { width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #000; }
         .slide-img { width: 100%; height: 100%; object-fit: contain; display: block; }
         .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; background: #fff; }
-        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 6px; }
 
         /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
