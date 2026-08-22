@@ -55,7 +55,6 @@ function WatchVideoInner() {
   const hideControlsTimer = useRef<NodeJS.Timeout | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isHoldingRef = useRef(false);
-  const prevRateRef = useRef(1);
 
   // Core State
   const [loading, setLoading] = useState(true);
@@ -75,7 +74,6 @@ function WatchVideoInner() {
 
   // Time & Live State
   const [currentTime, setCurrentTime] = useState(0);
-  const [bufferedTime, setBufferedTime] = useState(0); // 🔥 BUFFER STATE (For Offline Resilience)
   const [duration, setDuration] = useState(0);
   const [seekStart, setSeekStart] = useState(0);
   const [isLiveStream, setIsLiveStream] = useState(false);
@@ -104,7 +102,21 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= CACHE-BUSTING SLIDES FETCHER =================
+  // Derived Safe Times
+  const safeCurrent = isLiveStream ? Math.max(0, currentTime - seekStart) : currentTime;
+  const safeDuration = isLiveStream ? Math.max(0, duration - seekStart) : duration;
+  const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
+
+  // 🔥 FIND ACTIVE SLIDE FOR FOCUS 🔥
+  const activeSlideId = useMemo(() => {
+    let id = null;
+    slides.forEach(s => {
+      if (safeCurrent >= s.time) id = s.id;
+    });
+    return id;
+  }, [safeCurrent, slides]);
+
+  // ================= 🔥 FAST TIMELINE FETCHER (1 Sec in Live) 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -133,21 +145,15 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            if (s.img?.key) {
-                let key = String(s.img.key).trim();
-                rawUrl = `https://static.pw.live/${key.replace(/^\/+/, '')}`;
-            } else if (s.img && s.img.baseUrl && s.img.key) {
+            if (s.img && s.img.baseUrl && s.img.key) {
                 let base = String(s.img.baseUrl).trim();
                 let key = String(s.img.key).trim();
                 rawUrl = `${base.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
+            } else if (s.img?.key) {
+                let key = String(s.img.key).trim();
+                rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key.replace(/^\/+/, '')}`;
             } else if (s.url || s.imageUrl || s.image) {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
-                if (rawUrl.includes("cloudfront.net")) {
-                    try {
-                        const u = new URL(rawUrl);
-                        rawUrl = `https://static.pw.live${u.pathname}`;
-                    } catch(e) {}
-                }
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -170,11 +176,12 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    interval = setInterval(fetchTimelineAndSlug, 15000); 
+    const pollTime = isLiveStream ? 1000 : 15000; // 1s for Live, 15s for Recorded
+    interval = setInterval(fetchTimelineAndSlug, pollTime); 
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.subjectId]);
+  }, [params.parentId, params.childId, params.subjectId, isLiveStream]);
 
-  // ================= ACTUAL STUDENT NAME EXTRACTOR =================
+  // ================= 🔥 FAST CHAT POLLING (1 Sec in Live) 🔥 =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -191,6 +198,7 @@ function WatchVideoInner() {
         
         if (commentsArray.length > 0) {
           const realMsgs = commentsArray.reverse().map((c: any) => {
+            // 🔥 Exact Real Name Extractor
             const userName = c.createdBy?.name || 
                              (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || 
                              c.name || 
@@ -216,9 +224,10 @@ function WatchVideoInner() {
     };
 
     fetchChat(); 
-    interval = setInterval(fetchChat, 5000); 
+    const pollTime = isLiveStream ? 1000 : 5000; // 1s for Live, 5s for Recorded
+    interval = setInterval(fetchChat, pollTime); 
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.videoId, activePanel]);
+  }, [params.parentId, params.childId, params.videoId, activePanel, isLiveStream]);
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
@@ -248,7 +257,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 ULTRA FAST VIDEO ENGINE INIT 🚀 =================
+  // ================= VIDEO INIT =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -300,18 +309,18 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 MINI-SEC JUMP CONFIGURATION 🔥
+        // 🔥 ULTIMATE BUFFER & FAST JUMP CONFIG (Offline Resilience) 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-             bufferingGoal: 60,       // Pre-load 60 seconds ahead
-             rebufferingGoal: 0.001,  // 🔥 1 Millisecond me instant play start
-             bufferBehind: 60,        
+             bufferingGoal: 120,      // Pre-load 2 minutes ahead!
+             rebufferingGoal: 0.001,  // Instant jump recovery
+             bufferBehind: 120,       // Keep 2 minutes in history
              jumpLargeGaps: true,
              ignoreTextStreamFailures: true
           }, 
           manifest: {
-             dash: { ignoreMinBufferTime: true } // Bypass manifest wait times
+             dash: { ignoreMinBufferTime: true } 
           },
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -337,31 +346,15 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= VIDEO EVENTS & BUFFER SYNC =================
+  // ================= VIDEO EVENTS =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
     
-    // Calculate the loaded buffer for UI
-    const updateBuffer = () => {
-      const b = video.buffered;
-      let maxBuf = 0;
-      const time = video.currentTime;
-      for (let i = 0; i < b.length; i++) {
-        if (b.start(i) <= time && time <= b.end(i)) {
-          maxBuf = b.end(i);
-          break;
-        }
-      }
-      if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
-      setBufferedTime(maxBuf);
-    };
-
     const onTime = () => {
       const player = playerRef.current;
       setCurrentTime(video.currentTime || 0);
-      updateBuffer(); // Sync buffer with time
 
       if (player && player.isLive()) {
         const seekRange = player.seekRange();
@@ -381,27 +374,20 @@ function WatchVideoInner() {
       }
     };
 
-    video.addEventListener("play", onPlay); 
-    video.addEventListener("pause", onPause);
-    video.addEventListener("timeupdate", onTime); 
-    video.addEventListener("durationchange", onTime);
-    video.addEventListener("progress", updateBuffer);
+    video.addEventListener("play", onPlay); video.addEventListener("pause", onPause);
+    video.addEventListener("timeupdate", onTime); video.addEventListener("durationchange", onTime);
 
     return () => {
-      video.removeEventListener("play", onPlay); 
-      video.removeEventListener("pause", onPause);
-      video.removeEventListener("timeupdate", onTime); 
-      video.removeEventListener("durationchange", onTime);
-      video.removeEventListener("progress", updateBuffer);
+      video.removeEventListener("play", onPlay); video.removeEventListener("pause", onPause);
+      video.removeEventListener("timeupdate", onTime); video.removeEventListener("durationchange", onTime);
     };
   }, []);
 
   // ================= USER CONTROLS =================
-  let mouseTimer: any = null;
   const handleMouseMove = () => {
     setShowControls(true);
-    if (mouseTimer) clearTimeout(mouseTimer);
-    mouseTimer = setTimeout(() => setShowControls(false), 3000);
+    if (hideControlsTimer.current) clearTimeout(hideControlsTimer.current);
+    hideControlsTimer.current = setTimeout(() => setShowControls(false), 3000);
   };
 
   const togglePlay = () => {
@@ -411,13 +397,13 @@ function WatchVideoInner() {
       }
   };
   
-  // 🔥 INSTANT SLIDER JUMP
+  // 🔥 SMOOTH REAL-TIME DRAGGING (Jump instantly while sliding)
   const seekSliderChange = (e: any) => {
     if (!videoRef.current) return;
     const val = Number(e.target.value);
     const target = isLiveStream ? (seekStart + val) : val;
-    setCurrentTime(target); // Optimistic UI update
-    videoRef.current.currentTime = target; 
+    setCurrentTime(target); // Instant UI sync
+    videoRef.current.currentTime = target; // Instant Video Jump
   };
 
   const seekToSlide = (timeInSec: number) => {
@@ -521,14 +507,6 @@ function WatchVideoInner() {
     setChatInput("");
   };
 
-  const safeCurrent = isLiveStream ? Math.max(0, currentTime - seekStart) : currentTime;
-  const safeDuration = isLiveStream ? Math.max(0, duration - seekStart) : duration;
-  const safeBuffered = isLiveStream ? Math.max(0, bufferedTime - seekStart) : bufferedTime;
-
-  // Visual Percentages
-  const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
-  const bufferPercent = safeDuration > 0 ? Math.min(100, (safeBuffered / safeDuration) * 100) : 0;
-
   return (
     <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
       
@@ -541,6 +519,7 @@ function WatchVideoInner() {
           onPointerUp={handlePointerUp} 
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
+          onDoubleClick={fullscreen}
         >
           <video ref={videoRef} className="video-element" playsInline />
           
@@ -581,16 +560,14 @@ function WatchVideoInner() {
 
             <div className="bottom-bar">
               
-              {/* 🔥 EXACT PW THOR UI (Time & Speed above slider) 🔥 */}
+              {/* 🔥 LIVE / RECORDED DURATION DISPLAY 🔥 */}
               <div className="time-row-above">
-                <span className="time-display">{formatTime(safeCurrent)}</span>
+                <span className="time-display">{formatTime(safeCurrent)} / {formatTime(safeDuration)}</span>
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
               </div>
 
-              {/* 🔥 PW OFFLINE RESILIENCE BAR (White Buffer Layer) 🔥 */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
-                 <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
                  <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={seekSliderChange} />
               </div>
@@ -616,8 +593,11 @@ function WatchVideoInner() {
                     <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
                   </div>
                   
-                  {isLiveStream && showGoLive && (
-                    <button className="go-live-badge" onClick={jumpToLive}>• LIVE</button>
+                  {/* 🔥 GO TO LIVE BUTTON (Appears when trailing behind) */}
+                  {isLiveStream && (
+                    <button className="go-live-badge" onClick={jumpToLive} style={{ background: showGoLive ? '#555' : '#7a63ff' }}>
+                       {showGoLive ? 'Go to Live' : '• LIVE'}
+                    </button>
                   )}
                 </div>
 
@@ -676,7 +656,7 @@ function WatchVideoInner() {
             {activePanel === 'chat' && (
               <>
                 <div className="panel-head">
-                  <span>Comments</span>
+                  <span>{isLiveStream ? 'Live Chat' : 'Comments'}</span>
                   <div className="panel-actions">
                      <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setActivePanel('none')}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                   </div>
@@ -704,7 +684,7 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* 🔥 EXACT PW THOR TIMELINE UI 🔥 */}
+            {/* 🔥 EXACT PW THOR TIMELINE UI WITH FOCUS 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -718,9 +698,13 @@ function WatchVideoInner() {
                     <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
                   ) : (
                     slides.map((slide) => (
-                      <div key={slide.id} className="slide-card" onClick={() => seekToSlide(slide.time)}>
+                      <div 
+                         key={slide.id} 
+                         className={`slide-card ${activeSlideId === slide.id ? 'active-slide' : ''}`} 
+                         onClick={() => seekToSlide(slide.time)}
+                      >
                         <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
-                        <div className="slide-badge">{slide.label}</div>
+                        <div className={`slide-badge ${activeSlideId === slide.id ? 'active-badge' : ''}`}>{slide.label}</div>
                       </div>
                     ))
                   )}
@@ -801,10 +785,9 @@ function WatchVideoInner() {
         .speed-pill { background: rgba(255,255,255,0.2); border: none; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
         .speed-pill:hover { background: rgba(255,255,255,0.3); }
 
-        /* 🔥 PURPLE Progress Bar with BUFFER LAYER 🔥 */
+        /* 🔥 PURPLE Progress Bar */
         .progress-container { position: relative; width: 100%; height: 16px; display: flex; align-items: center; cursor: pointer; }
         .progress-bg { position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; pointer-events: none; }
-        .progress-buffer { position: absolute; left: 0; height: 4px; background: rgba(255,255,255,0.6); border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
         .progress-fill { position: absolute; left: 0; height: 4px; background: #7a63ff; border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
         .progress-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; -webkit-appearance: none; }
         .progress-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #7a63ff; cursor: pointer; }
@@ -820,7 +803,7 @@ function WatchVideoInner() {
         .vol-slider { width: 60px; height: 4px; accent-color: #7a63ff; cursor: pointer; opacity: 0; transition: opacity 0.2s; }
         .volume-group:hover .vol-slider { opacity: 1; }
         
-        .go-live-badge { background: #7a63ff; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; }
+        .go-live-badge { border: none; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; color: white; transition: background 0.2s; }
 
         /* Settings Menu */
         .settings-menu { position: absolute; bottom: 70px; right: 20px; background: rgba(28,28,28,0.95); border-radius: 8px; padding: 8px 0; min-width: 180px; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(10px); }
@@ -853,12 +836,17 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse) 🔥 */
+        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse & ACTIVE FOCUS) 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
-        .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
+        .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
+        
+        /* 🔥 ACTIVE SLIDE GLOW 🔥 */
+        .active-slide { border: 2px solid #7a63ff; box-shadow: 0 0 15px rgba(122,99,255,0.6); transform: scale(1.02); }
+        .active-badge { background: #5c4cdb !important; box-shadow: 0 -2px 10px rgba(0,0,0,0.2); }
+
         .slide-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 8px; z-index: 2;}
+        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 8px; z-index: 2; transition: background 0.3s;}
 
         /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
