@@ -53,7 +53,8 @@ function WatchVideoInner() {
   const playerRef = useRef<any>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatQueueRef = useRef<ChatMessage[]>([]); 
-  
+  const holdTimerRef = useRef<NodeJS.Timeout | null>(null); // 🔥 Fixed: Declare holdTimerRef here
+
   const isHoldingRef = useRef(false);
   const prevRateRef = useRef(1); 
   const [isDragging, setIsDragging] = useState(false);
