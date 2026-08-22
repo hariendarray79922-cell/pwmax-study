@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
-type Slide = { id: string; url: string; time: number };
+type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
@@ -89,9 +89,6 @@ function WatchVideoInner() {
   const [loadingAttachments, setLoadingAttachments] = useState(false);
   const [scheduleSlug, setScheduleSlug] = useState(""); 
   
-  // 🐛 Debugger State to show exact API response on screen if slides fail
-  const [timelineDebugInfo, setTimelineDebugInfo] = useState<string>("Fetching...");
-
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
     const childId = s(search.get("childId")) || s(search.get("scheduleId")) || s(search.get("ChildId"));
@@ -105,71 +102,68 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🚀 BULLETPROOF SLIDE FETCHER =================
+  // ================= 🔥 BULLETPROOF SLIDE FETCHER 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
       if (!params.parentId || !params.childId) return;
       try {
-        // 🔥 FORCE NO CACHE: Har baar naya data aayega!
         const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
-        
-        const res = await fetch(fetchUrl, { 
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
-        });
-        
+        const res = await fetch(fetchUrl, { cache: 'no-store' });
         const json = await res.json();
         
-        // Update Debug Info
-        setTimelineDebugInfo(JSON.stringify(json).slice(0, 300)); 
-
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
 
-        // PW Data Extraction
-        let slidesArray = [];
-        if (json?.data?.slides && Array.isArray(json.data.slides)) slidesArray = json.data.slides;
-        else if (json?.data && Array.isArray(json.data)) slidesArray = json.data;
-        else if (json?.slides && Array.isArray(json.slides)) slidesArray = json.slides;
-        else if (Array.isArray(json)) slidesArray = json;
-        
-        if (slidesArray.length > 0) {
-          const mappedSlides = slidesArray.map((s: any, index: number) => {
-            let imgUrl = "";
-
-            // 1. Exact Curl Match
-            if (s.img && s.img.baseUrl && s.img.key) {
-               imgUrl = `${String(s.img.baseUrl).replace(/\/+$/, '')}/${String(s.img.key).replace(/^\/+/, '')}`;
-            } 
-            else if (s.img && s.img.url) imgUrl = String(s.img.url);
-            else if (s.url) imgUrl = String(s.url);
-            else if (s.imageUrl) imgUrl = String(s.imageUrl);
-            else if (s.img?.key) imgUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(s.img.key).replace(/^\/+/, '')}`;
-
-            // 2. Timestamp Calculation
-            let timeRaw = s.timeStamp ?? s.time ?? s.timestamp ?? 0;
-            let timeInSec = Number(timeRaw);
-            if (Number.isNaN(timeInSec)) timeInSec = 0;
-            if (timeInSec > 20000) timeInSec = Math.floor(timeInSec / 1000); 
-
-            return {
-              id: String(s._id || s.id || `slide-${index}`),
-              url: imgUrl,
-              time: timeInSec
-            };
-          }).filter((s: any) => s.url); 
-          
-          setSlides(mappedSlides);
-        } else {
-          setTimelineDebugInfo("Array is empty: " + JSON.stringify(json).slice(0, 300));
+        // Simple and robust JSON path check
+        let fetchedSlides = [];
+        if (json && json.data && Array.isArray(json.data.slides)) {
+            fetchedSlides = json.data.slides;
+        } else if (json && Array.isArray(json.slides)) {
+            fetchedSlides = json.slides;
+        } else if (json && json.data && Array.isArray(json.data)) {
+            fetchedSlides = json.data;
+        } else if (Array.isArray(json)) {
+            fetchedSlides = json;
         }
-      } catch (e: any) {
-        setTimelineDebugInfo("Fetch Error: " + e.message);
+        
+        if (fetchedSlides.length > 0) {
+          const validSlides: Slide[] = [];
+          
+          for (let i = 0; i < fetchedSlides.length; i++) {
+            const s = fetchedSlides[i];
+            let url = "";
+
+            // Exactly matching the cURL response format
+            if (s.img && s.img.baseUrl && s.img.key) {
+                let base = s.img.baseUrl.endsWith("/") ? s.img.baseUrl : s.img.baseUrl + "/";
+                let key = s.img.key.startsWith("/") ? s.img.key.slice(1) : s.img.key;
+                url = base + key;
+            } else if (s.url || s.imageUrl || s.image) {
+                url = s.url || s.imageUrl || s.image;
+            }
+
+            let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
+            if (time > 10000000) time = Math.floor(time / 1000); 
+
+            if (url) {
+              validSlides.push({
+                id: String(s._id || s.id || `slide-${i}`),
+                url: url,
+                time: time,
+                label: `Slide ${s.serialNumber || i + 1}`
+              });
+            }
+          }
+          
+          setSlides(validSlides);
+        }
+      } catch (e) {
+        console.error("Timeline error:", e);
       }
     };
 
     fetchTimelineAndSlug();
-    interval = setInterval(fetchTimelineAndSlug, 15000); // 15s polling
+    interval = setInterval(fetchTimelineAndSlug, 15000); // Poll every 15s for Live Class
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
@@ -225,7 +219,7 @@ function WatchVideoInner() {
         scheduleId: params.childId,
         subjectId: params.subjectId,
         title: params.title,
-        scheduleSlug: scheduleSlug // Extracted silently from Timeline API
+        scheduleSlug: scheduleSlug
       });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`);
       const json = await res.json();
@@ -365,18 +359,18 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
-  // 🔥 SMART SEEK FOR SLIDES 
-  const seek = (val: number, isAbsoluteFromTimeline: boolean = false) => {
+  // 🔥 SEEK LOGIC FOR SLIDER
+  const seekSlider = (val: number) => {
     if (!videoRef.current) return;
-    if (isAbsoluteFromTimeline) {
-       if (isLiveStream && val > 0 && val < 100000) {
-           videoRef.current.currentTime = seekStart + val;
-       } else {
-           videoRef.current.currentTime = val;
-       }
-    } else {
-       videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
-    }
+    videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
+  };
+
+  // 🔥 PERFECT SEEK LOGIC FOR SLIDE JUMP
+  const seekToSlide = (timeInSec: number) => {
+    if (!videoRef.current) return;
+    videoRef.current.currentTime = timeInSec;
+    // Auto Play on Jump
+    videoRef.current.play().catch(()=>{}); 
   };
 
   const skip = (sec: number) => {
@@ -500,15 +494,14 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Slider */}
+              {/* PURPLE Progress Slider (Like PW Original) */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value), false)} />
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seekSlider(Number(e.target.value))} />
               </div>
               
               <div className="control-row">
-                {/* Left Side */}
                 <div className="left-controls">
                   <button className="ctrl-btn" onClick={togglePlay}>
                     {playing ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg> 
@@ -538,20 +531,15 @@ function WatchVideoInner() {
                   )}
                 </div>
 
-                {/* Right Side */}
                 <div className="right-controls">
-                  
-                  {/* Real Chat Icon */}
                   <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
                   </button>
 
-                  {/* Timeline (Slides) Toggle */}
                   <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#7a63ff' : 'white'}}>
                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
                   </button>
 
-                  {/* Settings Toggle */}
                   <button className="ctrl-btn" onClick={() => setShowSettings(!showSettings)}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
                   </button>
@@ -591,7 +579,7 @@ function WatchVideoInner() {
           </div>
         </div>
 
-        {/* ================= SIDE PANEL (Chat / Slides / Attachments) ================= */}
+        {/* ================= SIDE PANEL ================= */}
         {activePanel !== 'none' && (
           <div className="side-panel">
             
@@ -626,6 +614,7 @@ function WatchVideoInner() {
               </>
             )}
 
+            {/* 🔥 EXACT SIMPLE TIMELINE UI 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -636,15 +625,12 @@ function WatchVideoInner() {
                 </div>
                 <div className="panel-body timeline-body">
                   {slides.length === 0 ? (
-                    <div style={{padding: '20px', color: '#666', fontSize:'12px', wordBreak:'break-all'}}>
-                       <p style={{textAlign: 'center', marginBottom:'10px', color:'#000', fontWeight:'bold'}}>No slides available yet.</p>
-                       <p>Debug Data: {timelineDebugInfo}</p>
-                    </div>
+                    <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
                   ) : (
-                    slides.map((slide, index) => (
-                      <div key={slide.id} className="slide-card" onClick={() => seek(slide.time, true)}>
-                        <img src={slide.url} alt={`Slide ${index+1}`} className="slide-img" loading="lazy" />
-                        <div className="slide-badge">Slide No. {index + 1}</div>
+                    slides.map((slide) => (
+                      <div key={slide.id} className="slide-box" onClick={() => seekToSlide(slide.time)}>
+                        <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" />
+                        <div className="slide-label">{slide.label}</div>
                       </div>
                     ))
                   )}
@@ -757,7 +743,7 @@ function WatchVideoInner() {
         
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; }
         
-        /* Chat Items */
+        /* Chat */
         .chat-body { padding: 0 20px; }
         .chat-msg { display: flex; flex-direction: column; padding: 12px 0; border-bottom: 1px solid #f5f5f5;}
         .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -773,14 +759,14 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 EXACT PW TIMELINE UI 🔥 */
-        .timeline-body { padding: 10px; display: flex; flex-direction: column; gap: 12px; background: #f4f5f8;}
-        .slide-card { position: relative; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; border: 1px solid #e0e0e0; transition: transform 0.2s; line-height: 0;}
-        .slide-card:hover { transform: scale(1.02); }
-        .slide-img { width: 100%; aspect-ratio: 16/9; object-fit: contain; display: block; background: #000; }
-        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 6px; border-bottom-left-radius: 8px;}
+        /* 🔥 EXACT SIMPLE TIMELINE UI 🔥 */
+        .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
+        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .slide-box:hover { transform: scale(1.02); border-color: #7a63ff; }
+        .slide-img { width: 100%; height: auto; aspect-ratio: 16/9; object-fit: fill; display: block; background: #000; }
+        .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; }
 
-        /* Attachment Items */
+        /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .attachment-card { display: flex; align-items: center; gap: 15px; padding: 15px; background: #fff; border: 1px solid #eee; border-radius: 8px; text-decoration: none; color: #333; transition: background 0.2s;}
         .attachment-card:hover { background: #f9f9f9; }
@@ -789,7 +775,7 @@ function WatchVideoInner() {
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
-        /* MOBILE SPECIFIC UI */
+        /* MOBILE SPECIFIC */
         @media (max-width: 900px) {
           .player-wrapper { flex-direction: column; }
           .player-wrapper.panel-open .video-area { width: 100%; height: auto; aspect-ratio: 16/9; }
