@@ -124,7 +124,7 @@ function WatchVideoInner() {
     return id;
   }, [safeCurrent, slides, seekStart]);
 
-  // ================= 🕒 STABLE TIMELINE FETCHER (15 Sec) 🕒 =================
+  // ================= 🕒 TIMELINE FETCHER (15 Sec) 🕒 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -166,7 +166,7 @@ function WatchVideoInner() {
 
             if (rawUrl) {
                 const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=8";
+                rawUrl = rawUrl + connector + "pwfix=9";
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -193,7 +193,7 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= 💬 STABLE CHAT POLLING (5 Sec) 💬 =================
+  // ================= 💬 CHAT POLLING (5 Sec) 💬 =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -267,7 +267,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 STABLE & FAST VIDEO ENGINE INIT 🚀 =================
+  // ================= 🚀 LIVE-OPTIMIZED VIDEO ENGINE INIT 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -319,15 +319,20 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 PERFECT BALANCED CONFIGURATION 🔥
+        // 🔥 MAGIC CONFIG FOR LIVE HLS & DASH 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-             bufferingGoal: 30,       
-             rebufferingGoal: 2,      
-             bufferBehind: 30,        
-             jumpLargeGaps: true
+             bufferingGoal: 10,       // Safe value that guarantees Live streams don't freeze
+             rebufferingGoal: 2,      // Wait 2s to resume
+             bufferBehind: 30,        // Keep 30s in history for fast rewind
+             jumpLargeGaps: true,
+             lowLatencyMode: true     // 🔥 This prevents Live stream buffering infinitely
           }, 
+          manifest: {
+             dash: { ignoreMinBufferTime: true },
+             hls: { ignoreTextStreamFailures: true }
+          },
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -338,7 +343,6 @@ function WatchVideoInner() {
         await player.load(proxyUrl);
         if (cancelled) return;
 
-        // 🔥 INITIAL TIME SYNC (Fixes 00:00 before playing) 🔥
         const isLive = player.isLive();
         setIsLiveStream(isLive);
         try {
@@ -362,7 +366,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= 🔥 MASTER TIME ENGINE (The 00:00 FIX) 🔥 =================
+  // ================= 🕒 TIME ENGINE 🕒 =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -376,15 +380,14 @@ function WatchVideoInner() {
       let currentD = video.duration || 0;
       let startT = 0;
 
-      // 🔥 EXPLOITING SHAKA'S SEEK RANGE FOR LIVE & VOD TIME 🔥
       try {
         const range = player.seekRange();
         if (range) {
             if (player.isLive()) {
-                currentD = range.end; // PW Live Total Duration so far
+                currentD = range.end; 
                 startT = range.start;
             } else if (isNaN(currentD) || currentD === 0) {
-                currentD = range.end; // VOD duration fallback
+                currentD = range.end; 
             }
         }
       } catch(e) {}
@@ -396,7 +399,6 @@ function WatchVideoInner() {
       setDuration(currentD);
       setSeekStart(startT);
 
-      // Buffer Calculation
       try {
         const b = video.buffered;
         let maxBuf = 0;
@@ -410,7 +412,6 @@ function WatchVideoInner() {
         setBufferedTime(maxBuf);
       } catch(e) {}
 
-      // Live Stream Catch-up Logic
       if (player.isLive()) {
         setShowGoLive(currentT < currentD - 15);
         if (video.playbackRate > 1 && !isHoldingRef.current && currentT >= currentD - 3) {
@@ -426,7 +427,7 @@ function WatchVideoInner() {
     video.addEventListener("pause", onPause);
     video.addEventListener("timeupdate", onTime); 
     video.addEventListener("durationchange", onTime);
-    video.addEventListener("progress", onTime); // Triggers buffer updates
+    video.addEventListener("progress", onTime); 
 
     return () => {
       video.removeEventListener("play", onPlay); 
@@ -452,7 +453,6 @@ function WatchVideoInner() {
       }
   };
   
-  // 🔥 SMOOTH REAL-TIME DRAGGING 🔥
   const seekSliderChange = (e: any) => {
     if (!videoRef.current) return;
     const val = Number(e.target.value);
@@ -498,7 +498,6 @@ function WatchVideoInner() {
     }
   };
 
-  // 🔥 TAP TO PAUSE & HOLD TO 2X LOGIC 🔥
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return; 
     
@@ -614,7 +613,7 @@ function WatchVideoInner() {
 
             <div className="bottom-bar">
               
-              {/* 🔥 LIVE / RECORDED DURATION DISPLAY 🔥 */}
+              {/* 🔥 TIME DISPLAY 🔥 */}
               <div className="time-row-above">
                 <span className="time-display">{formatTime(safeCurrent)} / {formatTime(safeDuration)}</span>
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
