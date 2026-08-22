@@ -11,7 +11,7 @@ type Attachment = { id: string; title: string; url: string; kind: string };
 function s(v: unknown) { return String(v ?? "").trim(); }
 
 function formatTime(sec: number) {
-  if (!Number.isFinite(sec) || sec < 0) return "00:00";
+  if (!Number.isFinite(sec) || sec < 0 || isNaN(sec)) return "00:00";
   const total = Math.floor(sec);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
@@ -106,10 +106,10 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // 🔥 UNIVERSAL SAFE TIME CALCULATION (Live + Recorded Fixed) 🔥
-  const safeCurrent = Math.max(0, currentTime - seekStart);
-  const safeDuration = Math.max(0, duration - seekStart);
-  const safeBuffered = Math.max(0, bufferedTime - seekStart);
+  // 🔥 UNIVERSAL SAFE TIME CALCULATION 🔥
+  const safeCurrent = Math.max(0, currentTime - seekStart) || 0;
+  const safeDuration = Math.max(0, duration - seekStart) || 0;
+  const safeBuffered = Math.max(0, bufferedTime - seekStart) || 0;
 
   const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
   const bufferPercent = safeDuration > 0 ? Math.min(100, (safeBuffered / safeDuration) * 100) : 0;
@@ -118,10 +118,12 @@ function WatchVideoInner() {
   const activeSlideId = useMemo(() => {
     let id = null;
     slides.forEach(s => {
-      if (safeCurrent >= s.time) id = s.id;
+      // Find the slide that matches the current time
+      const slideRelativeTime = s.time > 1000000 ? Math.max(0, s.time - seekStart) : s.time;
+      if (safeCurrent >= slideRelativeTime) id = s.id;
     });
     return id;
-  }, [safeCurrent, slides]);
+  }, [safeCurrent, slides, seekStart]);
 
   // ================= 🕒 STABLE TIMELINE FETCHER (15 Sec) 🕒 =================
   useEffect(() => {
@@ -165,7 +167,7 @@ function WatchVideoInner() {
 
             if (rawUrl) {
                 const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=6";
+                rawUrl = rawUrl + connector + "pwfix=7";
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -324,8 +326,12 @@ function WatchVideoInner() {
              bufferingGoal: 60,       
              rebufferingGoal: 2,      
              bufferBehind: 60,        
-             jumpLargeGaps: true
+             jumpLargeGaps: true,
+             ignoreTextStreamFailures: true
           }, 
+          manifest: {
+             dash: { ignoreMinBufferTime: true } 
+          },
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -350,67 +356,66 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= 🔥 VIDEO EVENTS & THE 00:00 MASTER FIX 🔥 =================
+  // ================= 🕒 BULLETPROOF HARDWARE TIME SYNC 🕒 =================
   useEffect(() => {
-    const video = videoRef.current; if (!video) return;
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
-    
-    const updateBuffer = () => {
-      const b = video.buffered;
-      let maxBuf = 0;
-      const time = video.currentTime;
-      for (let i = 0; i < b.length; i++) {
-        if (b.start(i) <= time && time <= b.end(i)) {
-          maxBuf = b.end(i);
-          break;
-        }
-      }
-      if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
-      setBufferedTime(maxBuf);
-    };
-
-    const onTime = () => {
+    // 🔥 Removed event listeners! Using high-speed interval for zero freezing.
+    const timer = setInterval(() => {
+      const video = videoRef.current;
       const player = playerRef.current;
-      if (!player) return;
+      if (!video || !player) return;
 
-      if (!isDragging) setCurrentTime(video.currentTime || 0);
-      updateBuffer(); 
+      // 1. Sync Play/Pause State securely
+      setPlaying(!video.paused);
 
+      // 2. Buffer Calculation
       try {
-        // 🔥 FIX: Always use Shaka's SeekRange engine to bypass browser 00:00 bug 🔥
+        const b = video.buffered;
+        let maxBuf = 0;
+        const time = video.currentTime;
+        for (let i = 0; i < b.length; i++) {
+          if (b.start(i) <= time && time <= b.end(i)) {
+            maxBuf = b.end(i);
+            break;
+          }
+        }
+        if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
+        setBufferedTime(maxBuf);
+      } catch (e) {}
+
+      // 3. Absolute Core Time Engine
+      try {
         const range = player.seekRange();
-        const currentSeekStart = range ? range.start : 0;
-        const currentDuration = range ? range.end : (video.duration || 0);
+        const start = range ? range.start : 0;
+        
+        // VOD fallbacks to video.duration if range is somehow 0
+        const end = range ? range.end : (video.duration || 0);
 
-        setSeekStart(currentSeekStart);
-        setDuration(currentDuration);
+        setSeekStart(start);
+        setDuration(end);
 
-        if (player.isLive()) {
-          setShowGoLive(video.currentTime < currentDuration - 15);
-          if (video.playbackRate > 1 && !isHoldingRef.current && video.currentTime >= currentDuration - 3) {
+        // Update UI time only if the user is not holding the slider
+        if (!isDragging) {
+          setCurrentTime(video.currentTime);
+        }
+
+        // Live Mode Logic (Go To Live & Speed Up Catch)
+        const isLive = player.isLive();
+        setIsLiveStream(isLive);
+        
+        if (isLive) {
+          setShowGoLive(video.currentTime < end - 15);
+          if (video.playbackRate > 1 && !isHoldingRef.current && video.currentTime >= end - 3) {
             setRate(1);
             video.playbackRate = 1;
           }
         } else {
           setShowGoLive(false);
         }
-      } catch(e) {}
-    };
+      } catch (e) {}
 
-    video.addEventListener("play", onPlay); 
-    video.addEventListener("pause", onPause);
-    video.addEventListener("timeupdate", onTime); 
-    video.addEventListener("durationchange", onTime);
-    video.addEventListener("progress", updateBuffer);
+    }, 250); // 4 times a second, UI will never freeze again!
 
-    return () => {
-      video.removeEventListener("play", onPlay); 
-      video.removeEventListener("pause", onPause);
-      video.removeEventListener("timeupdate", onTime); 
-      video.removeEventListener("durationchange", onTime);
-      video.removeEventListener("progress", updateBuffer);
-    };
+    return () => clearInterval(timer);
   }, [isDragging]);
 
   // ================= USER CONTROLS =================
@@ -432,14 +437,20 @@ function WatchVideoInner() {
   const seekSliderChange = (e: any) => {
     if (!videoRef.current) return;
     const val = Number(e.target.value);
-    const target = seekStart + val;
+    const target = seekStart + val; 
     setCurrentTime(target); 
     videoRef.current.currentTime = target; 
   };
 
+  // 🔥 SMART SLIDE JUMP (Handles both Absolute & Relative slide times) 🔥
   const seekToSlide = (timeInSec: number) => {
     if (!videoRef.current) return;
-    videoRef.current.currentTime = seekStart + timeInSec;
+    let target = timeInSec;
+    // If the slide time is relative (e.g. 120s) and we are in a live epoch stream, add them!
+    if (timeInSec < 1000000 && seekStart > 1000000) {
+        target = seekStart + timeInSec;
+    }
+    videoRef.current.currentTime = target;
     videoRef.current.play().catch(()=>{}); 
   };
 
@@ -863,7 +874,7 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse & ACTIVE FOCUS) 🔥 */
+        /* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         
