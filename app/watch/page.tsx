@@ -102,7 +102,7 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 ULTIMATE SLIDE FETCHER (CloudFront Bypass) 🔥 =================
+  // ================= 🔥 BULLETPROOF SLIDES FETCHER 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -136,7 +136,7 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            // 🔥 MAGIC FIX: Extract raw Key and force 'static.pw.live' to bypass secure CloudFront
+            // 🔥 DIRECT PW STATIC URL (No proxy needed, no octet-stream issue)
             let imgKey = s.img?.key || "";
             if (imgKey) {
                 imgKey = imgKey.replace(/^\/+/, '');
@@ -155,18 +155,15 @@ function WatchVideoInner() {
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
             if (time > 10000000) time = Math.floor(time / 1000); 
 
-            // Send through our Proxy so no external requests block the image
             if (rawUrl) {
-              const proxiedUrl = `/api/image?url=${encodeURIComponent(rawUrl)}`;
               validSlides.push({
                 id: String(s._id || s.id || `slide-${i}`),
-                url: proxiedUrl,
+                url: rawUrl, // Direct URL
                 time: time,
                 label: `Slide ${s.serialNumber || i + 1}`
               });
             }
           }
-          
           setSlides(validSlides);
         }
       } catch (e) {
@@ -175,7 +172,7 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    interval = setInterval(fetchTimelineAndSlug, 15000); // Poll every 15s
+    interval = setInterval(fetchTimelineAndSlug, 15000); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
@@ -226,7 +223,7 @@ function WatchVideoInner() {
     setActivePanel('attachments');
     setLoadingAttachments(true);
     try {
-      const qs = new URLSearchParams({
+      const qs = newSearchParams({
         batchId: params.parentId,
         scheduleId: params.childId,
         subjectId: params.subjectId,
@@ -277,7 +274,7 @@ function WatchVideoInner() {
       try {
         await destroyPlayer();
         const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
-        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`);
+        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
         const payload = await apiRes.json().catch(() => ({}));
         if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to start stream.");
 
@@ -298,9 +295,15 @@ function WatchVideoInner() {
             }
         }
         
+        // 🔥 FAST SEEKING CONFIGURATION 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 400000 }, 
-          streaming: { bufferingGoal: 30, rebufferingGoal: 2 }, 
+          streaming: { 
+             bufferingGoal: 15, 
+             rebufferingGoal: 0.5, // Resumes instantly after a jump
+             bufferBehind: 30,
+             jumpLargeGaps: true // Ignores empty segments while seeking
+          }, 
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -371,17 +374,18 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
-  // 🔥 SEEK LOGIC FOR SLIDER
-  const seekSlider = (val: number) => {
+  // 🔥 SEEK LOGIC FOR SLIDER & TIMELINE (Fast Jump)
+  const seek = (val: number, isAbsoluteFromTimeline: boolean = false) => {
     if (!videoRef.current) return;
-    videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
-  };
-
-  // 🔥 PERFECT SEEK LOGIC FOR SLIDE JUMP
-  const seekToSlide = (timeInSec: number) => {
-    if (!videoRef.current) return;
-    videoRef.current.currentTime = timeInSec;
-    videoRef.current.play().catch(()=>{}); 
+    if (isAbsoluteFromTimeline) {
+       if (isLiveStream && val > 0 && val < 100000) {
+           videoRef.current.currentTime = seekStart + val;
+       } else {
+           videoRef.current.currentTime = val;
+       }
+    } else {
+       videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
+    }
   };
 
   const skip = (sec: number) => {
@@ -498,7 +502,7 @@ function WatchVideoInner() {
                  <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
               </button>
               
-              {/* 3 DOT MENU AT TOP RIGHT FOR ATTACHMENTS */}
+              {/* 3 DOT MENU AT TOP RIGHT */}
               <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                  <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
               </button>
@@ -509,7 +513,7 @@ function WatchVideoInner() {
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seekSlider(Number(e.target.value))} />
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value))} />
               </div>
               
               <div className="control-row">
@@ -639,11 +643,11 @@ function WatchVideoInner() {
                     <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
                   ) : (
                     slides.map((slide) => (
-                      <div key={slide.id} className="slide-box" onClick={() => seekToSlide(slide.time)}>
+                      <div key={slide.id} className="slide-box" onClick={() => seek(slide.time, true)}>
                         <div className="slide-img-wrapper">
                            <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" />
                         </div>
-                        <div className="slide-label">{slide.label}</div>
+                        <div className="slide-badge">{slide.label}</div>
                       </div>
                     ))
                   )}
@@ -772,13 +776,13 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 TIMELINE (SLIDES) BOX FIX 🔥 */
+        /* 🔥 EXACT PW TIMELINE UI 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
-        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;}
+        .slide-box { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
         .slide-box:hover { transform: scale(1.02); border-color: #7a63ff; }
-        .slide-img-wrapper { width: 100%; aspect-ratio: 16/9; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .slide-img-wrapper { width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #000; }
         .slide-img { width: 100%; height: 100%; object-fit: contain; display: block; }
-        .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; background: #fff; }
+        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 6px; }
 
         /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
