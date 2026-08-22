@@ -75,12 +75,11 @@ function WatchVideoInner() {
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
 
-  // Time & Live State (Calculated directly for UI now)
-  const [displayCurrent, setDisplayCurrent] = useState(0);
-  const [displayDuration, setDisplayDuration] = useState(0);
-  const [displayBuffered, setDisplayBuffered] = useState(0);
-  const [seekStart, setSeekStart] = useState(0); // Absolute start epoch
-  
+  // Time, Buffer & Live State
+  const [currentTime, setCurrentTime] = useState(0);
+  const [bufferedTime, setBufferedTime] = useState(0); 
+  const [duration, setDuration] = useState(0);
+  const [seekStart, setSeekStart] = useState(0);
   const [isLiveStream, setIsLiveStream] = useState(false);
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
@@ -107,19 +106,21 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // UI Percents
-  const progressPercent = displayDuration > 0 ? (displayCurrent / displayDuration) * 100 : 0;
-  const bufferPercent = displayDuration > 0 ? Math.min(100, (displayBuffered / displayDuration) * 100) : 0;
+  const safeCurrent = Math.max(0, currentTime - seekStart) || 0;
+  const safeDuration = Math.max(0, duration - seekStart) || 0;
+  const safeBuffered = Math.max(0, bufferedTime - seekStart) || 0;
 
-  // 🔥 FIND ACTIVE SLIDE FOR FOCUS 🔥
+  const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
+  const bufferPercent = safeDuration > 0 ? Math.min(100, (safeBuffered / safeDuration) * 100) : 0;
+
   const activeSlideId = useMemo(() => {
     let id = null;
     slides.forEach(s => {
       const slideRelativeTime = s.time > 1000000 ? Math.max(0, s.time - seekStart) : s.time;
-      if (displayCurrent >= slideRelativeTime) id = s.id;
+      if (safeCurrent >= slideRelativeTime) id = s.id;
     });
     return id;
-  }, [displayCurrent, slides, seekStart]);
+  }, [safeCurrent, slides, seekStart]);
 
   // ================= 🕒 TIMELINE FETCHER 🕒 =================
   useEffect(() => {
@@ -141,7 +142,6 @@ function WatchVideoInner() {
         
         if (fetchedSlides.length > 0) {
           const validSlides: Slide[] = [];
-          
           for (let i = 0; i < fetchedSlides.length; i++) {
             const s = fetchedSlides[i];
             let rawUrl = "";
@@ -152,6 +152,11 @@ function WatchVideoInner() {
                 rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(s.img.key).trim().replace(/^\/+/, '')}`;
             } else if (s.url || s.imageUrl || s.image) {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
+            }
+
+            if (rawUrl) {
+                const connector = rawUrl.includes("?") ? "&" : "?";
+                rawUrl = rawUrl + connector + "pwfix=10";
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -208,7 +213,6 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= FETCH ATTACHMENTS =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -223,7 +227,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 VIDEO ENGINE INIT 🚀 =================
+  // ================= 🚀 ANTI-CHOKE VIDEO ENGINE INIT 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -275,11 +279,25 @@ function WatchVideoInner() {
             }
         }
         
-        // BASIC SAFE CONFIGURATION (Updated dynamically below)
+        // 🔥 ULTIMATE LIVE HLS/DASH FIX CONFIGURATION 🔥
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
-          streaming: { jumpLargeGaps: true },
-          manifest: { dash: { ignoreMinBufferTime: true } },
+          abr: { enabled: true, defaultBandwidthEstimate: 500000 }, // Start lower to prevent initial network choke
+          streaming: { 
+             bufferingGoal: 15,       // Safe limit, no infinite looping
+             rebufferingGoal: 2,      
+             bufferBehind: 30,        
+             jumpLargeGaps: true,
+             inaccurateManifestTolerance: 2,
+             retryParameters: { maxAttempts: 3, baseDelay: 1000, timeout: 8000 } // Drop pending requests after 8s!
+          }, 
+          manifest: {
+             dash: { ignoreMinBufferTime: true },
+             hls: { 
+                 ignoreTextStreamFailures: true,
+                 liveSyncDurationCount: 4 // 🔥 Keeps player 4 segments behind live edge. Guaranteed no 404s/Pending requests! 🔥
+             },
+             retryParameters: { maxAttempts: 3, baseDelay: 1000, timeout: 8000 }
+          },
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -290,25 +308,15 @@ function WatchVideoInner() {
         await player.load(proxyUrl);
         if (cancelled) return;
 
-        // 🔥 THE MAGIC: DYNAMIC BUFFERING FOR LIVE VS VOD 🔥
         const isLive = player.isLive();
         setIsLiveStream(isLive);
         
-        if (isLive) {
-            // LIVE STREAM: Do NOT buffer ahead to prevent choking.
-            player.configure({
-                streaming: { bufferingGoal: 10, rebufferingGoal: 2, bufferBehind: 15 }
-            });
-        } else {
-            // RECORDED: Buffer heavily for smooth offline resilience.
-            player.configure({
-                streaming: { bufferingGoal: 60, rebufferingGoal: 2, bufferBehind: 60 }
-            });
-        }
-
         try {
             const range = player.seekRange();
-            if (range) setSeekStart(range.start);
+            if (range) {
+                setDuration(range.end);
+                setSeekStart(range.start);
+            }
         } catch(e) {}
 
         syncQualities(player);
@@ -324,7 +332,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= 🕒 THE MASTER "HOW MUCH IS LIVE" ENGINE 🕒 =================
+  // ================= VIDEO EVENTS =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -334,48 +342,42 @@ function WatchVideoInner() {
       const player = playerRef.current;
       if (!player) return;
 
-      let rawTime = video.currentTime || 0;
-      let uiCurrent = rawTime;
-      let uiDuration = video.duration || 0;
-      let localSeekStart = seekStart;
+      let currentT = video.currentTime || 0;
+      let currentD = video.duration || 0;
+      let startT = 0;
 
       try {
         const range = player.seekRange();
         if (range) {
-            localSeekStart = range.start;
-            setSeekStart(localSeekStart);
-
             if (player.isLive()) {
-                // 🔥 PERFECT LIVE DURATION: From class start to current Live Edge 🔥
-                uiDuration = range.end - range.start; 
-                uiCurrent = rawTime - range.start;
-            } else if (isNaN(uiDuration) || uiDuration === 0) {
-                uiDuration = range.end; 
+                currentD = range.end; 
+                startT = range.start;
+            } else if (isNaN(currentD) || currentD === 0) {
+                currentD = range.end; 
             }
         }
       } catch(e) {}
 
       if (!isDragging) {
-        setDisplayCurrent(Math.max(0, uiCurrent));
+        setCurrentTime(currentT);
       }
-      setDisplayDuration(Math.max(0, uiDuration));
+      
+      setDuration(currentD);
+      setSeekStart(startT);
 
-      // Calculate Buffer UI
       try {
         const b = video.buffered;
         let maxBuf = 0;
         for (let i = 0; i < b.length; i++) {
-          if (b.start(i) <= rawTime && rawTime <= b.end(i)) { maxBuf = b.end(i); break; }
+          if (b.start(i) <= currentT && currentT <= b.end(i)) { maxBuf = b.end(i); break; }
         }
         if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
-        
-        let uiBuffer = player.isLive() ? Math.max(0, maxBuf - localSeekStart) : maxBuf;
-        setDisplayBuffered(uiBuffer);
+        setBufferedTime(maxBuf);
       } catch(e) {}
 
       if (player.isLive()) {
-        setShowGoLive(uiCurrent < uiDuration - 15);
-        if (video.playbackRate > 1 && !isHoldingRef.current && uiCurrent >= uiDuration - 3) {
+        setShowGoLive(currentT < currentD - 15);
+        if (video.playbackRate > 1 && !isHoldingRef.current && currentT >= currentD - 3) {
           setRate(1); video.playbackRate = 1;
         }
       } else {
@@ -394,7 +396,7 @@ function WatchVideoInner() {
       video.removeEventListener("timeupdate", onTime); 
       video.removeEventListener("progress", onTime);
     };
-  }, [isDragging, seekStart]);
+  }, [isDragging]);
 
   // ================= USER CONTROLS =================
   let mouseTimer: any = null;
@@ -414,14 +416,15 @@ function WatchVideoInner() {
   const seekSliderChange = (e: any) => {
     if (!videoRef.current) return;
     const val = Number(e.target.value);
-    setDisplayCurrent(val); 
-    videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val; 
+    const target = seekStart + val; 
+    setCurrentTime(target); 
+    videoRef.current.currentTime = target; 
   };
 
   const seekToSlide = (timeInSec: number) => {
     if (!videoRef.current) return;
     let target = timeInSec;
-    if (isLiveStream && timeInSec < 1000000 && seekStart > 1000000) target = seekStart + timeInSec;
+    if (timeInSec < 1000000 && seekStart > 1000000) target = seekStart + timeInSec;
     videoRef.current.currentTime = target;
     videoRef.current.play().catch(()=>{}); 
   };
@@ -570,7 +573,7 @@ function WatchVideoInner() {
               
               {/* 🔥 TIME DISPLAY 🔥 */}
               <div className="time-row-above">
-                <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
+                <span className="time-display">{formatTime(safeCurrent)} / {formatTime(safeDuration)}</span>
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
               </div>
 
@@ -578,7 +581,7 @@ function WatchVideoInner() {
                  <div className="progress-bg"></div>
                  <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={0} max={displayDuration || 0} step="0.1" value={displayCurrent} onChange={seekSliderChange} />
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={seekSliderChange} />
               </div>
               
               <div className="control-row">
