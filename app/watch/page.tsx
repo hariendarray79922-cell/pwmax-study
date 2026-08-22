@@ -102,7 +102,7 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 CACHE-BUSTING SLIDES FETCHER 🔥 =================
+  // ================= 🔥 EXACT CLOUDFRONT SLIDES FETCHER 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -119,10 +119,15 @@ function WatchVideoInner() {
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
 
         let fetchedSlides = [];
-        if (json && json.data && Array.isArray(json.data.slides)) fetchedSlides = json.data.slides;
-        else if (json && Array.isArray(json.slides)) fetchedSlides = json.slides;
-        else if (json && json.data && Array.isArray(json.data)) fetchedSlides = json.data;
-        else if (Array.isArray(json)) fetchedSlides = json;
+        if (json && json.data && Array.isArray(json.data.slides)) {
+            fetchedSlides = json.data.slides;
+        } else if (json && Array.isArray(json.slides)) {
+            fetchedSlides = json.slides;
+        } else if (json && json.data && Array.isArray(json.data)) {
+            fetchedSlides = json.data;
+        } else if (Array.isArray(json)) {
+            fetchedSlides = json;
+        }
         
         if (fetchedSlides.length > 0) {
           const validSlides: Slide[] = [];
@@ -131,6 +136,7 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
+            // 🔥 STRICTLY USE API'S BASEURL (CloudFront) 🔥
             if (s.img && s.img.baseUrl && s.img.key) {
                 let base = String(s.img.baseUrl).trim();
                 let key = String(s.img.key).trim();
@@ -140,12 +146,6 @@ function WatchVideoInner() {
                 rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key.replace(/^\/+/, '')}`;
             } else if (s.url || s.imageUrl || s.image) {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
-            }
-
-            // 🔥 CACHE BUSTER MAGIC: Ye lagane se Chrome purana 304 cache reject karega!
-            if (rawUrl) {
-                const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=2";
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -173,7 +173,7 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= CHAT POLLING =================
+  // ================= CHAT POLLING (5s) =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -214,7 +214,7 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= FETCH ATTACHMENTS =================
+  // ================= FETCH ATTACHMENTS (On Click) =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -297,8 +297,9 @@ function WatchVideoInner() {
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
              bufferingGoal: 30,       
-             rebufferingGoal: 0.01,   // No waiting after jump
-             bufferBehind: 60        
+             rebufferingGoal: 0.01,   
+             bufferBehind: 60,
+             jumpLargeGaps: true
           }, 
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -375,6 +376,7 @@ function WatchVideoInner() {
     videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
   };
 
+  // 🔥 INSTANT SLIDE JUMP 🔥
   const seekToSlide = (timeInSec: number) => {
     if (!videoRef.current) return;
     if (isLiveStream && timeInSec < 100000) {
@@ -624,7 +626,7 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* 🔥 EXACT SIMPLE TIMELINE UI (WITH aspect-ratio & object-fit: cover) 🔥 */}
+            {/* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse) 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -639,8 +641,8 @@ function WatchVideoInner() {
                   ) : (
                     slides.map((slide) => (
                       <div key={slide.id} className="slide-card" onClick={() => seekToSlide(slide.time)}>
-                         <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
-                         <div className="slide-badge">{slide.label}</div>
+                        <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
+                        <div className="slide-badge">{slide.label}</div>
                       </div>
                     ))
                   )}
@@ -772,8 +774,8 @@ function WatchVideoInner() {
         /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse) 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         
-        /* MAGIC: aspect-ratio on the card ensures it NEVER collapses even if image fails! */
-        .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center;}
+        /* MAGIC: aspect-ratio and flex-shrink: 0 ensures it NEVER collapses even with 85 slides! */
+        .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
         
         /* MAGIC: object-fit: cover makes the image fill the entire 16:9 box perfectly */
