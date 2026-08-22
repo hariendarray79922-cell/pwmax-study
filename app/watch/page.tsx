@@ -106,10 +106,10 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // Derived Safe Times
-  const safeCurrent = isLiveStream ? Math.max(0, currentTime - seekStart) : currentTime;
-  const safeDuration = isLiveStream ? Math.max(0, duration - seekStart) : duration;
-  const safeBuffered = isLiveStream ? Math.max(0, bufferedTime - seekStart) : bufferedTime;
+  // 🔥 UNIVERSAL SAFE TIME CALCULATION (Live + Recorded Fixed) 🔥
+  const safeCurrent = Math.max(0, currentTime - seekStart);
+  const safeDuration = Math.max(0, duration - seekStart);
+  const safeBuffered = Math.max(0, bufferedTime - seekStart);
 
   const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
   const bufferPercent = safeDuration > 0 ? Math.min(100, (safeBuffered / safeDuration) * 100) : 0;
@@ -163,6 +163,11 @@ function WatchVideoInner() {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
             }
 
+            if (rawUrl) {
+                const connector = rawUrl.includes("?") ? "&" : "?";
+                rawUrl = rawUrl + connector + "pwfix=6";
+            }
+
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
             if (time > 10000000) time = Math.floor(time / 1000); 
 
@@ -183,7 +188,6 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    // 🔥 FIXED: 15 Seconds is perfect to keep network free for video chunks! 🔥
     interval = setInterval(fetchTimelineAndSlug, 15000); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
@@ -230,7 +234,6 @@ function WatchVideoInner() {
     };
 
     fetchChat(); 
-    // 🔥 FIXED: 5 Seconds is the optimal standard for Chat. Keeps Video smooth. 🔥
     interval = setInterval(fetchChat, 5000); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.videoId, activePanel]);
@@ -263,7 +266,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 SMOOTH VIDEO ENGINE INIT 🚀 =================
+  // ================= 🚀 STABLE & FAST VIDEO ENGINE INIT 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -315,13 +318,12 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 FIX: BALANCED BUFFERING (Video ko priority milegi ab!) 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-             bufferingGoal: 60,       // Load 1 minute ahead (Offline Resilience)
-             rebufferingGoal: 2,      // Wait 2s to resume (Prevents stuttering loop)
-             bufferBehind: 60,        // Keep 1 min history
+             bufferingGoal: 60,       
+             rebufferingGoal: 2,      
+             bufferBehind: 60,        
              jumpLargeGaps: true
           }, 
           drm: { clearKeys: clearKeysConfig } 
@@ -348,7 +350,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= VIDEO EVENTS & BUFFER SYNC =================
+  // ================= 🔥 VIDEO EVENTS & THE 00:00 MASTER FIX 🔥 =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -370,25 +372,30 @@ function WatchVideoInner() {
 
     const onTime = () => {
       const player = playerRef.current;
+      if (!player) return;
+
       if (!isDragging) setCurrentTime(video.currentTime || 0);
       updateBuffer(); 
 
-      if (player && player.isLive()) {
-        const seekRange = player.seekRange();
-        setSeekStart(seekRange.start);
-        setDuration(seekRange.end);
-        
-        setShowGoLive(video.currentTime < seekRange.end - 15);
+      try {
+        // 🔥 FIX: Always use Shaka's SeekRange engine to bypass browser 00:00 bug 🔥
+        const range = player.seekRange();
+        const currentSeekStart = range ? range.start : 0;
+        const currentDuration = range ? range.end : (video.duration || 0);
 
-        if (video.playbackRate > 1 && !isHoldingRef.current && video.currentTime >= seekRange.end - 3) {
-          setRate(1);
-          video.playbackRate = 1;
+        setSeekStart(currentSeekStart);
+        setDuration(currentDuration);
+
+        if (player.isLive()) {
+          setShowGoLive(video.currentTime < currentDuration - 15);
+          if (video.playbackRate > 1 && !isHoldingRef.current && video.currentTime >= currentDuration - 3) {
+            setRate(1);
+            video.playbackRate = 1;
+          }
+        } else {
+          setShowGoLive(false);
         }
-      } else {
-        setDuration(video.duration || 0);
-        setSeekStart(0);
-        setShowGoLive(false);
-      }
+      } catch(e) {}
     };
 
     video.addEventListener("play", onPlay); 
@@ -425,18 +432,14 @@ function WatchVideoInner() {
   const seekSliderChange = (e: any) => {
     if (!videoRef.current) return;
     const val = Number(e.target.value);
-    const target = isLiveStream ? (seekStart + val) : val;
+    const target = seekStart + val;
     setCurrentTime(target); 
     videoRef.current.currentTime = target; 
   };
 
   const seekToSlide = (timeInSec: number) => {
     if (!videoRef.current) return;
-    if (isLiveStream && timeInSec < 100000) {
-        videoRef.current.currentTime = seekStart + timeInSec;
-    } else {
-        videoRef.current.currentTime = timeInSec;
-    }
+    videoRef.current.currentTime = seekStart + timeInSec;
     videoRef.current.play().catch(()=>{}); 
   };
 
@@ -860,7 +863,7 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */
+        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse & ACTIVE FOCUS) 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         
