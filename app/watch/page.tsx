@@ -102,7 +102,7 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 EXACT CLOUDFRONT SLIDES FETCHER 🔥 =================
+  // ================= 🔥 PERFECT SLIDES FETCHER (With static.pw.live) 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -111,23 +111,17 @@ function WatchVideoInner() {
         const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
         const res = await fetch(fetchUrl, { 
           credentials: 'include', 
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' } 
+          cache: 'no-store'
         });
         const json = await res.json();
         
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
 
         let fetchedSlides = [];
-        if (json && json.data && Array.isArray(json.data.slides)) {
-            fetchedSlides = json.data.slides;
-        } else if (json && Array.isArray(json.slides)) {
-            fetchedSlides = json.slides;
-        } else if (json && json.data && Array.isArray(json.data)) {
-            fetchedSlides = json.data;
-        } else if (Array.isArray(json)) {
-            fetchedSlides = json;
-        }
+        if (json && json.data && Array.isArray(json.data.slides)) fetchedSlides = json.data.slides;
+        else if (json && Array.isArray(json.slides)) fetchedSlides = json.slides;
+        else if (json && json.data && Array.isArray(json.data)) fetchedSlides = json.data;
+        else if (Array.isArray(json)) fetchedSlides = json;
         
         if (fetchedSlides.length > 0) {
           const validSlides: Slide[] = [];
@@ -136,16 +130,18 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            // 🔥 STRICTLY USE API'S BASEURL (CloudFront) - No Rewrite allowed!
-            if (s.img && s.img.baseUrl && s.img.key) {
-                let base = String(s.img.baseUrl).trim();
+            // 🔥 FORCE STATIC.PW.LIVE TO AVOID CLOUDFRONT 403 BLOCKS 🔥
+            if (s.img?.key) {
                 let key = String(s.img.key).trim();
-                rawUrl = `${base.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
-            } else if (s.img?.key) {
-                let key = String(s.img.key).trim();
-                rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key.replace(/^\/+/, '')}`;
+                rawUrl = `https://static.pw.live/${key.replace(/^\/+/, '')}`;
             } else if (s.url || s.imageUrl || s.image) {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
+                if (rawUrl.includes("cloudfront.net")) {
+                    try {
+                        const u = new URL(rawUrl);
+                        rawUrl = `https://static.pw.live${u.pathname}`;
+                    } catch(e) {}
+                }
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -160,7 +156,6 @@ function WatchVideoInner() {
               });
             }
           }
-          
           setSlides(validSlides);
         }
       } catch (e) {
@@ -173,7 +168,7 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= CHAT POLLING =================
+  // ================= CHAT POLLING (5s) =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -214,7 +209,7 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= FETCH ATTACHMENTS =================
+  // ================= FETCH ATTACHMENTS (On Click) =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -292,15 +287,14 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 ULTRA FAST SEEKING ENGINE CONFIGURATION 🔥
+        // 🔥 ULTRA FAST SEEKING CONFIGURATION 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-             bufferingGoal: 30,       // Pre-fetch ahead for smooth playback
+             bufferingGoal: 30,       
              rebufferingGoal: 0.01,   // ALMOST ZERO! Instantly play after jump
-             bufferBehind: 60,        // Keep past video in memory for instant rewind
-             jumpLargeGaps: true,     // Force jump over gaps
-             smallGapLimit: 1.5       
+             bufferBehind: 60,        
+             jumpLargeGaps: true      
           }, 
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -380,7 +374,11 @@ function WatchVideoInner() {
   // 🔥 INSTANT SLIDE JUMP 🔥
   const seekToSlide = (timeInSec: number) => {
     if (!videoRef.current) return;
-    videoRef.current.currentTime = timeInSec;
+    if (isLiveStream && timeInSec < 100000) {
+        videoRef.current.currentTime = seekStart + timeInSec;
+    } else {
+        videoRef.current.currentTime = timeInSec;
+    }
     videoRef.current.play().catch(()=>{}); 
   };
 
@@ -623,7 +621,7 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* 🔥 TIMELINE 🔥 */}
+            {/* 🔥 EXACT SIMPLE TIMELINE UI 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -634,14 +632,11 @@ function WatchVideoInner() {
                 </div>
                 <div className="panel-body timeline-body">
                   {slides.length === 0 ? (
-                    <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
+                    <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>Loading slides...</p>
                   ) : (
                     slides.map((slide) => (
                       <div key={slide.id} className="slide-box" onClick={() => seekToSlide(slide.time)}>
-                        <div className="slide-img-wrapper">
-                           {/* MAGIC: referrerPolicy='no-referrer' forces browser to let CloudFront serve the image */}
-                           <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
-                        </div>
+                        <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
                         <div className="slide-label">{slide.label}</div>
                       </div>
                     ))
@@ -773,12 +768,10 @@ function WatchVideoInner() {
 
         /* 🔥 EXACT PW TIMELINE UI 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
-        .slide-box { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;}
+        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; display: flex; flex-direction: column; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
         .slide-box:hover { transform: scale(1.02); border-color: #7a63ff; }
-        .slide-img-wrapper { width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #000; }
-        .slide-img { width: 100%; height: 100%; object-fit: contain; display: block; }
-        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 6px; }
-        .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; background: #fff; }
+        .slide-img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #e0e0e0; }
+        .slide-label { padding: 8px; font-size: 14px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; background: #fff;}
 
         /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
