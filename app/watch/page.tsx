@@ -54,6 +54,7 @@ function WatchVideoInner() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const hideControlsTimer = useRef<NodeJS.Timeout | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const chatQueueRef = useRef<ChatMessage[]>([]); // 🔥 CHAT QUEUE ENGINE 🔥
   
   const isHoldingRef = useRef(false);
   const prevRateRef = useRef(1); 
@@ -113,6 +114,7 @@ function WatchVideoInner() {
   const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
   const bufferPercent = safeDuration > 0 ? Math.min(100, (safeBuffered / safeDuration) * 100) : 0;
 
+  // 🔥 FIND ACTIVE SLIDE FOR FOCUS 🔥
   const activeSlideId = useMemo(() => {
     let id = null;
     slides.forEach(s => {
@@ -121,6 +123,16 @@ function WatchVideoInner() {
     });
     return id;
   }, [safeCurrent, slides, seekStart]);
+
+  // 🔥 AUTO-SCROLL TIMELINE 🔥
+  useEffect(() => {
+    if (activePanel === 'timeline' && activeSlideId) {
+      const activeEl = document.getElementById(`slide-${activeSlideId}`);
+      if (activeEl) {
+        activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  }, [activeSlideId, activePanel]);
 
   // ================= 🕒 TIMELINE FETCHER 🕒 =================
   useEffect(() => {
@@ -154,11 +166,6 @@ function WatchVideoInner() {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
             }
 
-            if (rawUrl) {
-                const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=10";
-            }
-
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
             if (time > 10000000) time = Math.floor(time / 1000); 
 
@@ -175,6 +182,20 @@ function WatchVideoInner() {
     interval = setInterval(fetchTimelineAndSlug, 15000); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
+
+  // ================= 💬 CHAT QUEUE PROCESSOR 💬 =================
+  useEffect(() => {
+    // Process 1 message every 400ms for realistic live chat feel
+    const chatInterval = setInterval(() => {
+      if (chatQueueRef.current.length > 0) {
+        const nextMsg = chatQueueRef.current.shift(); // Get oldest message
+        if (nextMsg) {
+          setChatMessages(prev => [...prev, nextMsg].slice(-100)); 
+        }
+      }
+    }, 400);
+    return () => clearInterval(chatInterval);
+  }, []);
 
   // ================= 💬 CHAT POLLING 💬 =================
   useEffect(() => {
@@ -197,10 +218,16 @@ function WatchVideoInner() {
             return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
           }).filter((c: any) => c.text); 
 
+          // Check against already displayed AND currently queued to avoid duplicates
           setChatMessages(prev => {
-            const existingIds = new Set(prev.map(m => m.id));
+            const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
             const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-            return [...prev, ...newUnique].slice(-100); 
+            
+            // Add to queue instead of displaying immediately!
+            if (newUnique.length > 0) {
+                chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
+            }
+            return prev;
           });
         }
       } catch (e) {}
@@ -227,7 +254,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 ANTI-CHOKE VIDEO ENGINE INIT 🚀 =================
+  // ================= 🚀 PERFECT ANTI-CHOKE VIDEO ENGINE 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -279,25 +306,11 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 ULTIMATE LIVE HLS/DASH FIX CONFIGURATION 🔥
+        // BASIC STARTUP CONFIG
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 500000 }, // Start lower to prevent initial network choke
-          streaming: { 
-             bufferingGoal: 15,       // Safe limit, no infinite looping
-             rebufferingGoal: 2,      
-             bufferBehind: 30,        
-             jumpLargeGaps: true,
-             inaccurateManifestTolerance: 2,
-             retryParameters: { maxAttempts: 3, baseDelay: 1000, timeout: 8000 } // Drop pending requests after 8s!
-          }, 
-          manifest: {
-             dash: { ignoreMinBufferTime: true },
-             hls: { 
-                 ignoreTextStreamFailures: true,
-                 liveSyncDurationCount: 4 // 🔥 Keeps player 4 segments behind live edge. Guaranteed no 404s/Pending requests! 🔥
-             },
-             retryParameters: { maxAttempts: 3, baseDelay: 1000, timeout: 8000 }
-          },
+          abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
+          streaming: { jumpLargeGaps: true },
+          manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -308,9 +321,28 @@ function WatchVideoInner() {
         await player.load(proxyUrl);
         if (cancelled) return;
 
+        // 🔥 THE FIX: LIVE VS RECORDED LOGIC 🔥
         const isLive = player.isLive();
         setIsLiveStream(isLive);
         
+        if (isLive) {
+            // Live Stream: DO NOT OVER-BUFFER! Prevent "pending" chunk requests!
+            player.configure({
+                streaming: { 
+                    bufferingGoal: 5,       // Just 5 seconds ahead!
+                    rebufferingGoal: 1,     
+                    bufferBehind: 15,       
+                    jumpLargeGaps: true,
+                    lowLatencyMode: true    
+                }
+            });
+        } else {
+            // Recorded Stream: Safe offline resilience
+            player.configure({
+                streaming: { bufferingGoal: 60, rebufferingGoal: 2, bufferBehind: 60 }
+            });
+        }
+
         try {
             const range = player.seekRange();
             if (range) {
@@ -332,7 +364,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= VIDEO EVENTS =================
+  // ================= 🕒 TIME ENGINE 🕒 =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -571,7 +603,7 @@ function WatchVideoInner() {
 
             <div className="bottom-bar">
               
-              {/* 🔥 TIME DISPLAY 🔥 */}
+              {/* 🔥 LIVE DURATION DISPLAY 🔥 */}
               <div className="time-row-above">
                 <span className="time-display">{formatTime(safeCurrent)} / {formatTime(safeDuration)}</span>
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
@@ -710,6 +742,7 @@ function WatchVideoInner() {
                   ) : (
                     slides.map((slide) => (
                       <div 
+                         id={`slide-${slide.id}`} 
                          key={slide.id} 
                          className={`slide-card ${activeSlideId === slide.id ? 'active-slide' : ''}`} 
                          onClick={() => seekToSlide(slide.time)}
