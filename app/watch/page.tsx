@@ -123,7 +123,7 @@ function WatchVideoInner() {
     return id;
   }, [safeCurrent, slides]);
 
-  // ================= CACHE-BUSTING SLIDES FETCHER =================
+  // ================= 🕒 STABLE TIMELINE FETCHER (15 Sec) 🕒 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -163,11 +163,6 @@ function WatchVideoInner() {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
             }
 
-            if (rawUrl) {
-                const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=5";
-            }
-
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
             if (time > 10000000) time = Math.floor(time / 1000); 
 
@@ -188,12 +183,12 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    const pollTime = isLiveStream ? 1000 : 15000; 
-    interval = setInterval(fetchTimelineAndSlug, pollTime); 
+    // 🔥 FIXED: 15 Seconds is perfect to keep network free for video chunks! 🔥
+    interval = setInterval(fetchTimelineAndSlug, 15000); 
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.subjectId, isLiveStream]);
+  }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= ACTUAL STUDENT NAME EXTRACTOR =================
+  // ================= 💬 STABLE CHAT POLLING (5 Sec) 💬 =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -235,10 +230,10 @@ function WatchVideoInner() {
     };
 
     fetchChat(); 
-    const pollTime = isLiveStream ? 1000 : 5000; 
-    interval = setInterval(fetchChat, pollTime); 
+    // 🔥 FIXED: 5 Seconds is the optimal standard for Chat. Keeps Video smooth. 🔥
+    interval = setInterval(fetchChat, 5000); 
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.videoId, activePanel, isLiveStream]);
+  }, [params.parentId, params.childId, params.videoId, activePanel]);
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
@@ -268,7 +263,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 STABLE & FAST VIDEO ENGINE INIT 🚀 =================
+  // ================= 🚀 SMOOTH VIDEO ENGINE INIT 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -320,13 +315,13 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 FIX: STABLE CONFIGURATION (No infinite buffering) 🔥
+        // 🔥 FIX: BALANCED BUFFERING (Video ko priority milegi ab!) 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-             bufferingGoal: 30,       // 30 Seconds ahead is safe for both Live and VOD
-             rebufferingGoal: 2,      // 2 seconds needed to resume smoothly (Prevents infinite buffer loop)
-             bufferBehind: 60,        // Keep 1 minute in history for fast rewind
+             bufferingGoal: 60,       // Load 1 minute ahead (Offline Resilience)
+             rebufferingGoal: 2,      // Wait 2s to resume (Prevents stuttering loop)
+             bufferBehind: 60,        // Keep 1 min history
              jumpLargeGaps: true
           }, 
           drm: { clearKeys: clearKeysConfig } 
@@ -865,12 +860,11 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse & ACTIVE FOCUS) 🔥 */
+        /* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
-        .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
         
-        /* 🔥 ACTIVE SLIDE GLOW 🔥 */
+        .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
         .active-slide { border: 2px solid #7a63ff; box-shadow: 0 0 15px rgba(122,99,255,0.6); transform: scale(1.02); }
         .active-badge { background: #5c4cdb !important; box-shadow: 0 -2px 10px rgba(0,0,0,0.2); }
 
