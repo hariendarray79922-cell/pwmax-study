@@ -65,8 +65,6 @@ function WatchVideoInner() {
   const [playing, setPlaying] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
-  
-  // 🔥 NEW ZOOM STATE 🔥
   const [isZoomed, setIsZoomed] = useState(false);
 
   // Settings State
@@ -286,14 +284,17 @@ function WatchVideoInner() {
     let cancelled = false;
     async function boot() {
       setLoading(true); setError("");
+      if (!params.parentId || !params.childId) { setError("Missing URL parameters."); setLoading(false); return; }
       const video = videoRef.current; if (!video) return;
 
       try {
         await destroyPlayer();
-        
-        // 🔥 DIRECT LIVEPEER OBS STREAM URL FOR TESTING 🔥
-        const proxyUrl = "https://livepeercdn.studio/hls/3828o7m54re3knoi/index.m3u8";
+        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
+        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
+        const payload = await apiRes.json().catch(() => ({}));
+        if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to start stream.");
 
+        const proxyUrl = payload.data.url;
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
         const player = new shaka.Player();
@@ -301,16 +302,29 @@ function WatchVideoInner() {
         playerRef.current = player;
 
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
+
+        const clearKeysConfig: Record<string, string> = {};
+        if (payload.data.hasClearKey) {
+            for (const keyPair of payload.data.clearKeys || []) {
+                const [kid, key] = keyPair.split(":");
+                if (kid && key) clearKeysConfig[kid.trim()] = key.trim();
+            }
+        }
         
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 2000000 }, 
           streaming: { 
             jumpLargeGaps: true,
-            bufferingGoal: 10, 
+            bufferingGoal: 120, 
             rebufferingGoal: 0.5, 
-            bufferBehind: 10 
-          }
+            bufferBehind: 30 
+          },
+          manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
+          drm: { clearKeys: clearKeysConfig } 
         });
+
+        player.addEventListener("trackschanged", () => syncQualities(player));
+        player.addEventListener("adaptation", () => syncQualities(player));
 
         if (cancelled) return;
         await player.load(proxyUrl);
@@ -318,6 +332,12 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
+        
+        if (isLive) {
+            player.configure({
+                streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }
+            });
+        }
 
         syncQualities(player);
         setLoading(false);
@@ -330,9 +350,9 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [destroyPlayer, syncQualities]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= 🕒 PERFECT PW TIME ENGINE 🕒 =================
+  // ================= 🕒 TIME ENGINE 🕒 =================
   useEffect(() => {
     const timer = setInterval(() => {
       const player = playerRef.current;
@@ -372,7 +392,6 @@ function WatchVideoInner() {
         } else {
           setShowGoLive(false);
         }
-
       } catch (e) {}
     }, 500);
 
@@ -514,7 +533,18 @@ function WatchVideoInner() {
   };
 
   const handleDownload = () => {
-    alert("Live stream cannot be downloaded.");
+    if (isLiveStream) {
+      alert("Live stream cannot be downloaded.");
+      return;
+    }
+    const manifestUri = playerRef.current?.getAssetUri() || "";
+    // @ts-ignore
+    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) {
+       // @ts-ignore
+       window.AndroidBridge.downloadVideo(manifestUri, params.title);
+    } else {
+       alert("Downloading will start inside the App!");
+    }
   };
 
   const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
@@ -576,6 +606,11 @@ function WatchVideoInner() {
               </button>
               
               <div style={{display:'flex', gap:'10px'}}>
+                {!isLiveStream && !loading && (
+                   <button className="ctrl-btn dot-menu" onClick={handleDownload} title="Download Video">
+                      <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                   </button>
+                )}
                 <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
                 </button>
@@ -585,10 +620,14 @@ function WatchVideoInner() {
             <div className="bottom-bar">
               
               <div className="time-row-above">
-                <span className="time-display" style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff4b4b' }}>
-                  <div style={{ width: '8px', height: '8px', background: '#ff4b4b', borderRadius: '50%', boxShadow: '0 0 5px #ff4b4b' }}></div>
-                  {formatTime(displayCurrent)}
-                </span>
+                {isLiveStream ? (
+                  <span className="time-display" style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff4b4b' }}>
+                    <div style={{ width: '8px', height: '8px', background: '#ff4b4b', borderRadius: '50%', boxShadow: '0 0 5px #ff4b4b' }}></div>
+                    {formatTime(displayCurrent)}
+                  </span>
+                ) : (
+                  <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
+                )}
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
               </div>
 
@@ -620,9 +659,11 @@ function WatchVideoInner() {
                     <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
                   </div>
                   
-                  <button className={`go-live-badge ${!showGoLive ? 'is-live-edge' : ''}`} onClick={jumpToLive}>
-                     {!showGoLive ? '• LIVE' : `Go Live`}
-                  </button>
+                  {isLiveStream && (
+                    <button className={`go-live-badge ${!showGoLive ? 'is-live-edge' : ''}`} onClick={jumpToLive}>
+                       {!showGoLive ? '• LIVE' : `Go Live`}
+                    </button>
+                  )}
                 </div>
 
                 <div className="right-controls">
@@ -849,7 +890,7 @@ function WatchVideoInner() {
         .attachment-card { display: flex; align-items: center; gap: 15px; padding: 15px; background: #fff; border: 1px solid #eee; border-radius: 8px; text-decoration: none; color: #333; transition: background 0.2s;}
         .attachment-card:hover { background: #f9f9f9; }
         .att-icon { font-size: 24px; }
-        .att-info { dimension: flex; flex-direction: column; gap: 4px; }
+        .att-info { display: flex; flex-direction: column; gap: 4px; }
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
