@@ -55,7 +55,6 @@ function WatchVideoInner() {
   const hideControlsTimer = useRef<NodeJS.Timeout | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   
-  // 🔥 FIX: The missing variables that caused your build error 🔥
   const isHoldingRef = useRef(false);
   const prevRateRef = useRef(1); 
   const [isDragging, setIsDragging] = useState(false);
@@ -166,7 +165,7 @@ function WatchVideoInner() {
 
             if (rawUrl) {
                 const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=4";
+                rawUrl = rawUrl + connector + "pwfix=5";
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -269,7 +268,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 ULTRA FAST VIDEO ENGINE INIT 🚀 =================
+  // ================= 🚀 STABLE & FAST VIDEO ENGINE INIT 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -321,19 +320,15 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 ULTIMATE BUFFER & FAST-JUMP CONFIGURATION 🔥
+        // 🔥 FIX: STABLE CONFIGURATION (No infinite buffering) 🔥
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 2000000 }, 
+          abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-             bufferingGoal: 120,      // 🔥 2 Minutes ahead Buffer (Anti-NetCut)
-             rebufferingGoal: 0.001,  // 🔥 Makkhan Playback after jump
-             bufferBehind: 120,       // 🔥 Instant backward drag
-             jumpLargeGaps: true,
-             ignoreTextStreamFailures: true
+             bufferingGoal: 30,       // 30 Seconds ahead is safe for both Live and VOD
+             rebufferingGoal: 2,      // 2 seconds needed to resume smoothly (Prevents infinite buffer loop)
+             bufferBehind: 60,        // Keep 1 minute in history for fast rewind
+             jumpLargeGaps: true
           }, 
-          manifest: {
-             dash: { ignoreMinBufferTime: true } 
-          },
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -818,7 +813,7 @@ function WatchVideoInner() {
         .speed-pill { background: rgba(255,255,255,0.2); border: none; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
         .speed-pill:hover { background: rgba(255,255,255,0.3); }
 
-        /* 🔥 PURPLE Progress Bar with Offline Buffer Layer 🔥 */
+        /* 🔥 PURPLE Progress Bar with BUFFER LAYER 🔥 */
         .progress-container { position: relative; width: 100%; height: 16px; display: flex; align-items: center; cursor: pointer; }
         .progress-bg { position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; pointer-events: none; }
         .progress-buffer { position: absolute; left: 0; height: 4px; background: rgba(255,255,255,0.6); border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
@@ -870,11 +865,12 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */
+        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse & ACTIVE FOCUS) 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
-        
         .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
+        
+        /* 🔥 ACTIVE SLIDE GLOW 🔥 */
         .active-slide { border: 2px solid #7a63ff; box-shadow: 0 0 15px rgba(122,99,255,0.6); transform: scale(1.02); }
         .active-badge { background: #5c4cdb !important; box-shadow: 0 -2px 10px rgba(0,0,0,0.2); }
 
