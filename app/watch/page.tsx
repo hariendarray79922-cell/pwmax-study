@@ -286,17 +286,14 @@ function WatchVideoInner() {
     let cancelled = false;
     async function boot() {
       setLoading(true); setError("");
-      if (!params.parentId || !params.childId) { setError("Missing URL parameters."); setLoading(false); return; }
       const video = videoRef.current; if (!video) return;
 
       try {
         await destroyPlayer();
-        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
-        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
-        const payload = await apiRes.json().catch(() => ({}));
-        if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to start stream.");
+        
+        // 🔥 DIRECT LIVEPEER OBS STREAM URL FOR TESTING 🔥
+        const proxyUrl = "https://livepeercdn.studio/hls/3828o7m54re3knoi/index.m3u8";
 
-        const proxyUrl = payload.data.url;
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
         const player = new shaka.Player();
@@ -304,30 +301,16 @@ function WatchVideoInner() {
         playerRef.current = player;
 
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
-
-        const clearKeysConfig: Record<string, string> = {};
-        if (payload.data.hasClearKey) {
-            for (const keyPair of payload.data.clearKeys || []) {
-                const [kid, key] = keyPair.split(":");
-                if (kid && key) clearKeysConfig[kid.trim()] = key.trim();
-            }
-        }
         
-        // 🔥 AGGRESSIVE BUFFERING FIX FOR AWS DIRECT STREAM 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 2000000 }, 
           streaming: { 
             jumpLargeGaps: true,
-            bufferingGoal: 120, // Buffer 2 minutes ahead
-            rebufferingGoal: 0.5, // Start playing at 0.5 seconds buffer
-            bufferBehind: 30 
-          },
-          manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
-          drm: { clearKeys: clearKeysConfig } 
+            bufferingGoal: 10, 
+            rebufferingGoal: 0.5, 
+            bufferBehind: 10 
+          }
         });
-
-        player.addEventListener("trackschanged", () => syncQualities(player));
-        player.addEventListener("adaptation", () => syncQualities(player));
 
         if (cancelled) return;
         await player.load(proxyUrl);
@@ -335,12 +318,6 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
-        
-        if (isLive) {
-            player.configure({
-                streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }
-            });
-        }
 
         syncQualities(player);
         setLoading(false);
@@ -353,7 +330,7 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
+  }, [destroyPlayer, syncQualities]);
 
   // ================= 🕒 PERFECT PW TIME ENGINE 🕒 =================
   useEffect(() => {
@@ -369,7 +346,6 @@ function WatchVideoInner() {
         const range = player.seekRange();
         if (!range) return;
 
-        // 🔥 FIX: Direct mapping! Start is always Absolute Zero for Slider 🔥
         const end = range.end;
         let d = isLive ? end : (video.duration || end);
         let c = video.currentTime;
@@ -380,7 +356,6 @@ function WatchVideoInner() {
         setDisplayDuration(d);
         if (!isDragging) setDisplayCurrent(c);
 
-        // Buffer calculation
         const b = video.buffered;
         let maxBuf = 0;
         for (let i = 0; i < b.length; i++) {
@@ -392,13 +367,8 @@ function WatchVideoInner() {
         if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
         setDisplayBuffered(maxBuf);
 
-        // Go Live Badge Logic
         if (isLive) {
           setShowGoLive(c < end - 15);
-          if (video.playbackRate > 1 && !isHoldingRef.current && c >= end - 3) {
-            setRate(1);
-            video.playbackRate = 1;
-          }
         } else {
           setShowGoLive(false);
         }
@@ -458,7 +428,6 @@ function WatchVideoInner() {
     }
   };
   
-  // 🔥 AUTO-ROTATE FULLSCREEN FIX 🔥
   const fullscreen = async () => {
     const el = document.getElementById("player-wrapper");
     if (!document.fullscreenElement) {
@@ -544,23 +513,10 @@ function WatchVideoInner() {
     setChatInput("");
   };
 
-  // 🔥 DOWNLOAD VIDEO BRIDGE CALL 🔥
   const handleDownload = () => {
-    if (isLiveStream) {
-      alert("Live stream cannot be downloaded.");
-      return;
-    }
-    const manifestUri = playerRef.current?.getAssetUri() || "";
-    // @ts-ignore
-    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) {
-       // @ts-ignore
-       window.AndroidBridge.downloadVideo(manifestUri, params.title);
-    } else {
-       alert("Downloading will start inside the App!");
-    }
+    alert("Live stream cannot be downloaded.");
   };
 
-  // 🔥 PDF OPEN IN-APP BRIDGE CALL 🔥
   const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
     e.preventDefault();
     // @ts-ignore
@@ -585,7 +541,6 @@ function WatchVideoInner() {
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
         >
-          {/* 🔥 VIDEO OBJECT-FIT TOGGLE APPLIED HERE 🔥 */}
           <video ref={videoRef} className="video-element" style={{ objectFit: isZoomed ? 'cover' : 'contain' }} playsInline />
           
           {(loading || isBuffering) && (
@@ -615,19 +570,12 @@ function WatchVideoInner() {
             
             <div className="top-bar">
               <button className="back-btn" onClick={() => router.back()}>
-                 {/* 🔥 THICKER DOUBLE ARROW ICON 🔥 */}
                  <svg viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" fill="none" style={{width:'28px', height:'28px'}}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
                  </svg>
               </button>
               
               <div style={{display:'flex', gap:'10px'}}>
-                {/* 🔥 DOWNLOAD BUTTON (VOD ONLY) 🔥 */}
-                {!isLiveStream && !loading && (
-                   <button className="ctrl-btn dot-menu" onClick={handleDownload} title="Download Video">
-                      <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                   </button>
-                )}
                 <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
                 </button>
@@ -637,14 +585,10 @@ function WatchVideoInner() {
             <div className="bottom-bar">
               
               <div className="time-row-above">
-                {isLiveStream ? (
-                  <span className="time-display" style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff4b4b' }}>
-                    <div style={{ width: '8px', height: '8px', background: '#ff4b4b', borderRadius: '50%', boxShadow: '0 0 5px #ff4b4b' }}></div>
-                    {formatTime(displayCurrent)}
-                  </span>
-                ) : (
-                  <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
-                )}
+                <span className="time-display" style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff4b4b' }}>
+                  <div style={{ width: '8px', height: '8px', background: '#ff4b4b', borderRadius: '50%', boxShadow: '0 0 5px #ff4b4b' }}></div>
+                  {formatTime(displayCurrent)}
+                </span>
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
               </div>
 
@@ -676,14 +620,9 @@ function WatchVideoInner() {
                     <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
                   </div>
                   
-                  {isLiveStream && (
-                    <button 
-                       className={`go-live-badge ${!showGoLive ? 'is-live-edge' : ''}`} 
-                       onClick={jumpToLive}
-                    >
-                       {!showGoLive ? '• LIVE' : `Go Live -${formatTime(displayDuration - displayCurrent)}`}
-                    </button>
-                  )}
+                  <button className={`go-live-badge ${!showGoLive ? 'is-live-edge' : ''}`} onClick={jumpToLive}>
+                     {!showGoLive ? '• LIVE' : `Go Live`}
+                  </button>
                 </div>
 
                 <div className="right-controls">
@@ -699,7 +638,6 @@ function WatchVideoInner() {
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
                   </button>
 
-                  {/* 🔥 ZOOM TO FILL BUTTON 🔥 */}
                   <button className="ctrl-btn" onClick={() => setIsZoomed(!isZoomed)} title={isZoomed ? "Fit to Screen" : "Zoom to Fill"}>
                      {isZoomed ? (
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
@@ -715,7 +653,6 @@ function WatchVideoInner() {
               </div>
             </div>
 
-            {/* SETTINGS MENU OVERLAY */}
             {showSettings && (
               <div className="settings-menu" onPointerDown={e => e.stopPropagation()}>
                 {!showSpeedMenu && !showQualityMenu ? (
@@ -744,20 +681,14 @@ function WatchVideoInner() {
           </div>
         </div>
 
-        {/* ================= SIDE PANEL ================= */}
         {activePanel !== 'none' && (
           <div className="side-panel">
-            
-            {/* 🔥 PANEL HEADER WITH CUT/DOWN BUTTON 🔥 */}
             <div className="panel-head">
                <span>
-                 {activePanel === 'chat' ? (isLiveStream ? 'Live Chat' : 'Comments') : 
-                  activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'chat' ? 'Live Chat' : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}>
-                  {/* Desktop Cut Icon */}
                   <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-                  {/* Mobile Down Arrow Icon */}
                   <svg className="cut-icon-mobile" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
                </div>
             </div>
@@ -765,7 +696,6 @@ function WatchVideoInner() {
             {activePanel === 'chat' && (
               <>
                 <div className="panel-body chat-body">
-                  {/* 🔥 CHAT OFF LOGIC 🔥 */}
                   {isChatOff ? (
                      <div className="chat-off-msg">Chat is currently off 🔕</div>
                   ) : (
@@ -786,16 +716,14 @@ function WatchVideoInner() {
                 
                 <div className="panel-foot chat-foot">
                   <form onSubmit={handleSendChat} className="chat-input-box">
-                    <input type="text" placeholder={isChatOff ? "Chat is disabled" : "Add a comment"} value={chatInput} onChange={e => setChatInput(e.target.value)} disabled={isChatOff} />
-                    <button type="submit" disabled={isChatOff}>➤</button>
-                    {/* 🔥 LIVE REACTION BUTTON 🔥 */}
+                    <input type="text" placeholder="Add a comment" value={chatInput} onChange={e => setChatInput(e.target.value)} />
+                    <button type="submit">➤</button>
                     <button type="button" className="reaction-btn" onClick={() => {}}>❤️</button>
                   </form>
                 </div>
               </>
             )}
 
-            {/* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */}
             {activePanel === 'timeline' && (
               <div className="panel-body timeline-body">
                 {slides.length === 0 ? (
@@ -824,7 +752,6 @@ function WatchVideoInner() {
                   <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No attachments found.</p>
                 ) : (
                   attachments.map(att => (
-                    // 🔥 NOW OPENS IN APP VIA BRIDGE 🔥
                     <a key={att.id} href={att.url} onClick={(e) => handleOpenPdf(e, att)} className="attachment-card">
                       <div className="att-icon">📄</div>
                       <div className="att-info">
@@ -841,89 +768,60 @@ function WatchVideoInner() {
         )}
       </div>
 
-      {/* ================= STYLES ================= */}
       <style jsx>{`
-        /* Overscroll prevent kiya hai taaki mobile pe scroll na bhage */
         :global(body) { margin: 0; background: #000; overflow: hidden; overscroll-behavior-y: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-        
         .watch-page { width: 100vw; height: 100dvh; display: flex; flex-direction: column; background: #000; color: white; overflow: hidden;}
-        
-        /* 🔥 Default Layout (Desktop / Landscape Mode) 🔥 */
         .player-wrapper { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; transition: all 0.3s ease; background: #000; }
-        
         .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; }
         .video-element { width: 100%; height: 100%; max-height: 100%; }
-        
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; }
-
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
-        
         .error { pointer-events: auto; background: rgba(0,0,0,0.8); }
         .error button { margin-top: 15px; padding: 8px 24px; border-radius: 4px; border: none; background: white; color: black; font-weight: bold; cursor: pointer; }
-
         .hold-indicator { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 6px 16px; border-radius: 20px; font-size: 14px; font-weight: bold; z-index: 15; pointer-events: none; }
-
-        /* Controls */
         .controls-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.3s; background: linear-gradient(rgba(0,0,0,0.6) 0%, transparent 20%, transparent 75%, rgba(0,0,0,0.8) 100%); z-index: 20; }
         .controls-overlay.hidden { opacity: 0; pointer-events: none; }
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
-
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
         .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; }
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
-        
         .dot-menu { cursor: pointer; background: transparent; border: none; padding: 5px; display:flex; align-items:center; justify-content:center; transition: transform 0.1s;}
         .dot-menu:hover { transform: scale(1.1); }
-
         .bottom-bar { padding: 0 20px 20px 20px; display: flex; flex-direction: column; gap: 10px; }
-        
         .time-row-above { display: flex; align-items: center; gap: 10px; margin-bottom: -5px; padding-left: 5px; }
         .time-display { font-size: 13px; font-weight: 500; font-family: monospace; }
         .speed-pill { background: rgba(255,255,255,0.2); border: none; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
         .speed-pill:hover { background: rgba(255,255,255,0.3); }
-
         .progress-container { position: relative; width: 100%; height: 16px; display: flex; align-items: center; cursor: pointer; }
         .progress-bg { position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; pointer-events: none; }
         .progress-buffer { position: absolute; left: 0; height: 4px; background: rgba(255,255,255,0.6); border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
         .progress-fill { position: absolute; left: 0; height: 4px; background: #7a63ff; border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
         .progress-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; -webkit-appearance: none; }
         .progress-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #7a63ff; cursor: pointer; }
-
         .control-row { display: flex; justify-content: space-between; align-items: center; }
         .left-controls, .right-controls { display: flex; align-items: center; gap: 15px; }
-        
         .ctrl-btn { background: transparent; border: none; color: white; width: 32px; height: 32px; cursor: pointer; display:flex; align-items:center; justify-content:center; transition: color 0.2s;}
         .ctrl-btn:hover { transform: scale(1.1); }
         .ctrl-btn svg { width: 24px; height: 24px; }
-        
         .volume-group { display: flex; align-items: center; gap: 5px; }
         .vol-slider { width: 60px; height: 4px; accent-color: #7a63ff; cursor: pointer; opacity: 0; transition: opacity 0.2s; }
         .volume-group:hover .vol-slider { opacity: 1; }
-        
-        .go-live-badge { background: #555; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; transition: background 0.2s; display: flex; align-items: center; gap: 4px;}
-        .go-live-badge.is-live-edge { background: #ff4b4b; }
-
+        .go-live-badge { background: #ff4b4b; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 4px;}
         .settings-menu { position: absolute; bottom: 70px; right: 20px; background: rgba(28,28,28,0.95); border-radius: 8px; padding: 8px 0; min-width: 180px; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(10px); }
         .settings-menu button { background: transparent; border: none; color: white; padding: 10px 16px; text-align: left; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; }
         .settings-menu button:hover { background: rgba(255,255,255,0.1); }
         .settings-menu button.active { color: #7a63ff; font-weight: bold; }
         .settings-menu button span { color: #aaa; }
         .settings-menu .back-item { border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 5px; color: #ccc; }
-
-        /* ================= SIDE PANEL STYLES ================= */
         .panel-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff; flex-shrink: 0;}
         .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; transition: transform 0.2s; }
         .panel-actions:hover { transform: scale(1.1); }
-        
         .cut-icon-desktop { display: block; }
         .cut-icon-mobile { display: none; }
-
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
-        
-        /* Chat */
         .chat-body { padding: 0 20px; }
         .chat-off-msg { text-align: center; color: #888; font-weight: bold; padding: 20px; margin-top: 50%; font-size: 14px; background: #f4f5f8; border-radius: 8px; }
         .chat-msg { display: flex; flex-direction: column; padding: 12px 0; border-bottom: 1px solid #f5f5f5;}
@@ -934,18 +832,12 @@ function WatchVideoInner() {
         .chat-meta .badge { padding: 2px 6px; border-radius: 12px; color: white; font-size: 10px; font-weight: bold;}
         .badge-purple { background: #7a63ff; }
         .chat-msg .text { font-size: 14px; color: #222; margin-top: 6px; padding-left: 32px; word-break: break-word;}
-        
         .chat-foot { padding: 15px 20px; background: #fff; border-top: 1px solid #eee; flex-shrink: 0;}
         .chat-input-box { display: flex; align-items: center; background: #f4f5f8; border-radius: 24px; padding: 4px 16px; gap: 8px;}
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
-        .chat-input-box input:disabled { cursor: not-allowed; }
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
-        .chat-input-box button:disabled { color: #aaa; cursor: not-allowed;}
-        
         .reaction-btn { font-size: 20px !important; margin-left: 5px; transition: transform 0.2s; background: transparent; border: none; cursor: pointer;}
         .reaction-btn:hover { transform: scale(1.2); }
-
-        /* Timeline */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
@@ -953,43 +845,33 @@ function WatchVideoInner() {
         .active-badge { background: #5c4cdb !important; box-shadow: 0 -2px 10px rgba(0,0,0,0.2); }
         .slide-img { width: 100%; height: 100%; object-fit: cover; display: block; }
         .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 8px; z-index: 2; transition: background 0.3s;}
-
-        /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .attachment-card { display: flex; align-items: center; gap: 15px; padding: 15px; background: #fff; border: 1px solid #eee; border-radius: 8px; text-decoration: none; color: #333; transition: background 0.2s;}
         .attachment-card:hover { background: #f9f9f9; }
         .att-icon { font-size: 24px; }
-        .att-info { display: flex; flex-direction: column; gap: 4px; }
+        .att-info { dimension: flex; flex-direction: column; gap: 4px; }
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
-        /* 🔥🔥 PRO MOBILE PORTRAIT FIXES 🔥🔥 */
         @media (max-width: 900px) and (orientation: portrait) {
           .player-wrapper { flex-direction: column; }
-          
-          /* Switch cut icons for mobile */
           .cut-icon-desktop { display: none; }
           .cut-icon-mobile { display: block; }
-          
-          /* Video hamesha top par chipki rahegi, chahe keyboard khule ya panel open ho */
           .video-area {
               width: 100vw !important;
               height: auto !important;
               aspect-ratio: 16/9;
-              flex: none; /* Prevents video from stretching vertically */
-              position: sticky; /* Keyboard Fix */
+              flex: none;
+              position: sticky;
               top: 0;
               z-index: 40;
           }
-          
-          /* Agar panel open hai toh bachi hui jagah me aayega */
           .side-panel {
               width: 100vw !important;
-              flex: 1; /* Absorbs keyboard shrink automatically */
+              flex: 1;
               border-left: none;
               border-top: 1px solid #333;
           }
-          
           .vol-slider { display: none; } 
         }
       `}</style>
