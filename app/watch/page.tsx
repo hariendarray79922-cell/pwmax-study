@@ -54,6 +54,7 @@ function WatchVideoInner() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const hideControlsTimer = useRef<NodeJS.Timeout | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const chatQueueRef = useRef<ChatMessage[]>([]); 
   
   const isHoldingRef = useRef(false);
   const prevRateRef = useRef(1); 
@@ -75,21 +76,20 @@ function WatchVideoInner() {
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
 
-  // Time & Live State
-  const [displayCurrent, setDisplayCurrent] = useState(0);
-  const [displayDuration, setDisplayDuration] = useState(0);
-  const [displayBuffered, setDisplayBuffered] = useState(0);
-  const [seekStart, setSeekStart] = useState(0); 
-  
+  // Time, Buffer & Live State
+  const [currentTime, setCurrentTime] = useState(0);
+  const [bufferedTime, setBufferedTime] = useState(0); 
+  const [duration, setDuration] = useState(0);
+  const [seekStart, setSeekStart] = useState(0);
   const [isLiveStream, setIsLiveStream] = useState(false);
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  // Multi-Panel & Chat State
+  // Multi-Panel State
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments'>('none');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
-  const [isChatOff, setIsChatOff] = useState(false); // 🔥 Chat Off State 🔥
+  const [isChatOff, setIsChatOff] = useState(false); 
   const [slides, setSlides] = useState<Slide[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
@@ -108,26 +108,29 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // UI Percents
-  const progressPercent = displayDuration > 0 ? (displayCurrent / displayDuration) * 100 : 0;
-  const bufferPercent = displayDuration > 0 ? Math.min(100, (displayBuffered / displayDuration) * 100) : 0;
+  const safeCurrent = Math.max(0, currentTime - seekStart) || 0;
+  const safeDuration = Math.max(0, duration - seekStart) || 0;
+  const safeBuffered = Math.max(0, bufferedTime - seekStart) || 0;
+
+  const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
+  const bufferPercent = safeDuration > 0 ? Math.min(100, (safeBuffered / safeDuration) * 100) : 0;
 
   // 🔥 FIND ACTIVE SLIDE FOR FOCUS 🔥
   const activeSlideId = useMemo(() => {
     let id = null;
     slides.forEach(s => {
       const slideRelativeTime = s.time > 1000000 ? Math.max(0, s.time - seekStart) : s.time;
-      if (displayCurrent >= slideRelativeTime) id = s.id;
+      if (safeCurrent >= slideRelativeTime) id = s.id;
     });
     return id;
-  }, [displayCurrent, slides, seekStart]);
+  }, [safeCurrent, slides, seekStart]);
 
-  // 🔥 AUTO-SCROLL TIMELINE (Centered) 🔥
+  // 🔥 AUTO-SCROLL TIMELINE 🔥
   useEffect(() => {
     if (activePanel === 'timeline' && activeSlideId) {
       const activeEl = document.getElementById(`slide-${activeSlideId}`);
       if (activeEl) {
-        activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); // Centered Scroll
+        activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); 
       }
     }
   }, [activeSlideId, activePanel]);
@@ -164,11 +167,6 @@ function WatchVideoInner() {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
             }
 
-            if (rawUrl) {
-                const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=11";
-            }
-
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
             if (time > 10000000) time = Math.floor(time / 1000); 
 
@@ -186,7 +184,20 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= 💬 CHAT POLLING & APPEND LOGIC 💬 =================
+  // ================= 💬 CHAT QUEUE PROCESSOR 💬 =================
+  useEffect(() => {
+    const chatInterval = setInterval(() => {
+      if (chatQueueRef.current.length > 0) {
+        const nextMsg = chatQueueRef.current.shift(); 
+        if (nextMsg) {
+          setChatMessages(prev => [...prev, nextMsg].slice(-100)); 
+        }
+      }
+    }, 400);
+    return () => clearInterval(chatInterval);
+  }, []);
+
+  // ================= 💬 CHAT POLLING 💬 =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -204,10 +215,9 @@ function WatchVideoInner() {
         else if (Array.isArray(json?.data?.comments)) commentsArray = json.data.comments;
         else if (Array.isArray(json?.data?.data)) commentsArray = json.data.data;
         
-        // 🔥 Chat Off Logic 🔥
         if (commentsArray.length === 0) {
             emptyCount++;
-            if (emptyCount >= 3) setIsChatOff(true); // No chat data for 3 polls = Chat Off
+            if (emptyCount >= 3) setIsChatOff(true); 
         } else {
             emptyCount = 0;
             setIsChatOff(false);
@@ -217,12 +227,14 @@ function WatchVideoInner() {
               return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
             }).filter((c: any) => c.text); 
 
-            // 🔥 APPEND NEW MESSAGES TO OLD ONES (Max 200) 🔥
             setChatMessages(prev => {
-              const existingIds = new Set(prev.map(m => m.id));
+              const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
               const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-              if (newUnique.length === 0) return prev; // Do nothing if no new messages
-              return [...prev, ...newUnique].slice(-200); // Keep last 200 messages
+              
+              if (newUnique.length > 0) {
+                  chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
+              }
+              return prev;
             });
         }
       } catch (e) {}
@@ -233,14 +245,8 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.videoId, activePanel]);
 
-  // Auto Scroll Chat
-  useEffect(() => { 
-      if(activePanel === 'chat' && chatEndRef.current) {
-          chatEndRef.current.scrollIntoView({ behavior: "smooth" }); 
-      }
-  }, [chatMessages, activePanel]);
+  useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= FETCH ATTACHMENTS =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -255,7 +261,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= 🚀 ANTI-CHOKE VIDEO ENGINE INIT 🚀 =================
+  // ================= 🚀 VIDEO ENGINE INIT 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -285,7 +291,8 @@ function WatchVideoInner() {
 
       try {
         await destroyPlayer();
-        const qs = newSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
+        // 🔥 ERROR WAS HERE. FIXED `new URLSearchParams` 🔥
+        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
         const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
         const payload = await apiRes.json().catch(() => ({}));
         if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to start stream.");
@@ -336,7 +343,10 @@ function WatchVideoInner() {
 
         try {
             const range = player.seekRange();
-            if (range) setSeekStart(range.start);
+            if (range) {
+                setDuration(range.end);
+                setSeekStart(range.start);
+            }
         } catch(e) {}
 
         syncQualities(player);
@@ -352,7 +362,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= 🕒 THE ULTIMATE LIVE TIME ENGINE 🕒 =================
+  // ================= 🕒 TIME ENGINE 🕒 =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
@@ -374,7 +384,6 @@ function WatchVideoInner() {
             setSeekStart(localSeekStart);
 
             if (player.isLive()) {
-                // 🔥 THE LIVE 00:00 FIX: Calculate exactly how long stream has been running 🔥
                 uiDuration = range.end - range.start; 
                 uiCurrent = rawTime - range.start;
             } else if (isNaN(uiDuration) || uiDuration === 0) {
@@ -384,11 +393,10 @@ function WatchVideoInner() {
       } catch(e) {}
 
       if (!isDragging) {
-        setDisplayCurrent(Math.max(0, uiCurrent));
+        setCurrentTime(Math.max(0, uiCurrent));
       }
-      setDisplayDuration(Math.max(0, uiDuration));
+      setDuration(Math.max(0, uiDuration));
 
-      // Buffer Calculation
       try {
         const b = video.buffered;
         let maxBuf = 0;
@@ -398,7 +406,7 @@ function WatchVideoInner() {
         if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
         
         let uiBuffer = player.isLive() ? Math.max(0, maxBuf - localSeekStart) : maxBuf;
-        setDisplayBuffered(uiBuffer);
+        setBufferedTime(uiBuffer);
       } catch(e) {}
 
       if (player.isLive()) {
@@ -442,7 +450,7 @@ function WatchVideoInner() {
   const seekSliderChange = (e: any) => {
     if (!videoRef.current) return;
     const val = Number(e.target.value);
-    setDisplayCurrent(val); 
+    setCurrentTime(val); 
     videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val; 
   };
 
@@ -597,7 +605,7 @@ function WatchVideoInner() {
             <div className="bottom-bar">
               
               <div className="time-row-above">
-                <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
+                <span className="time-display">{formatTime(safeCurrent)} / {formatTime(safeDuration)}</span>
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
               </div>
 
@@ -605,7 +613,7 @@ function WatchVideoInner() {
                  <div className="progress-bg"></div>
                  <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={0} max={displayDuration || 0} step="0.1" value={displayCurrent} onChange={seekSliderChange} />
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={seekSliderChange} />
               </div>
               
               <div className="control-row">
@@ -698,7 +706,6 @@ function WatchVideoInner() {
                 </div>
                 
                 <div className="panel-body chat-body">
-                  {/* 🔥 CHAT OFF LOGIC 🔥 */}
                   {isChatOff ? (
                      <div className="chat-off-msg">Chat is currently off 🔕</div>
                   ) : (
@@ -721,7 +728,6 @@ function WatchVideoInner() {
                   <form onSubmit={handleSendChat} className="chat-input-box">
                     <input type="text" placeholder={isChatOff ? "Chat is disabled" : "Add a comment"} value={chatInput} onChange={e => setChatInput(e.target.value)} disabled={isChatOff} />
                     <button type="submit" disabled={isChatOff}>➤</button>
-                    {/* 🔥 LIVE REACTION BUTTON 🔥 */}
                     <button type="button" className="reaction-btn" onClick={() => {}}>❤️</button>
                   </form>
                 </div>
@@ -885,7 +891,7 @@ function WatchVideoInner() {
         .chat-input-box button:disabled { color: #aaa; cursor: not-allowed;}
         
         /* 🔥 Reaction Button 🔥 */
-        .reaction-btn { font-size: 20px !important; margin-left: 5px; transition: transform 0.2s;}
+        .reaction-btn { font-size: 20px !important; margin-left: 5px; transition: transform 0.2s; background: transparent; border: none; cursor: pointer;}
         .reaction-btn:hover { transform: scale(1.2); }
 
         /* Timeline */
