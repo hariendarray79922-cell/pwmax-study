@@ -102,19 +102,22 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 BULLETPROOF SLIDE FETCHER 🔥 =================
+  // ================= 🔥 ULTIMATE SLIDE FETCHER (CloudFront Bypass) 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
       if (!params.parentId || !params.childId) return;
       try {
         const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
-        const res = await fetch(fetchUrl, { cache: 'no-store' });
+        const res = await fetch(fetchUrl, { 
+          credentials: 'include', 
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' } 
+        });
         const json = await res.json();
         
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
 
-        // Simple and robust JSON path check
         let fetchedSlides = [];
         if (json && json.data && Array.isArray(json.data.slides)) {
             fetchedSlides = json.data.slides;
@@ -131,24 +134,33 @@ function WatchVideoInner() {
           
           for (let i = 0; i < fetchedSlides.length; i++) {
             const s = fetchedSlides[i];
-            let url = "";
+            let rawUrl = "";
 
-            // Exactly matching the cURL response format
-            if (s.img && s.img.baseUrl && s.img.key) {
-                let base = s.img.baseUrl.endsWith("/") ? s.img.baseUrl : s.img.baseUrl + "/";
-                let key = s.img.key.startsWith("/") ? s.img.key.slice(1) : s.img.key;
-                url = base + key;
-            } else if (s.url || s.imageUrl || s.image) {
-                url = s.url || s.imageUrl || s.image;
+            // 🔥 MAGIC FIX: Extract raw Key and force 'static.pw.live' to bypass secure CloudFront
+            let imgKey = s.img?.key || "";
+            if (imgKey) {
+                imgKey = imgKey.replace(/^\/+/, '');
+                rawUrl = `https://static.pw.live/${imgKey}`;
+            } else {
+                rawUrl = s.url || s.imageUrl || s.image || "";
+                if (rawUrl.includes("cloudfront.net")) {
+                    try {
+                        const u = new URL(rawUrl);
+                        rawUrl = `https://static.pw.live${u.pathname}`;
+                    } catch(e) {}
+                }
             }
 
+            // Time calculation
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
             if (time > 10000000) time = Math.floor(time / 1000); 
 
-            if (url) {
+            // Send through our Proxy so no external requests block the image
+            if (rawUrl) {
+              const proxiedUrl = `/api/image?url=${encodeURIComponent(rawUrl)}`;
               validSlides.push({
                 id: String(s._id || s.id || `slide-${i}`),
-                url: url,
+                url: proxiedUrl,
                 time: time,
                 label: `Slide ${s.serialNumber || i + 1}`
               });
@@ -163,7 +175,7 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    interval = setInterval(fetchTimelineAndSlug, 15000); // Poll every 15s for Live Class
+    interval = setInterval(fetchTimelineAndSlug, 15000); // Poll every 15s
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
@@ -174,7 +186,7 @@ function WatchVideoInner() {
     const fetchChat = async () => {
       if (!params.parentId || !params.childId) return;
       try {
-        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`);
+        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`, { credentials: 'include' });
         const json = await res.json();
         let commentsArray = [];
         if (Array.isArray(json)) commentsArray = json;
@@ -219,9 +231,9 @@ function WatchVideoInner() {
         scheduleId: params.childId,
         subjectId: params.subjectId,
         title: params.title,
-        scheduleSlug: scheduleSlug
+        scheduleSlug: scheduleSlug 
       });
-      const res = await fetch(`/api/schedule-details?${qs.toString()}`);
+      const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) {
         setAttachments(json.items);
@@ -369,7 +381,6 @@ function WatchVideoInner() {
   const seekToSlide = (timeInSec: number) => {
     if (!videoRef.current) return;
     videoRef.current.currentTime = timeInSec;
-    // Auto Play on Jump
     videoRef.current.play().catch(()=>{}); 
   };
 
@@ -494,7 +505,7 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              {/* PURPLE Progress Slider (Like PW Original) */}
+              {/* PURPLE Progress Slider */}
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
@@ -629,7 +640,9 @@ function WatchVideoInner() {
                   ) : (
                     slides.map((slide) => (
                       <div key={slide.id} className="slide-box" onClick={() => seekToSlide(slide.time)}>
-                        <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" />
+                        <div className="slide-img-wrapper">
+                           <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" />
+                        </div>
                         <div className="slide-label">{slide.label}</div>
                       </div>
                     ))
@@ -759,12 +772,13 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 EXACT SIMPLE TIMELINE UI 🔥 */
+        /* 🔥 TIMELINE (SLIDES) BOX FIX 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
-        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;}
         .slide-box:hover { transform: scale(1.02); border-color: #7a63ff; }
-        .slide-img { width: 100%; height: auto; aspect-ratio: 16/9; object-fit: fill; display: block; background: #000; }
-        .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; }
+        .slide-img-wrapper { width: 100%; aspect-ratio: 16/9; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .slide-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+        .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; background: #fff; }
 
         /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
