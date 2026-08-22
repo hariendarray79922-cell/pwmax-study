@@ -102,13 +102,12 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 BULLETPROOF DIRECT SLIDES FETCHER 🔥 =================
+  // ================= 🔥 EXACT PW TIMELINE FETCHER 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
       if (!params.parentId || !params.childId) return;
       try {
-        // Cache bust query parameter so Next.js never caches this
         const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
         const res = await fetch(fetchUrl, { 
           credentials: 'include', 
@@ -137,13 +136,16 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            // 🔥 SEEDHA PW KA DIRECT URL BANAO, KOI PROXY NAHI 🔥
+            // 🔥 EXACT ORIGINAL CLOUDFRONT URL (Jaisa PW Thor karta hai)
             if (s.img && s.img.baseUrl && s.img.key) {
-                let base = s.img.baseUrl.endsWith("/") ? s.img.baseUrl : s.img.baseUrl + "/";
-                let key = s.img.key.startsWith("/") ? s.img.key.slice(1) : s.img.key;
-                rawUrl = base + key; // Direct d2bps9p1kiy4ka.cloudfront.net/...
+                let base = String(s.img.baseUrl).trim();
+                let key = String(s.img.key).trim();
+                rawUrl = `${base.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
             } else if (s.url || s.imageUrl || s.image) {
-                rawUrl = s.url || s.imageUrl || s.image;
+                rawUrl = String(s.url || s.imageUrl || s.image).trim();
+            } else if (s.img?.key) {
+                let key = String(s.img.key).trim();
+                rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key.replace(/^\/+/, '')}`;
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -152,7 +154,7 @@ function WatchVideoInner() {
             if (rawUrl) {
               validSlides.push({
                 id: String(s._id || s.id || `slide-${i}`),
-                url: rawUrl, // Yahi Direct URL <img> tag me jayega
+                url: rawUrl, 
                 time: time,
                 label: `Slide ${s.serialNumber || i + 1}`
               });
@@ -294,10 +296,10 @@ function WatchVideoInner() {
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 400000 }, 
           streaming: { 
-             bufferingGoal: 15, 
-             rebufferingGoal: 0.1, // Jump aur seek makkhan ki tarah hoga
+             bufferingGoal: 10, 
+             rebufferingGoal: 0.1, // Instant resume on jump
              bufferBehind: 30,
-             jumpLargeGaps: true 
+             jumpLargeGaps: true // Instantly jump large video gaps
           }, 
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -369,15 +371,23 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
-  const seekSlider = (val: number) => {
+  // 🔥 FAST SEEK LOGIC FOR SLIDER & TIMELINE
+  const seek = (val: number, isAbsoluteFromTimeline: boolean = false) => {
     if (!videoRef.current) return;
-    videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
-  };
-
-  const seekToSlide = (timeInSec: number) => {
-    if (!videoRef.current) return;
-    videoRef.current.currentTime = timeInSec;
-    videoRef.current.play().catch(()=>{}); 
+    
+    // Smooth jump implementation
+    try {
+        if (isAbsoluteFromTimeline) {
+           if (isLiveStream && val > 0 && val < 100000) {
+               videoRef.current.currentTime = seekStart + val;
+           } else {
+               videoRef.current.currentTime = val;
+           }
+        } else {
+           videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
+        }
+        videoRef.current.play().catch(()=>{});
+    } catch(e) {}
   };
 
   const skip = (sec: number) => {
@@ -503,7 +513,7 @@ function WatchVideoInner() {
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seekSlider(Number(e.target.value))} />
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value), false)} />
               </div>
               
               <div className="control-row">
@@ -619,7 +629,7 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* 🔥 EXACT SIMPLE TIMELINE UI 🔥 */}
+            {/* 🔥 EXACT SIMPLE TIMELINE UI (WITH NO-REFERRER FOR CLOUDFRONT) 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -633,9 +643,9 @@ function WatchVideoInner() {
                     <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
                   ) : (
                     slides.map((slide) => (
-                      <div key={slide.id} className="slide-box" onClick={() => seekToSlide(slide.time)}>
+                      <div key={slide.id} className="slide-box" onClick={() => seek(slide.time, true)}>
                         <div className="slide-img-wrapper">
-                           {/* 🔥 MAGIC FIX: Add referrerPolicy="no-referrer" to bypass CloudFront */}
+                           {/* MAGIC: referrerPolicy='no-referrer' forces browser to not send studyelite domain, fixing Cloudfront 403 issue completely! */}
                            <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
                         </div>
                         <div className="slide-label">{slide.label}</div>
