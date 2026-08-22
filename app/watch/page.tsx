@@ -52,7 +52,6 @@ function WatchVideoInner() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<any>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const hideControlsTimer = useRef<NodeJS.Timeout | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const chatQueueRef = useRef<ChatMessage[]>([]); 
   
@@ -453,10 +452,22 @@ function WatchVideoInner() {
     }
   };
   
-  const fullscreen = () => {
+  // 🔥 AUTO-ROTATE FULLSCREEN FIX 🔥
+  const fullscreen = async () => {
     const el = document.getElementById("player-wrapper");
-    if (!document.fullscreenElement) el?.requestFullscreen().catch(()=>{});
-    else document.exitFullscreen().catch(()=>{});
+    if (!document.fullscreenElement) {
+      await el?.requestFullscreen().catch(()=>{});
+      try { 
+        // @ts-ignore
+        if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); 
+      } catch(e) {}
+    } else {
+      await document.exitFullscreen().catch(()=>{});
+      try { 
+        // @ts-ignore
+        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); 
+      } catch(e) {}
+    }
   };
 
   const changeVolume = (val: number) => {
@@ -527,6 +538,34 @@ function WatchVideoInner() {
     setChatInput("");
   };
 
+  // 🔥 DOWNLOAD VIDEO BRIDGE CALL 🔥
+  const handleDownload = () => {
+    if (isLiveStream) {
+      alert("Live stream cannot be downloaded.");
+      return;
+    }
+    const manifestUri = playerRef.current?.getAssetUri() || "";
+    // @ts-ignore
+    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) {
+       // @ts-ignore
+       window.AndroidBridge.downloadVideo(manifestUri, params.title);
+    } else {
+       alert("Downloading will start inside the App!");
+    }
+  };
+
+  // 🔥 PDF OPEN IN-APP BRIDGE CALL 🔥
+  const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
+    e.preventDefault();
+    // @ts-ignore
+    if (window.AndroidBridge && window.AndroidBridge.openPdf) {
+       // @ts-ignore
+       window.AndroidBridge.openPdf(att.url, att.title);
+    } else {
+       window.open(att.url, "_blank");
+    }
+  };
+
   return (
     <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
       
@@ -569,13 +608,23 @@ function WatchVideoInner() {
             
             <div className="top-bar">
               <button className="back-btn" onClick={() => router.back()}>
-                 {/* 🔥 DOUBLE ARROW ICON FIX 🔥 */}
-                 <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41zm-6 0L4.83 12l4.58-4.59L8 6l-6 6 6 6 1.41-1.41z"/></svg>
+                 {/* 🔥 THICKER DOUBLE ARROW ICON 🔥 */}
+                 <svg viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" fill="none" style={{width:'28px', height:'28px'}}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+                 </svg>
               </button>
               
-              <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
-                 <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
-              </button>
+              <div style={{display:'flex', gap:'10px'}}>
+                {/* 🔥 DOWNLOAD BUTTON (VOD ONLY) 🔥 */}
+                {!isLiveStream && !loading && (
+                   <button className="ctrl-btn dot-menu" onClick={handleDownload} title="Download Video">
+                      <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                   </button>
+                )}
+                <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
+                   <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                </button>
+              </div>
             </div>
 
             <div className="bottom-bar">
@@ -682,17 +731,23 @@ function WatchVideoInner() {
         {activePanel !== 'none' && (
           <div className="side-panel">
             
+            {/* 🔥 PANEL HEADER WITH CUT/DOWN BUTTON 🔥 */}
+            <div className="panel-head">
+               <span>
+                 {activePanel === 'chat' ? (isLiveStream ? 'Live Chat' : 'Comments') : 
+                  activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+               </span>
+               <div className="panel-actions" onClick={() => setActivePanel('none')}>
+                  {/* Desktop Cut Icon */}
+                  <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                  {/* Mobile Down Arrow Icon */}
+                  <svg className="cut-icon-mobile" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
+               </div>
+            </div>
+
             {activePanel === 'chat' && (
               <>
-                <div className="panel-head">
-                  <span>{isLiveStream ? 'Live Chat' : 'Comments'}</span>
-                  <div className="panel-actions">
-                     <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setActivePanel('none')}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-                  </div>
-                </div>
-                
                 <div className="panel-body chat-body">
-                  {/* 🔥 CHAT OFF LOGIC 🔥 */}
                   {isChatOff ? (
                      <div className="chat-off-msg">Chat is currently off 🔕</div>
                   ) : (
@@ -715,68 +770,51 @@ function WatchVideoInner() {
                   <form onSubmit={handleSendChat} className="chat-input-box">
                     <input type="text" placeholder={isChatOff ? "Chat is disabled" : "Add a comment"} value={chatInput} onChange={e => setChatInput(e.target.value)} disabled={isChatOff} />
                     <button type="submit" disabled={isChatOff}>➤</button>
-                    {/* 🔥 LIVE REACTION BUTTON 🔥 */}
                     <button type="button" className="reaction-btn" onClick={() => {}}>❤️</button>
                   </form>
                 </div>
               </>
             )}
 
-            {/* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */}
             {activePanel === 'timeline' && (
-              <>
-                <div className="panel-head">
-                  <span>Timeline</span>
-                  <div className="panel-actions">
-                     <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setActivePanel('none')}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-                  </div>
-                </div>
-                <div className="panel-body timeline-body">
-                  {slides.length === 0 ? (
-                    <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
-                  ) : (
-                    slides.map((slide) => (
-                      <div 
-                         id={`slide-${slide.id}`} 
-                         key={slide.id} 
-                         className={`slide-card ${activeSlideId === slide.id ? 'active-slide' : ''}`} 
-                         onClick={() => seekToSlide(slide.time)}
-                      >
-                        <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
-                        <div className={`slide-badge ${activeSlideId === slide.id ? 'active-badge' : ''}`}>{slide.label}</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </>
+              <div className="panel-body timeline-body">
+                {slides.length === 0 ? (
+                  <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
+                ) : (
+                  slides.map((slide) => (
+                    <div 
+                       id={`slide-${slide.id}`} 
+                       key={slide.id} 
+                       className={`slide-card ${activeSlideId === slide.id ? 'active-slide' : ''}`} 
+                       onClick={() => seekToSlide(slide.time)}
+                    >
+                      <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
+                      <div className={`slide-badge ${activeSlideId === slide.id ? 'active-badge' : ''}`}>{slide.label}</div>
+                    </div>
+                  ))
+                )}
+              </div>
             )}
 
             {activePanel === 'attachments' && (
-              <>
-                <div className="panel-head">
-                  <span>Attachments</span>
-                  <div className="panel-actions">
-                     <svg viewBox="0 0 24 24" width="20" height="20" onClick={() => setActivePanel('none')}><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-                  </div>
-                </div>
-                <div className="panel-body attachments-body">
-                  {loadingAttachments ? (
-                    <div className="spinner-center"><div className="goal-goal-spinner" style={{width:'30px', height:'30px', borderWidth:'3px'}}/></div>
-                  ) : attachments.length === 0 ? (
-                    <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No attachments found.</p>
-                  ) : (
-                    attachments.map(att => (
-                      <a key={att.id} href={att.url} target="_blank" rel="noopener noreferrer" className="attachment-card">
-                        <div className="att-icon">📄</div>
-                        <div className="att-info">
-                          <div className="att-title">{att.title}</div>
-                          <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()}</div>
-                        </div>
-                      </a>
-                    ))
-                  )}
-                </div>
-              </>
+              <div className="panel-body attachments-body">
+                {loadingAttachments ? (
+                  <div className="spinner-center"><div className="goal-goal-spinner" style={{width:'30px', height:'30px', borderWidth:'3px'}}/></div>
+                ) : attachments.length === 0 ? (
+                  <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No attachments found.</p>
+                ) : (
+                  attachments.map(att => (
+                    // 🔥 NOW OPENS IN APP VIA BRIDGE 🔥
+                    <a key={att.id} href={att.url} onClick={(e) => handleOpenPdf(e, att)} className="attachment-card">
+                      <div className="att-icon">📄</div>
+                      <div className="att-info">
+                        <div className="att-title">{att.title}</div>
+                        <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()}</div>
+                      </div>
+                    </a>
+                  ))
+                )}
+              </div>
             )}
 
           </div>
@@ -815,7 +853,6 @@ function WatchVideoInner() {
 
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
         .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; }
-        .back-btn svg { width: 28px; height: 28px; } /* Double Arrow Size Fix */
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
         
         .dot-menu { cursor: pointer; background: transparent; border: none; padding: 5px; display:flex; align-items:center; justify-content:center; transition: transform 0.1s;}
@@ -858,8 +895,12 @@ function WatchVideoInner() {
 
         /* ================= SIDE PANEL STYLES ================= */
         .panel-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff; flex-shrink: 0;}
-        .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; }
+        .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; transition: transform 0.2s; }
+        .panel-actions:hover { transform: scale(1.1); }
         
+        .cut-icon-desktop { display: block; }
+        .cut-icon-mobile { display: none; }
+
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
         
         /* Chat */
@@ -905,6 +946,10 @@ function WatchVideoInner() {
         /* 🔥🔥 PRO MOBILE PORTRAIT FIXES 🔥🔥 */
         @media (max-width: 900px) and (orientation: portrait) {
           .player-wrapper { flex-direction: column; }
+          
+          /* Switch cut icons for mobile */
+          .cut-icon-desktop { display: none; }
+          .cut-icon-mobile { display: block; }
           
           /* Video hamesha top par chipki rahegi, chahe keyboard khule ya panel open ho */
           .video-area {
