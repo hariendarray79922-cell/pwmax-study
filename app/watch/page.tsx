@@ -102,7 +102,7 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 EXACT CLOUDFRONT SLIDES FETCHER 🔥 =================
+  // ================= 🔥 CACHE-BUSTING SLIDES FETCHER 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -119,15 +119,10 @@ function WatchVideoInner() {
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
 
         let fetchedSlides = [];
-        if (json && json.data && Array.isArray(json.data.slides)) {
-            fetchedSlides = json.data.slides;
-        } else if (json && Array.isArray(json.slides)) {
-            fetchedSlides = json.slides;
-        } else if (json && json.data && Array.isArray(json.data)) {
-            fetchedSlides = json.data;
-        } else if (Array.isArray(json)) {
-            fetchedSlides = json;
-        }
+        if (json && json.data && Array.isArray(json.data.slides)) fetchedSlides = json.data.slides;
+        else if (json && Array.isArray(json.slides)) fetchedSlides = json.slides;
+        else if (json && json.data && Array.isArray(json.data)) fetchedSlides = json.data;
+        else if (Array.isArray(json)) fetchedSlides = json;
         
         if (fetchedSlides.length > 0) {
           const validSlides: Slide[] = [];
@@ -136,7 +131,6 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            // 🔥 STRICTLY USE API'S BASEURL (CloudFront) - No Rewrite allowed!
             if (s.img && s.img.baseUrl && s.img.key) {
                 let base = String(s.img.baseUrl).trim();
                 let key = String(s.img.key).trim();
@@ -146,6 +140,12 @@ function WatchVideoInner() {
                 rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key.replace(/^\/+/, '')}`;
             } else if (s.url || s.imageUrl || s.image) {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
+            }
+
+            // 🔥 CACHE BUSTER MAGIC: Ye lagane se Chrome purana 304 cache reject karega!
+            if (rawUrl) {
+                const connector = rawUrl.includes("?") ? "&" : "?";
+                rawUrl = rawUrl + connector + "pwfix=2";
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -173,7 +173,7 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= CHAT POLLING (5s) =================
+  // ================= CHAT POLLING =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -214,7 +214,7 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= FETCH ATTACHMENTS (On Click) =================
+  // ================= FETCH ATTACHMENTS =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -240,7 +240,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= VIDEO INIT =================
+  // ================= VIDEO INIT WITH ULTRA-FAST SEEKING =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -292,12 +292,12 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 FAST SEEKING CONFIGURATION 🔥
+        // 🔥 ULTRA FAST SEEKING ENGINE 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
              bufferingGoal: 30,       
-             rebufferingGoal: 0.01,  
+             rebufferingGoal: 0.01,   // No waiting after jump
              bufferBehind: 60        
           }, 
           drm: { clearKeys: clearKeysConfig } 
@@ -375,7 +375,6 @@ function WatchVideoInner() {
     videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
   };
 
-  // 🔥 INSTANT SLIDE JUMP 🔥
   const seekToSlide = (timeInSec: number) => {
     if (!videoRef.current) return;
     if (isLiveStream && timeInSec < 100000) {
@@ -625,7 +624,7 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* 🔥 EXACT SIMPLE TIMELINE UI (100% COVER) 🔥 */}
+            {/* 🔥 EXACT SIMPLE TIMELINE UI (WITH aspect-ratio & object-fit: cover) 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -639,12 +638,9 @@ function WatchVideoInner() {
                     <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
                   ) : (
                     slides.map((slide) => (
-                      <div key={slide.id} className="slide-box" onClick={() => seekToSlide(slide.time)}>
-                        <div className="slide-img-wrapper">
-                           {/* MAGIC: object-fit: cover makes the image fill the box completely */}
-                           <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
-                        </div>
-                        <div className="slide-label">{slide.label}</div>
+                      <div key={slide.id} className="slide-card" onClick={() => seekToSlide(slide.time)}>
+                         <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
+                         <div className="slide-badge">{slide.label}</div>
                       </div>
                     ))
                   )}
@@ -773,16 +769,18 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 EXACT PW TIMELINE UI 🔥 */
+        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse) 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
-        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; display: flex; flex-direction: column; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
-        .slide-box:hover { transform: scale(1.02); border-color: #7a63ff; }
-        .slide-img-wrapper { width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #fff; }
         
-        /* 🔥 THE FIX: object-fit: cover makes the image fill the entire box perfectly without stretching 🔥 */
-        .slide-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 8px 8px 0 0; }
+        /* MAGIC: aspect-ratio on the card ensures it NEVER collapses even if image fails! */
+        .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center;}
+        .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
         
-        .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; background: #fff;}
+        /* MAGIC: object-fit: cover makes the image fill the entire 16:9 box perfectly */
+        .slide-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        
+        /* PW Original Badge over the image */
+        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 8px; z-index: 2;}
 
         /* Attachments */
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
