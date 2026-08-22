@@ -54,7 +54,11 @@ function WatchVideoInner() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const hideControlsTimer = useRef<NodeJS.Timeout | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
+  
+  // 🔥 FIX: The missing variables that caused your build error 🔥
   const isHoldingRef = useRef(false);
+  const prevRateRef = useRef(1); 
+  const [isDragging, setIsDragging] = useState(false);
 
   // Core State
   const [loading, setLoading] = useState(true);
@@ -72,8 +76,9 @@ function WatchVideoInner() {
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
 
-  // Time & Live State
+  // Time, Buffer & Live State
   const [currentTime, setCurrentTime] = useState(0);
+  const [bufferedTime, setBufferedTime] = useState(0); 
   const [duration, setDuration] = useState(0);
   const [seekStart, setSeekStart] = useState(0);
   const [isLiveStream, setIsLiveStream] = useState(false);
@@ -105,7 +110,10 @@ function WatchVideoInner() {
   // Derived Safe Times
   const safeCurrent = isLiveStream ? Math.max(0, currentTime - seekStart) : currentTime;
   const safeDuration = isLiveStream ? Math.max(0, duration - seekStart) : duration;
+  const safeBuffered = isLiveStream ? Math.max(0, bufferedTime - seekStart) : bufferedTime;
+
   const progressPercent = safeDuration > 0 ? (safeCurrent / safeDuration) * 100 : 0;
+  const bufferPercent = safeDuration > 0 ? Math.min(100, (safeBuffered / safeDuration) * 100) : 0;
 
   // 🔥 FIND ACTIVE SLIDE FOR FOCUS 🔥
   const activeSlideId = useMemo(() => {
@@ -116,7 +124,7 @@ function WatchVideoInner() {
     return id;
   }, [safeCurrent, slides]);
 
-  // ================= 🔥 FAST TIMELINE FETCHER (1 Sec in Live) 🔥 =================
+  // ================= CACHE-BUSTING SLIDES FETCHER =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -156,6 +164,11 @@ function WatchVideoInner() {
                 rawUrl = String(s.url || s.imageUrl || s.image).trim();
             }
 
+            if (rawUrl) {
+                const connector = rawUrl.includes("?") ? "&" : "?";
+                rawUrl = rawUrl + connector + "pwfix=4";
+            }
+
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
             if (time > 10000000) time = Math.floor(time / 1000); 
 
@@ -176,12 +189,12 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    const pollTime = isLiveStream ? 1000 : 15000; // 1s for Live, 15s for Recorded
+    const pollTime = isLiveStream ? 1000 : 15000; 
     interval = setInterval(fetchTimelineAndSlug, pollTime); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId, isLiveStream]);
 
-  // ================= 🔥 FAST CHAT POLLING (1 Sec in Live) 🔥 =================
+  // ================= ACTUAL STUDENT NAME EXTRACTOR =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -198,7 +211,6 @@ function WatchVideoInner() {
         
         if (commentsArray.length > 0) {
           const realMsgs = commentsArray.reverse().map((c: any) => {
-            // 🔥 Exact Real Name Extractor
             const userName = c.createdBy?.name || 
                              (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || 
                              c.name || 
@@ -224,7 +236,7 @@ function WatchVideoInner() {
     };
 
     fetchChat(); 
-    const pollTime = isLiveStream ? 1000 : 5000; // 1s for Live, 5s for Recorded
+    const pollTime = isLiveStream ? 1000 : 5000; 
     interval = setInterval(fetchChat, pollTime); 
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.videoId, activePanel, isLiveStream]);
@@ -257,7 +269,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= VIDEO INIT =================
+  // ================= 🚀 ULTRA FAST VIDEO ENGINE INIT 🚀 =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -309,13 +321,13 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 ULTIMATE BUFFER & FAST JUMP CONFIG (Offline Resilience) 🔥
+        // 🔥 ULTIMATE BUFFER & FAST-JUMP CONFIGURATION 🔥
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
+          abr: { enabled: true, defaultBandwidthEstimate: 2000000 }, 
           streaming: { 
-             bufferingGoal: 120,      // Pre-load 2 minutes ahead!
-             rebufferingGoal: 0.001,  // Instant jump recovery
-             bufferBehind: 120,       // Keep 2 minutes in history
+             bufferingGoal: 120,      // 🔥 2 Minutes ahead Buffer (Anti-NetCut)
+             rebufferingGoal: 0.001,  // 🔥 Makkhan Playback after jump
+             bufferBehind: 120,       // 🔥 Instant backward drag
              jumpLargeGaps: true,
              ignoreTextStreamFailures: true
           }, 
@@ -346,15 +358,30 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
 
-  // ================= VIDEO EVENTS =================
+  // ================= VIDEO EVENTS & BUFFER SYNC =================
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
     
+    const updateBuffer = () => {
+      const b = video.buffered;
+      let maxBuf = 0;
+      const time = video.currentTime;
+      for (let i = 0; i < b.length; i++) {
+        if (b.start(i) <= time && time <= b.end(i)) {
+          maxBuf = b.end(i);
+          break;
+        }
+      }
+      if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
+      setBufferedTime(maxBuf);
+    };
+
     const onTime = () => {
       const player = playerRef.current;
-      setCurrentTime(video.currentTime || 0);
+      if (!isDragging) setCurrentTime(video.currentTime || 0);
+      updateBuffer(); 
 
       if (player && player.isLive()) {
         const seekRange = player.seekRange();
@@ -374,20 +401,27 @@ function WatchVideoInner() {
       }
     };
 
-    video.addEventListener("play", onPlay); video.addEventListener("pause", onPause);
-    video.addEventListener("timeupdate", onTime); video.addEventListener("durationchange", onTime);
+    video.addEventListener("play", onPlay); 
+    video.addEventListener("pause", onPause);
+    video.addEventListener("timeupdate", onTime); 
+    video.addEventListener("durationchange", onTime);
+    video.addEventListener("progress", updateBuffer);
 
     return () => {
-      video.removeEventListener("play", onPlay); video.removeEventListener("pause", onPause);
-      video.removeEventListener("timeupdate", onTime); video.removeEventListener("durationchange", onTime);
+      video.removeEventListener("play", onPlay); 
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("timeupdate", onTime); 
+      video.removeEventListener("durationchange", onTime);
+      video.removeEventListener("progress", updateBuffer);
     };
-  }, []);
+  }, [isDragging]);
 
   // ================= USER CONTROLS =================
+  let mouseTimer: any = null;
   const handleMouseMove = () => {
     setShowControls(true);
-    if (hideControlsTimer.current) clearTimeout(hideControlsTimer.current);
-    hideControlsTimer.current = setTimeout(() => setShowControls(false), 3000);
+    if (mouseTimer) clearTimeout(mouseTimer);
+    mouseTimer = setTimeout(() => setShowControls(false), 3000);
   };
 
   const togglePlay = () => {
@@ -397,13 +431,13 @@ function WatchVideoInner() {
       }
   };
   
-  // 🔥 SMOOTH REAL-TIME DRAGGING (Jump instantly while sliding)
+  // 🔥 SMOOTH REAL-TIME DRAGGING 🔥
   const seekSliderChange = (e: any) => {
     if (!videoRef.current) return;
     const val = Number(e.target.value);
     const target = isLiveStream ? (seekStart + val) : val;
-    setCurrentTime(target); // Instant UI sync
-    videoRef.current.currentTime = target; // Instant Video Jump
+    setCurrentTime(target); 
+    videoRef.current.currentTime = target; 
   };
 
   const seekToSlide = (timeInSec: number) => {
@@ -519,7 +553,6 @@ function WatchVideoInner() {
           onPointerUp={handlePointerUp} 
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
-          onDoubleClick={fullscreen}
         >
           <video ref={videoRef} className="video-element" playsInline />
           
@@ -566,8 +599,9 @@ function WatchVideoInner() {
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
               </div>
 
-              <div className="progress-container">
+              <div className="progress-container" onMouseDown={()=>setIsDragging(true)} onMouseUp={()=>setIsDragging(false)} onTouchStart={()=>setIsDragging(true)} onTouchEnd={()=>setIsDragging(false)}>
                  <div className="progress-bg"></div>
+                 <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
                  <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={seekSliderChange} />
               </div>
@@ -593,7 +627,6 @@ function WatchVideoInner() {
                     <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
                   </div>
                   
-                  {/* 🔥 GO TO LIVE BUTTON (Appears when trailing behind) */}
                   {isLiveStream && (
                     <button className="go-live-badge" onClick={jumpToLive} style={{ background: showGoLive ? '#555' : '#7a63ff' }}>
                        {showGoLive ? 'Go to Live' : '• LIVE'}
@@ -684,7 +717,7 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* 🔥 EXACT PW THOR TIMELINE UI WITH FOCUS 🔥 */}
+            {/* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -785,9 +818,10 @@ function WatchVideoInner() {
         .speed-pill { background: rgba(255,255,255,0.2); border: none; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
         .speed-pill:hover { background: rgba(255,255,255,0.3); }
 
-        /* 🔥 PURPLE Progress Bar */
+        /* 🔥 PURPLE Progress Bar with Offline Buffer Layer 🔥 */
         .progress-container { position: relative; width: 100%; height: 16px; display: flex; align-items: center; cursor: pointer; }
         .progress-bg { position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; pointer-events: none; }
+        .progress-buffer { position: absolute; left: 0; height: 4px; background: rgba(255,255,255,0.6); border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
         .progress-fill { position: absolute; left: 0; height: 4px; background: #7a63ff; border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
         .progress-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; -webkit-appearance: none; }
         .progress-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #7a63ff; cursor: pointer; }
@@ -836,12 +870,11 @@ function WatchVideoInner() {
         .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
 
-        /* 🔥 EXACT PW THOR TIMELINE UI (Anti-Collapse & ACTIVE FOCUS) 🔥 */
+        /* 🔥 TIMELINE WITH ACTIVE SLIDE GLOW 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
-        .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
         
-        /* 🔥 ACTIVE SLIDE GLOW 🔥 */
+        .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
         .active-slide { border: 2px solid #7a63ff; box-shadow: 0 0 15px rgba(122,99,255,0.6); transform: scale(1.02); }
         .active-badge { background: #5c4cdb !important; box-shadow: 0 -2px 10px rgba(0,0,0,0.2); }
 
