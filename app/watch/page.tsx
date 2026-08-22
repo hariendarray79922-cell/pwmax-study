@@ -303,6 +303,16 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
+        // 🔥 SHAKA NATIVE APK BYPASS (Fixes Error 1002) 🔥
+        player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
+          if (type === shaka.net.NetworkingEngine.RequestType.MANIFEST || 
+              type === shaka.net.NetworkingEngine.RequestType.SEGMENT) {
+              request.headers['Origin'] = 'https://pw.live';
+              request.headers['Referer'] = 'https://pw.live/';
+              request.headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+          }
+        });
+
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
 
         const clearKeysConfig: Record<string, string> = {};
