@@ -102,7 +102,7 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // ================= 🔥 EXACT PW TIMELINE FETCHER 🔥 =================
+  // ================= 🔥 EXACT CLOUDFRONT SLIDES FETCHER 🔥 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -136,16 +136,16 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            // 🔥 EXACT ORIGINAL CLOUDFRONT URL (Jaisa PW Thor karta hai)
+            // 🔥 STRICTLY USE API'S BASEURL (CloudFront) - No Rewrite allowed!
             if (s.img && s.img.baseUrl && s.img.key) {
                 let base = String(s.img.baseUrl).trim();
                 let key = String(s.img.key).trim();
                 rawUrl = `${base.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
-            } else if (s.url || s.imageUrl || s.image) {
-                rawUrl = String(s.url || s.imageUrl || s.image).trim();
             } else if (s.img?.key) {
                 let key = String(s.img.key).trim();
                 rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${key.replace(/^\/+/, '')}`;
+            } else if (s.url || s.imageUrl || s.image) {
+                rawUrl = String(s.url || s.imageUrl || s.image).trim();
             }
 
             let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
@@ -173,7 +173,7 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= CHAT POLLING (5s) =================
+  // ================= CHAT POLLING =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any;
@@ -214,7 +214,7 @@ function WatchVideoInner() {
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
-  // ================= FETCH ATTACHMENTS (On Click) =================
+  // ================= FETCH ATTACHMENTS =================
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -240,7 +240,7 @@ function WatchVideoInner() {
     setLoadingAttachments(false);
   };
 
-  // ================= VIDEO INIT =================
+  // ================= VIDEO INIT WITH ULTRA-FAST SEEKING =================
   const destroyPlayer = useCallback(async () => {
     const old = playerRef.current;
     playerRef.current = null;
@@ -292,14 +292,15 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 SUPER FAST SEEKING CONFIGURATION 🔥
+        // 🔥 ULTRA FAST SEEKING ENGINE CONFIGURATION 🔥
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 400000 }, 
+          abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-             bufferingGoal: 10, 
-             rebufferingGoal: 0.1, // Instant resume on jump
-             bufferBehind: 30,
-             jumpLargeGaps: true // Instantly jump large video gaps
+             bufferingGoal: 30,       // Pre-fetch ahead for smooth playback
+             rebufferingGoal: 0.01,   // ALMOST ZERO! Instantly play after jump
+             bufferBehind: 60,        // Keep past video in memory for instant rewind
+             jumpLargeGaps: true,     // Force jump over gaps
+             smallGapLimit: 1.5       
           }, 
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -371,23 +372,16 @@ function WatchVideoInner() {
 
   const togglePlay = () => videoRef.current && (videoRef.current.paused ? videoRef.current.play() : videoRef.current.pause());
   
-  // 🔥 FAST SEEK LOGIC FOR SLIDER & TIMELINE
-  const seek = (val: number, isAbsoluteFromTimeline: boolean = false) => {
+  const seekSlider = (val: number) => {
     if (!videoRef.current) return;
-    
-    // Smooth jump implementation
-    try {
-        if (isAbsoluteFromTimeline) {
-           if (isLiveStream && val > 0 && val < 100000) {
-               videoRef.current.currentTime = seekStart + val;
-           } else {
-               videoRef.current.currentTime = val;
-           }
-        } else {
-           videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
-        }
-        videoRef.current.play().catch(()=>{});
-    } catch(e) {}
+    videoRef.current.currentTime = isLiveStream ? (seekStart + val) : val;
+  };
+
+  // 🔥 INSTANT SLIDE JUMP 🔥
+  const seekToSlide = (timeInSec: number) => {
+    if (!videoRef.current) return;
+    videoRef.current.currentTime = timeInSec;
+    videoRef.current.play().catch(()=>{}); 
   };
 
   const skip = (sec: number) => {
@@ -513,7 +507,7 @@ function WatchVideoInner() {
               <div className="progress-container">
                  <div className="progress-bg"></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seek(Number(e.target.value), false)} />
+                 <input className="progress-slider" type="range" min={0} max={safeDuration || 0} step="0.1" value={safeCurrent} onChange={(e) => seekSlider(Number(e.target.value))} />
               </div>
               
               <div className="control-row">
@@ -629,7 +623,7 @@ function WatchVideoInner() {
               </>
             )}
 
-            {/* 🔥 EXACT SIMPLE TIMELINE UI (WITH NO-REFERRER FOR CLOUDFRONT) 🔥 */}
+            {/* 🔥 TIMELINE 🔥 */}
             {activePanel === 'timeline' && (
               <>
                 <div className="panel-head">
@@ -643,9 +637,9 @@ function WatchVideoInner() {
                     <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
                   ) : (
                     slides.map((slide) => (
-                      <div key={slide.id} className="slide-box" onClick={() => seek(slide.time, true)}>
+                      <div key={slide.id} className="slide-box" onClick={() => seekToSlide(slide.time)}>
                         <div className="slide-img-wrapper">
-                           {/* MAGIC: referrerPolicy='no-referrer' forces browser to not send studyelite domain, fixing Cloudfront 403 issue completely! */}
+                           {/* MAGIC: referrerPolicy='no-referrer' forces browser to let CloudFront serve the image */}
                            <img src={slide.url} alt={slide.label} className="slide-img" loading="lazy" referrerPolicy="no-referrer" />
                         </div>
                         <div className="slide-label">{slide.label}</div>
@@ -779,10 +773,11 @@ function WatchVideoInner() {
 
         /* 🔥 EXACT PW TIMELINE UI 🔥 */
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
-        .slide-box { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;}
+        .slide-box { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;}
         .slide-box:hover { transform: scale(1.02); border-color: #7a63ff; }
         .slide-img-wrapper { width: 100%; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #000; }
         .slide-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+        .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 6px; }
         .slide-label { padding: 10px; font-size: 13px; font-weight: bold; color: #333; text-align: center; border-top: 1px solid #eee; background: #fff; }
 
         /* Attachments */
