@@ -59,8 +59,11 @@ function WatchVideoInner() {
   const prevRateRef = useRef(1); 
   const [isDragging, setIsDragging] = useState(false);
 
+  // 🔥 NEW: PLAYBACK DEVICE SELECTION STATE 🔥
+  const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
+
   // Core State
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false); // Changed to false initially
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -281,6 +284,9 @@ function WatchVideoInner() {
   }, []);
 
   useEffect(() => {
+    // 🔥 WAIT UNTIL USER SELECTS A DEVICE 🔥
+    if (playbackDeviceMode === 'pending') return;
+
     let cancelled = false;
     async function boot() {
       setLoading(true); setError("");
@@ -289,7 +295,16 @@ function WatchVideoInner() {
 
       try {
         await destroyPlayer();
-        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
+        
+        // 🔥 PASS THE CHOSEN CONTAINER TYPE (DASH or HLS) TO BACKEND 🔥
+        const qs = new URLSearchParams({ 
+            type: "BATCHES", 
+            videoContainerType: playbackDeviceMode, // "DASH" OR "HLS"
+            childId: params.childId, 
+            parentId: params.parentId, 
+            reqTime: Date.now().toString() 
+        });
+        
         const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
         const payload = await apiRes.json().catch(() => ({}));
         if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to start stream.");
@@ -350,7 +365,7 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode]);
 
   // ================= 🕒 TIME ENGINE 🕒 =================
   useEffect(() => {
@@ -571,15 +586,46 @@ function WatchVideoInner() {
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
         >
+          {/* 🔥 DEVICE SELECTION MODAL 🔥 */}
+          {playbackDeviceMode === 'pending' && (
+            <div className="device-modal-overlay">
+              <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
+                <h2>Select Playback Device</h2>
+                
+                <button className="device-btn" onClick={() => setPlaybackDeviceMode("DASH")}>
+                  <div className="device-icon">
+                    <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                  </div>
+                  <div className="device-info">
+                    <span className="device-title">Android / Windows</span>
+                    <span className="device-desc">High Quality Dash Stream</span>
+                  </div>
+                </button>
+
+                <button className="device-btn" onClick={() => setPlaybackDeviceMode("HLS")}>
+                  <div className="device-icon">
+                     <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+                  </div>
+                  <div className="device-info">
+                    <span className="device-title">iPhone / Mac</span>
+                    <span className="device-desc">Optimized HLS Stream</span>
+                  </div>
+                </button>
+                
+                <button className="device-cancel" onClick={() => router.back()}>Cancel</button>
+              </div>
+            </div>
+          )}
+
           <video ref={videoRef} className="video-element" style={{ objectFit: isZoomed ? 'cover' : 'contain' }} playsInline />
           
-          {(loading || isBuffering) && (
+          {(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
             <div className="spinner-overlay">
               <div className="goal-goal-spinner" />
             </div>
           )}
 
-          {error && (
+          {error && playbackDeviceMode !== 'pending' && (
             <div className="spinner-overlay error">
               <p>⚠️ {error}</p>
               <button onClick={(e) => { e.stopPropagation(); window.location.reload(); }}>Retry</button>
@@ -592,7 +638,7 @@ function WatchVideoInner() {
           
           {/* Overlay Controls */}
           <div 
-            className={`controls-overlay ${showControls || !playing ? 'visible' : 'hidden'}`}
+            className={`controls-overlay ${(showControls || !playing) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
             onPointerDown={e => e.stopPropagation()}
             onPointerUp={e => e.stopPropagation()}
             onClick={e => e.stopPropagation()}
@@ -893,6 +939,19 @@ function WatchVideoInner() {
         .att-info { display: flex; flex-direction: column; gap: 4px; }
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
+
+        /* 🔥 NEW DEVICE MODAL STYLES 🔥 */
+        .device-modal-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.85); z-index: 9999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
+        .device-modal { background: #1c1c1e; padding: 25px; border-radius: 16px; width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
+        .device-modal h2 { color: white; text-align: center; font-size: 18px; margin: 0 0 10px 0; font-weight: 600; }
+        .device-btn { background: #2c2c2e; border: 1px solid #3a3a3c; border-radius: 12px; padding: 15px; display: flex; align-items: center; gap: 15px; cursor: pointer; transition: all 0.2s; text-align: left; }
+        .device-btn:hover { background: #3a3a3c; border-color: #555; }
+        .device-icon { width: 44px; height: 44px; background: rgba(122,99,255,0.15); color: #7a63ff; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .device-info { display: flex; flex-direction: column; gap: 4px; }
+        .device-title { color: white; font-size: 15px; font-weight: 600; }
+        .device-desc { color: #8e8e93; font-size: 12px; }
+        .device-cancel { background: transparent; border: none; color: #8e8e93; font-size: 14px; cursor: pointer; padding: 10px; margin-top: 5px; transition: color 0.2s; }
+        .device-cancel:hover { color: white; }
 
         @media (max-width: 900px) and (orientation: portrait) {
           .player-wrapper { flex-direction: column; }
