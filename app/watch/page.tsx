@@ -59,7 +59,7 @@ function WatchVideoInner() {
   const prevRateRef = useRef(1); 
   const [isDragging, setIsDragging] = useState(false);
 
-  // 🔥 NEW: THOR PRE-FETCH STATE 🔥
+  // 🔥 THOR PRE-FETCH & DEVICE SELECTION STATE 🔥
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
 
@@ -293,7 +293,6 @@ function WatchVideoInner() {
         let proxyUrl = videoPayload.data.url;
         
         // 🚀 SMART HLS SWITCHER 🚀
-        // Agar HLS select kiya hai, toh DASH (.mpd) ko hata kar HLS (.m3u8) laga do
         if (playbackDeviceMode === 'HLS') {
             proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
         }
@@ -304,8 +303,37 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
+        // 🔥🔥🔥 SHAKA HLS KEY INTERCEPTOR (BYPASS 401) 🔥🔥🔥
+        player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
+            // Check if player is requesting the decryption key
+            if (type === shaka.net.NetworkingEngine.RequestType.KEY) {
+                if (videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
+                    try {
+                        const keyPair = videoPayload.data.clearKeys[0];
+                        const hexKey = keyPair.split(":")[1]?.trim();
+                        
+                        if (hexKey) {
+                            // Convert Hex to Base64
+                            const bytes = new Uint8Array(hexKey.match(/.{1,2}/g)!.map((byte: string) => parseInt(byte, 16)));
+                            let binaryString = '';
+                            for (let i = 0; i < bytes.byteLength; i++) {
+                                binaryString += String.fromCharCode(bytes[i]);
+                            }
+                            const base64Key = btoa(binaryString);
+                            
+                            // Replace Network Request with Local Base64 URI
+                            request.uris = [`data:application/octet-stream;base64,${base64Key}`];
+                        }
+                    } catch (err) {
+                        console.error("HLS Key Override Error:", err);
+                    }
+                }
+            }
+        });
+
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
 
+        // DASH ClearKeys Configuration
         const clearKeysConfig: Record<string, string> = {};
         if (videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
             for (const keyPair of videoPayload.data.clearKeys || []) {
