@@ -139,8 +139,6 @@ function WatchVideoInner() {
         }
         try { // @ts-ignore
             if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(err){}
-        // We exited full screen, but popstate already navigated back in history.
-        // We push state again to stay on the page.
         window.history.pushState(null, "", window.location.href);
       }
     };
@@ -213,17 +211,16 @@ function WatchVideoInner() {
     if (!isLiveStream) return;
     const emojis = ['❤️', '🔥', '😂', '👍', '👏', '🎉', '💯'];
     const interval = setInterval(() => {
-      // Increased probability to show 5-6 at a time
       if (Math.random() > 0.2) { 
         const newReact = { 
             id: Date.now() + Math.random(), 
             emoji: emojis[Math.floor(Math.random() * emojis.length)],
-            x: Math.floor(Math.random() * 40 - 20) // Random X offset for spread
+            x: Math.floor(Math.random() * 40 - 20)
         };
-        setReactions(prev => [...prev, newReact].slice(-25)); // Keep max 25 on screen
+        setReactions(prev => [...prev, newReact].slice(-25));
         setTimeout(() => {
            setReactions(prev => prev.filter(r => r.id !== newReact.id));
-        }, 2000); // 2s animation
+        }, 2000);
       }
     }, 200); 
     return () => clearInterval(interval);
@@ -231,7 +228,7 @@ function WatchVideoInner() {
 
   // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
-    const speed = isLiveStream ? 150 : 500; // Ultra fast for Live
+    const speed = isLiveStream ? 150 : 500; 
     const chatInterval = setInterval(() => {
       if (chatQueueRef.current.length > 0) {
         const nextMsg = chatQueueRef.current.shift(); 
@@ -241,7 +238,7 @@ function WatchVideoInner() {
     return () => clearInterval(chatInterval);
   }, [isLiveStream]);
 
-  // ================= 💬 CHAT POLLING & SCROLL LOGIC 💬 =================
+  // ================= 💬 CHAT POLLING (SMART LOAD) 💬 =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any; let emptyCount = 0;
@@ -277,7 +274,7 @@ function WatchVideoInner() {
                 setChatMessages(prev => {
                   const existingIds = new Set(prev.map(m => m.id));
                   const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-                  return [...prev, ...newUnique].slice(-500); // Load entirely in bulk for recorded
+                  return [...prev, ...newUnique].slice(-500); 
                 });
             }
         }
@@ -289,11 +286,21 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.videoId, activePanel, isLiveStream]);
 
-  // Scroll to bottom logic
+  // 🔥 CHAT OPEN HOTE HI SCROLL TO BOTTOM (INSTANT FIX) 🔥
+  useEffect(() => {
+    if (activePanel === 'chat') {
+        setTimeout(() => {
+            if (chatBodyRef.current) {
+                chatBodyRef.current.scrollTop = chatBodyRef.current.scrollHeight;
+            }
+        }, 50);
+    }
+  }, [activePanel]);
+
+  // Scroll to bottom logic with Button
   const handleChatScroll = () => {
     if (!chatBodyRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = chatBodyRef.current;
-    // Show button if scrolled up by more than 100px
     if (scrollHeight - scrollTop - clientHeight > 100) {
       setShowScrollDown(true);
     } else {
@@ -302,13 +309,15 @@ function WatchVideoInner() {
   };
 
   const scrollToBottom = () => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (chatBodyRef.current) {
+        chatBodyRef.current.scrollTo({ top: chatBodyRef.current.scrollHeight, behavior: 'smooth' });
+    }
     setShowScrollDown(false);
   };
 
   useEffect(() => { 
-    if(activePanel === 'chat' && !showScrollDown) {
-        chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); 
+    if(activePanel === 'chat' && !showScrollDown && chatBodyRef.current) {
+        chatBodyRef.current.scrollTop = chatBodyRef.current.scrollHeight;
     }
   }, [chatMessages, activePanel]);
 
@@ -346,7 +355,7 @@ function WatchVideoInner() {
     } catch { setQualities([]); }
   }, []);
 
-  // ================= 🚀 VIDEO ENGINE INIT (ERROR 1003 FIX) 🚀 =================
+  // ================= 🚀 VIDEO ENGINE INIT (ERROR 1003 & BUFFERING FIX) 🚀 =================
   useEffect(() => {
     if (playbackDeviceMode === 'pending' || !videoPayload) return;
 
@@ -372,11 +381,15 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
-        // 🔥🔥🔥 STRICT HLS KEY INTERCEPTOR (BYPASS 1003/401 ERROR) 🔥🔥🔥
+        // 🔥🔥🔥 1003 ERROR FIX: STRICT HLS KEY INTERCEPTOR 🔥🔥🔥
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
             if (playbackDeviceMode === 'HLS') {
+                const uri = request.uris[0] || "";
+                // Catch all PW specific Key endpoints
                 const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY || 
-                                     (request.uris[0] && request.uris[0].includes("enc.key"));
+                                     uri.includes("get-hls-key") || 
+                                     uri.includes("get-otp") || 
+                                     uri.includes("enc.key");
                 
                 if (isKeyRequest && videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
                     try {
@@ -406,9 +419,15 @@ function WatchVideoInner() {
             }
         }
         
+        // 🔥 BUFFERING FIX: OPTIMIZED AWS CONFIG 🔥
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 2000000 }, 
-          streaming: { jumpLargeGaps: true, bufferingGoal: 120, rebufferingGoal: 0.5, bufferBehind: 30 },
+          abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
+          streaming: { 
+              jumpLargeGaps: true, 
+              bufferingGoal: 30,     // Reduced from 120 (Fast start)
+              rebufferingGoal: 2,    // Increased from 0.5 (Stops pausing frequently)
+              bufferBehind: 30 
+          },
           manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -527,7 +546,6 @@ function WatchVideoInner() {
     const el = document.getElementById("player-wrapper") as any;
     const video = videoRef.current as any;
     
-    // We also pushstate so back button can exit fullscreen
     window.history.pushState(null, "", window.location.href);
 
     if (!document.fullscreenElement && !(document as any).webkitFullscreenElement) {
@@ -551,7 +569,6 @@ function WatchVideoInner() {
     }
   };
 
-  // User UI back button
   const handleBackBtn = () => {
     if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
         if (document.exitFullscreen) {
@@ -844,7 +861,7 @@ function WatchVideoInner() {
                   {/* 🔥 PINNED COMMENT 🔥 */}
                   <div className="pinned-chat">
                     <span className="pin-icon">📌</span>
-                    <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <a href="https://t.me/pw_max" target="_blank" rel="noreferrer">t.me/pw_max</a></span>
+                    <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <br/><a href="https://t.me/pw_max" target="_blank" rel="noreferrer">https://t.me/pw_max</a></span>
                   </div>
 
                   {isChatOff ? (
@@ -931,7 +948,7 @@ function WatchVideoInner() {
         :global(body) { margin: 0; background: #000; overflow: hidden; overscroll-behavior-y: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
         .watch-page { width: 100vw; height: 100dvh; display: flex; flex-direction: column; background: #000; color: white; overflow: hidden;}
         .player-wrapper { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; transition: all 0.3s ease; background: #000; }
-        .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; }
+        .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; overflow: hidden; }
         .video-element { width: 100%; height: 100%; max-height: 100%; }
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
@@ -988,11 +1005,11 @@ function WatchVideoInner() {
         .pinned-chat a { color: #7a63ff; text-decoration: none; font-weight: bold; }
         .pin-icon { font-size: 16px; }
 
-        /* 🔥 SCROLL BOTTOM BUTTON 🔥 */
-        .scroll-bottom-btn { position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%); background: #7a63ff; color: white; border: none; border-radius: 50%; width: 40px; height: 40px; display: flex; justify-content: center; align-items: center; box-shadow: 0 4px 10px rgba(0,0,0,0.2); cursor: pointer; z-index: 20; transition: transform 0.2s; }
+        /* 🔥 SCROLL BOTTOM BUTTON CSS 🔥 */
+        .scroll-bottom-btn { position: sticky; bottom: 10px; left: 50%; transform: translateX(-50%); background: #7a63ff; color: white; border: none; border-radius: 50%; width: 40px; height: 40px; display: flex; justify-content: center; align-items: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); cursor: pointer; z-index: 50; transition: transform 0.2s; }
         .scroll-bottom-btn:hover { transform: translateX(-50%) scale(1.1); }
 
-        .chat-body { padding: 0 10px; }
+        .chat-body { padding: 0 10px; display: flex; flex-direction: column; }
         .chat-off-msg { text-align: center; color: #888; font-weight: bold; padding: 20px; margin-top: 50%; font-size: 14px; background: #f4f5f8; border-radius: 8px; }
         .chat-msg { display: flex; flex-direction: column; padding: 12px 10px; border-bottom: 1px solid #f5f5f5;}
         .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -1024,9 +1041,9 @@ function WatchVideoInner() {
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
         /* 🔥 FLOATING REACTIONS CSS 🔥 */
-        .floating-reactions { position: absolute; bottom: 80px; right: 15px; width: 50px; height: 250px; pointer-events: none; z-index: 15; display: flex; flex-direction: column-reverse; align-items: center; overflow: visible; }
-        .reaction-item { position: absolute; bottom: 0; font-size: 26px; animation: floatUp 2s ease-in forwards; opacity: 0; filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.5)); }
-        @keyframes floatUp { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 10% { transform: translateY(-20px) scale(1.2); opacity: 1; } 100% { transform: translateY(-250px) scale(1); opacity: 0; } }
+        .floating-reactions { position: absolute; bottom: 80px; right: 15px; width: 60px; height: 300px; pointer-events: none; z-index: 15; display: flex; flex-direction: column-reverse; align-items: center; overflow: visible; }
+        .reaction-item { position: absolute; bottom: 0; font-size: 28px; animation: floatUp 2s ease-in forwards; opacity: 0; filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.5)); }
+        @keyframes floatUp { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 10% { transform: translateY(-20px) scale(1.2); opacity: 1; } 100% { transform: translateY(-300px) scale(1); opacity: 0; } }
 
         /* 🔥 DEVICE MODAL STYLES (CENTERED FIXED) 🔥 */
         .device-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
@@ -1047,7 +1064,8 @@ function WatchVideoInner() {
           .cut-icon-desktop { display: none; }
           .cut-icon-mobile { display: block; }
           /* 🔥 MOBILE VIDEO SIZE FIX: Full Width, No Margins 🔥 */
-          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 250px; flex: none; position: relative; z-index: 40; margin: 0; padding: 0;}
+          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 250px; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
+          .video-element { width: 100%; height: 100%; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; } 
         }
