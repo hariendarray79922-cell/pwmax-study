@@ -7,6 +7,7 @@ type Quality = { id: number; height: number; bandwidth: number; label: string; a
 type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
+type Reaction = { id: number; emoji: string; x: number };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
 
@@ -98,6 +99,7 @@ function WatchVideoInner() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
   const [scheduleSlug, setScheduleSlug] = useState(""); 
+  const [reactions, setReactions] = useState<Reaction[]>([]); // Floating Reactions State
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -123,10 +125,9 @@ function WatchVideoInner() {
     return id;
   }, [displayCurrent, slides]);
 
-  // ================= 🚀 THOR PRE-FETCH API (RUNS IN BACKGROUND) 🚀 =================
+  // ================= 🚀 THOR PRE-FETCH API & AUTO DEVICE 🚀 =================
   useEffect(() => {
     if (!params.parentId || !params.childId) return;
-    
     async function preFetchUrl() {
       try {
         const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
@@ -137,10 +138,21 @@ function WatchVideoInner() {
         console.error("Pre-fetch failed", e);
       }
     }
-    
     preFetchUrl();
   }, [params.parentId, params.childId]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const ua = navigator.userAgent || navigator.vendor || (window as any).opera;
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isAndroid = /android/i.test(ua);
+      const isWebView = ua.includes('wv') || (window as any).Capacitor !== undefined || (window as any).AndroidBridge !== undefined;
+
+      if (isWebView || isIOS || isAndroid) {
+         setPlaybackDeviceMode(isIOS ? 'HLS' : 'DASH'); 
+      }
+    }
+  }, []);
 
   // ================= 🕒 TIMELINE FETCHER 🕒 =================
   useEffect(() => {
@@ -187,18 +199,39 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= 💬 CHAT QUEUE PROCESSOR 💬 =================
+  // ================= 🔥 FLOATING REACTIONS ENGINE 🔥 =================
   useEffect(() => {
+    if (!isLiveStream) return;
+    const emojis = ['❤️', '🔥', '😂', '👍', '👏', '🎉', '💯'];
+    const interval = setInterval(() => {
+      if (Math.random() > 0.4) {
+        const newReact = { 
+            id: Date.now() + Math.random(), 
+            emoji: emojis[Math.floor(Math.random() * emojis.length)],
+            x: Math.floor(Math.random() * 30 - 15) // Random X offset
+        };
+        setReactions(prev => [...prev, newReact].slice(-15)); // Keep max 15 on screen
+        setTimeout(() => {
+           setReactions(prev => prev.filter(r => r.id !== newReact.id));
+        }, 2500); // Remove after 2.5s animation
+      }
+    }, 400); 
+    return () => clearInterval(interval);
+  }, [isLiveStream]);
+
+  // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
+  useEffect(() => {
+    const speed = isLiveStream ? 150 : 500; // 🔥 Ultra Fast for Live, Normal for VOD
     const chatInterval = setInterval(() => {
       if (chatQueueRef.current.length > 0) {
         const nextMsg = chatQueueRef.current.shift(); 
-        if (nextMsg) setChatMessages(prev => [...prev, nextMsg].slice(-200)); 
+        if (nextMsg) setChatMessages(prev => [...prev, nextMsg].slice(-300)); 
       }
-    }, 400);
+    }, speed);
     return () => clearInterval(chatInterval);
-  }, []);
+  }, [isLiveStream]);
 
-  // ================= 💬 CHAT POLLING 💬 =================
+  // ================= 💬 CHAT POLLING (SMART LOAD) 💬 =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let interval: any; let emptyCount = 0;
@@ -223,12 +256,22 @@ function WatchVideoInner() {
               return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
             }).filter((c: any) => c.text); 
 
-            setChatMessages(prev => {
-              const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
-              const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-              if (newUnique.length > 0) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
-              return prev;
-            });
+            if (isLiveStream) {
+                // Live Stream - Queue slowly
+                setChatMessages(prev => {
+                  const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
+                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
+                  if (newUnique.length > 0) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
+                  return prev;
+                });
+            } else {
+                // Recorded Stream - Bulk Load instantly
+                setChatMessages(prev => {
+                  const existingIds = new Set(prev.map(m => m.id));
+                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
+                  return [...prev, ...newUnique].slice(-500);
+                });
+            }
         }
       } catch (e) {}
     };
@@ -236,7 +279,7 @@ function WatchVideoInner() {
     fetchChat(); 
     interval = setInterval(fetchChat, 5000); 
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.videoId, activePanel]);
+  }, [params.parentId, params.childId, params.videoId, activePanel, isLiveStream]);
 
   useEffect(() => { if(activePanel === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, activePanel]);
 
@@ -292,7 +335,6 @@ function WatchVideoInner() {
 
         let proxyUrl = videoPayload.data.url;
         
-        // 🚀 SMART HLS SWITCHER 🚀
         if (playbackDeviceMode === 'HLS') {
             proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
         }
@@ -305,24 +347,18 @@ function WatchVideoInner() {
 
         // 🔥🔥🔥 SHAKA HLS KEY INTERCEPTOR (BYPASS 401) 🔥🔥🔥
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
-            // Check if player is requesting the decryption key
             if (type === shaka.net.NetworkingEngine.RequestType.KEY) {
                 if (videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
                     try {
                         const keyPair = videoPayload.data.clearKeys[0];
                         const hexKey = keyPair.split(":")[1]?.trim();
-                        
                         if (hexKey) {
-                            // Convert Hex to Base64
                             const bytes = new Uint8Array(hexKey.match(/.{1,2}/g)!.map((byte: string) => parseInt(byte, 16)));
                             let binaryString = '';
                             for (let i = 0; i < bytes.byteLength; i++) {
                                 binaryString += String.fromCharCode(bytes[i]);
                             }
-                            const base64Key = btoa(binaryString);
-                            
-                            // Replace Network Request with Local Base64 URI
-                            request.uris = [`data:application/octet-stream;base64,${base64Key}`];
+                            request.uris = [`data:application/octet-stream;base64,${btoa(binaryString)}`];
                         }
                     } catch (err) {
                         console.error("HLS Key Override Error:", err);
@@ -333,7 +369,6 @@ function WatchVideoInner() {
 
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
 
-        // DASH ClearKeys Configuration
         const clearKeysConfig: Record<string, string> = {};
         if (videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
             for (const keyPair of videoPayload.data.clearKeys || []) {
@@ -473,6 +508,17 @@ function WatchVideoInner() {
     }
   };
 
+  // 🔥 NEW: Double/Single Back Handler 🔥
+  const handleBackBtn = () => {
+    if (document.fullscreenElement) {
+        document.exitFullscreen().catch(()=>{});
+        try { // @ts-ignore
+            if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e){}
+    } else {
+        router.back();
+    }
+  };
+
   const changeVolume = (val: number) => {
     setVolume(val);
     if (videoRef.current) { videoRef.current.volume = val; videoRef.current.muted = val === 0; }
@@ -558,32 +604,18 @@ function WatchVideoInner() {
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
         >
-          {/* 🔥 DEVICE SELECTION MODAL 🔥 */}
           {playbackDeviceMode === 'pending' && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
-                
                 <button className="device-btn" onClick={() => setPlaybackDeviceMode("DASH")}>
-                  <div className="device-icon">
-                    <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                  </div>
-                  <div className="device-info">
-                    <span className="device-title">Android / Windows</span>
-                    <span className="device-desc">High Quality Dash Stream</span>
-                  </div>
+                  <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></div>
+                  <div className="device-info"><span className="device-title">Android / Windows</span><span className="device-desc">High Quality Dash Stream</span></div>
                 </button>
-
                 <button className="device-btn" onClick={() => setPlaybackDeviceMode("HLS")}>
-                  <div className="device-icon">
-                     <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
-                  </div>
-                  <div className="device-info">
-                    <span className="device-title">iPhone / Mac</span>
-                    <span className="device-desc">Optimized HLS Stream</span>
-                  </div>
+                  <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
+                  <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
-                
                 <button className="device-cancel" onClick={() => router.back()}>Cancel</button>
               </div>
             </div>
@@ -592,9 +624,7 @@ function WatchVideoInner() {
           <video ref={videoRef} className="video-element" style={{ objectFit: isZoomed ? 'cover' : 'contain' }} playsInline />
           
           {(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
-            <div className="spinner-overlay">
-              <div className="goal-goal-spinner" />
-            </div>
+            <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
           {error && playbackDeviceMode !== 'pending' && (
@@ -604,8 +634,15 @@ function WatchVideoInner() {
             </div>
           )}
 
-          {showHoldIndicator && (
-            <div className="hold-indicator">Speeding up 2x ⏩</div>
+          {showHoldIndicator && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
+
+          {/* 🔥 FLOATING REACTIONS RENDER 🔥 */}
+          {isLiveStream && reactions.length > 0 && (
+             <div className="floating-reactions">
+               {reactions.map(r => (
+                  <div key={r.id} className="reaction-item" style={{ left: `${r.x}px` }}>{r.emoji}</div>
+               ))}
+             </div>
           )}
           
           {/* Overlay Controls */}
@@ -617,7 +654,8 @@ function WatchVideoInner() {
           >
             
             <div className="top-bar">
-              <button className="back-btn" onClick={() => router.back()}>
+              {/* 🔥 FIXED BACK BUTTON (EXIT FULLSCREEN FIRST) 🔥 */}
+              <button className="back-btn" onClick={handleBackBtn}>
                  <svg viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" fill="none" style={{width:'28px', height:'28px'}}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
                  </svg>
@@ -636,7 +674,6 @@ function WatchVideoInner() {
             </div>
 
             <div className="bottom-bar">
-              
               <div className="time-row-above">
                 {isLiveStream ? (
                   <span className="time-display" style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff4b4b' }}>
@@ -755,6 +792,12 @@ function WatchVideoInner() {
             {activePanel === 'chat' && (
               <>
                 <div className="panel-body chat-body">
+                  {/* 🔥 PINNED COMMENT 🔥 */}
+                  <div className="pinned-chat">
+                    <span className="pin-icon">📌</span>
+                    <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <a href="https://t.me/pw_max" target="_blank" rel="noreferrer">t.me/pw_max</a></span>
+                  </div>
+
                   {isChatOff ? (
                      <div className="chat-off-msg">Chat is currently off 🔕</div>
                   ) : (
@@ -845,7 +888,7 @@ function WatchVideoInner() {
         .controls-overlay.hidden { opacity: 0; pointer-events: none; }
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
-        .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; }
+        .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; z-index: 50;}
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
         .dot-menu { cursor: pointer; background: transparent; border: none; padding: 5px; display:flex; align-items:center; justify-content:center; transition: transform 0.1s;}
         .dot-menu:hover { transform: scale(1.1); }
@@ -875,15 +918,22 @@ function WatchVideoInner() {
         .settings-menu button.active { color: #7a63ff; font-weight: bold; }
         .settings-menu button span { color: #aaa; }
         .settings-menu .back-item { border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 5px; color: #ccc; }
+        
         .panel-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff; flex-shrink: 0;}
         .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; transition: transform 0.2s; }
         .panel-actions:hover { transform: scale(1.1); }
         .cut-icon-desktop { display: block; }
         .cut-icon-mobile { display: none; }
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
-        .chat-body { padding: 0 20px; }
+        
+        /* 🔥 PINNED CHAT CSS 🔥 */
+        .pinned-chat { background: #eef0f3; color: #333; padding: 10px 15px; font-size: 13px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ddd; position: sticky; top: 0; z-index: 5; margin: 10px; border-radius: 8px; }
+        .pinned-chat a { color: #7a63ff; text-decoration: none; font-weight: bold; }
+        .pin-icon { font-size: 16px; }
+
+        .chat-body { padding: 0 10px; }
         .chat-off-msg { text-align: center; color: #888; font-weight: bold; padding: 20px; margin-top: 50%; font-size: 14px; background: #f4f5f8; border-radius: 8px; }
-        .chat-msg { display: flex; flex-direction: column; padding: 12px 0; border-bottom: 1px solid #f5f5f5;}
+        .chat-msg { display: flex; flex-direction: column; padding: 12px 10px; border-bottom: 1px solid #f5f5f5;}
         .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
         .chat-meta .avatar { width: 24px; height: 24px; background: #eee; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:12px;}
         .chat-meta .user { font-weight: 600; color: #333; }
@@ -912,6 +962,11 @@ function WatchVideoInner() {
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
+        /* 🔥 FLOATING REACTIONS CSS 🔥 */
+        .floating-reactions { position: absolute; bottom: 80px; right: 15px; width: 50px; height: 250px; pointer-events: none; z-index: 15; display: flex; flex-direction: column-reverse; align-items: center; overflow: visible; }
+        .reaction-item { position: absolute; bottom: 0; font-size: 26px; animation: floatUp 2.5s ease-in forwards; opacity: 0; filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.5)); }
+        @keyframes floatUp { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 10% { transform: translateY(-20px) scale(1.2); opacity: 1; } 100% { transform: translateY(-250px) scale(1); opacity: 0; } }
+
         /* 🔥 NEW DEVICE MODAL STYLES 🔥 */
         .device-modal-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.85); z-index: 9999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
         .device-modal { background: #1c1c1e; padding: 25px; border-radius: 16px; width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
@@ -925,24 +980,27 @@ function WatchVideoInner() {
         .device-cancel { background: transparent; border: none; color: #8e8e93; font-size: 14px; cursor: pointer; padding: 10px; margin-top: 5px; transition: color 0.2s; }
         .device-cancel:hover { color: white; }
 
+        /* 🔥 MOBILE RESPONSIVENESS 🔥 */
         @media (max-width: 900px) and (orientation: portrait) {
           .player-wrapper { flex-direction: column; }
           .cut-icon-desktop { display: none; }
           .cut-icon-mobile { display: block; }
-          .video-area {
-              width: 100vw !important;
-              height: auto !important;
-              aspect-ratio: 16/9;
-              flex: none;
-              position: sticky;
-              top: 0;
-              z-index: 40;
-          }
+          /* 🔥 MOBILE VIDEO SIZE FIX: Full Width, No Margins 🔥 */
+          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 230px; flex: none; position: sticky; top: 0; z-index: 40; margin: 0; padding: 0;}
+          .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
+          .vol-slider { display: none; } 
+        }
+
+        /* 🔥 FULLSCREEN OVERLAY PANEL (Youtube Style side menu) 🔥 */
+        @media (max-width: 900px) and (orientation: landscape) {
           .side-panel {
-              width: 100vw !important;
-              flex: 1;
-              border-left: none;
-              border-top: 1px solid #333;
+              position: absolute;
+              right: 0; top: 0; bottom: 0;
+              width: 320px;
+              max-width: 45vw;
+              z-index: 50;
+              background: rgba(255,255,255,0.95);
+              box-shadow: -5px 0 20px rgba(0,0,0,0.5);
           }
           .vol-slider { display: none; } 
         }
