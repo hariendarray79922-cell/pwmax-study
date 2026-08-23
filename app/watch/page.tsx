@@ -99,7 +99,7 @@ function WatchVideoInner() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
   const [scheduleSlug, setScheduleSlug] = useState(""); 
-  const [reactions, setReactions] = useState<Reaction[]>([]); // Floating Reactions State
+  const [reactions, setReactions] = useState<Reaction[]>([]); 
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -125,7 +125,7 @@ function WatchVideoInner() {
     return id;
   }, [displayCurrent, slides]);
 
-  // ================= 🚀 THOR PRE-FETCH API & AUTO DEVICE 🚀 =================
+  // ================= 🚀 THOR PRE-FETCH API 🚀 =================
   useEffect(() => {
     if (!params.parentId || !params.childId) return;
     async function preFetchUrl() {
@@ -140,19 +140,6 @@ function WatchVideoInner() {
     }
     preFetchUrl();
   }, [params.parentId, params.childId]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const ua = navigator.userAgent || navigator.vendor || (window as any).opera;
-      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      const isAndroid = /android/i.test(ua);
-      const isWebView = ua.includes('wv') || (window as any).Capacitor !== undefined || (window as any).AndroidBridge !== undefined;
-
-      if (isWebView || isIOS || isAndroid) {
-         setPlaybackDeviceMode(isIOS ? 'HLS' : 'DASH'); 
-      }
-    }
-  }, []);
 
   // ================= 🕒 TIMELINE FETCHER 🕒 =================
   useEffect(() => {
@@ -199,7 +186,7 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= 🔥 FLOATING REACTIONS ENGINE 🔥 =================
+  // ================= 🔥 FLOATING REACTIONS ENGINE (ONLY FOR LIVE) 🔥 =================
   useEffect(() => {
     if (!isLiveStream) return;
     const emojis = ['❤️', '🔥', '😂', '👍', '👏', '🎉', '💯'];
@@ -347,7 +334,8 @@ function WatchVideoInner() {
 
         // 🔥🔥🔥 SHAKA HLS KEY INTERCEPTOR (BYPASS 401) 🔥🔥🔥
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
-            if (type === shaka.net.NetworkingEngine.RequestType.KEY) {
+            // Error 1003 Fix: Only intercept keys if we are in HLS mode!
+            if (playbackDeviceMode === 'HLS' && type === shaka.net.NetworkingEngine.RequestType.KEY) {
                 if (videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
                     try {
                         const keyPair = videoPayload.data.clearKeys[0];
@@ -495,14 +483,27 @@ function WatchVideoInner() {
     }
   };
   
+  // 🔥 FIXED: FULLSCREEN BUTTON FOR MOBILE SAFARI / CHROME 🔥
   const fullscreen = async () => {
-    const el = document.getElementById("player-wrapper");
-    if (!document.fullscreenElement) {
-      await el?.requestFullscreen().catch(()=>{});
+    const el = document.getElementById("player-wrapper") as any;
+    const video = videoRef.current as any;
+    
+    if (!document.fullscreenElement && !(document as any).webkitFullscreenElement) {
+      if (el?.requestFullscreen) {
+        await el.requestFullscreen().catch(()=>{});
+      } else if (el?.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen().catch(()=>{});
+      } else if (video?.webkitEnterFullscreen) {
+        video.webkitEnterFullscreen(); // iOS Safari fallback
+      }
       try { // @ts-ignore
         if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); } catch(e) {}
     } else {
-      await document.exitFullscreen().catch(()=>{});
+      if (document.exitFullscreen) {
+        await document.exitFullscreen().catch(()=>{});
+      } else if ((document as any).webkitExitFullscreen) {
+        await (document as any).webkitExitFullscreen().catch(()=>{});
+      }
       try { // @ts-ignore
         if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e) {}
     }
@@ -510,8 +511,12 @@ function WatchVideoInner() {
 
   // 🔥 NEW: Double/Single Back Handler 🔥
   const handleBackBtn = () => {
-    if (document.fullscreenElement) {
-        document.exitFullscreen().catch(()=>{});
+    if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
+        if (document.exitFullscreen) {
+            document.exitFullscreen().catch(()=>{});
+        } else if ((document as any).webkitExitFullscreen) {
+            (document as any).webkitExitFullscreen().catch(()=>{});
+        }
         try { // @ts-ignore
             if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e){}
     } else {
@@ -604,6 +609,7 @@ function WatchVideoInner() {
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
         >
+          {/* 🔥 DEVICE SELECTION MODAL ALWAYS VISIBLE ON START 🔥 */}
           {playbackDeviceMode === 'pending' && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
@@ -636,7 +642,7 @@ function WatchVideoInner() {
 
           {showHoldIndicator && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
 
-          {/* 🔥 FLOATING REACTIONS RENDER 🔥 */}
+          {/* 🔥 FLOATING REACTIONS RENDER (ONLY LIVE) 🔥 */}
           {isLiveStream && reactions.length > 0 && (
              <div className="floating-reactions">
                {reactions.map(r => (
@@ -742,6 +748,7 @@ function WatchVideoInner() {
                      )}
                   </button>
 
+                  {/* 🔥 FIXED FULLSCREEN BUTTON 🔥 */}
                   <button className="ctrl-btn" onClick={fullscreen}>
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
                   </button>
@@ -780,8 +787,9 @@ function WatchVideoInner() {
         {activePanel !== 'none' && (
           <div className="side-panel">
             <div className="panel-head">
+               {/* 🔥 RECORDED VS LIVE LABEL 🔥 */}
                <span>
-                 {activePanel === 'chat' ? 'Live Chat' : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'chat' ? (isLiveStream ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}>
                   <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
@@ -820,7 +828,8 @@ function WatchVideoInner() {
                   <form onSubmit={handleSendChat} className="chat-input-box">
                     <input type="text" placeholder="Add a comment" value={chatInput} onChange={e => setChatInput(e.target.value)} />
                     <button type="submit">➤</button>
-                    <button type="button" className="reaction-btn" onClick={() => {}}>❤️</button>
+                    {/* 🔥 SHOW REACTION BUTTON ONLY ON LIVE 🔥 */}
+                    {isLiveStream && <button type="button" className="reaction-btn" onClick={() => {}}>❤️</button>}
                   </form>
                 </div>
               </>
@@ -967,7 +976,7 @@ function WatchVideoInner() {
         .reaction-item { position: absolute; bottom: 0; font-size: 26px; animation: floatUp 2.5s ease-in forwards; opacity: 0; filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.5)); }
         @keyframes floatUp { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 10% { transform: translateY(-20px) scale(1.2); opacity: 1; } 100% { transform: translateY(-250px) scale(1); opacity: 0; } }
 
-        /* 🔥 NEW DEVICE MODAL STYLES 🔥 */
+        /* 🔥 DEVICE MODAL STYLES 🔥 */
         .device-modal-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.85); z-index: 9999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
         .device-modal { background: #1c1c1e; padding: 25px; border-radius: 16px; width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
         .device-modal h2 { color: white; text-align: center; font-size: 18px; margin: 0 0 10px 0; font-weight: 600; }
