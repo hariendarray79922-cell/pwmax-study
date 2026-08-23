@@ -59,6 +59,7 @@ function WatchVideoInner() {
   const chatQueueRef = useRef<ChatMessage[]>([]); 
   
   const isHoldingRef = useRef(false);
+  const isVODRef = useRef(false); // 🔥 Smart Ref to stop polling on Recorded Videos
   const prevRateRef = useRef(1); 
   const [isDragging, setIsDragging] = useState(false);
 
@@ -97,7 +98,7 @@ function WatchVideoInner() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [isChatOff, setIsChatOff] = useState(false); 
-  const [showScrollDown, setShowScrollDown] = useState(false); // Scroll to bottom button
+  const [showScrollDown, setShowScrollDown] = useState(false); 
   const [slides, setSlides] = useState<Slide[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
@@ -162,7 +163,7 @@ function WatchVideoInner() {
     preFetchUrl();
   }, [params.parentId, params.childId]);
 
-  // ================= 🕒 TIMELINE FETCHER 🕒 =================
+  // ================= 🕒 TIMELINE FETCHER (SMART LOAD) 🕒 =================
   useEffect(() => {
     let interval: any;
     const fetchTimelineAndSlug = async () => {
@@ -202,7 +203,16 @@ function WatchVideoInner() {
     };
 
     fetchTimelineAndSlug();
-    interval = setInterval(fetchTimelineAndSlug, 15000); 
+    
+    // 🔥 LIVE me 15s me load hoga, RECORDED me dobara network request nahi jayegi! 🔥
+    interval = setInterval(() => {
+        if (isVODRef.current) {
+            clearInterval(interval);
+            return;
+        }
+        fetchTimelineAndSlug();
+    }, 15000); 
+
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
@@ -263,7 +273,8 @@ function WatchVideoInner() {
               return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
             }).filter((c: any) => c.text); 
 
-            if (isLiveStream) {
+            if (!isVODRef.current) {
+                // Live Stream - Queue slowly
                 setChatMessages(prev => {
                   const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
                   const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
@@ -271,6 +282,7 @@ function WatchVideoInner() {
                   return prev;
                 });
             } else {
+                // Recorded Stream - Bulk Load instantly
                 setChatMessages(prev => {
                   const existingIds = new Set(prev.map(m => m.id));
                   const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
@@ -282,26 +294,35 @@ function WatchVideoInner() {
     };
 
     fetchChat(); 
-    interval = setInterval(fetchChat, 5000); 
+    
+    // 🔥 LIVE me 3s speed se chat aayegi, RECORDED me baar baar reload nahi hogi! 🔥
+    interval = setInterval(() => {
+        if (isVODRef.current) {
+            clearInterval(interval);
+            return;
+        }
+        fetchChat();
+    }, 3000); 
+
     return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.videoId, activePanel, isLiveStream]);
+  }, [params.parentId, params.childId, params.videoId, activePanel]);
 
   // 🔥 CHAT OPEN HOTE HI SCROLL TO BOTTOM (INSTANT FIX) 🔥
   useEffect(() => {
     if (activePanel === 'chat') {
         setTimeout(() => {
-            if (chatBodyRef.current) {
-                chatBodyRef.current.scrollTop = chatBodyRef.current.scrollHeight;
+            if (chatEndRef.current) {
+                chatEndRef.current.scrollIntoView({ behavior: 'instant' as any });
             }
-        }, 50);
+        }, 150);
     }
   }, [activePanel]);
 
-  // Scroll to bottom logic with Button
+  // Scroll to bottom logic with UI Button
   const handleChatScroll = () => {
     if (!chatBodyRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = chatBodyRef.current;
-    if (scrollHeight - scrollTop - clientHeight > 100) {
+    if (scrollHeight - scrollTop - clientHeight > 150) {
       setShowScrollDown(true);
     } else {
       setShowScrollDown(false);
@@ -309,15 +330,16 @@ function WatchVideoInner() {
   };
 
   const scrollToBottom = () => {
-    if (chatBodyRef.current) {
-        chatBodyRef.current.scrollTo({ top: chatBodyRef.current.scrollHeight, behavior: 'smooth' });
+    if (chatEndRef.current) {
+        chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
     setShowScrollDown(false);
   };
 
+  // Naya message aane par auto-scroll (agar scroll upar nahi hai toh)
   useEffect(() => { 
-    if(activePanel === 'chat' && !showScrollDown && chatBodyRef.current) {
-        chatBodyRef.current.scrollTop = chatBodyRef.current.scrollHeight;
+    if(activePanel === 'chat' && !showScrollDown && chatEndRef.current) {
+        chatEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
   }, [chatMessages, activePanel]);
 
@@ -326,7 +348,7 @@ function WatchVideoInner() {
     setActivePanel('attachments');
     setLoadingAttachments(true);
     try {
-      const qs = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId, subjectId: params.subjectId, title: params.title, scheduleSlug: scheduleSlug });
+      const qs = newSearchParams({ batchId: params.parentId, scheduleId: params.childId, subjectId: params.subjectId, title: params.title, scheduleSlug: scheduleSlug });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) setAttachments(json.items);
@@ -371,6 +393,20 @@ function WatchVideoInner() {
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
         let proxyUrl = videoPayload.data.url;
+        
+        // 🔥 ERROR 1003 BROWSER FIX: Agar Browser (chrome) hai aur direct AWS link mili, toh zabardasti proxy me convert karo 🔥
+        const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
+        if (!isApp && proxyUrl.includes("cloudfront.net")) {
+            const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/";
+            try {
+                const urlObj = new URL(proxyUrl);
+                const basePath = urlObj.origin + urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf('/') + 1);
+                const payloadStr = `${basePath}${urlObj.search}||unknown||${Date.now() + (6 * 3600000)}`; 
+                const encPayload = btoa(payloadStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+                proxyUrl = `${PROXY_BASE_URL}stream/${encPayload}/${urlObj.pathname.split('/').pop()}`;
+            } catch(e) {}
+        }
+
         if (playbackDeviceMode === 'HLS') {
             proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
         }
@@ -385,11 +421,8 @@ function WatchVideoInner() {
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
             if (playbackDeviceMode === 'HLS') {
                 const uri = request.uris[0] || "";
-                // Catch all PW specific Key endpoints
                 const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY || 
-                                     uri.includes("get-hls-key") || 
-                                     uri.includes("get-otp") || 
-                                     uri.includes("enc.key");
+                                     uri.includes("get-hls-key") || uri.includes("get-otp") || uri.includes("enc.key");
                 
                 if (isKeyRequest && videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
                     try {
@@ -441,6 +474,8 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
+        isVODRef.current = !isLive; // Determine if it is VOD
+        
         if (isLive) player.configure({ streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }});
 
         syncQualities(player);
@@ -462,15 +497,12 @@ function WatchVideoInner() {
       const video = videoRef.current;
       if (!player || !video) return;
 
-      const isLive = player.isLive();
-      setIsLiveStream(isLive);
-
       try {
         const range = player.seekRange();
         if (!range) return;
 
         const end = range.end;
-        let d = isLive ? end : (video.duration || end);
+        let d = isLiveStream ? end : (video.duration || end);
         let c = video.currentTime;
 
         if (isNaN(d) || d < 0) d = 0;
@@ -487,12 +519,12 @@ function WatchVideoInner() {
         if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
         setDisplayBuffered(maxBuf);
 
-        if (isLive) setShowGoLive(c < end - 15);
+        if (isLiveStream) setShowGoLive(c < end - 15);
         else setShowGoLive(false);
       } catch (e) {}
     }, 500);
     return () => clearInterval(timer);
-  }, [isDragging]);
+  }, [isDragging, isLiveStream]);
 
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
@@ -687,7 +719,8 @@ function WatchVideoInner() {
             </div>
           )}
 
-          <video ref={videoRef} className="video-element" style={{ objectFit: isZoomed ? 'cover' : 'contain' }} playsInline />
+          {/* 🔥 ZOOM FIXED: Zoom lagane par CSS classes switch hongi 🔥 */}
+          <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline />
           
           {(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
@@ -855,15 +888,17 @@ function WatchVideoInner() {
                </div>
             </div>
 
+            {/* 🔥 FIXED PINNED COMMENT LOCATION 🔥 */}
+            {activePanel === 'chat' && (
+              <div className="pinned-chat">
+                 <span className="pin-icon">📌</span>
+                 <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <br/><a href="https://t.me/pw_max" target="_blank" rel="noreferrer">https://t.me/pw_max</a></span>
+              </div>
+            )}
+
             {activePanel === 'chat' && (
               <>
                 <div className="panel-body chat-body" ref={chatBodyRef} onScroll={handleChatScroll}>
-                  {/* 🔥 PINNED COMMENT 🔥 */}
-                  <div className="pinned-chat">
-                    <span className="pin-icon">📌</span>
-                    <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <br/><a href="https://t.me/pw_max" target="_blank" rel="noreferrer">https://t.me/pw_max</a></span>
-                  </div>
-
                   {isChatOff ? (
                      <div className="chat-off-msg">Chat is currently off 🔕</div>
                   ) : (
@@ -949,7 +984,11 @@ function WatchVideoInner() {
         .watch-page { width: 100vw; height: 100dvh; display: flex; flex-direction: column; background: #000; color: white; overflow: hidden;}
         .player-wrapper { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; transition: all 0.3s ease; background: #000; }
         .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; overflow: hidden; }
-        .video-element { width: 100%; height: 100%; max-height: 100%; }
+        
+        /* 🔥 ZOOM CSS 🔥 */
+        .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
+        .video-element.zoomed { object-fit: cover; transform: scale(1.05); } /* CROP EDGES FOR PROPER FILL */
+
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
@@ -1000,13 +1039,13 @@ function WatchVideoInner() {
         .cut-icon-mobile { display: none; }
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
         
-        /* 🔥 PINNED CHAT CSS 🔥 */
-        .pinned-chat { background: #eef0f3; color: #333; padding: 10px 15px; font-size: 13px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ddd; position: sticky; top: 0; z-index: 5; margin: 10px; border-radius: 8px; }
+        /* 🔥 PINNED CHAT FIX (OUTSIDE SCROLL) 🔥 */
+        .pinned-chat { background: #eef0f3; color: #333; padding: 12px 15px; font-size: 13px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #ddd; z-index: 5; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
         .pinned-chat a { color: #7a63ff; text-decoration: none; font-weight: bold; }
-        .pin-icon { font-size: 16px; }
+        .pin-icon { font-size: 18px; }
 
         /* 🔥 SCROLL BOTTOM BUTTON CSS 🔥 */
-        .scroll-bottom-btn { position: sticky; bottom: 10px; left: 50%; transform: translateX(-50%); background: #7a63ff; color: white; border: none; border-radius: 50%; width: 40px; height: 40px; display: flex; justify-content: center; align-items: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); cursor: pointer; z-index: 50; transition: transform 0.2s; }
+        .scroll-bottom-btn { position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%); background: #7a63ff; color: white; border: none; border-radius: 50%; width: 40px; height: 40px; display: flex; justify-content: center; align-items: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); cursor: pointer; z-index: 50; transition: transform 0.2s; }
         .scroll-bottom-btn:hover { transform: translateX(-50%) scale(1.1); }
 
         .chat-body { padding: 0 10px; display: flex; flex-direction: column; }
@@ -1065,7 +1104,6 @@ function WatchVideoInner() {
           .cut-icon-mobile { display: block; }
           /* 🔥 MOBILE VIDEO SIZE FIX: Full Width, No Margins 🔥 */
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 250px; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
-          .video-element { width: 100%; height: 100%; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; } 
         }
