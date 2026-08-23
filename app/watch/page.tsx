@@ -221,16 +221,17 @@ function WatchVideoInner() {
     if (!isLiveStream) return;
     const emojis = ['❤️', '🔥', '😂', '👍', '👏', '🎉', '💯'];
     const interval = setInterval(() => {
+      // Increased probability to show 5-6 at a time
       if (Math.random() > 0.2) { 
         const newReact = { 
             id: Date.now() + Math.random(), 
             emoji: emojis[Math.floor(Math.random() * emojis.length)],
-            x: Math.floor(Math.random() * 40 - 20)
+            x: Math.floor(Math.random() * 40 - 20) // Random X offset for spread
         };
-        setReactions(prev => [...prev, newReact].slice(-25));
+        setReactions(prev => [...prev, newReact].slice(-25)); // Keep max 25 on screen
         setTimeout(() => {
            setReactions(prev => prev.filter(r => r.id !== newReact.id));
-        }, 2000);
+        }, 2000); // 2s animation
       }
     }, 200); 
     return () => clearInterval(interval);
@@ -238,7 +239,7 @@ function WatchVideoInner() {
 
   // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
-    const speed = isLiveStream ? 150 : 500; 
+    const speed = isLiveStream ? 150 : 500; // Ultra fast for Live
     const chatInterval = setInterval(() => {
       if (chatQueueRef.current.length > 0) {
         const nextMsg = chatQueueRef.current.shift(); 
@@ -286,7 +287,7 @@ function WatchVideoInner() {
                 setChatMessages(prev => {
                   const existingIds = new Set(prev.map(m => m.id));
                   const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-                  return [...prev, ...newUnique].slice(-500); 
+                  return [...prev, ...newUnique].slice(-500); // Load entirely in bulk for recorded
                 });
             }
         }
@@ -348,7 +349,8 @@ function WatchVideoInner() {
     setActivePanel('attachments');
     setLoadingAttachments(true);
     try {
-      const qs = newSearchParams({ batchId: params.parentId, scheduleId: params.childId, subjectId: params.subjectId, title: params.title, scheduleSlug: scheduleSlug });
+      // 🔥 URLSearchParams Fix done here 🔥
+      const qs = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId, subjectId: params.subjectId, title: params.title, scheduleSlug: scheduleSlug });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) setAttachments(json.items);
@@ -421,8 +423,11 @@ function WatchVideoInner() {
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
             if (playbackDeviceMode === 'HLS') {
                 const uri = request.uris[0] || "";
+                // Catch all PW specific Key endpoints
                 const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY || 
-                                     uri.includes("get-hls-key") || uri.includes("get-otp") || uri.includes("enc.key");
+                                     uri.includes("get-hls-key") || 
+                                     uri.includes("get-otp") || 
+                                     uri.includes("enc.key");
                 
                 if (isKeyRequest && videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
                     try {
@@ -578,6 +583,7 @@ function WatchVideoInner() {
     const el = document.getElementById("player-wrapper") as any;
     const video = videoRef.current as any;
     
+    // We also pushstate so back button can exit fullscreen
     window.history.pushState(null, "", window.location.href);
 
     if (!document.fullscreenElement && !(document as any).webkitFullscreenElement) {
@@ -601,6 +607,7 @@ function WatchVideoInner() {
     }
   };
 
+  // User UI back button
   const handleBackBtn = () => {
     if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
         if (document.exitFullscreen) {
@@ -914,7 +921,7 @@ function WatchVideoInner() {
                       </div>
                     ))
                   )}
-                  <div ref={chatEndRef} />
+                  <div ref={chatEndRef} style={{ height: "1px", width: "100%" }} />
                   
                   {/* 🔥 SCROLL DOWN BUTTON 🔥 */}
                   {showScrollDown && (
@@ -987,7 +994,7 @@ function WatchVideoInner() {
         
         /* 🔥 ZOOM CSS 🔥 */
         .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
-        .video-element.zoomed { object-fit: cover; transform: scale(1.05); } /* CROP EDGES FOR PROPER FILL */
+        .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
@@ -1104,6 +1111,7 @@ function WatchVideoInner() {
           .cut-icon-mobile { display: block; }
           /* 🔥 MOBILE VIDEO SIZE FIX: Full Width, No Margins 🔥 */
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 250px; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
+          .video-element { width: 100%; height: 100%; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; } 
         }
