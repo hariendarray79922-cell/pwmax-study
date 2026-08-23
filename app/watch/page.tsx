@@ -22,7 +22,6 @@ function formatTime(sec: number) {
 }
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
-const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; // 🔥 Proxy Link
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -205,7 +204,6 @@ function WatchVideoInner() {
 
     fetchTimelineAndSlug();
     
-    // Only set interval for LIVE. If VOD, load once and stop.
     interval = setInterval(() => {
         if (isVODRef.current) {
             clearInterval(interval);
@@ -275,7 +273,6 @@ function WatchVideoInner() {
             }).filter((c: any) => c.text); 
 
             if (!isVODRef.current) {
-                // Live Stream - Queue slowly
                 setChatMessages(prev => {
                   const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
                   const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
@@ -283,7 +280,6 @@ function WatchVideoInner() {
                   return prev;
                 });
             } else {
-                // Recorded Stream - Bulk Load instantly without queue
                 setChatMessages(prev => {
                   const existingIds = new Set(prev.map(m => m.id));
                   const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
@@ -316,11 +312,10 @@ function WatchVideoInner() {
                 clearInterval(checkScroll);
             }
         }, 100);
-        setTimeout(() => clearInterval(checkScroll), 1000); // Stop checking after 1s
+        setTimeout(() => clearInterval(checkScroll), 1000); 
     }
   }, [activePanel]);
 
-  // Scroll UI Logic
   const handleChatScroll = () => {
     if (!chatBodyRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = chatBodyRef.current;
@@ -338,7 +333,6 @@ function WatchVideoInner() {
     setShowScrollDown(false);
   };
 
-  // Naya message aane par auto-scroll
   useEffect(() => { 
     if(activePanel === 'chat' && !showScrollDown && chatEndRef.current) {
         chatEndRef.current.scrollIntoView({ behavior: "smooth" });
@@ -379,7 +373,7 @@ function WatchVideoInner() {
     } catch { setQualities([]); }
   }, []);
 
-  // ================= 🚀 VIDEO ENGINE INIT (ERROR 1003 BROWSER BYPASS) 🚀 =================
+  // ================= 🚀 VIDEO ENGINE INIT 🚀 =================
   useEffect(() => {
     if (playbackDeviceMode === 'pending' || !videoPayload) return;
 
@@ -395,19 +389,7 @@ function WatchVideoInner() {
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
         let proxyUrl = videoPayload.data.url;
-        const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
         
-        // 🔥 Error 1003 (CORS) Fix: Force Proxy for Browser HLS/DASH 🔥
-        if (!isApp && proxyUrl.includes("cloudfront.net")) {
-            try {
-                const urlObj = new URL(proxyUrl);
-                const basePath = urlObj.origin + urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf('/') + 1);
-                const payloadStr = `${basePath}${urlObj.search}||unknown||${Date.now() + (6 * 3600000)}`; 
-                const encPayload = btoa(payloadStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-                proxyUrl = `${PROXY_BASE_URL}stream/${encPayload}/${urlObj.pathname.split('/').pop()}`;
-            } catch(e) {}
-        }
-
         if (playbackDeviceMode === 'HLS') {
             proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
         }
@@ -455,13 +437,12 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 OPTIMIZED BUFFERING SETTINGS 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
               jumpLargeGaps: true, 
-              bufferingGoal: 30,     // Fast start
-              rebufferingGoal: 2,    // No frequent pauses
+              bufferingGoal: 30,     
+              rebufferingGoal: 2,    
               bufferBehind: 30 
           },
           manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
@@ -477,7 +458,7 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
-        isVODRef.current = !isLive; // Determine if it is VOD
+        isVODRef.current = !isLive; 
         
         if (isLive) player.configure({ streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }});
 
