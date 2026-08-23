@@ -59,11 +59,12 @@ function WatchVideoInner() {
   const prevRateRef = useRef(1); 
   const [isDragging, setIsDragging] = useState(false);
 
-  // 🔥 NEW: PLAYBACK DEVICE SELECTION STATE 🔥
+  // 🔥 NEW: THOR PRE-FETCH STATE 🔥
+  const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
 
   // Core State
-  const [loading, setLoading] = useState(false); // Changed to false initially
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -122,14 +123,24 @@ function WatchVideoInner() {
     return id;
   }, [displayCurrent, slides]);
 
+  // ================= 🚀 THOR PRE-FETCH API (RUNS IN BACKGROUND) 🚀 =================
   useEffect(() => {
-    if (activePanel === 'timeline' && activeSlideId) {
-      const activeEl = document.getElementById(`slide-${activeSlideId}`);
-      if (activeEl) {
-        activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); 
+    if (!params.parentId || !params.childId) return;
+    
+    async function preFetchUrl() {
+      try {
+        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
+        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
+        const payload = await apiRes.json().catch(() => ({}));
+        setVideoPayload(payload);
+      } catch (e) {
+        console.error("Pre-fetch failed", e);
       }
     }
-  }, [activeSlideId, activePanel]);
+    
+    preFetchUrl();
+  }, [params.parentId, params.childId]);
+
 
   // ================= 🕒 TIMELINE FETCHER 🕒 =================
   useEffect(() => {
@@ -142,7 +153,6 @@ function WatchVideoInner() {
         const json = await res.json();
         
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
-
         let fetchedSlides = [];
         if (json && json.data && Array.isArray(json.data.slides)) fetchedSlides = json.data.slides;
         else if (json && Array.isArray(json.slides)) fetchedSlides = json.slides;
@@ -155,24 +165,16 @@ function WatchVideoInner() {
             const s = fetchedSlides[i];
             let rawUrl = "";
 
-            if (s.img && s.img.baseUrl && s.img.key) {
-                rawUrl = `${String(s.img.baseUrl).trim().replace(/\/+$/, '')}/${String(s.img.key).trim().replace(/^\/+/, '')}`;
-            } else if (s.img?.key) {
-                rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(s.img.key).trim().replace(/^\/+/, '')}`;
-            } else if (s.url || s.imageUrl || s.image) {
-                rawUrl = String(s.url || s.imageUrl || s.image).trim();
-            }
+            if (s.img && s.img.baseUrl && s.img.key) rawUrl = `${String(s.img.baseUrl).trim().replace(/\/+$/, '')}/${String(s.img.key).trim().replace(/^\/+/, '')}`;
+            else if (s.img?.key) rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(s.img.key).trim().replace(/^\/+/, '')}`;
+            else if (s.url || s.imageUrl || s.image) rawUrl = String(s.url || s.imageUrl || s.image).trim();
 
             if (rawUrl) {
                 const connector = rawUrl.includes("?") ? "&" : "?";
                 rawUrl = rawUrl + connector + "pwfix=12";
-            }
-
-            let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
-            if (time > 10000000) time = Math.floor(time / 1000); 
-
-            if (rawUrl) {
-              validSlides.push({ id: String(s._id || s.id || `slide-${i}`), url: rawUrl, time: time, label: `Slide ${s.serialNumber || i + 1}` });
+                let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
+                if (time > 10000000) time = Math.floor(time / 1000); 
+                validSlides.push({ id: String(s._id || s.id || `slide-${i}`), url: rawUrl, time: time, label: `Slide ${s.serialNumber || i + 1}` });
             }
           }
           setSlides(validSlides);
@@ -190,9 +192,7 @@ function WatchVideoInner() {
     const chatInterval = setInterval(() => {
       if (chatQueueRef.current.length > 0) {
         const nextMsg = chatQueueRef.current.shift(); 
-        if (nextMsg) {
-          setChatMessages(prev => [...prev, nextMsg].slice(-200)); 
-        }
+        if (nextMsg) setChatMessages(prev => [...prev, nextMsg].slice(-200)); 
       }
     }, 400);
     return () => clearInterval(chatInterval);
@@ -201,15 +201,12 @@ function WatchVideoInner() {
   // ================= 💬 CHAT POLLING 💬 =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
-    let interval: any;
-    let emptyCount = 0;
-
+    let interval: any; let emptyCount = 0;
     const fetchChat = async () => {
       if (!params.parentId || !params.childId) return;
       try {
         const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`, { credentials: 'include' });
         const json = await res.json();
-        
         let commentsArray = [];
         if (Array.isArray(json)) commentsArray = json;
         else if (Array.isArray(json?.data)) commentsArray = json.data;
@@ -220,9 +217,7 @@ function WatchVideoInner() {
             emptyCount++;
             if (emptyCount >= 3) setIsChatOff(true); 
         } else {
-            emptyCount = 0;
-            setIsChatOff(false);
-            
+            emptyCount = 0; setIsChatOff(false);
             const realMsgs = commentsArray.reverse().map((c: any) => {
               const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
               return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
@@ -231,10 +226,7 @@ function WatchVideoInner() {
             setChatMessages(prev => {
               const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
               const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-              
-              if (newUnique.length > 0) {
-                  chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
-              }
+              if (newUnique.length > 0) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
               return prev;
             });
         }
@@ -284,8 +276,8 @@ function WatchVideoInner() {
   }, []);
 
   useEffect(() => {
-    // 🔥 WAIT UNTIL USER SELECTS A DEVICE 🔥
-    if (playbackDeviceMode === 'pending') return;
+    // 🔥 WAIT UNTIL USER SELECTS A DEVICE AND PAYLOAD IS READY 🔥
+    if (playbackDeviceMode === 'pending' || !videoPayload) return;
 
     let cancelled = false;
     async function boot() {
@@ -296,20 +288,16 @@ function WatchVideoInner() {
       try {
         await destroyPlayer();
         
-        // 🔥 PASS THE CHOSEN CONTAINER TYPE (DASH or HLS) TO BACKEND 🔥
-        const qs = new URLSearchParams({ 
-            type: "BATCHES", 
-            videoContainerType: playbackDeviceMode, // "DASH" OR "HLS"
-            childId: params.childId, 
-            parentId: params.parentId, 
-            reqTime: Date.now().toString() 
-        });
-        
-        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
-        const payload = await apiRes.json().catch(() => ({}));
-        if (!apiRes.ok || !payload?.success || !payload?.data?.url) throw new Error(payload?.message || "Failed to start stream.");
+        if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
-        const proxyUrl = payload.data.url;
+        let proxyUrl = videoPayload.data.url;
+        
+        // 🚀 SMART HLS SWITCHER 🚀
+        // Agar HLS select kiya hai, toh DASH (.mpd) ko hata kar HLS (.m3u8) laga do
+        if (playbackDeviceMode === 'HLS') {
+            proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
+        }
+
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
         const player = new shaka.Player();
@@ -319,8 +307,8 @@ function WatchVideoInner() {
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
 
         const clearKeysConfig: Record<string, string> = {};
-        if (payload.data.hasClearKey) {
-            for (const keyPair of payload.data.clearKeys || []) {
+        if (videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
+            for (const keyPair of videoPayload.data.clearKeys || []) {
                 const [kid, key] = keyPair.split(":");
                 if (kid && key) clearKeysConfig[kid.trim()] = key.trim();
             }
@@ -328,12 +316,7 @@ function WatchVideoInner() {
         
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: 2000000 }, 
-          streaming: { 
-            jumpLargeGaps: true,
-            bufferingGoal: 120, 
-            rebufferingGoal: 0.5, 
-            bufferBehind: 30 
-          },
+          streaming: { jumpLargeGaps: true, bufferingGoal: 120, rebufferingGoal: 0.5, bufferBehind: 30 },
           manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -347,12 +330,7 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
-        
-        if (isLive) {
-            player.configure({
-                streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }
-            });
-        }
+        if (isLive) player.configure({ streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }});
 
         syncQualities(player);
         setLoading(false);
@@ -365,7 +343,7 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload]);
 
   // ================= 🕒 TIME ENGINE 🕒 =================
   useEffect(() => {
@@ -394,22 +372,15 @@ function WatchVideoInner() {
         const b = video.buffered;
         let maxBuf = 0;
         for (let i = 0; i < b.length; i++) {
-          if (b.start(i) <= c && c <= b.end(i)) {
-            maxBuf = b.end(i);
-            break;
-          }
+          if (b.start(i) <= c && c <= b.end(i)) { maxBuf = b.end(i); break; }
         }
         if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
         setDisplayBuffered(maxBuf);
 
-        if (isLive) {
-          setShowGoLive(c < end - 15);
-        } else {
-          setShowGoLive(false);
-        }
+        if (isLive) setShowGoLive(c < end - 15);
+        else setShowGoLive(false);
       } catch (e) {}
     }, 500);
-
     return () => clearInterval(timer);
   }, [isDragging]);
 
@@ -457,8 +428,7 @@ function WatchVideoInner() {
   const jumpToLive = () => {
     if (playerRef.current && videoRef.current) {
       videoRef.current.currentTime = playerRef.current.seekRange().end;
-      setRate(1);
-      videoRef.current.playbackRate = 1;
+      setRate(1); videoRef.current.playbackRate = 1;
     }
   };
   
@@ -466,36 +436,25 @@ function WatchVideoInner() {
     const el = document.getElementById("player-wrapper");
     if (!document.fullscreenElement) {
       await el?.requestFullscreen().catch(()=>{});
-      try { 
-        // @ts-ignore
-        if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); 
-      } catch(e) {}
+      try { // @ts-ignore
+        if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); } catch(e) {}
     } else {
       await document.exitFullscreen().catch(()=>{});
-      try { 
-        // @ts-ignore
-        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); 
-      } catch(e) {}
+      try { // @ts-ignore
+        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e) {}
     }
   };
 
   const changeVolume = (val: number) => {
     setVolume(val);
-    if (videoRef.current) {
-        videoRef.current.volume = val;
-        videoRef.current.muted = val === 0;
-    }
+    if (videoRef.current) { videoRef.current.volume = val; videoRef.current.muted = val === 0; }
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return; 
     holdTimerRef.current = setTimeout(() => {
       isHoldingRef.current = true;
-      if (videoRef.current) {
-         prevRateRef.current = rate;
-         videoRef.current.playbackRate = 2;
-         setRate(2);
-      }
+      if (videoRef.current) { prevRateRef.current = rate; videoRef.current.playbackRate = 2; setRate(2); }
       setShowHoldIndicator(true);
     }, 300); 
   };
@@ -504,12 +463,8 @@ function WatchVideoInner() {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     if (isHoldingRef.current) {
-      if (videoRef.current) {
-         videoRef.current.playbackRate = prevRateRef.current;
-         setRate(prevRateRef.current);
-      }
-      setShowHoldIndicator(false);
-      isHoldingRef.current = false;
+      if (videoRef.current) { videoRef.current.playbackRate = prevRateRef.current; setRate(prevRateRef.current); }
+      setShowHoldIndicator(false); isHoldingRef.current = false;
     } else {
       togglePlay();
     }
@@ -548,29 +503,18 @@ function WatchVideoInner() {
   };
 
   const handleDownload = () => {
-    if (isLiveStream) {
-      alert("Live stream cannot be downloaded.");
-      return;
-    }
+    if (isLiveStream) { alert("Live stream cannot be downloaded."); return; }
     const manifestUri = playerRef.current?.getAssetUri() || "";
     // @ts-ignore
-    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) {
-       // @ts-ignore
-       window.AndroidBridge.downloadVideo(manifestUri, params.title);
-    } else {
-       alert("Downloading will start inside the App!");
-    }
+    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) { window.AndroidBridge.downloadVideo(manifestUri, params.title); } 
+    else { alert("Downloading will start inside the App!"); }
   };
 
   const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
     e.preventDefault();
     // @ts-ignore
-    if (window.AndroidBridge && window.AndroidBridge.openPdf) {
-       // @ts-ignore
-       window.AndroidBridge.openPdf(att.url, att.title);
-    } else {
-       window.open(att.url, "_blank");
-    }
+    if (window.AndroidBridge && window.AndroidBridge.openPdf) { window.AndroidBridge.openPdf(att.url, att.title); } 
+    else { window.open(att.url, "_blank"); }
   };
 
   return (
