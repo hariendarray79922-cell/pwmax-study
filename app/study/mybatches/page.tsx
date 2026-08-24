@@ -1288,6 +1288,77 @@ const PAGE_CSS = String.raw`
     .pwm-card-title{font-size:16px!important;}
   }
 
+
+  /* FINAL: theme control must stay visible in dark/mobile mode. */
+  .pwm-theme-wrap{
+    z-index:190!important;
+  }
+
+  .pwm-icon-button{
+    position:relative!important;
+    opacity:1!important;
+    visibility:visible!important;
+  }
+
+  html[data-pw-theme="dark"] .pwm-icon-button{
+    color:#f8fafc!important;
+    -webkit-text-fill-color:#f8fafc!important;
+    background:transparent!important;
+    border:1px solid transparent!important;
+    opacity:1!important;
+  }
+
+  html[data-pw-theme="dark"] .pwm-icon-button:hover,
+  html[data-pw-theme="dark"] .pwm-icon-button:focus-visible{
+    color:#ffffff!important;
+    -webkit-text-fill-color:#ffffff!important;
+    background:#172033!important;
+    border-color:#334155!important;
+  }
+
+  html[data-pw-theme="dark"] .pwm-theme-menu{
+    z-index:260!important;
+    background:#0b1220!important;
+    border-color:#334155!important;
+    color:#f8fafc!important;
+  }
+
+  html[data-pw-theme="dark"] .pwm-theme-menu button{
+    color:#f8fafc!important;
+    -webkit-text-fill-color:#f8fafc!important;
+  }
+
+  html[data-pw-theme="dark"] .pwm-theme-menu button:hover,
+  html[data-pw-theme="dark"] .pwm-theme-menu button.active{
+    background:#172033!important;
+    color:#ffffff!important;
+    -webkit-text-fill-color:#ffffff!important;
+  }
+
+  @media(max-width:620px){
+    .pwm-theme-wrap{
+      display:flex!important;
+      align-items:center!important;
+      justify-content:center!important;
+      flex:0 0 auto!important;
+    }
+    .pwm-icon-button{
+      display:grid!important;
+      place-items:center!important;
+      width:34px!important;
+      height:34px!important;
+      min-width:34px!important;
+      min-height:34px!important;
+      font-size:24px!important;
+      line-height:1!important;
+    }
+    .pwm-theme-menu{
+      top:40px!important;
+      right:-42px!important;
+      width:156px!important;
+    }
+  }
+
 `;
 
 function SvgIcon({
