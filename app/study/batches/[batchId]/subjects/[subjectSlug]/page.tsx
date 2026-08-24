@@ -44,7 +44,7 @@ const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 20;
-const SESSION_CACHE_PREFIX = "pwmax_subject_v5";
+const SESSION_CACHE_PREFIX = "pwmax_subject_v6_lazy";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -101,15 +101,97 @@ function extractArray(payload:any):any[]{
 }
 
 function topicCounts(raw:any){
-  const srcs=[raw,raw?.counts,raw?.count,raw?.stats,raw?.statistics,raw?.contentCounts,raw?.contentCount,raw?.progress,raw?.completion,raw?.meta].filter(Boolean);
   let lectureTotal=0,lectureDone=0,dppTotal=0,dppDone=0,notesTotal=0;
+  const seen=new Set<any>();
+
+  const numberFrom=(value:any)=>{
+    if(Array.isArray(value)) return value.length;
+    if(typeof value==="number") return Number.isFinite(value)&&value>=0?Math.floor(value):0;
+    if(typeof value==="string" && /^\\s*\\d+(?:\\.\\d+)?\\s*$/.test(value)){
+      const x=Number(value);
+      return Number.isFinite(x)&&x>=0?Math.floor(x):0;
+    }
+    if(value && typeof value==="object"){
+      return n(value?.count,value?.total,value?.value,value?.length);
+    }
+    return 0;
+  };
+
+  const walk=(value:any,depth=0)=>{
+    if(value==null || depth>6) return;
+
+    if(Array.isArray(value)){
+      let lectureRows=0,dppRows=0,noteRows=0;
+      for(const item of value){
+        const t=String(item?.contentType ?? item?.type ?? item?.content_type ?? item?.category ?? item?.name ?? "").toLowerCase();
+        const declared=n(
+          item?.count,
+          item?.total,
+          item?.totalCount,
+          item?.contentCount,
+          item?.totalContent,
+          item?.quantity,
+          item?.value
+        );
+
+        if(/lecture|video|class/.test(t)){
+          if(declared>0) lectureTotal=Math.max(lectureTotal,declared);
+          else lectureRows++;
+        }else if(/dpp|exercise|quiz/.test(t)){
+          if(declared>0) dppTotal=Math.max(dppTotal,declared);
+          else dppRows++;
+        }else if(/note|study.?material/.test(t)){
+          if(declared>0) notesTotal=Math.max(notesTotal,declared);
+          else noteRows++;
+        }
+      }
+      lectureTotal=Math.max(lectureTotal,lectureRows);
+      dppTotal=Math.max(dppTotal,dppRows);
+      notesTotal=Math.max(notesTotal,noteRows);
+      for(const item of value) walk(item,depth+1);
+      return;
+    }
+
+    if(typeof value!=="object" || seen.has(value)) return;
+    seen.add(value);
+
+    for(const [key,child] of Object.entries(value)){
+      const k=String(key).toLowerCase().replace(/[^a-z0-9]+/g,"");
+      const amount=numberFrom(child);
+      const completed=/(done|complete|completed|watched|attempted|progress)/.test(k);
+      const ignoreTime=/(duration|time|timestamp|date)/.test(k);
+
+      if(!ignoreTime && amount>=0){
+        if(/(lecture|video|class)/.test(k)){
+          if(completed) lectureDone=Math.max(lectureDone,amount);
+          else lectureTotal=Math.max(lectureTotal,amount);
+        }
+
+        if(/(dpp|exercise|quiz)/.test(k)){
+          if(completed) dppDone=Math.max(dppDone,amount);
+          else dppTotal=Math.max(dppTotal,amount);
+        }
+
+        if(!completed && /(note|notes|studymaterial|materialcount|totalmaterial)/.test(k)){
+          notesTotal=Math.max(notesTotal,amount);
+        }
+      }
+
+      if(child && typeof child==="object") walk(child,depth+1);
+    }
+  };
+
+  walk(raw);
+
+  const srcs=[raw,raw?.counts,raw?.count,raw?.stats,raw?.statistics,raw?.contentCounts,raw?.contentCount,raw?.progress,raw?.completion,raw?.meta].filter(Boolean);
   for(const s of srcs){
     lectureTotal=Math.max(lectureTotal,n(s?.lectureCount,s?.lecturesCount,s?.lectureTotal,s?.totalLectures,s?.totalLecture,s?.classesCount,s?.totalClasses,s?.videoCount,s?.videosCount,s?.totalVideos,Array.isArray(s?.lectures)?s.lectures.length:undefined,Array.isArray(s?.videos)?s.videos.length:undefined));
     lectureDone=Math.max(lectureDone,n(s?.completedLectures,s?.lectureCompleted,s?.completedLectureCount,s?.watchedLectures,s?.watchedLectureCount,s?.lectureProgress?.completed));
     dppTotal=Math.max(dppTotal,n(s?.dppCount,s?.dppsCount,s?.dppTotal,s?.totalDpp,s?.totalDPP,s?.totalDpps,s?.exerciseCount,s?.exercisesCount,s?.totalExercises,Array.isArray(s?.dpps)?s.dpps.length:undefined,Array.isArray(s?.exercises)?s.exercises.length:undefined));
     dppDone=Math.max(dppDone,n(s?.completedDpp,s?.completedDPP,s?.dppCompleted,s?.completedDppCount,s?.attemptedDpp,s?.attemptedDPP,s?.exerciseCompleted));
-    notesTotal=Math.max(notesTotal,n(s?.noteCount,s?.notesCount,s?.notesTotal,s?.totalNotes,s?.totalNote,s?.studyMaterialCount,s?.materialsCount,Array.isArray(s?.notes)?s.notes.length:undefined,Array.isArray(s?.studyMaterials)?s.studyMaterials.length:undefined));
+    notesTotal=Math.max(notesTotal,n(s?.noteCount,s?.notesCount,s?.notesTotal,s?.totalNotes,s?.totalNote,s?.studyMaterialCount,s?.materialsCount,s?.totalStudyMaterials,Array.isArray(s?.notes)?s.notes.length:undefined,Array.isArray(s?.studyMaterials)?s.studyMaterials.length:undefined));
   }
+
   return {lectureDone,lectureTotal,dppDone,dppTotal,notesTotal};
 }
 function normalizeTopic(raw:any,index:number):TopicItem{
@@ -458,11 +540,12 @@ export default function SubjectPage(){
   const [topics,setTopics]=useState<TopicItem[]>([]);
   const [materials,setMaterials]=useState<TopicItem[]>([]);
   const [books,setBooks]=useState<BookItem[]>([]);
+  const [bookSoon,setBookSoon]=useState<BookItem|null>(null);
 
   const [loading,setLoading]=useState<Record<TabKey,boolean>>({
-    chapters:true,
-    "study-material":true,
-    "digital-books":true
+    chapters:false,
+    "study-material":false,
+    "digital-books":false
   });
 
   const [loaded,setLoaded]=useState<Record<TabKey,boolean>>({
@@ -513,369 +596,188 @@ export default function SubjectPage(){
     [apiBatchId,batchSubjectId,subjectId,subjectSlug]
   );
 
-  const hydrateCapability=useCallback((data:CapabilityCacheData)=>{
-    setMode(data.mode);
-    setTopics(data.topics);
-    setMaterials(data.materials);
-    setBooks(data.books);
-    setNotices(data.notices);
+  const academicCacheKey=useCallback((target:TabKey)=>{
+    const identity=batchSubjectId||subjectId||subjectSlug;
+    if(target==="digital-books") return `${apiBatchId}|${identity}|books`;
+    return `${apiBatchId}|${identity}|${target==="study-material"?"STUDY_MATERIAL":"UNITS"}`;
+  },[apiBatchId,batchSubjectId,subjectId,subjectSlug]);
 
-    setLoaded({
-      chapters:true,
-      "study-material":true,
-      "digital-books":true
-    });
+  const loadAcademicTab=useCallback(async(target:TabKey,force=false)=>{
+    if(!apiBatchId || !subjectSlug) return [] as Array<TopicItem|BookItem>;
 
-    setLoading({
-      chapters:false,
-      "study-material":false,
-      "digital-books":false
-    });
+    const key=academicCacheKey(target);
 
-    setError({
-      chapters:"",
-      "study-material":"",
-      "digital-books":""
-    });
+    if(!force){
+      const memory=target==="digital-books"
+        ? bookCache.get(key)
+        : topicCache.get(key);
 
-    setNoticeLoaded(data.mode==="feed");
-    setNoticeLoading(false);
-    setNoticeError("");
-    setNoticePage(data.noticePage);
-    setNoticeNextPage(data.noticeNextPage);
-    setNoticeHasMore(data.noticeHasMore);
+      const saved=memory && Date.now()-memory.at<PAGE_CACHE_TTL
+        ? memory
+        : target==="digital-books"
+          ? readSessionCache<BookItem[]>(`books:${key}`)
+          : readSessionCache<TopicItem[]>(`topics:${key}`);
 
-    if(data.mode==="academic"){
-      if(data.topics.length){
-        setTab("chapters");
-      }else if(data.materials.length){
-        setTab("study-material");
-      }else if(data.books.length){
-        setTab("digital-books");
-      }else{
-        setTab("chapters");
+      if(saved){
+        if(target==="digital-books"){
+          const data=saved.data as BookItem[];
+          bookCache.set(key,{at:saved.at,data});
+          setBooks(data);
+        }else{
+          const data=saved.data as TopicItem[];
+          topicCache.set(key,{at:saved.at,data});
+          if(target==="chapters") setTopics(data);
+          else setMaterials(data);
+        }
+        patch(target,{loading:false,loaded:true,error:""});
+        return saved.data as Array<TopicItem|BookItem>;
       }
     }
-  },[]);
 
-  const detectAndLoad=useCallback(async(force=false)=>{
-    if(!apiBatchId || !subjectSlug)return;
+    ctrls.current[target]?.abort();
+    const ctl=new AbortController();
+    ctrls.current[target]=ctl;
+    patch(target,{loading:true,loaded:false,error:""});
 
-    const cacheKey=`capability:${subjectIdentity}`;
-    const memory=capabilityCache.get(cacheKey);
-    const cached=
-      !force && memory && Date.now()-memory.at<PAGE_CACHE_TTL
-        ? memory
-        : (!force
-            ? readSessionCache<CapabilityCacheData>(cacheKey)
-            : null);
+    try{
+      if(target==="digital-books"){
+        const q=subjectQuery({page:"1",limit:"50"});
+        const payload=await fetchJson(`/api/digital-books?${q}`,ctl.signal);
+        const items=extractArray(payload).map(normalizeBook);
+        if(ctl.signal.aborted) return [];
+
+        setBooks(items);
+        const row={at:Date.now(),data:items};
+        bookCache.set(key,row);
+        writeSessionCache(`books:${key}`,items);
+        patch(target,{loading:false,loaded:true,error:""});
+        return items;
+      }
+
+      const q=subjectQuery({
+        batchTagType:target==="study-material"?"STUDY_MATERIAL":"UNITS",
+        page:"1",
+        limit:"100"
+      });
+      const payload=await fetchJson(`/api/subject-topics?${q}`,ctl.signal);
+      const items=extractArray(payload).map(normalizeTopic);
+      if(ctl.signal.aborted) return [];
+
+      if(target==="chapters") setTopics(items);
+      else setMaterials(items);
+
+      const row={at:Date.now(),data:items};
+      topicCache.set(key,row);
+      writeSessionCache(`topics:${key}`,items);
+      patch(target,{loading:false,loaded:true,error:""});
+      return items;
+    }catch(e:any){
+      if(e?.name!=="AbortError"){
+        patch(target,{
+          loading:false,
+          loaded:true,
+          error:firstText(e?.message,"Could not load")
+        });
+      }
+      return [];
+    }
+  },[academicCacheKey,apiBatchId,patch,subjectQuery,subjectSlug]);
+
+  const loadInitialFeed=useCallback(async(force=false)=>{
+    if(!apiBatchId) return false;
+
+    const key=`notices:${apiBatchId}`;
+    const memory=noticeCache.get(key);
+    const cached=!force && memory && Date.now()-memory.at<PAGE_CACHE_TTL
+      ? memory
+      : (!force ? readSessionCache<NoticeCacheData>(key) : null);
 
     if(cached){
-      capabilityCache.set(cacheKey,cached);
-      hydrateCapability(cached.data);
-      return;
+      noticeCache.set(key,cached);
+      setNotices(cached.data.items);
+      setNoticePage(cached.data.page);
+      setNoticeNextPage(cached.data.nextPage);
+      setNoticeHasMore(cached.data.hasMore);
+      setNoticeLoaded(true);
+      setNoticeLoading(false);
+      setNoticeError("");
+      return true;
     }
 
     ctrls.current.detect?.abort();
     const ctl=new AbortController();
     ctrls.current.detect=ctl;
-
-    setMode("detecting");
-    setLoading({
-      chapters:true,
-      "study-material":true,
-      "digital-books":true
-    });
-    setLoaded({
-      chapters:false,
-      "study-material":false,
-      "digital-books":false
-    });
-    setError({
-      chapters:"",
-      "study-material":"",
-      "digital-books":""
-    });
     setNoticeLoading(true);
     setNoticeLoaded(false);
     setNoticeError("");
 
-    const chapterQuery=subjectQuery({
-      batchTagType:"UNITS",
-      page:"1",
-      limit:"100"
-    });
-
-    const materialQuery=subjectQuery({
-      batchTagType:"STUDY_MATERIAL",
-      page:"1",
-      limit:"100"
-    });
-
-    const bookQuery=subjectQuery({
-      page:"1",
-      limit:"50"
-    });
-
     try{
-      // Capability-driven detection:
-      // academic endpoints + batch feed are requested in parallel.
-      // The returned data decides the layout; subject names/IDs never do.
-      const results=await Promise.allSettled([
-        fetchJson(
-          `/api/subject-topics?${chapterQuery}`,
-          ctl.signal
-        ),
-        fetchJson(
-          `/api/subject-topics?${materialQuery}`,
-          ctl.signal
-        ),
-        fetchJson(
-          `/api/digital-books?${bookQuery}`,
-          ctl.signal
-        ),
-        fetchJson(
-          `/api/batch-announcements?batchId=${encodeURIComponent(apiBatchId)}&page=1&limit=${NOTICE_PAGE_SIZE}`,
-          ctl.signal
-        )
-      ]);
+      const payload=await fetchJson(
+        `/api/batch-announcements?batchId=${encodeURIComponent(apiBatchId)}&page=1&limit=${NOTICE_PAGE_SIZE}`,
+        ctl.signal
+      );
+      if(ctl.signal.aborted) return false;
 
-      if(ctl.signal.aborted)return;
+      const rows=extractArray(payload);
+      const items=rows.map(normalizeNotice);
+      const hasMore=Boolean(payload?.hasMore)||rows.length>=NOTICE_PAGE_SIZE;
+      const nextPage=Number(payload?.nextPage||2)||2;
+      const data:NoticeCacheData={items,page:1,nextPage,hasMore};
 
-      const chapterPayload=
-        results[0].status==="fulfilled"
-          ? results[0].value
-          : null;
-
-      const materialPayload=
-        results[1].status==="fulfilled"
-          ? results[1].value
-          : null;
-
-      const bookPayload=
-        results[2].status==="fulfilled"
-          ? results[2].value
-          : null;
-
-      const noticePayload=
-        results[3].status==="fulfilled"
-          ? results[3].value
-          : null;
-
-      const chapterRows=extractArray(chapterPayload);
-      const materialRows=extractArray(materialPayload);
-      const bookRows=extractArray(bookPayload);
-      const noticeRows=extractArray(noticePayload);
-
-      const nextTopics=chapterRows.map(normalizeTopic);
-      const nextMaterials=materialRows.map(normalizeTopic);
-      const nextBooks=bookRows.map(normalizeBook);
-      const nextNotices=noticeRows.map(normalizeNotice);
-
-      const hasAcademicContent=
-        nextTopics.length>0 ||
-        nextMaterials.length>0 ||
-        nextBooks.length>0;
-
-      const nextMode:"academic"|"feed"=
-        hasAcademicContent
-          ? "academic"
-          : nextNotices.length>0
-            ? "feed"
-            : "academic";
-
-      const noticeHasMoreValue=
-        nextMode==="feed" &&
-        (
-          Boolean(noticePayload?.hasMore) ||
-          noticeRows.length>=NOTICE_PAGE_SIZE
-        );
-
-      const nextNoticePage=
-        Number(noticePayload?.nextPage || 2) || 2;
-
-      const data:CapabilityCacheData={
-        mode:nextMode,
-        topics:nextTopics,
-        materials:nextMaterials,
-        books:nextBooks,
-        notices:nextMode==="feed" ? nextNotices : [],
-        noticePage:1,
-        noticeNextPage:nextNoticePage,
-        noticeHasMore:noticeHasMoreValue
-      };
-
-      // Cache the resolved capabilities for one hour. Refresh in the same
-      // browser session is instant after the first successful detection.
-      const allResolved=results.every(result=>result.status==="fulfilled");
-      if(allResolved){
-        capabilityCache.set(cacheKey,{
-          at:Date.now(),
-          data
-        });
-        writeSessionCache(cacheKey,data);
-      }
-
-      // Also cache the individual academic datasets.
-      const chapterKey=`${apiBatchId}|${batchSubjectId||subjectId||subjectSlug}|UNITS`;
-      const materialKey=`${apiBatchId}|${batchSubjectId||subjectId||subjectSlug}|STUDY_MATERIAL`;
-      const bookKey=`${apiBatchId}|${batchSubjectId||subjectId||subjectSlug}|books`;
-
-      if(results[0].status==="fulfilled"){
-        const row={at:Date.now(),data:nextTopics};
-        topicCache.set(chapterKey,row);
-        writeSessionCache(`topics:${chapterKey}`,nextTopics);
-      }
-
-      if(results[1].status==="fulfilled"){
-        const row={at:Date.now(),data:nextMaterials};
-        topicCache.set(materialKey,row);
-        writeSessionCache(`topics:${materialKey}`,nextMaterials);
-      }
-
-      if(results[2].status==="fulfilled"){
-        const row={at:Date.now(),data:nextBooks};
-        bookCache.set(bookKey,row);
-        writeSessionCache(`books:${bookKey}`,nextBooks);
-      }
-
-      hydrateCapability(data);
-
-      // If an endpoint itself failed, keep its retry message available
-      // without changing the capability chosen by successful endpoints.
-      setError({
-        chapters:
-          results[0].status==="rejected"
-            ? firstText(
-                (results[0] as PromiseRejectedResult).reason?.message,
-                "Could not load chapters"
-              )
-            : "",
-        "study-material":
-          results[1].status==="rejected"
-            ? firstText(
-                (results[1] as PromiseRejectedResult).reason?.message,
-                "Could not load study material"
-              )
-            : "",
-        "digital-books":
-          results[2].status==="rejected"
-            ? firstText(
-                (results[2] as PromiseRejectedResult).reason?.message,
-                "Could not load digital books"
-              )
-            : ""
-      });
-
-      if(nextMode==="feed" && results[3].status==="rejected"){
-        setNoticeError(
-          firstText(
-            (results[3] as PromiseRejectedResult).reason?.message,
-            "Could not load updates"
-          )
-        );
-      }
-    }catch(e:any){
-      if(e?.name==="AbortError")return;
-
-      setMode("academic");
-      setLoading({
-        chapters:false,
-        "study-material":false,
-        "digital-books":false
-      });
-      setLoaded({
-        chapters:true,
-        "study-material":true,
-        "digital-books":true
-      });
-      setError({
-        chapters:firstText(e?.message,"Could not load subject"),
-        "study-material":"",
-        "digital-books":""
-      });
+      noticeCache.set(key,{at:Date.now(),data});
+      writeSessionCache(key,data);
+      setNotices(items);
+      setNoticePage(1);
+      setNoticeNextPage(nextPage);
+      setNoticeHasMore(hasMore);
+      setNoticeLoaded(true);
       setNoticeLoading(false);
+      return true;
+    }catch(e:any){
+      if(e?.name!=="AbortError"){
+        setNoticeError(firstText(e?.message,"Could not load updates"));
+        setNoticeLoaded(true);
+        setNoticeLoading(false);
+      }
+      return false;
     }
-  },[
-    apiBatchId,
-    batchSubjectId,
-    hydrateCapability,
-    subjectId,
-    subjectIdentity,
-    subjectQuery,
-    subjectSlug
-  ]);
+  },[apiBatchId]);
+
+  const detectAndLoad=useCallback(async(force=false)=>{
+    if(!apiBatchId || !subjectSlug) return;
+
+    const feedHint=/\\b(notice|notices|announcement|announcements|updates?)\\b/i.test(
+      `${subjectSlug} ${subjectName}`
+    );
+
+    setMode("detecting");
+
+    if(feedHint){
+      await loadInitialFeed(force);
+      setMode("feed");
+      return;
+    }
+
+    setMode("academic");
+    await loadAcademicTab("chapters",force);
+  },[apiBatchId,loadAcademicTab,loadInitialFeed,subjectName,subjectSlug]);
 
   const retryAcademic=useCallback(
-    async(target:TabKey)=>{
-      if(!apiBatchId || !subjectSlug)return;
-
-      patch(target,{
-        loading:true,
-        loaded:false,
-        error:""
-      });
-
-      const ctl=new AbortController();
-      ctrls.current[target]=ctl;
-
-      try{
-        if(target==="digital-books"){
-          const q=subjectQuery({
-            page:"1",
-            limit:"50"
-          });
-
-          const payload=await fetchJson(
-            `/api/digital-books?${q}`,
-            ctl.signal
-          );
-
-          const items=extractArray(payload).map(normalizeBook);
-          setBooks(items);
-        }else{
-          const q=subjectQuery({
-            batchTagType:
-              target==="study-material"
-                ? "STUDY_MATERIAL"
-                : "UNITS",
-            page:"1",
-            limit:"100"
-          });
-
-          const payload=await fetchJson(
-            `/api/subject-topics?${q}`,
-            ctl.signal
-          );
-
-          const items=extractArray(payload).map(normalizeTopic);
-
-          if(target==="chapters")setTopics(items);
-          else setMaterials(items);
-        }
-
-        patch(target,{
-          loading:false,
-          loaded:true,
-          error:""
-        });
-      }catch(e:any){
-        if(e?.name!=="AbortError"){
-          patch(target,{
-            loading:false,
-            loaded:true,
-            error:firstText(e?.message,"Could not load")
-          });
-        }
-      }
-    },
-    [apiBatchId,patch,subjectQuery,subjectSlug]
+    (target:TabKey)=>loadAcademicTab(target,true),
+    [loadAcademicTab]
   );
 
   const retryFeed=useCallback(
     ()=>detectAndLoad(true),
     [detectAndLoad]
   );
+
+  const activateTab=useCallback((next:TabKey)=>{
+    setTab(next);
+    if(!loaded[next] && !loading[next]){
+      void loadAcademicTab(next,false);
+    }
+  },[loadAcademicTab,loaded,loading]);
 
   const loadOlderNotices=useCallback(async()=>{
     if(
@@ -975,7 +877,13 @@ export default function SubjectPage(){
     setTopics([]);
     setMaterials([]);
     setBooks([]);
+    setBookSoon(null);
     setNotices([]);
+    setLoading({chapters:false,"study-material":false,"digital-books":false});
+    setLoaded({chapters:false,"study-material":false,"digital-books":false});
+    setError({chapters:"","study-material":"","digital-books":""});
+    setNoticeLoading(false);
+    setNoticeLoaded(false);
     setNoticeError("");
     setNoticePage(1);
     setNoticeNextPage(2);
@@ -995,8 +903,14 @@ export default function SubjectPage(){
   ]);
 
   const openTopic=(item:TopicItem)=>{
+    const q=new URLSearchParams();
+    if(apiBatchId) q.set("batchId",apiBatchId);
+    if(subjectId) q.set("subjectId",subjectId);
+    if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+    q.set("topicName",item.title);
+
     router.push(
-      `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}`,
+      `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}?${q.toString()}`,
       {scroll:false}
     );
   };
@@ -1010,7 +924,7 @@ export default function SubjectPage(){
     <Shell onBack={()=>router.back()}>
       <section
         className={`subject-page ${mode==="feed"?"feed-subject":""}`}
-        data-pw-version="subject-slug-v5-dynamic-no-hardcode-1h"
+        data-pw-version="subject-slug-v6-lazy-tabs-sticky-counts"
       >
         {mode==="detecting" ? (
           <>
@@ -1164,21 +1078,21 @@ export default function SubjectPage(){
             <div className="tabs">
               <button
                 className={tab==="chapters"?"active":""}
-                onClick={()=>setTab("chapters")}
+                onClick={()=>activateTab("chapters")}
               >
                 Chapters
               </button>
 
               <button
                 className={tab==="study-material"?"active":""}
-                onClick={()=>setTab("study-material")}
+                onClick={()=>activateTab("study-material")}
               >
                 Study Material
               </button>
 
               <button
                 className={tab==="digital-books"?"active":""}
-                onClick={()=>setTab("digital-books")}
+                onClick={()=>activateTab("digital-books")}
               >
                 Digital Books
               </button>
@@ -1264,15 +1178,11 @@ export default function SubjectPage(){
                 ) : (
                   <div className="book-grid">
                     {books.map(book=>(
-                      <a
+                      <button
+                        type="button"
                         key={book.id}
                         className="book-card"
-                        href={book.url||"#"}
-                        target={book.url?"_blank":undefined}
-                        rel={book.url?"noreferrer":undefined}
-                        onClick={event=>{
-                          if(!book.url)event.preventDefault();
-                        }}
+                        onClick={()=>setBookSoon(book)}
                       >
                         <div className="book-cover">
                           {book.imageUrl ? (
@@ -1289,7 +1199,7 @@ export default function SubjectPage(){
                         </div>
 
                         <h2>{book.title}</h2>
-                      </a>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -1298,6 +1208,19 @@ export default function SubjectPage(){
           </>
         )}
       </section>
+
+      {bookSoon ? (
+        <div className="book-soon-overlay" role="presentation" onClick={()=>setBookSoon(null)}>
+          <div className="book-soon-modal" role="dialog" aria-modal="true" aria-label="Digital Book coming soon" onClick={event=>event.stopPropagation()}>
+            <button type="button" className="book-soon-close" onClick={()=>setBookSoon(null)} aria-label="Close">×</button>
+            <div className="book-soon-icon">📚</div>
+            <h2>Added Soon</h2>
+            <p><strong>{bookSoon.title}</strong> website par jaldi add hoga. Abhi ye Telegram channel par available hai.</p>
+            <a className="book-soon-telegram" href="https://t.me/pw_max" target="_blank" rel="noopener noreferrer">Join Telegram Channel</a>
+            <button type="button" className="book-soon-later" onClick={()=>setBookSoon(null)}>Maybe Later</button>
+          </div>
+        </div>
+      ) : null}
 <style jsx global>{`
 :root{--bg:#f6f8fc;--panel:#fff;--panel2:#f8fbff;--text:#0f172a;--muted:#64748b;--border:#d9e5f4;--soft:#f1f5f9;--active:#252a31;--activeText:#fff;--brand:#5b50f6}
 html[data-pw-theme="dark"]{--bg:#0b1220;--panel:#111827;--panel2:#172033;--text:#f8fafc;--muted:#94a3b8;--border:#2b3a52;--soft:#1e293b;--active:#252a31;--activeText:#fff}
@@ -1761,5 +1684,144 @@ html[data-pw-theme="dark"] .topic-meta i{
   }
 }
 
+
+/* v6 — mobile fixed header + sticky academic tabs + lazy tab UI */
+.book-card{
+  appearance:none;
+  width:100%;
+  color:var(--text);
+  text-align:left;
+  cursor:pointer;
+  font:inherit;
+}
+.book-card:focus-visible{
+  outline:2px solid var(--brand);
+  outline-offset:2px;
+}
+
+.book-soon-overlay{
+  position:fixed;
+  inset:0;
+  z-index:140;
+  display:grid;
+  place-items:center;
+  padding:20px;
+  background:rgba(2,6,23,.58);
+  backdrop-filter:blur(4px);
+}
+.book-soon-modal{
+  width:min(390px,100%);
+  position:relative;
+  padding:26px 22px 20px;
+  border:1px solid var(--border);
+  border-radius:16px;
+  background:var(--panel);
+  color:var(--text);
+  box-shadow:0 24px 70px rgba(2,6,23,.28);
+  text-align:center;
+}
+.book-soon-close{
+  position:absolute;
+  top:10px;
+  right:10px;
+  width:34px;
+  height:34px;
+  display:grid;
+  place-items:center;
+  border:0;
+  border-radius:9px;
+  background:var(--soft);
+  color:var(--text);
+  cursor:pointer;
+  font-size:22px;
+}
+.book-soon-icon{font-size:38px;line-height:1}
+.book-soon-modal h2{margin:13px 0 8px;font-size:22px;line-height:28px}
+.book-soon-modal p{margin:0;color:var(--muted);font-size:14px;line-height:21px}
+.book-soon-telegram{
+  min-height:44px;
+  margin-top:19px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:10px;
+  background:#229ED9;
+  color:#fff!important;
+  font-size:14px;
+  font-weight:700;
+}
+.book-soon-later{
+  min-height:40px;
+  margin-top:9px;
+  width:100%;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--panel);
+  color:var(--text);
+  cursor:pointer;
+}
+
+@media(max-width:900px){
+  .top{
+    position:fixed!important;
+    top:0!important;
+    left:0!important;
+    right:0!important;
+    z-index:75!important;
+    width:100%!important;
+  }
+  .main{
+    padding-top:58px!important;
+  }
+  .content{
+    padding-top:0!important;
+  }
+  .subject-page{
+    overflow:visible!important;
+  }
+  .tabs{
+    position:sticky!important;
+    top:58px!important;
+    z-index:60!important;
+    width:100%!important;
+    margin:0!important;
+    padding:0 4px!important;
+    background:color-mix(in srgb,var(--panel) 97%,transparent)!important;
+    border-bottom:1px solid var(--border)!important;
+    box-shadow:0 4px 12px rgba(15,23,42,.05)!important;
+    backdrop-filter:blur(10px);
+  }
+}
+
+@media(max-width:680px){
+  .tabs{
+    height:54px!important;
+    display:grid!important;
+    grid-template-columns:repeat(3,minmax(0,1fr))!important;
+    gap:0!important;
+    overflow:visible!important;
+    align-items:stretch!important;
+  }
+  .tabs button{
+    width:100%!important;
+    min-width:0!important;
+    height:54px!important;
+    padding:0 5px 14px!important;
+    overflow:hidden!important;
+    text-overflow:ellipsis!important;
+    font-size:12.5px!important;
+  }
+  .area{
+    padding-top:18px!important;
+  }
+  .book-grid{
+    grid-template-columns:1fr 1fr!important;
+  }
+}
+
+@media(max-width:430px){
+  .tabs button{font-size:11.5px!important}
+  .book-soon-overlay{padding:14px}
+}
 `}</style></Shell>);
 }
