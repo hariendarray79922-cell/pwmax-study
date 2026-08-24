@@ -540,7 +540,6 @@ export default function SubjectPage(){
   const [topics,setTopics]=useState<TopicItem[]>([]);
   const [materials,setMaterials]=useState<TopicItem[]>([]);
   const [books,setBooks]=useState<BookItem[]>([]);
-  const [bookSoon,setBookSoon]=useState<BookItem|null>(null);
 
   const [loading,setLoading]=useState<Record<TabKey,boolean>>({
     chapters:false,
@@ -877,7 +876,6 @@ export default function SubjectPage(){
     setTopics([]);
     setMaterials([]);
     setBooks([]);
-    setBookSoon(null);
     setNotices([]);
     setLoading({chapters:false,"study-material":false,"digital-books":false});
     setLoaded({chapters:false,"study-material":false,"digital-books":false});
@@ -915,6 +913,36 @@ export default function SubjectPage(){
     );
   };
 
+  const openDigitalBook=(book:BookItem)=>{
+    const q=new URLSearchParams();
+    if(apiBatchId) q.set("batchId",apiBatchId);
+    if(subjectId) q.set("subjectId",subjectId);
+    if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+    if(book.title) q.set("bookName",book.title);
+    if(book.imageUrl) q.set("bookImage",book.imageUrl);
+
+    if(typeof window!=="undefined"){
+      try{
+        window.sessionStorage.setItem(
+          `pwmax:digital-book:${book.id}`,
+          JSON.stringify({
+            id:book.id,
+            title:book.title,
+            imageUrl:book.imageUrl,
+            batchId:apiBatchId,
+            subjectId:batchSubjectId||subjectId||"",
+            subjectSlug
+          })
+        );
+      }catch{}
+    }
+
+    router.push(
+      `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/digital-books/${encodeURIComponent(book.id)}?${q.toString()}`,
+      {scroll:false}
+    );
+  };
+
   const list=
     tab==="study-material"
       ? materials
@@ -924,7 +952,7 @@ export default function SubjectPage(){
     <Shell onBack={()=>router.back()}>
       <section
         className={`subject-page ${mode==="feed"?"feed-subject":""}`}
-        data-pw-version="subject-slug-v6-lazy-tabs-sticky-counts"
+        data-pw-version="subject-slug-v7-digital-book-route"
       >
         {mode==="detecting" ? (
           <>
@@ -1182,7 +1210,7 @@ export default function SubjectPage(){
                         type="button"
                         key={book.id}
                         className="book-card"
-                        onClick={()=>setBookSoon(book)}
+                        onClick={()=>openDigitalBook(book)}
                       >
                         <div className="book-cover">
                           {book.imageUrl ? (
@@ -1209,18 +1237,6 @@ export default function SubjectPage(){
         )}
       </section>
 
-      {bookSoon ? (
-        <div className="book-soon-overlay" role="presentation" onClick={()=>setBookSoon(null)}>
-          <div className="book-soon-modal" role="dialog" aria-modal="true" aria-label="Digital Book coming soon" onClick={event=>event.stopPropagation()}>
-            <button type="button" className="book-soon-close" onClick={()=>setBookSoon(null)} aria-label="Close">×</button>
-            <div className="book-soon-icon">📚</div>
-            <h2>Added Soon</h2>
-            <p><strong>{bookSoon.title}</strong> website par jaldi add hoga. Abhi ye Telegram channel par available hai.</p>
-            <a className="book-soon-telegram" href="https://t.me/pw_max" target="_blank" rel="noopener noreferrer">Join Telegram Channel</a>
-            <button type="button" className="book-soon-later" onClick={()=>setBookSoon(null)}>Maybe Later</button>
-          </div>
-        </div>
-      ) : null}
 <style jsx global>{`
 :root{--bg:#f6f8fc;--panel:#fff;--panel2:#f8fbff;--text:#0f172a;--muted:#64748b;--border:#d9e5f4;--soft:#f1f5f9;--active:#252a31;--activeText:#fff;--brand:#5b50f6}
 html[data-pw-theme="dark"]{--bg:#0b1220;--panel:#111827;--panel2:#172033;--text:#f8fafc;--muted:#94a3b8;--border:#2b3a52;--soft:#1e293b;--active:#252a31;--activeText:#fff}
@@ -1699,68 +1715,6 @@ html[data-pw-theme="dark"] .topic-meta i{
   outline-offset:2px;
 }
 
-.book-soon-overlay{
-  position:fixed;
-  inset:0;
-  z-index:140;
-  display:grid;
-  place-items:center;
-  padding:20px;
-  background:rgba(2,6,23,.58);
-  backdrop-filter:blur(4px);
-}
-.book-soon-modal{
-  width:min(390px,100%);
-  position:relative;
-  padding:26px 22px 20px;
-  border:1px solid var(--border);
-  border-radius:16px;
-  background:var(--panel);
-  color:var(--text);
-  box-shadow:0 24px 70px rgba(2,6,23,.28);
-  text-align:center;
-}
-.book-soon-close{
-  position:absolute;
-  top:10px;
-  right:10px;
-  width:34px;
-  height:34px;
-  display:grid;
-  place-items:center;
-  border:0;
-  border-radius:9px;
-  background:var(--soft);
-  color:var(--text);
-  cursor:pointer;
-  font-size:22px;
-}
-.book-soon-icon{font-size:38px;line-height:1}
-.book-soon-modal h2{margin:13px 0 8px;font-size:22px;line-height:28px}
-.book-soon-modal p{margin:0;color:var(--muted);font-size:14px;line-height:21px}
-.book-soon-telegram{
-  min-height:44px;
-  margin-top:19px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  border-radius:10px;
-  background:#229ED9;
-  color:#fff!important;
-  font-size:14px;
-  font-weight:700;
-}
-.book-soon-later{
-  min-height:40px;
-  margin-top:9px;
-  width:100%;
-  border:1px solid var(--border);
-  border-radius:10px;
-  background:var(--panel);
-  color:var(--text);
-  cursor:pointer;
-}
-
 @media(max-width:900px){
   .top{
     position:fixed!important;
@@ -1821,7 +1775,6 @@ html[data-pw-theme="dark"] .topic-meta i{
 
 @media(max-width:430px){
   .tabs button{font-size:11.5px!important}
-  .book-soon-overlay{padding:14px}
 }
 `}</style></Shell>);
 }
