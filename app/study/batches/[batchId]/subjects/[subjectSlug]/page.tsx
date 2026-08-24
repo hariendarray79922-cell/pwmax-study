@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 type Params = Record<string, string | string[]>;
 type TabKey = "chapters" | "study-material" | "digital-books";
 type TopicItem = { id:string; title:string; lectureDone:number; lectureTotal:number; dppDone:number; dppTotal:number; notesTotal:number; raw:any };
-type BookItem = { id:string; bookId:string; title:string; imageUrl:string; url:string; raw:any };
+type BookItem = { id:string; bookId:string; title:string; imageUrl:string; url:string; locked:boolean; raw:any };
 type NoticeItem = {
   id:string;
   title:string;
@@ -217,6 +217,7 @@ function normalizeBook(raw:any,index:number):BookItem{
     title:firstText(raw?.name,raw?.title,raw?.bookName,raw?.displayName,`Digital Book ${index+1}`),
     imageUrl,
     url:firstText(raw?.url,raw?.bookUrl,raw?.pdfUrl,raw?.fileUrl,raw?.downloadUrl,raw?.onelinkUrl),
+    locked:Boolean(raw?.isPaid===true || raw?.isLocked===true || raw?.locked===true || String(raw?.access||raw?.accessStatus||raw?.status||"").toUpperCase()==="LOCKED"),
     raw
   };
 }
@@ -560,6 +561,7 @@ export default function SubjectPage(){
   const [topics,setTopics]=useState<TopicItem[]>([]);
   const [materials,setMaterials]=useState<TopicItem[]>([]);
   const [books,setBooks]=useState<BookItem[]>([]);
+  const [lockedBook,setLockedBook]=useState<BookItem|null>(null);
 
   const [loading,setLoading]=useState<Record<TabKey,boolean>>({
     chapters:false,
@@ -935,6 +937,7 @@ export default function SubjectPage(){
   };
 
   const openDigitalBook=(book:BookItem)=>{
+    if(book.locked){ setLockedBook(book); return; }
     const actualBookId=firstText(book.bookId,book.raw?.bookId,book.raw?.book_id,book.id);
     if(!actualBookId) return;
 
@@ -1240,6 +1243,7 @@ export default function SubjectPage(){
                         onClick={()=>openDigitalBook(book)}
                       >
                         <div className="book-cover">
+                          {book.locked?<span className="book-lock-badge" aria-label="Locked">🔒 Locked</span>:null}
                           {book.imageUrl ? (
                             <img
                               src={book.imageUrl}
@@ -1264,6 +1268,19 @@ export default function SubjectPage(){
         )}
       </section>
 
+      {lockedBook ? (
+        <div className="book-lock-overlay" role="presentation" onClick={()=>setLockedBook(null)}>
+          <div className="book-lock-modal" role="dialog" aria-modal="true" aria-label="Locked digital book" onClick={(event)=>event.stopPropagation()}>
+            <button type="button" className="book-lock-close" onClick={()=>setLockedBook(null)} aria-label="Close">×</button>
+            <div className="book-lock-icon">🔒</div>
+            <h2>Book Locked</h2>
+            <p><strong>{lockedBook.title}</strong> locked hai. Is book ke liye Telegram channel join karo.</p>
+            <a className="book-lock-telegram" href="https://t.me/pw_max" target="_blank" rel="noopener noreferrer">Join Telegram Channel</a>
+            <button type="button" className="book-lock-later" onClick={()=>setLockedBook(null)}>Maybe Later</button>
+          </div>
+        </div>
+      ) : null}
+
 <style jsx global>{`
 :root{--bg:#f6f8fc;--panel:#fff;--panel2:#f8fbff;--text:#0f172a;--muted:#64748b;--border:#d9e5f4;--soft:#f1f5f9;--active:#252a31;--activeText:#fff;--brand:#5b50f6}
 html[data-pw-theme="dark"]{--bg:#0b1220;--panel:#111827;--panel2:#172033;--text:#f8fafc;--muted:#94a3b8;--border:#2b3a52;--soft:#1e293b;--active:#252a31;--activeText:#fff}
@@ -1286,6 +1303,9 @@ html[data-pw-theme="dark"] .topic-card:hover{border-color:#475569;box-shadow:0 4
 @media(max-width:900px){.side{transform:translateX(-105%);transition:transform .2s;z-index:90;width:256px;min-width:256px}.side.open{transform:translateX(0)}.backdrop.show{display:block}.main{width:100%;margin-left:0}.hamb{display:block}.top{padding:0 10px}.content{padding:0 10px 30px}.tabs{gap:24px}.area{padding-top:24px}}
 @media(max-width:680px){.user-name{display:none}.topic-grid{grid-template-columns:1fr}.book-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs{height:58px;gap:26px}.tabs button{height:58px;padding-bottom:17px;font-size:14px}.topic-card{min-height:108px;padding:13px}.topic-main h2{font-size:17px;line-height:22px}.topic-meta{font-size:12px}}
 @media(max-width:560px){.theme{width:32px;height:32px;font-size:24px}.online-text{display:none}.online{width:28px;min-width:28px;height:28px;min-height:28px;justify-content:center;padding:0}.avatar{width:32px;height:32px}}
+.book-cover{position:relative}.book-lock-badge{position:absolute;top:8px;right:8px;z-index:3;min-height:24px;padding:0 8px;display:inline-flex;align-items:center;border-radius:999px;background:rgba(15,23,42,.88);color:#fff;font-size:10px;font-weight:700;box-shadow:0 3px 10px rgba(15,23,42,.18)}
+.book-lock-overlay{position:fixed;inset:0;z-index:150;display:grid;place-items:center;padding:18px;background:rgba(15,23,42,.58);backdrop-filter:blur(3px)}.book-lock-modal{width:min(390px,100%);position:relative;padding:28px 24px 22px;border:1px solid var(--border);border-radius:16px;background:var(--panel);box-shadow:0 24px 70px rgba(15,23,42,.28);text-align:center}.book-lock-close{position:absolute;right:12px;top:10px;width:34px;height:34px;border:0;border-radius:50%;background:var(--soft);cursor:pointer;font-size:23px;line-height:1}.book-lock-icon{font-size:42px}.book-lock-modal h2{margin:10px 0 7px;font-size:22px}.book-lock-modal p{margin:0 auto 18px;max-width:310px;color:var(--muted);font-size:13px;line-height:20px}.book-lock-telegram{min-height:44px;padding:0 18px;display:flex;align-items:center;justify-content:center;border-radius:9px;background:#229ED9;color:#fff!important;font-size:13px;font-weight:700}.book-lock-later{width:100%;min-height:40px;margin-top:9px;border:1px solid var(--border);border-radius:9px;background:var(--panel);cursor:pointer;color:var(--text)}
+
 @media(max-width:430px){.book-grid{grid-template-columns:1fr 1fr;gap:10px}}
 
 
