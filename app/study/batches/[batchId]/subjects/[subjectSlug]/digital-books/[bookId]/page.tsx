@@ -18,7 +18,7 @@ type ChapterItem = {
 type CacheRow<T> = { at: number; data: T };
 
 const CACHE_TTL = 60 * 60 * 1000;
-const CACHE_PREFIX = "pwmax:ncert-book:v1";
+const CACHE_PREFIX = "pwmax:ncert-book:v2-chapterdetails";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -49,7 +49,7 @@ function extractArray(payload: any): any[] {
     if (typeof value !== "object" || seen.has(value)) return [];
     seen.add(value);
 
-    for (const key of ["chapters", "items", "data", "results", "bookChapters", "allChapters", "contents"]) {
+    for (const key of ["chapterDetails", "chapters", "items", "data", "results", "bookChapters", "allChapters", "contents"]) {
       if (Array.isArray(value?.[key])) return value[key];
     }
 
@@ -165,7 +165,7 @@ function normalizeChapter(raw: any, index: number): ChapterItem {
   return {
     id,
     title,
-    number: Number(raw?.chapterNumber || raw?.chapterNo || raw?.sequence || raw?.order || index + 1) || index + 1,
+    number: Number(raw?.displayChapterNumber || raw?.displayOrder || raw?.chapterNumber || raw?.chapterNo || raw?.sequence || raw?.order || index + 1) || index + 1,
     readUrl,
     downloadUrl,
     zipKey,
@@ -314,9 +314,14 @@ export default function DigitalBookChaptersPage(){
       let payload:any=null;try{payload=await response.json()}catch{}
       if(!response.ok)throw new Error(firstText(payload?.message,payload?.error,`Request failed (${response.status})`));
       const items=extractArray(payload).map(normalizeChapter).sort((a,b)=>a.number-b.number);
+      const apiBook=payload?.book || payload?.raw?.data || null;
+      if(apiBook){
+        setBookName(current=>firstText(searchParams.get("bookName"),apiBook?.title,current,"Digital Book"));
+        setBookImage(current=>firstText(searchParams.get("bookImage"),apiBook?.coverImage?.fullUrl,apiBook?.coverImage?.url,current));
+      }
       setChapters(items);writeCache(cacheKey,items);
     }catch(reason:any){setError(firstText(reason?.message,"Could not load book chapters."));setChapters([])}finally{setLoading(false)}
-  },[bookId,cacheKey]);
+  },[bookId,cacheKey,searchParams]);
 
   useEffect(()=>{void loadChapters(false)},[loadChapters]);
 
