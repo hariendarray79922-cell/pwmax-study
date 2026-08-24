@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 type Params = Record<string, string | string[]>;
 type TabKey = "chapters" | "study-material" | "digital-books";
-type TopicItem = { id:string; title:string; lectureDone:number; lectureTotal:number; dppDone:number; dppTotal:number; raw:any };
+type TopicItem = { id:string; title:string; lectureDone:number; lectureTotal:number; dppDone:number; dppTotal:number; notesTotal:number; raw:any };
 type BookItem = { id:string; title:string; imageUrl:string; url:string; raw:any };
 type NoticeItem = {
   id:string;
@@ -47,6 +47,7 @@ const NOTICE_PAGE_SIZE = 20;
 const SESSION_CACHE_PREFIX = "pwmax_subject_v5";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
+const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
 
 function readSessionCache<T>(key:string):CacheRow<T>|null{
   if(typeof window==="undefined") return null;
@@ -101,14 +102,15 @@ function extractArray(payload:any):any[]{
 
 function topicCounts(raw:any){
   const srcs=[raw,raw?.counts,raw?.count,raw?.stats,raw?.statistics,raw?.contentCounts,raw?.contentCount,raw?.progress,raw?.completion,raw?.meta].filter(Boolean);
-  let lectureTotal=0,lectureDone=0,dppTotal=0,dppDone=0;
+  let lectureTotal=0,lectureDone=0,dppTotal=0,dppDone=0,notesTotal=0;
   for(const s of srcs){
-    lectureTotal=Math.max(lectureTotal,n(s?.lectureCount,s?.lecturesCount,s?.lectureTotal,s?.totalLectures,s?.totalLecture,s?.classesCount,s?.totalClasses,s?.videoCount,Array.isArray(s?.lectures)?s.lectures.length:undefined));
+    lectureTotal=Math.max(lectureTotal,n(s?.lectureCount,s?.lecturesCount,s?.lectureTotal,s?.totalLectures,s?.totalLecture,s?.classesCount,s?.totalClasses,s?.videoCount,s?.videosCount,s?.totalVideos,Array.isArray(s?.lectures)?s.lectures.length:undefined,Array.isArray(s?.videos)?s.videos.length:undefined));
     lectureDone=Math.max(lectureDone,n(s?.completedLectures,s?.lectureCompleted,s?.completedLectureCount,s?.watchedLectures,s?.watchedLectureCount,s?.lectureProgress?.completed));
-    dppTotal=Math.max(dppTotal,n(s?.dppCount,s?.dppsCount,s?.dppTotal,s?.totalDpp,s?.totalDPP,s?.totalDpps,s?.exerciseCount,s?.totalExercises,Array.isArray(s?.dpps)?s.dpps.length:undefined,Array.isArray(s?.exercises)?s.exercises.length:undefined));
+    dppTotal=Math.max(dppTotal,n(s?.dppCount,s?.dppsCount,s?.dppTotal,s?.totalDpp,s?.totalDPP,s?.totalDpps,s?.exerciseCount,s?.exercisesCount,s?.totalExercises,Array.isArray(s?.dpps)?s.dpps.length:undefined,Array.isArray(s?.exercises)?s.exercises.length:undefined));
     dppDone=Math.max(dppDone,n(s?.completedDpp,s?.completedDPP,s?.dppCompleted,s?.completedDppCount,s?.attemptedDpp,s?.attemptedDPP,s?.exerciseCompleted));
+    notesTotal=Math.max(notesTotal,n(s?.noteCount,s?.notesCount,s?.notesTotal,s?.totalNotes,s?.totalNote,s?.studyMaterialCount,s?.materialsCount,Array.isArray(s?.notes)?s.notes.length:undefined,Array.isArray(s?.studyMaterials)?s.studyMaterials.length:undefined));
   }
-  return {lectureDone,lectureTotal,dppDone,dppTotal};
+  return {lectureDone,lectureTotal,dppDone,dppTotal,notesTotal};
 }
 function normalizeTopic(raw:any,index:number):TopicItem{
   return {id:cleanId(raw)||`topic-${index+1}`,title:firstText(raw?.name,raw?.title,raw?.topic,raw?.tagName,raw?.topicName,raw?.chapterName,raw?.displayName,raw?.label,`Chapter ${index+1}`),...topicCounts(raw),raw};
@@ -364,7 +366,7 @@ function Sidebar({open,close}:{open:boolean;close:()=>void}){
   return <>
     <button className={`backdrop ${open?"show":""}`} onClick={close} aria-label="Close menu"/>
     <aside className={`side ${open?"open":""}`}>
-      <div className="brand"><img src="/logo.png" alt="PW MAX" loading="eager" decoding="async" fetchPriority="high"/><span className="brand-name">PW MAX</span><span className="brand-cap"><Icon name="cap"/></span></div>
+      <div className="brand"><img src={LOGO_URL} alt="PW MAX" loading="eager" decoding="async" fetchPriority="high" onError={(event)=>{const img=event.currentTarget;if(!img.dataset.fallback){img.dataset.fallback="1";img.src="/logo.png";}}}/><span className="brand-name">PW MAX</span><span className="brand-cap"><Icon name="cap"/></span></div>
       <nav>{items.map(([href,label,icon])=>{
         const ext=href.startsWith("http");
         const active=!ext && (path===href || (href==="/study/batches"&&path.startsWith("/study/batches/")));
@@ -1215,22 +1217,17 @@ export default function SubjectPage(){
                         key={`${item.id}-${i}`}
                         onClick={()=>openTopic(item)}
                       >
-                        <span className="chapter-tag">
-                          CH - {String(i+1).padStart(2,"0")}
-                        </span>
-
-                        <div className="topic-main">
-                          <h2 title={item.title}>
-                            {item.title}
-                          </h2>
-                          <span className="arrow">›</span>
+                        <span className="topic-accent" aria-hidden="true" />
+                        <div className="topic-card-copy">
+                          <h2 title={item.title}>{item.title}</h2>
+                          <p className="topic-meta">
+                            <span>{item.lectureTotal} Videos</span>
+                            <i aria-hidden="true" />
+                            <span>{item.dppTotal} Exercises</span>
+                            <i aria-hidden="true" />
+                            <span>{item.notesTotal} Notes</span>
+                          </p>
                         </div>
-
-                        <p className="topic-meta">
-                          Lecture: <strong>{item.lectureDone}</strong>/{item.lectureTotal}
-                          <span>•</span>
-                          DPP: <strong>{item.dppDone}</strong>/{item.dppTotal}
-                        </p>
                       </button>
                     ))}
                   </div>
@@ -1617,6 +1614,151 @@ html[data-pw-theme="dark"] .notice-card{
   overflow:hidden;
   white-space:nowrap;
   text-overflow:ellipsis;
+}
+
+
+/* =========================================================
+   PW MAX Subject — chapter cards + reliable brand logo
+   ========================================================= */
+.brand img{
+  display:block!important;
+  width:34px!important;
+  height:34px!important;
+  flex:0 0 34px!important;
+  object-fit:cover!important;
+  border-radius:50%!important;
+  background:#fff!important;
+}
+
+.topic-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  gap:14px!important;
+}
+
+.topic-card{
+  position:relative!important;
+  min-height:90px!important;
+  padding:16px 20px 16px 31px!important;
+  display:flex!important;
+  align-items:center!important;
+  flex-direction:row!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:12px!important;
+  background:#fff!important;
+  box-shadow:0 3px 8px rgba(15,23,42,.12)!important;
+  transform:none!important;
+  overflow:hidden!important;
+}
+
+.topic-card:hover{
+  border-color:#cbd5e1!important;
+  box-shadow:0 6px 16px rgba(15,23,42,.14)!important;
+  transform:translateY(-1px)!important;
+}
+
+.topic-accent{
+  position:absolute!important;
+  left:16px!important;
+  top:16px!important;
+  bottom:16px!important;
+  width:4px!important;
+  border-radius:999px!important;
+  background:#8b85ff!important;
+}
+
+.topic-card-copy{
+  min-width:0!important;
+  width:100%!important;
+}
+
+.topic-card-copy h2{
+  margin:0!important;
+  overflow:hidden!important;
+  color:#111827!important;
+  font-size:19px!important;
+  line-height:24px!important;
+  font-weight:700!important;
+  white-space:nowrap!important;
+  text-overflow:ellipsis!important;
+}
+
+.topic-meta{
+  margin:8px 0 0!important;
+  display:flex!important;
+  align-items:center!important;
+  flex-wrap:wrap!important;
+  gap:8px!important;
+  color:#64748b!important;
+  font-size:14px!important;
+  line-height:18px!important;
+  font-weight:450!important;
+}
+
+.topic-meta i{
+  width:1px!important;
+  height:16px!important;
+  flex:0 0 1px!important;
+  display:inline-block!important;
+  background:#94a3b8!important;
+  opacity:.8!important;
+}
+
+html[data-pw-theme="dark"] .topic-card{
+  background:#0f172a!important;
+  border-color:#334155!important;
+  box-shadow:0 3px 9px rgba(0,0,0,.25)!important;
+}
+
+html[data-pw-theme="dark"] .topic-card:hover{
+  border-color:#475569!important;
+  box-shadow:0 6px 16px rgba(0,0,0,.32)!important;
+}
+
+html[data-pw-theme="dark"] .topic-card-copy h2{
+  color:#f8fafc!important;
+}
+
+html[data-pw-theme="dark"] .topic-meta{
+  color:#94a3b8!important;
+}
+
+html[data-pw-theme="dark"] .topic-meta i{
+  background:#64748b!important;
+}
+
+@media(max-width:680px){
+  .topic-grid{
+    grid-template-columns:1fr!important;
+    gap:11px!important;
+  }
+
+  .topic-card{
+    min-height:82px!important;
+    padding:14px 15px 14px 27px!important;
+  }
+
+  .topic-accent{
+    left:13px!important;
+    top:14px!important;
+    bottom:14px!important;
+    width:3px!important;
+  }
+
+  .topic-card-copy h2{
+    font-size:17px!important;
+    line-height:22px!important;
+  }
+
+  .topic-meta{
+    margin-top:7px!important;
+    gap:7px!important;
+    font-size:12.5px!important;
+    line-height:17px!important;
+  }
+
+  .topic-meta i{
+    height:14px!important;
+  }
 }
 
 `}</style></Shell>);
