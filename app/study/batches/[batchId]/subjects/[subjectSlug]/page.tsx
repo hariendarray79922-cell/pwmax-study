@@ -44,7 +44,7 @@ const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 20;
-const SESSION_CACHE_PREFIX = "pwmax_subject_v6_lazy";
+const SESSION_CACHE_PREFIX = "pwmax_subject_v8_digital_books_v1";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -597,7 +597,7 @@ export default function SubjectPage(){
 
   const academicCacheKey=useCallback((target:TabKey)=>{
     const identity=batchSubjectId||subjectId||subjectSlug;
-    if(target==="digital-books") return `${apiBatchId}|${identity}|books`;
+    if(target==="digital-books") return `${apiBatchId}|${identity}|books-v1`;
     return `${apiBatchId}|${identity}|${target==="study-material"?"STUDY_MATERIAL":"UNITS"}`;
   },[apiBatchId,batchSubjectId,subjectId,subjectSlug]);
 
@@ -640,7 +640,8 @@ export default function SubjectPage(){
 
     try{
       if(target==="digital-books"){
-        const q=subjectQuery({page:"1",limit:"50"});
+        // Backend /api/digital-books now maps only to engagement/digital-books/v1.
+        const q=subjectQuery({page:"1",limit:"20"});
         const payload=await fetchJson(`/api/digital-books?${q}`,ctl.signal);
         const items=extractArray(payload).map(normalizeBook);
         if(ctl.signal.aborted) return [];
@@ -952,7 +953,7 @@ export default function SubjectPage(){
     <Shell onBack={()=>router.back()}>
       <section
         className={`subject-page ${mode==="feed"?"feed-subject":""}`}
-        data-pw-version="subject-slug-v7-digital-book-route"
+        data-pw-version="subject-slug-v8-digital-books-v1"
       >
         {mode==="detecting" ? (
           <>
