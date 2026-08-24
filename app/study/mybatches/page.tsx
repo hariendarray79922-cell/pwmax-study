@@ -61,6 +61,36 @@ const LOGO_URL =
   "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
 
 const myBatchImageWarmCache = new Set<string>();
+const MY_BATCH_ASSET_CACHE = "pwmax-my-batches-assets-v1";
+
+async function cacheMyBatchAssets(items: Batch[]) {
+  if (typeof window === "undefined" || !("caches" in window) || !navigator.onLine) return;
+  try {
+    const cache = await caches.open(MY_BATCH_ASSET_CACHE);
+    const urls = Array.from(new Set([LOGO_URL, ...items.map(batchImageOf).filter(Boolean)])).slice(0, 18);
+    await Promise.allSettled(
+      urls.map(async (url) => {
+        const existing = await cache.match(url);
+        if (existing) return;
+        const response = await fetch(url, { cache: "no-store", mode: "cors" });
+        if (response.ok) await cache.put(url, response.clone());
+      })
+    );
+  } catch {}
+}
+
+async function cachedAssetObjectUrl(url: string): Promise<string> {
+  if (typeof window === "undefined" || !("caches" in window) || !url) return "";
+  try {
+    const cache = await caches.open(MY_BATCH_ASSET_CACHE);
+    const response = await cache.match(url);
+    if (!response) return "";
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
+  } catch {
+    return "";
+  }
+}
 
 function preloadMyBatchImages(items: Batch[]) {
   if (typeof window === "undefined") return;
@@ -962,6 +992,70 @@ const PAGE_CSS = String.raw`
     color:#111827!important;
   }
 
+  /* Mobile menu icon: always visible in light + dark. */
+  .pwm-menu-button{
+    color:#0f172a!important;
+    background:transparent!important;
+    border:1px solid transparent!important;
+  }
+  .pwm-menu-button svg{
+    display:block!important;
+    width:20px!important;
+    height:20px!important;
+    stroke:currentColor!important;
+    opacity:1!important;
+  }
+  html[data-pw-theme="dark"] .pwm-menu-button{
+    color:#f8fafc!important;
+    background:#111827!important;
+    border-color:#263247!important;
+  }
+  html[data-pw-theme="dark"] .pwm-menu-button:hover{
+    background:#172033!important;
+  }
+
+  .pwm-network-toast{
+    position:fixed;
+    top:70px;
+    right:14px;
+    z-index:220;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    min-height:38px;
+    padding:0 13px;
+    border:1px solid var(--pwm-border);
+    border-radius:10px;
+    background:var(--pwm-surface);
+    color:var(--pwm-text);
+    box-shadow:0 12px 32px rgba(15,23,42,.16);
+    font-size:12px;
+    font-weight:800;
+  }
+  .pwm-network-toast.offline{ border-color:#fecaca; color:#b91c1c; }
+  .pwm-network-toast.online{ border-color:#bbf7d0; color:#15803d; }
+  .pwm-network-toast-dot{
+    width:7px; height:7px; border-radius:999px; background:currentColor;
+  }
+
+  @media(max-width:820px){
+    .pwm-menu-button{
+      display:grid!important;
+      place-items:center!important;
+      flex:0 0 38px!important;
+      width:38px!important;
+      height:38px!important;
+    }
+  }
+  @media(max-width:480px){
+    .pwm-network-toast{
+      top:64px;
+      left:10px;
+      right:10px;
+      justify-content:center;
+    }
+  }
+
 `;
 
 function SvgIcon({
@@ -1233,6 +1327,69 @@ function clearSelectedBatchIfNeeded(batchId: string) {
   }
 }
 
+function OfflineBatchImage({
+  src,
+  alt,
+  eager,
+  fallbackText,
+}: {
+  src: string;
+  alt: string;
+  eager: boolean;
+  fallbackText: string;
+}) {
+  const [displaySrc, setDisplaySrc] = useState(src);
+  const [failed, setFailed] = useState(!src);
+  const objectUrlRef = useRef("");
+
+  useEffect(() => {
+    setDisplaySrc(src);
+    setFailed(!src);
+    return () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = "";
+      }
+    };
+  }, [src]);
+
+  const recoverFromCache = useCallback(async () => {
+    if (!src) {
+      setFailed(true);
+      return;
+    }
+    const cachedUrl = await cachedAssetObjectUrl(src);
+    if (!cachedUrl) {
+      setFailed(true);
+      return;
+    }
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+    objectUrlRef.current = cachedUrl;
+    setDisplaySrc(cachedUrl);
+    setFailed(false);
+  }, [src]);
+
+  useEffect(() => {
+    if (!navigator.onLine && src) void recoverFromCache();
+  }, [recoverFromCache, src]);
+
+  if (failed || !displaySrc) {
+    return <div className="pwm-fallback">{fallbackText}</div>;
+  }
+
+  return (
+    <img
+      src={displaySrc}
+      alt={alt}
+      className="pwm-image"
+      loading={eager ? "eager" : "lazy"}
+      decoding="async"
+      fetchPriority={eager ? "high" : "auto"}
+      onError={() => void recoverFromCache()}
+    />
+  );
+}
+
 export default function MyBatchesPage() {
   const router = useRouter();
 
@@ -1243,6 +1400,9 @@ export default function MyBatchesPage() {
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+  const [networkToast, setNetworkToast] = useState<"online" | "offline" | "">("");
+  const networkReadyRef = useRef(false);
+  const networkToastTimerRef = useRef<number | null>(null);
 
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -1250,6 +1410,7 @@ export default function MyBatchesPage() {
     const items = readEnrolledBatches();
     setBatches(items);
     preloadMyBatchImages(items);
+    void cacheMyBatchAssets(items);
     setReady(true);
   }, []);
 
@@ -1327,15 +1488,31 @@ export default function MyBatchesPage() {
 
 
   useEffect(() => {
-    const syncNetwork = () => setIsOnline(navigator.onLine);
-    syncNetwork();
+    const showNetworkToast = (state: "online" | "offline") => {
+      setNetworkToast(state);
+      if (networkToastTimerRef.current) window.clearTimeout(networkToastTimerRef.current);
+      networkToastTimerRef.current = window.setTimeout(() => setNetworkToast(""), 3600);
+    };
 
+    const syncNetwork = () => {
+      const next = navigator.onLine;
+      setIsOnline(next);
+      if (networkReadyRef.current) showNetworkToast(next ? "online" : "offline");
+      networkReadyRef.current = true;
+      if (next) {
+        const items = readEnrolledBatches();
+        void cacheMyBatchAssets(items);
+      }
+    };
+
+    syncNetwork();
     window.addEventListener("online", syncNetwork);
     window.addEventListener("offline", syncNetwork);
 
     return () => {
       window.removeEventListener("online", syncNetwork);
       window.removeEventListener("offline", syncNetwork);
+      if (networkToastTimerRef.current) window.clearTimeout(networkToastTimerRef.current);
     };
   }, []);
 
@@ -1386,8 +1563,15 @@ export default function MyBatchesPage() {
   }, []);
 
   return (
-    <div className="pwm-root" data-pw-version="mybatches-v2-white-study-no-count">
+    <div className="pwm-root" data-pw-version="mybatches-v3-offline-mobile-menu">
       <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
+
+      {networkToast ? (
+        <div className={`pwm-network-toast ${networkToast}`} role="status" aria-live="polite">
+          <span className="pwm-network-toast-dot" />
+          <span>{networkToast === "offline" ? "You are offline — My Batches is using saved data" : "Welcome back online"}</span>
+        </div>
+      ) : null}
 
       <button
         type="button"
@@ -1598,20 +1782,12 @@ export default function MyBatchesPage() {
                         <h2 className="pwm-card-title">{title}</h2>
 
                         <div className="pwm-image-wrap">
-                          {image ? (
-                            <img
-                              src={image}
-                              alt={title}
-                              className="pwm-image"
-                              loading={index < 8 ? "eager" : "lazy"}
-                              decoding="async"
-                              fetchPriority={index < 8 ? "high" : "auto"}
-                            />
-                          ) : (
-                            <div className="pwm-fallback">
-                              {initials(title)}
-                            </div>
-                          )}
+                          <OfflineBatchImage
+                            src={image}
+                            alt={title}
+                            eager={index < 8}
+                            fallbackText={initials(title)}
+                          />
                         </div>
 
                         <p className="pwm-subtitle">{subtitle}</p>
