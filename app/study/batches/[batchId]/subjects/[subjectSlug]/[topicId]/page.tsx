@@ -23,7 +23,9 @@ const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const TAB_CACHE_TTL = 60 * 60 * 1000;
 const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v1";
+const CACHE_PREFIX = "pwmax_topic_tab_v2";
+const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
+const DPP_META_CACHE_TTL = 60 * 60 * 1000;
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "LECTURES", label: "Lectures" },
@@ -109,6 +111,99 @@ function writeTabCache(key: string, data: TabState) {
   try {
     localStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
   } catch {}
+}
+
+type DppMeta = { questions: number; marks: number };
+
+function dppMetaKey(testId: string) {
+  return `${DPP_META_CACHE_PREFIX}:${testId}`;
+}
+
+function readDppMeta(testId: string): DppMeta | null {
+  if (typeof window === "undefined" || !testId) return null;
+  try {
+    const raw = sessionStorage.getItem(dppMetaKey(testId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || Date.now() - Number(parsed.at || 0) > DPP_META_CACHE_TTL) return null;
+    return {
+      questions: Math.max(0, Number(parsed?.data?.questions || 0)),
+      marks: Math.max(0, Number(parsed?.data?.marks || 0)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDppMeta(testId: string, data: DppMeta) {
+  if (typeof window === "undefined" || !testId) return;
+  try {
+    sessionStorage.setItem(dppMetaKey(testId), JSON.stringify({ at: Date.now(), data }));
+  } catch {}
+}
+
+function numericValue(value: any) {
+  if (Array.isArray(value)) return value.length;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : 0;
+}
+
+function directDppStats(value: any): DppMeta {
+  if (!value || typeof value !== "object") return { questions: 0, marks: 0 };
+  const questionCandidates = [
+    value?.totalQuestions, value?.totalQuestion, value?.questionCount, value?.questionsCount,
+    value?.numberOfQuestions, value?.noOfQuestions, value?.questions, value?.questionIds,
+  ];
+  const markCandidates = [
+    value?.totalMarks, value?.totalMark, value?.maxMarks, value?.maximumMarks,
+    value?.marks, value?.maximumScore, value?.totalScore,
+  ];
+  let questions = 0;
+  let marks = 0;
+  for (const candidate of questionCandidates) {
+    const number = numericValue(candidate);
+    if (number > 0) { questions = number; break; }
+  }
+  for (const candidate of markCandidates) {
+    const number = numericValue(candidate);
+    if (number > 0) { marks = number; break; }
+  }
+  return { questions, marks };
+}
+
+function extractDppStats(payload: any): DppMeta {
+  const preferred = [
+    payload?.data, payload?.data?.test, payload?.data?.testDetails, payload?.test, payload?.testDetails, payload,
+  ].filter(Boolean);
+
+  let questions = 0;
+  let marks = 0;
+  for (const value of preferred) {
+    const stats = directDppStats(value);
+    if (!questions && stats.questions) questions = stats.questions;
+    if (!marks && stats.marks) marks = stats.marks;
+    if (questions && marks) return { questions, marks };
+  }
+
+  const queue = preferred.map((value) => ({ value, depth: 0 }));
+  const seen = new Set<any>();
+  while (queue.length && (!questions || !marks)) {
+    const current = queue.shift();
+    const value = current?.value;
+    const depth = Number(current?.depth || 0);
+    if (!value || typeof value !== "object" || seen.has(value) || depth > 4) continue;
+    seen.add(value);
+
+    const stats = directDppStats(value);
+    if (!questions && stats.questions) questions = stats.questions;
+    if (!marks && stats.marks) marks = stats.marks;
+
+    for (const child of Object.values(value)) {
+      if (child && typeof child === "object") queue.push({ value: child, depth: depth + 1 });
+    }
+  }
+
+  return { questions, marks };
 }
 
 function readTopicNameFromSubjectCache(topicId: string) {
@@ -414,6 +509,81 @@ export default function TopicPage() {
     setStates((current) => ({ ...current, [tab]: { ...current[tab], ...patch } }));
   }, []);
 
+  const enrichDppStats = useCallback(async (items: ContentItem[]) => {
+    const missing = items.filter((item) => {
+      const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
+      return testId && (Number(item?.totalQuestions || 0) <= 0 || Number(item?.totalMarks || 0) <= 0);
+    });
+    if (!missing.length) return;
+
+    const resolved = new Map<string, DppMeta>();
+    const networkQueue: ContentItem[] = [];
+
+    for (const item of missing) {
+      const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
+      const local = extractDppStats(item?.raw || item);
+      if (local.questions > 0 || local.marks > 0) {
+        resolved.set(testId, local);
+        writeDppMeta(testId, local);
+        continue;
+      }
+      const cached = readDppMeta(testId);
+      if (cached && (cached.questions > 0 || cached.marks > 0)) resolved.set(testId, cached);
+      else networkQueue.push(item);
+    }
+
+    const applyResolved = () => {
+      if (!resolved.size) return;
+      setStates((current) => {
+        const previous = current.DPP_QUIZ;
+        const nextItems = previous.items.map((item) => {
+          const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
+          const meta = resolved.get(testId);
+          if (!meta) return item;
+          return {
+            ...item,
+            totalQuestions: Number(item?.totalQuestions || 0) > 0 ? Number(item.totalQuestions) : meta.questions,
+            totalMarks: Number(item?.totalMarks || 0) > 0 ? Number(item.totalMarks) : meta.marks,
+            _statsSource: "test-instructions",
+          };
+        });
+        const nextState = { ...previous, items: nextItems };
+        writeTabCache(cacheKey(identity, "DPP_QUIZ"), nextState);
+        return { ...current, DPP_QUIZ: nextState };
+      });
+    };
+
+    applyResolved();
+
+    for (let start = 0; start < networkQueue.length; start += 3) {
+      const group = networkQueue.slice(start, start + 3);
+      await Promise.all(group.map(async (item) => {
+        const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
+        if (!testId) return;
+        const query = new URLSearchParams({ batchId: apiBatchId, testId, source: "dpp" });
+        const subjectId = firstText(item?.subjectId, querySubjectId);
+        if (subjectId) query.set("subjectId", subjectId);
+        if (item?.exerciseId) query.set("exerciseId", String(item.exerciseId));
+        if (item?.batchScheduleId || item?.scheduleId) query.set("batchScheduleId", firstText(item?.batchScheduleId, item?.scheduleId));
+
+        try {
+          const response = await fetch(`/api/test-instructions?${query.toString()}`, {
+            credentials: "include",
+            cache: "no-store",
+          });
+          const payload = await response.json().catch(() => null);
+          if (!response.ok || !payload) return;
+          const meta = extractDppStats(payload);
+          if (meta.questions > 0 || meta.marks > 0) {
+            resolved.set(testId, meta);
+            writeDppMeta(testId, meta);
+          }
+        } catch {}
+      }));
+      applyResolved();
+    }
+  }, [apiBatchId, identity, querySubjectId]);
+
   const loadTab = useCallback(async (tab: TabKey, page = 1, append = false, force = false) => {
     if (!apiBatchId || !topicId) return;
 
@@ -421,6 +591,9 @@ export default function TopicPage() {
       const cached = readTabCache(cacheKey(identity, tab));
       if (cached?.data) {
         patchTab(tab, { ...cached.data, loading: false, loadingMore: false, loaded: true, error: "" });
+        if (tab === "DPP_QUIZ" && cached.data.items?.length) {
+          void enrichDppStats(cached.data.items);
+        }
         if (!topicName) {
           const derived = deriveTopicTitle(cached.data.items || []);
           if (derived) setTopicName(derived);
@@ -486,6 +659,10 @@ export default function TopicPage() {
         return { ...current, [tab]: next };
       });
 
+      if (tab === "DPP_QUIZ" && incoming.length) {
+        void enrichDppStats(incoming);
+      }
+
       if (!topicName) {
         const derived = deriveTopicTitle(incoming);
         if (derived) setTopicName(derived);
@@ -504,7 +681,7 @@ export default function TopicPage() {
         error: firstText(error?.message, "Could not load content"),
       });
     }
-  }, [apiBatchId, identity, patchTab, querySubjectId, subjectSlug, topicId, topicName]);
+  }, [apiBatchId, enrichDppStats, identity, patchTab, querySubjectId, subjectSlug, topicId, topicName]);
 
   useEffect(() => {
     (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
@@ -674,8 +851,9 @@ export default function TopicPage() {
       <div className="quiz-grid">
         {items.map((item, index) => {
           const attempted = Boolean(item?.isAttempted) || /attempt|complete/i.test(firstText(item?.status));
-          const questions = Number(item?.totalQuestions || 0);
-          const marks = Number(item?.totalMarks || 0);
+          const localStats = extractDppStats(item?.raw || item);
+          const questions = Number(item?.totalQuestions || localStats.questions || 0);
+          const marks = Number(item?.totalMarks || localStats.marks || 0);
           return (
             <article className="quiz-card" key={`${firstText(item?.testId, item?.id, item?._id)}-${index}`}>
               <div className="quiz-top">
@@ -685,8 +863,8 @@ export default function TopicPage() {
               <h3>{firstText(item?.title, item?.topic, `DPP ${index + 1}`)}</h3>
               <p>{formatDate(firstText(item?.date, item?.startTime)) ? `Uploaded: ${formatDate(firstText(item?.date, item?.startTime)).replace(/ \d{4}$/, "")}` : "DPP Quiz"}</p>
               <div className="quiz-stats">
-                <div><small>QUESTIONS</small><strong>{questions}</strong></div>
-                <div><small>MARKS</small><strong className="green">{marks}</strong></div>
+                <div><small>QUESTIONS</small><strong>{questions > 0 ? questions : <span className="stat-pending">…</span>}</strong></div>
+                <div><small>MARKS</small><strong className="green">{marks > 0 ? marks : <span className="stat-pending">…</span>}</strong></div>
               </div>
               <button className="start-dpp" type="button" onClick={() => openDpp(item)}><Icon name="play" size={17}/>{attempted ? "OPEN" : "START"}</button>
             </article>
@@ -770,13 +948,13 @@ export default function TopicPage() {
         .tabs-wrap{width:max-content;max-width:100%;padding:7px 5px;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-radius:6px;background:var(--soft)}.tabs-wrap::-webkit-scrollbar{display:none}.tabs-wrap button{height:42px;padding:0 20px;flex:0 0 auto;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:16px;font-weight:600;cursor:pointer}.tabs-wrap button:hover{background:color-mix(in srgb,var(--panel) 65%,transparent);color:var(--text)}.tabs-wrap button.active{background:var(--purple);color:#fff;box-shadow:0 2px 6px rgba(79,70,229,.18)}
         .tab-content{padding-top:28px}.lecture-grid{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:20px;align-items:start}.lecture-card{width:240px;min-width:0;overflow:hidden;border:1px solid var(--border);border-radius:7px;background:var(--panel);box-shadow:0 2px 7px rgba(15,23,42,.08);cursor:pointer;transition:.16s}.lecture-card:hover{transform:translateY(-2px);box-shadow:0 7px 18px rgba(15,23,42,.12)}.lecture-thumb{height:134px;position:relative;overflow:hidden;background:linear-gradient(135deg,#f7f7fb,#e9edf4)}.lecture-thumb>img{width:100%;height:100%;object-fit:cover;display:block}.lecture-fallback{height:100%;padding:20px 12px 15px;display:flex;flex-direction:column;justify-content:center;background:linear-gradient(135deg,#faf7ff,#eef2ff);color:#25215c}.lecture-fallback small{margin-bottom:8px;color:#6d28d9;font-size:10px;font-weight:800}.lecture-fallback strong{font-size:11px;line-height:16px}.lecture-fallback span{margin-top:14px;color:#64748b;font-size:10px}.play-fab{width:34px;height:34px;position:absolute;right:10px;bottom:10px;display:grid;place-items:center;border-radius:50%;background:var(--purple);color:#fff;box-shadow:0 5px 13px rgba(79,70,229,.38)}.lecture-meta-row{height:31px;padding:0 9px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}.duration{display:flex;align-items:center;gap:4px;white-space:nowrap}.lecture-card h3{min-height:52px;margin:0;padding:3px 9px 12px;color:var(--text);font-size:14px;line-height:20px;font-weight:750;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
         html[data-pw-theme="dark"] .lecture-fallback{background:linear-gradient(135deg,#171629,#111827);color:#f8fafc}.document-grid{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:20px;align-items:start}.document-card{width:240px;min-height:150px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:7px;background:var(--panel);box-shadow:0 2px 7px rgba(15,23,42,.08)}.document-copy{min-height:92px;padding:16px;text-align:left;border:0;background:transparent;cursor:pointer}.document-copy h3{margin:0;color:var(--text);font-size:14px;line-height:20px;font-weight:750;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.document-copy p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:17px}.document-actions{min-height:56px;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--border)}.document-actions button{width:31px;height:31px;display:grid;place-items:center;border-radius:6px;cursor:pointer}.view-file{border:1px solid var(--purple);background:transparent;color:var(--purple)}.download-file{border:0;background:#111820;color:#fff}html[data-pw-theme="dark"] .download-file{background:#f8fafc;color:#0f172a}
-        .quiz-grid{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:20px;align-items:start}.quiz-card{width:240px;min-height:290px;padding:20px;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:14px;background:var(--panel);box-shadow:0 2px 9px rgba(15,23,42,.07)}.quiz-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.quiz-icon{width:38px;height:38px;display:grid;place-items:center;border-radius:8px;background:#dcfce7;color:#16a34a}.quiz-status{max-width:110px;padding:5px 9px;border-radius:5px;background:var(--soft);color:var(--muted);font-size:10px;font-weight:800;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quiz-status.attempted{background:#dcfce7;color:#166534}.quiz-card h3{margin:14px 0 0;font-size:14px;line-height:20px;font-weight:800}.quiz-card>p{margin:5px 0 0;color:var(--muted);font-size:12px}.quiz-stats{margin-top:17px;padding-top:16px;display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border)}.quiz-stats>div{display:flex;flex-direction:column;gap:4px}.quiz-stats small{color:var(--muted);font-size:10px;font-weight:800}.quiz-stats strong{font-size:13px}.quiz-stats .green{color:#22c55e}.start-dpp{height:42px;margin-top:auto;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:11px;background:#18ad4e;color:#fff;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 7px 14px rgba(22,163,74,.18)}
+        .quiz-grid{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:20px;align-items:start}.quiz-card{width:240px;min-height:290px;padding:20px;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:14px;background:var(--panel);box-shadow:0 2px 9px rgba(15,23,42,.07)}.quiz-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.quiz-icon{width:38px;height:38px;display:grid;place-items:center;border-radius:8px;background:#dcfce7;color:#16a34a}.quiz-status{max-width:110px;padding:5px 9px;border-radius:5px;background:var(--soft);color:var(--muted);font-size:10px;font-weight:800;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quiz-status.attempted{background:#dcfce7;color:#166534}.quiz-card h3{margin:14px 0 0;font-size:14px;line-height:20px;font-weight:800}.quiz-card>p{margin:5px 0 0;color:var(--muted);font-size:12px}.quiz-stats{margin-top:17px;padding-top:16px;display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border)}.quiz-stats>div{display:flex;flex-direction:column;gap:4px}.quiz-stats small{color:var(--muted);font-size:10px;font-weight:800}.quiz-stats strong{font-size:13px}.quiz-stats .green{color:#22c55e}.stat-pending{display:inline-block;min-width:14px;color:var(--muted);animation:pulseStat 1s ease-in-out infinite}@keyframes pulseStat{0%,100%{opacity:.35}50%{opacity:1}}.start-dpp{height:42px;margin-top:auto;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:11px;background:#18ad4e;color:#fff;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 7px 14px rgba(22,163,74,.18)}
         .coming-soon{width:240px;height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:3px solid #7e3ca6;color:#7e3ca6;font-weight:950;transform:rotate(-1deg);margin-top:32px}.coming-soon span,.coming-soon strong{font-size:48px;line-height:.98;letter-spacing:-.04em}.coming-soon strong{font-size:58px}.empty-state,.error-state{min-height:170px;padding:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;border:1px dashed var(--border);border-radius:10px;color:var(--muted);text-align:center}.error-state strong{color:var(--text)}.error-state button{height:35px;padding:0 16px;border:0;border-radius:7px;background:#111827;color:#fff;cursor:pointer}.load-more-wrap{padding-top:24px;display:flex;justify-content:center}.load-more{min-width:132px;height:43px;padding:0 19px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font-size:14px;cursor:pointer}.load-more:hover{background:var(--soft)}.load-more:disabled{opacity:.6;cursor:wait}
         .sk{border-radius:5px;background:linear-gradient(90deg,var(--soft) 25%,color-mix(in srgb,var(--soft) 65%,var(--border)) 37%,var(--soft) 63%);background-size:400% 100%;animation:shimmer 1.2s ease infinite}.skeleton-card{pointer-events:none}.lecture-image-sk{width:100%;height:134px;border-radius:0}.sk-line{height:14px}.sk-line.a{width:82%}.sk-line.b{width:57%;margin-top:10px}.lecture-card-body{padding:12px}.document-copy .sk-line.a{width:92%;height:17px}.document-copy .sk-line.b{width:70%;margin-top:12px}.action-sk{width:31px;height:31px}.quiz-icon-sk{width:38px;height:38px}.quiz-card>.sk-line.a{width:94%;margin-top:17px}.quiz-card>.sk-line.b{width:61%;margin-top:10px}.quiz-button-sk{width:100%;height:42px;margin-top:auto;border-radius:11px}@keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
         .toast{position:fixed;left:50%;bottom:28px;z-index:220;transform:translateX(-50%);max-width:min(90vw,520px);padding:10px 15px;border-radius:8px;background:#111827;color:#fff;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.24)}.backdrop{display:none;position:fixed;inset:0;z-index:85;border:0;background:rgba(15,23,42,.5)}
-        @media(max-width:900px){.side{transform:translateX(-105%);transition:transform .2s;z-index:90;width:256px;min-width:256px}.side.open{transform:translateX(0)}.backdrop.show{display:block}.main{width:100%;margin-left:0}.hamb{display:grid;place-items:center;color:var(--text)!important;border:1px solid var(--border);background:var(--panel)}.top{height:58px;padding:0 10px}.content{min-height:calc(100vh - 58px);padding:12px 9px 28px}.topic-page{padding:20px 18px 26px}.topic-heading{font-size:23px;line-height:31px}.tab-content{padding-top:24px}}
-        @media(max-width:680px){.user-name{display:none}.tabs-wrap{width:100%;padding:5px 4px}.tabs-wrap button{height:40px;padding:0 16px;font-size:14px}.lecture-grid,.document-grid,.quiz-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.lecture-card,.document-card,.quiz-card{width:100%}.lecture-thumb{height:120px}.coming-soon{width:min(240px,78vw)}}
-        @media(max-width:520px){.theme{width:32px;height:32px;color:var(--text)!important}.theme-menu{right:-42px;width:154px}.online-text{display:none}.online{width:28px;min-width:28px;height:28px;min-height:28px;justify-content:center;padding:0}.avatar{width:32px;height:32px}.topic-page{padding:18px 12px 24px}.topic-heading{margin-bottom:16px;font-size:21px;line-height:28px}.tabs-wrap{gap:2px}.tabs-wrap button{padding:0 13px}.lecture-grid,.document-grid,.quiz-grid{grid-template-columns:1fr}.lecture-card,.document-card,.quiz-card{max-width:320px}.lecture-thumb{height:165px}.lecture-card h3{min-height:auto}.quiz-card{min-height:270px}.coming-soon{margin-top:18px}.tab-content{padding-top:20px}}
+        @media(max-width:900px){html,body{overflow-x:hidden}.side{transform:translateX(-105%);transition:transform .2s;z-index:90;width:min(280px,86vw);min-width:0;box-shadow:18px 0 42px rgba(15,23,42,.18)}.side.open{transform:translateX(0)}.backdrop.show{display:block}.brand{height:64px;padding:0 16px}.side nav{padding:10px 7px}.side nav a{min-height:43px;padding:10px 13px}.main{width:100%;margin-left:0}.hamb{width:38px;height:38px;display:grid;place-items:center;color:var(--text)!important;border:1px solid var(--border);border-radius:9px;background:var(--panel);font-size:0}.hamb:before{content:"☰";font-size:20px;line-height:1}.top{height:58px;padding:0 10px;gap:8px}.top-left{gap:5px;min-width:0}.back{padding:0 5px;gap:5px}.right{gap:8px}.content{min-height:calc(100vh - 58px);padding:10px 8px 24px}.topic-page{width:100%;min-width:0;padding:18px 14px 24px;border-radius:10px}.topic-heading{font-size:23px;line-height:30px;overflow-wrap:anywhere}.tab-content{padding-top:20px}.tabs-wrap{width:100%;max-width:100%;padding:5px 4px;gap:3px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}.tabs-wrap button{scroll-snap-align:start;min-width:max-content;height:40px;padding:0 16px;font-size:14px}.lecture-grid,.document-grid,.quiz-grid{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.lecture-card,.document-card,.quiz-card{width:100%;max-width:none}.lecture-thumb{height:auto;aspect-ratio:16/9}}
+        @media(max-width:680px){.user-name{display:none}.topic-heading{margin-bottom:15px;font-size:22px}.lecture-grid,.document-grid,.quiz-grid{grid-template-columns:1fr;gap:13px}.lecture-card,.document-card,.quiz-card{width:100%;max-width:none}.lecture-thumb{height:auto;aspect-ratio:16/9}.lecture-card h3{min-height:auto;padding-bottom:13px}.document-card{min-height:145px}.quiz-card{min-height:250px;padding:17px}.coming-soon{width:min(260px,82vw);height:205px;margin:18px auto 0}.load-more-wrap{padding-top:18px}.load-more{width:100%;max-width:360px}}
+        @media(max-width:520px){.theme{width:32px;height:32px;color:var(--text)!important}.theme-menu{right:-38px;width:154px}.online-text{display:none}.online{width:28px;min-width:28px;height:28px;min-height:28px;justify-content:center;padding:0}.avatar{width:32px;height:32px}.content{padding:8px 6px 22px}.topic-page{padding:16px 10px 22px;border-left:0;border-right:0;border-radius:8px}.topic-heading{font-size:20px;line-height:26px}.tabs-wrap button{height:39px;padding:0 14px;font-size:13.5px}.lecture-meta-row{height:auto;min-height:31px;flex-wrap:wrap;padding:6px 9px}.document-copy{min-height:88px;padding:14px}.document-actions{min-height:52px;padding:8px 11px}.quiz-top{align-items:flex-start}.quiz-status{max-width:48vw}.quiz-stats{margin-top:14px;padding-top:14px}.start-dpp{height:44px}.coming-soon span{font-size:40px}.coming-soon strong{font-size:50px}.tab-content{padding-top:18px}}
       `}</style>
     </Shell>
   );
