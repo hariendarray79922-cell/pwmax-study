@@ -12,6 +12,7 @@ type ChapterItem = {
   readUrl: string;
   downloadUrl: string;
   zipKey: string;
+  entryFilePath: string;
   raw: any;
 };
 
@@ -161,6 +162,7 @@ function normalizeChapter(raw: any, index: number): ChapterItem {
   const readUrl = deepUrl(raw?.pdfUrl || raw?.fileUrl || raw?.contentUrl || raw?.chapterUrl || raw?.assetUrl || raw?.file || raw?.content || raw);
   const downloadUrl = deepUrl(raw?.downloadUrl || raw?.pdfUrl || raw?.fileUrl || raw?.contentUrl || raw?.file || raw);
   const zipKey = deepZipKey(raw);
+  const entryFilePath = firstText(raw?.entryFilePath, raw?.entry_file_path, raw?.readingDetails?.entryFilePath, raw?.readingDetails?.entry_file_path);
 
   return {
     id,
@@ -169,6 +171,7 @@ function normalizeChapter(raw: any, index: number): ChapterItem {
     readUrl,
     downloadUrl,
     zipKey,
+    entryFilePath,
     raw,
   };
 }
@@ -330,13 +333,14 @@ export default function DigitalBookChaptersPage(){
     q.set("chapterName",chapter.title);
     if(chapter.readUrl)q.set("url",chapter.readUrl);
     if(chapter.zipKey)q.set("zipKey",chapter.zipKey);
+    if(chapter.entryFilePath)q.set("entryFilePath",chapter.entryFilePath);
     if(bookName)q.set("bookName",bookName);
     if(bookImage)q.set("bookImage",bookImage);
     return `/study/batches/${encodeURIComponent(batchId)}/subjects/${encodeURIComponent(subjectSlug)}/digital-books/${encodeURIComponent(bookId)}/${encodeURIComponent(chapter.id)}?${q.toString()}`;
   }
 
   function openRead(chapter:ChapterItem){
-    try{sessionStorage.setItem(`pwmax:ncert-chapter:${bookId}:${chapter.id}`,JSON.stringify({id:chapter.id,title:chapter.title,readUrl:chapter.readUrl,downloadUrl:chapter.downloadUrl,zipKey:chapter.zipKey,raw:chapter.raw}))}catch{}
+    try{sessionStorage.setItem(`pwmax:ncert-chapter:${bookId}:${chapter.id}`,JSON.stringify({id:chapter.id,title:chapter.title,readUrl:chapter.readUrl,downloadUrl:chapter.downloadUrl,zipKey:chapter.zipKey,entryFilePath:chapter.entryFilePath,raw:chapter.raw}))}catch{}
     router.push(chapterReaderPath(chapter),{scroll:false});
   }
 
@@ -347,7 +351,7 @@ export default function DigitalBookChaptersPage(){
   }
 
   return <Shell onBack={()=>router.back()}>
-    <section className="book-page" data-pw-version="ncert-book-chapters-v1">
+    <section className="book-page" data-pw-version="ncert-book-chapters-v2-read-ready">
       <div className="book-hero">
         <div className="book-cover-large">{bookImage?<img src={bookImage} alt={bookName}/>:<BookPlaceholder/>}</div>
         <div className="book-info"><span className="eyebrow">Digital Book</span><h1>{bookName||"Digital Book"}</h1><p>{loading?"Loading chapters...":`${chapters.length} Chapters`}</p></div>
