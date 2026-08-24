@@ -7726,6 +7726,38 @@ html[data-pw-theme="dark"] .pw-greeting-prefix{
   }
 }
 
+
+/* Mobile navigation icon + LIVE-priority polish */
+.pw-mobile-menu svg{
+  width:20px!important;
+  height:20px!important;
+  display:block!important;
+  color:currentColor!important;
+  pointer-events:none!important;
+}
+
+@media(max-width:900px){
+  .pw-mobile-menu{
+    border:1px solid #e2e8f0!important;
+    background:#f8fafc!important;
+    color:#0f172a!important;
+    box-shadow:0 1px 2px rgba(15,23,42,.04)!important;
+  }
+
+  html[data-pw-theme="dark"] .pw-mobile-menu{
+    border-color:#334155!important;
+    background:#111827!important;
+    color:#f8fafc!important;
+    box-shadow:none!important;
+  }
+
+  html[data-pw-theme="dark"] .pw-mobile-menu:hover,
+  html[data-pw-theme="dark"] .pw-mobile-menu:focus-visible{
+    background:#172033!important;
+    border-color:#475569!important;
+  }
+}
+
 `;
 
 function Logo() {
@@ -8025,7 +8057,13 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="pw-main" onClick={() => setThemeMenu(false)}>
         <header className="pw-head">
           <div className="pw-head-left">
-            <button className="pw-mobile-menu" onClick={() => setSideOpen(true)}>☰</button>
+            <button className="pw-mobile-menu" onClick={() => setSideOpen(true)} aria-label="Open navigation menu" title="Menu">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M5 7h14" />
+                <path d="M5 12h14" />
+                <path d="M5 17h14" />
+              </svg>
+            </button>
             <button className="pw-back" onClick={() => router.back()}><span style={{ fontSize: 22 }}>‹</span> Back</button>
           </div>
 
@@ -8096,6 +8134,7 @@ export default function StudyPage() {
   const [selectedId, setSelectedId] = useState("");
   const [date, setDate] = useState(() => localToday());
   const [lectures, setLectures] = useState<Lecture[]>([]);
+  const [scheduleClock, setScheduleClock] = useState(() => Date.now());
   const [loading, setLoading] = useState(false);
   const [scheduleMessage, setScheduleMessage] = useState("");
   const [attachmentPanel, setAttachmentPanel] =
@@ -8199,6 +8238,40 @@ export default function StudyPage() {
     () => batches.find((b) => String(b.id) === String(selectedId)),
     [batches, selectedId]
   );
+
+  useEffect(() => {
+    const refreshScheduleClock = () => setScheduleClock(Date.now());
+    refreshScheduleClock();
+    const timer = window.setInterval(refreshScheduleClock, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const displayLectures = useMemo(() => {
+    // scheduleClock intentionally forces a fresh status calculation while the page stays open.
+    void scheduleClock;
+
+    const indexed = lectures.map((lecture, index) => ({
+      lecture,
+      index,
+      isLiveClass:
+        lectureResourceKind(lecture) === "video" && lectureStatus(lecture) === "live",
+    }));
+
+    const hasLiveClass = indexed.some((item) => item.isLiveClass);
+
+    // No LIVE class = return the exact API/original order.
+    // This also restores every card to its own place after all LIVE classes end.
+    if (!hasLiveClass) return lectures;
+
+    // While anything is LIVE, only LIVE classes move to the front.
+    // Everything else keeps its original relative order.
+    return [...indexed]
+      .sort((a, b) => {
+        if (a.isLiveClass !== b.isLiveClass) return a.isLiveClass ? -1 : 1;
+        return a.index - b.index;
+      })
+      .map((item) => item.lecture);
+  }, [lectures, scheduleClock]);
 
   useEffect(() => {
     const id = scheduleId(selectedBatch);
@@ -8959,7 +9032,7 @@ export default function StudyPage() {
                     }}
                     onClickCapture={blockClickAfterDrag}
                   >
-                  {lectures.map((lecture, index) => {
+                  {displayLectures.map((lecture, index) => {
                     const resourceKind = lectureResourceKind(lecture);
                     const showAttachments = resourceKind === "video";
                     return (
