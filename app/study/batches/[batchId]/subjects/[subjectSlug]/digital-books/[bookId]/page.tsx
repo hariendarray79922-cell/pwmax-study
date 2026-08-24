@@ -19,7 +19,7 @@ type ChapterItem = {
 type CacheRow<T> = { at: number; data: T };
 
 const CACHE_TTL = 60 * 60 * 1000;
-const CACHE_PREFIX = "pwmax:ncert-book:v2-chapterdetails";
+const CACHE_PREFIX = "pwmax:ncert-book:v3-pdf-download";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -345,13 +345,14 @@ export default function DigitalBookChaptersPage(){
   }
 
   function openDownload(chapter:ChapterItem){
-    if(chapter.downloadUrl){const a=document.createElement("a");a.href=chapter.downloadUrl;a.target="_blank";a.rel="noopener noreferrer";a.download="";document.body.appendChild(a);a.click();a.remove();return}
-    if(chapter.zipKey){window.open(`/api/ncert-book-zip?key=${encodeURIComponent(chapter.zipKey)}&download=1`,"_blank","noopener,noreferrer");return}
-    openRead(chapter);
+    try{sessionStorage.setItem(`pwmax:ncert-chapter:${bookId}:${chapter.id}`,JSON.stringify({id:chapter.id,title:chapter.title,readUrl:chapter.readUrl,downloadUrl:chapter.downloadUrl,zipKey:chapter.zipKey,entryFilePath:chapter.entryFilePath,raw:chapter.raw}))}catch{}
+    const path=chapterReaderPath(chapter);
+    const pdfPath=`${path}${path.includes("?")?"&":"?"}pdf=1`;
+    window.open(pdfPath,"_blank","noopener,noreferrer");
   }
 
   return <Shell onBack={()=>router.back()}>
-    <section className="book-page" data-pw-version="ncert-book-chapters-v2-read-ready">
+    <section className="book-page" data-pw-version="ncert-book-chapters-v3-pdf-download">
       <div className="book-hero">
         <div className="book-cover-large">{bookImage?<img src={bookImage} alt={bookName}/>:<BookPlaceholder/>}</div>
         <div className="book-info"><span className="eyebrow">Digital Book</span><h1>{bookName||"Digital Book"}</h1><p>{loading?"Loading chapters...":`${chapters.length} Chapters`}</p></div>
@@ -361,7 +362,7 @@ export default function DigitalBookChaptersPage(){
       <div className="divider"/>
 
       <section className="chapter-area">
-        {loading?<div className="chapter-list">{Array.from({length:8}).map((_,i)=><div className="chapter-row skeleton-row" key={i}><div className="sk chapter-no"/><div className="sk chapter-title"/><div className="sk chapter-action"/><div className="sk chapter-action"/></div>)}</div>:error?<div className="state"><strong>Could not load chapters.</strong><span>{error}</span><button onClick={()=>void loadChapters(true)}>Retry</button></div>:chapters.length===0?<div className="state">No chapters available yet.</div>:<div className="chapter-list">{chapters.map((chapter,index)=><article className="chapter-row" key={`${chapter.id}-${index}`}><div className="chapter-number">{String(index+1).padStart(2,"0")}</div><div className="chapter-copy"><span>Chapter {index+1}</span><h3>{chapter.title}</h3></div><div className="chapter-actions"><button type="button" className="chapter-action read" onClick={()=>openRead(chapter)} aria-label={`Read ${chapter.title}`} title="Read"><Icon name="read"/><span>Read</span></button><button type="button" className="chapter-action download" onClick={()=>openDownload(chapter)} aria-label={`Download ${chapter.title}`} title="Download"><Icon name="download"/><span>Download</span></button></div></article>)}</div>}
+        {loading?<div className="chapter-list">{Array.from({length:8}).map((_,i)=><div className="chapter-row skeleton-row" key={i}><div className="sk chapter-no"/><div className="sk chapter-title"/><div className="sk chapter-action"/><div className="sk chapter-action"/></div>)}</div>:error?<div className="state"><strong>Could not load chapters.</strong><span>{error}</span><button onClick={()=>void loadChapters(true)}>Retry</button></div>:chapters.length===0?<div className="state">No chapters available yet.</div>:<div className="chapter-list">{chapters.map((chapter,index)=><article className="chapter-row" key={`${chapter.id}-${index}`}><div className="chapter-number">{String(index+1).padStart(2,"0")}</div><div className="chapter-copy"><span>Chapter {index+1}</span><h3>{chapter.title}</h3></div><div className="chapter-actions"><button type="button" className="chapter-action read" onClick={()=>openRead(chapter)} aria-label={`Read ${chapter.title}`} title="Read"><Icon name="read"/><span>Read</span></button><button type="button" className="chapter-action download" onClick={()=>openDownload(chapter)} aria-label={`Download ${chapter.title} as PDF`} title="Download PDF"><Icon name="download"/><span>PDF</span></button></div></article>)}</div>}
       </section>
     </section>
 
