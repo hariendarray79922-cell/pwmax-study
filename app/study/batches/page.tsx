@@ -122,6 +122,7 @@ function getThemeIcon(theme: string) {
 
 const BATCH_CLIENT_CACHE_TTL = 5 * 60 * 1000;
 const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v2:";
+const BANNER_CLIENT_CACHE_KEY = "pwmax:banners-cache:v1";
 const batchMemoryCache = new Map<string, BatchCacheEntry>();
 const batchImageWarmCache = new Set<string>();
 
@@ -140,26 +141,49 @@ function batchCacheKey(page: number, query: string) {
 function readBatchClientCache(page: number, query: string): BatchCacheEntry | null {
   const key = batchCacheKey(page, query);
   const memory = batchMemoryCache.get(key);
+  const offline =
+    typeof navigator !== "undefined" && navigator.onLine === false;
 
-  if (memory && Date.now() - memory.at < BATCH_CLIENT_CACHE_TTL) {
+  if (memory && (Date.now() - memory.at < BATCH_CLIENT_CACHE_TTL || offline)) {
     return memory;
   }
 
-  if (typeof window === "undefined" || page !== 1 || normalizeSearchText(query)) {
-    return null;
-  }
+  if (typeof window === "undefined") return null;
+
+  // Normal online cache stays intentionally small: page 1 / no query.
+  // When offline, the same saved first page becomes a local searchable fallback.
+  const normalizedQuery = normalizeSearchText(query);
+  const storageKey =
+    page === 1 && !normalizedQuery
+      ? `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(1, "")}`
+      : offline
+        ? `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(1, "")}`
+        : "";
+
+  if (!storageKey) return null;
 
   try {
-    const raw = window.localStorage.getItem(`${BATCH_CLIENT_CACHE_PREFIX}${key}`);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return null;
 
     const parsed = JSON.parse(raw) as BatchCacheEntry;
-    if (
-      !parsed ||
-      !Array.isArray(parsed.items) ||
-      Date.now() - Number(parsed.at || 0) >= BATCH_CLIENT_CACHE_TTL
-    ) {
-      return null;
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+
+    const stale = Date.now() - Number(parsed.at || 0) >= BATCH_CLIENT_CACHE_TTL;
+    if (stale && !offline) return null;
+
+    if (offline && normalizedQuery) {
+      const items = rankBatchesForSearch(
+        parsed.items.filter((item) => batchSearchScore(item, normalizedQuery) > 0),
+        normalizedQuery
+      );
+      return {
+        ...parsed,
+        items,
+        page: 1,
+        total: items.length,
+        nextPage: null,
+      };
     }
 
     batchMemoryCache.set(key, parsed);
@@ -182,6 +206,25 @@ function writeBatchClientCache(page: number, query: string, entry: BatchCacheEnt
       `${BATCH_CLIENT_CACHE_PREFIX}${key}`,
       JSON.stringify(entry)
     );
+  } catch {}
+}
+
+
+function readBannerClientCache(): BannerItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(BANNER_CLIENT_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeBannerClientCache(items: BannerItem[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(BANNER_CLIENT_CACHE_KEY, JSON.stringify(items));
   } catch {}
 }
 
@@ -585,7 +628,24 @@ const PAGE_CSS = String.raw`
   @media (max-width: 650px) {
     .pwb-panel { padding: 16px 12px 20px; }
     .pwb-grid { grid-template-columns: 1fr; }
-    .pwb-banner { height: 150px; }
+    .pwb-banner {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 5.2 / 1;
+      margin-top: 20px;
+      border-radius: 7px;
+      background: #eef2f6;
+    }
+    .pwb-banner-image {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+      object-position: center !important;
+    }
+    .pwb-dots {
+      bottom: 5px;
+      padding: 3px 6px;
+    }
     .pwb-search { height: 44px; }
     .pwb-error { align-items: flex-start; flex-direction: column; }
   }
@@ -859,7 +919,8 @@ const PAGE_CSS = String.raw`
     }
 
     .pwb-banner {
-      height: 128px;
+      height: auto;
+      aspect-ratio: 5.2 / 1;
     }
 
     .pwb-panel {
@@ -884,6 +945,25 @@ const PAGE_CSS = String.raw`
     }
   }
 
+
+  @media (max-width: 900px) {
+    .pwb-menu-button {
+      display: grid !important;
+      color: #111827;
+      background: transparent;
+    }
+    .pwb-menu-button svg {
+      display: block !important;
+      width: 20px !important;
+      height: 20px !important;
+      stroke: currentColor !important;
+      opacity: 1 !important;
+    }
+    html[data-pw-theme="dark"] .pwb-menu-button {
+      color: #f8fafc !important;
+      background: transparent !important;
+    }
+  }
 
   /* ========================================================
      PW MAX Batches v2 — shared Light / Dark / System theme
@@ -979,9 +1059,14 @@ const PAGE_CSS = String.raw`
   html[data-pw-theme="dark"] .pwb-date-row b,
   html[data-pw-theme="dark"] .pwb-price-paid,
   html[data-pw-theme="dark"] .pwb-back,
+  html[data-pw-theme="dark"] .pwb-menu-button,
   html[data-pw-theme="dark"] .pwb-theme-button,
   html[data-pw-theme="dark"] .pwb-theme-menu button {
     color: #f8fafc;
+  }
+
+  html[data-pw-theme="dark"] .pwb-menu-button {
+    background: transparent;
   }
 
   html[data-pw-theme="dark"] .pwb-nav-item {
@@ -1600,7 +1685,9 @@ export default function BatchesPage() {
     typeof window !== "undefined" ? readBatchClientCache(1, "") : null;
 
   const [batches, setBatches] = useState<Batch[]>(() => initialCache?.items || []);
-  const [banners, setBanners] = useState<BannerItem[]>([]);
+  const [banners, setBanners] = useState<BannerItem[]>(() =>
+    typeof window !== "undefined" ? readBannerClientCache() : []
+  );
   const logoUrl = LOGO_URL;
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(() => new Set());
   const [enrollmentBusyIds, setEnrollmentBusyIds] = useState<Set<string>>(() => new Set());
@@ -1664,6 +1751,15 @@ export default function BatchesPage() {
     }
 
     setError("");
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (!hasCached && !append) {
+        setError("You are offline. Connect once to save this Batches page for offline use.");
+      }
+      setLoading(false);
+      setLoadingMore(false);
+      return;
+    }
 
     try {
       const params = new URLSearchParams({
@@ -1797,9 +1893,14 @@ export default function BatchesPage() {
         );
 
         // Banner #1 intentionally removed. Keep Banner #2+ unchanged.
-        setBanners(visibleBanners.slice(1));
+        const nextBanners = visibleBanners.slice(1);
+        setBanners(nextBanners);
+        writeBannerClientCache(nextBanners);
       } catch (caught) {
         if (caught instanceof DOMException && caught.name === "AbortError") return;
+        // Offline: keep the last successfully saved banner instead of clearing it.
+        const cachedBanners = readBannerClientCache();
+        if (cachedBanners.length) setBanners(cachedBanners);
       }
     })();
     return () => controller.abort();
