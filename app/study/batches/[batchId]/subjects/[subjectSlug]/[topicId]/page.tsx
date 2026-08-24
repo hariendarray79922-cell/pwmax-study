@@ -1,0 +1,783 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+type TabKey = "LECTURES" | "NOTES" | "DPP_QUIZ" | "DPP_PDF" | "DPP_VIDEOS";
+type ContentItem = Record<string, any>;
+type TabState = {
+  items: ContentItem[];
+  loading: boolean;
+  loaded: boolean;
+  loadingMore: boolean;
+  error: string;
+  page: number;
+  hasMore: boolean;
+};
+
+type Params = Record<string, string | string[]>;
+
+const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
+const THEME_KEY = "pwmax:theme";
+const LEGACY_THEME_KEY = "pwmax_theme";
+const TAB_CACHE_TTL = 60 * 60 * 1000;
+const PAGE_LIMIT = 20;
+const CACHE_PREFIX = "pwmax_topic_tab_v1";
+
+const TABS: { key: TabKey; label: string }[] = [
+  { key: "LECTURES", label: "Lectures" },
+  { key: "NOTES", label: "Notes" },
+  { key: "DPP_QUIZ", label: "DPP Quiz" },
+  { key: "DPP_PDF", label: "DPP PDF" },
+  { key: "DPP_VIDEOS", label: "DPP Video" },
+];
+
+function firstText(...values: any[]) {
+  for (const value of values) {
+    if (value === 0) return "0";
+    if (value == null) continue;
+    if (typeof value === "string" || typeof value === "number") {
+      const text = String(value).trim();
+      if (text) return text;
+    } else if (typeof value === "object") {
+      const text = String(value?.name ?? value?.title ?? value?.label ?? "").trim();
+      if (text) return text;
+    }
+  }
+  return "";
+}
+
+function param(params: Params, key: string) {
+  const value = params?.[key];
+  return Array.isArray(value) ? value[0] || "" : String(value || "");
+}
+
+function prettySlug(value: string) {
+  try {
+    return decodeURIComponent(value)
+      .replace(/[-_]+/g, " ")
+      .replace(/\b\w/g, (match) => match.toUpperCase());
+  } catch {
+    return value;
+  }
+}
+
+function initialTabState(): TabState {
+  return {
+    items: [],
+    loading: false,
+    loaded: false,
+    loadingMore: false,
+    error: "",
+    page: 0,
+    hasMore: false,
+  };
+}
+
+function initialStates(): Record<TabKey, TabState> {
+  return {
+    LECTURES: initialTabState(),
+    NOTES: initialTabState(),
+    DPP_QUIZ: initialTabState(),
+    DPP_PDF: initialTabState(),
+    DPP_VIDEOS: initialTabState(),
+  };
+}
+
+function cacheKey(identity: string, tab: TabKey) {
+  return `${CACHE_PREFIX}:${identity}:${tab}`;
+}
+
+function readTabCache(key: string): { at: number; data: TabState } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.data || !Number.isFinite(Number(parsed?.at))) return null;
+    const fresh = Date.now() - Number(parsed.at) < TAB_CACHE_TTL;
+    if (!fresh && navigator.onLine) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeTabCache(key: string, data: TabState) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
+  } catch {}
+}
+
+function readTopicNameFromSubjectCache(topicId: string) {
+  if (typeof window === "undefined" || !topicId) return "";
+  try {
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index) || "";
+      if (!key.startsWith("pwmax_subject_v5:")) continue;
+      const raw = sessionStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const data = parsed?.data;
+      const pools = [data?.topics, data?.materials, data];
+      for (const pool of pools) {
+        if (!Array.isArray(pool)) continue;
+        const match = pool.find((item: any) => firstText(item?.id, item?._id, item?.tagId, item?.topicId) === topicId);
+        const title = firstText(match?.title, match?.name, match?.topic, match?.chapterName, match?.tagName);
+        if (title) return title;
+      }
+    }
+  } catch {}
+  return "";
+}
+
+function applyTheme(theme: string) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(THEME_KEY, theme);
+  const resolved =
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme;
+  document.documentElement.setAttribute("data-pw-theme", resolved);
+  document.documentElement.setAttribute("data-theme", resolved);
+}
+
+function getThemeIcon(theme: string) {
+  if (theme === "light") return "☼";
+  if (theme === "dark") return "☾";
+  return "◐";
+}
+
+function Icon({ name, size = 20 }: { name: string; size?: number }) {
+  const common = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.9,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (name === "study") return <svg {...common}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5A2.5 2.5 0 0 1 20 21.5z"/></svg>;
+  if (name === "batches") return <svg {...common}><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>;
+  if (name === "my") return <svg {...common}><path d="m3 8 9-5 9 5-9 5z"/><path d="M7 11v5c3 2 7 2 10 0v-5"/></svg>;
+  if (name === "telegram") return <svg {...common}><path d="M22 2 9.5 14.5"/><path d="m22 2-7 20-5.5-7.5L2 9z"/></svg>;
+  if (name === "heart") return <svg {...common}><path d="M20.8 4.6a5.4 5.4 0 0 0-7.6 0L12 5.8l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 21l8.8-8.8a5.4 5.4 0 0 0 0-7.6Z"/></svg>;
+  if (name === "test") return <svg {...common}><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3.5h6M8 9l1.5 1.5L12 8M8 15l1.5 1.5L12 14M14 9h2M14 15h2"/></svg>;
+  if (name === "cap") return <svg {...common}><path d="m3 8 9-5 9 5-9 5z"/><path d="M7 11v5c3 2 7 2 10 0v-5"/><path d="M21 8v6"/></svg>;
+  if (name === "download") return <svg {...common}><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>;
+  if (name === "file") return <svg {...common}><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5M9 12h6M9 16h6"/></svg>;
+  if (name === "play") return <svg {...common}><path d="m9 7 8 5-8 5z"/></svg>;
+  if (name === "chart") return <svg {...common}><path d="M4 20V9M10 20V4M16 20v-7M3 20h18"/></svg>;
+  if (name === "clock") return <svg {...common}><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>;
+  return <svg {...common}><path d="M4 5h16v14H4z"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16c.8-2 4.2-2 5 0M14 9h3M14 13h3"/></svg>;
+}
+
+function Sidebar({ open, close }: { open: boolean; close: () => void }) {
+  const path = usePathname();
+  const items = [
+    ["/study", "Study", "study"],
+    ["/study/batches", "Batches", "batches"],
+    ["/study/mybatches", "My Batches", "my"],
+    ["https://t.me/pw_max", "Join Telegram", "telegram"],
+    ["/study/donate-batch", "Donate Batch", "heart"],
+    ["/study/test-series", "Test Series", "test"],
+    ["/contact", "Contact Us", "contact"],
+  ];
+
+  return (
+    <>
+      <button className={`backdrop ${open ? "show" : ""}`} onClick={close} aria-label="Close menu" />
+      <aside className={`side ${open ? "open" : ""}`}>
+        <div className="brand">
+          <img
+            src={LOGO_URL}
+            alt="PW MAX"
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            onError={(event) => {
+              const image = event.currentTarget;
+              if (!image.dataset.fallback) {
+                image.dataset.fallback = "1";
+                image.src = "/logo.png";
+              }
+            }}
+          />
+          <span className="brand-name">PW MAX</span>
+          <span className="brand-cap"><Icon name="cap" /></span>
+        </div>
+        <nav>
+          {items.map(([href, label, icon]) => {
+            const external = href.startsWith("http");
+            const active = !external && (path === href || (href === "/study/batches" && path.startsWith("/study/batches/")));
+            return external ? (
+              <a key={label} href={href} target="_blank" rel="noopener noreferrer">
+                <span className="nav-icon"><Icon name={icon} /></span><span>{label}</span>
+              </a>
+            ) : (
+              <Link key={label} href={href} className={active ? "active" : ""} onClick={close}>
+                <span className="nav-icon"><Icon name={icon} /></span><span>{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </aside>
+    </>
+  );
+}
+
+function Shell({ children, onBack }: { children: ReactNode; onBack: () => void }) {
+  const [menu, setMenu] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [theme, setTheme] = useState("system");
+  const [themeMenu, setThemeMenu] = useState(false);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(THEME_KEY) || localStorage.getItem(LEGACY_THEME_KEY) || "system";
+    setTheme(saved);
+    applyTheme(saved);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => {
+      const current = localStorage.getItem(THEME_KEY) || localStorage.getItem(LEGACY_THEME_KEY) || "system";
+      if (current === "system") applyTheme("system");
+    };
+    media.addEventListener?.("change", sync);
+    return () => media.removeEventListener?.("change", sync);
+  }, []);
+
+  function chooseTheme(next: string) {
+    setTheme(next);
+    localStorage.setItem(THEME_KEY, next);
+    localStorage.setItem(LEGACY_THEME_KEY, next);
+    applyTheme(next);
+    setThemeMenu(false);
+  }
+
+  return (
+    <div className="app" onClick={() => setThemeMenu(false)}>
+      <Sidebar open={menu} close={() => setMenu(false)} />
+      <div className="main">
+        <header className="top">
+          <div className="top-left">
+            <button className="hamb" onClick={(event) => { event.stopPropagation(); setMenu(true); }} aria-label="Open menu">☰</button>
+            <button className="back" onClick={onBack}><span className="back-arrow">‹</span><span>Back</span></button>
+          </div>
+          <div className="right" onClick={(event) => event.stopPropagation()}>
+            <div className="theme-wrap">
+              <button className="theme" onClick={() => setThemeMenu((value) => !value)} aria-label="Theme">{getThemeIcon(theme)}</button>
+              {themeMenu ? (
+                <div className="theme-menu">
+                  <button className={theme === "light" ? "selected" : ""} onClick={() => chooseTheme("light")}>☼ <span>Light</span></button>
+                  <button className={theme === "dark" ? "selected" : ""} onClick={() => chooseTheme("dark")}>☾ <span>Dark</span></button>
+                  <button className={theme === "system" ? "selected" : ""} onClick={() => chooseTheme("system")}>◐ <span>System</span></button>
+                </div>
+              ) : null}
+            </div>
+            <span className={`online ${online ? "" : "off"}`}><i /><span className="online-text">{online ? "Online" : "Offline"}</span></span>
+            <span className="user-name">PW MAX</span>
+            <span className="avatar">PM</span>
+          </div>
+        </header>
+        <main className="content">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+function formatDate(value: any) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function formatDuration(value: any) {
+  if (value == null || value === "") return "";
+  if (typeof value === "string" && value.includes(":")) return value;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return String(value || "");
+  const seconds = number > 100000 ? Math.round(number / 1000) : Math.round(number);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  return hours > 0
+    ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+    : `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function itemUrl(item: ContentItem) {
+  return firstText(item?.url, item?.pdfUrl, item?.fileUrl, item?.downloadUrl, item?.raw?.url, item?.raw?.pdfUrl);
+}
+
+function rawLectureData(item: ContentItem) {
+  const raw = item?.raw?.wrapper || item?.raw || {};
+  const data = raw?.data || raw || {};
+  return { raw, data };
+}
+
+function scheduleIdForLecture(item: ContentItem) {
+  const { raw, data } = rawLectureData(item);
+  return firstText(
+    item?.scheduleId,
+    item?.batchScheduleId,
+    data?._id,
+    data?.scheduleId,
+    data?.batchScheduleId,
+    raw?._id,
+    item?.childId,
+    item?.id,
+    item?._id
+  );
+}
+
+function subjectIdForItem(item: ContentItem, fallback = "") {
+  const { raw, data } = rawLectureData(item);
+  return firstText(item?.subjectId, data?.subjectId, data?.batchSubjectId, raw?.subjectId, fallback);
+}
+
+function deriveTopicTitle(items: ContentItem[]) {
+  for (const item of items) {
+    const { raw, data } = rawLectureData(item);
+    const title = firstText(
+      item?.chapterName,
+      item?.tagName,
+      data?.chapterName,
+      data?.tagName,
+      data?.chapter?.name,
+      data?.batchTag?.name,
+      raw?.chapterName,
+      raw?.tagName,
+      raw?.chapter?.name,
+      raw?.batchTag?.name
+    );
+    if (title) return title;
+  }
+  return "";
+}
+
+function filenameFrom(title: string, url: string, fallback: string) {
+  const safeTitle = String(title || fallback).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  let extension = "pdf";
+  try {
+    const path = new URL(url).pathname;
+    const match = path.match(/\.([a-z0-9]{2,6})$/i);
+    if (match) extension = match[1];
+  } catch {}
+  return `${safeTitle || fallback}.${extension}`;
+}
+
+export default function TopicPage() {
+  const router = useRouter();
+  const params = useParams<Params>();
+  const searchParams = useSearchParams();
+
+  const routeBatchId = param(params, "batchId");
+  const subjectSlug = param(params, "subjectSlug");
+  const topicId = param(params, "topicId");
+
+  const apiBatchId = firstText(searchParams.get("batchId"), routeBatchId);
+  const querySubjectId = firstText(searchParams.get("subjectId"), searchParams.get("batchSubjectId"));
+  const explicitTopicName = firstText(searchParams.get("topicName"), searchParams.get("chapterName"), searchParams.get("tagName"));
+
+  const identity = useMemo(
+    () => [apiBatchId, querySubjectId || subjectSlug, topicId].filter(Boolean).join("|"),
+    [apiBatchId, querySubjectId, subjectSlug, topicId]
+  );
+
+  const [activeTab, setActiveTab] = useState<TabKey>("LECTURES");
+  const [states, setStates] = useState<Record<TabKey, TabState>>(initialStates);
+  const [topicName, setTopicName] = useState(explicitTopicName);
+  const [toast, setToast] = useState("");
+  const controllers = useRef<Partial<Record<TabKey, AbortController>>>({});
+
+  const pageTitle = topicName || (topicId && !/^[a-f0-9]{18,32}$/i.test(topicId) ? prettySlug(topicId) : "Topic Content");
+
+  const patchTab = useCallback((tab: TabKey, patch: Partial<TabState>) => {
+    setStates((current) => ({ ...current, [tab]: { ...current[tab], ...patch } }));
+  }, []);
+
+  const loadTab = useCallback(async (tab: TabKey, page = 1, append = false, force = false) => {
+    if (!apiBatchId || !topicId) return;
+
+    if (page === 1 && !force) {
+      const cached = readTabCache(cacheKey(identity, tab));
+      if (cached?.data) {
+        patchTab(tab, { ...cached.data, loading: false, loadingMore: false, loaded: true, error: "" });
+        if (!topicName) {
+          const derived = deriveTopicTitle(cached.data.items || []);
+          if (derived) setTopicName(derived);
+        }
+        return;
+      }
+    }
+
+    controllers.current[tab]?.abort();
+    const controller = new AbortController();
+    controllers.current[tab] = controller;
+
+    if (append) patchTab(tab, { loadingMore: true, error: "" });
+    else patchTab(tab, { loading: true, loaded: false, error: "" });
+
+    const query = new URLSearchParams({
+      batchId: apiBatchId,
+      subjectSlug,
+      topicId,
+      contentType: tab,
+      page: String(page),
+      limit: String(PAGE_LIMIT),
+    });
+    if (querySubjectId) {
+      query.set("subjectId", querySubjectId);
+      query.set("batchSubjectId", querySubjectId);
+    }
+
+    try {
+      const response = await fetch(`/api/topic-contents?${query.toString()}`, {
+        credentials: "include",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(firstText(payload?.message, payload?.error, `Request failed (${response.status})`));
+
+      const incoming = Array.isArray(payload?.items)
+        ? payload.items
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : [];
+
+      setStates((current) => {
+        const existing = append ? current[tab].items : [];
+        const seen = new Set<string>();
+        const merged = [...existing, ...incoming].filter((item: ContentItem, index: number) => {
+          const key = firstText(item?.id, item?._id, item?.testId, item?.url, `${item?.title || "item"}-${index}`);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        const next: TabState = {
+          items: merged,
+          loading: false,
+          loaded: true,
+          loadingMore: false,
+          error: "",
+          page,
+          hasMore: Boolean(payload?.hasMore ?? incoming.length >= PAGE_LIMIT),
+        };
+        writeTabCache(cacheKey(identity, tab), next);
+        return { ...current, [tab]: next };
+      });
+
+      if (!topicName) {
+        const derived = deriveTopicTitle(incoming);
+        if (derived) setTopicName(derived);
+      }
+    } catch (error: any) {
+      if (error?.name === "AbortError") return;
+      const cached = readTabCache(cacheKey(identity, tab));
+      if (cached?.data) {
+        patchTab(tab, { ...cached.data, loading: false, loadingMore: false, loaded: true, error: "" });
+        return;
+      }
+      patchTab(tab, {
+        loading: false,
+        loaded: true,
+        loadingMore: false,
+        error: firstText(error?.message, "Could not load content"),
+      });
+    }
+  }, [apiBatchId, identity, patchTab, querySubjectId, subjectSlug, topicId, topicName]);
+
+  useEffect(() => {
+    (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
+    setActiveTab("LECTURES");
+    setStates(initialStates());
+    setTopicName(explicitTopicName || readTopicNameFromSubjectCache(topicId));
+  }, [identity, explicitTopicName, topicId]);
+
+  useEffect(() => {
+    const state = states[activeTab];
+    if (!state.loaded && !state.loading) void loadTab(activeTab, 1, false, false);
+  }, [activeTab, loadTab, states]);
+
+  useEffect(() => () => {
+    (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
+  }, []);
+
+  function openLecture(item: ContentItem) {
+    const scheduleId = scheduleIdForLecture(item);
+    if (!scheduleId) {
+      setToast("Lecture ID is not available.");
+      window.setTimeout(() => setToast(""), 2500);
+      return;
+    }
+    const subjectId = subjectIdForItem(item, querySubjectId);
+    const query = new URLSearchParams({
+      batchId: apiBatchId,
+      SubjectId: subjectId,
+      subjectId,
+      ChildId: scheduleId,
+      childId: scheduleId,
+      parentId: apiBatchId,
+      scheduleId,
+      startTime: firstText(item?.startTime, item?.date),
+      Type: "penpencilvdo",
+      type: "penpencilvdo",
+      vType: "BATCHES",
+      isLocked: "false",
+    });
+    router.push(`/watch?${query.toString()}`, { scroll: false });
+  }
+
+  function openDocument(item: ContentItem) {
+    const url = itemUrl(item);
+    if (!url) {
+      setToast("File is not available yet.");
+      window.setTimeout(() => setToast(""), 2500);
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  async function downloadDocument(item: ContentItem) {
+    const url = itemUrl(item);
+    if (!url) {
+      setToast("Download file is not available yet.");
+      window.setTimeout(() => setToast(""), 2500);
+      return;
+    }
+
+    const name = filenameFrom(firstText(item?.title, item?.topic), url, "PW-MAX-Notes");
+    try {
+      const response = await fetch(url, { method: "GET" });
+      if (!response.ok) throw new Error("download failed");
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+    } catch {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = name;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    }
+  }
+
+  function openDpp(item: ContentItem) {
+    const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
+    if (!testId) {
+      setToast("DPP test ID is not available.");
+      window.setTimeout(() => setToast(""), 2500);
+      return;
+    }
+    const query = new URLSearchParams({
+      batchId: apiBatchId,
+      testId,
+      subjectId: firstText(item?.subjectId, querySubjectId),
+      topicId,
+    });
+    router.push(`/study/tests/${encodeURIComponent(testId)}?${query.toString()}`, { scroll: false });
+  }
+
+  const state = states[activeTab];
+
+  function renderLoading() {
+    if (activeTab === "LECTURES" || activeTab === "DPP_VIDEOS") {
+      return <div className="lecture-grid">{Array.from({ length: 6 }).map((_, index) => <div className="lecture-card skeleton-card" key={index}><div className="sk lecture-image-sk"/><div className="lecture-card-body"><div className="sk sk-line a"/><div className="sk sk-line b"/></div></div>)}</div>;
+    }
+    if (activeTab === "DPP_QUIZ") {
+      return <div className="quiz-grid">{Array.from({ length: 4 }).map((_, index) => <div className="quiz-card skeleton-card" key={index}><div className="sk quiz-icon-sk"/><div className="sk sk-line a"/><div className="sk sk-line b"/><div className="sk quiz-button-sk"/></div>)}</div>;
+    }
+    return <div className="document-grid">{Array.from({ length: 6 }).map((_, index) => <div className="document-card skeleton-card" key={index}><div className="document-copy"><div className="sk sk-line a"/><div className="sk sk-line b"/></div><div className="document-actions"><div className="sk action-sk"/><div className="sk action-sk"/></div></div>)}</div>;
+  }
+
+  function renderLectures(items: ContentItem[]) {
+    return (
+      <div className="lecture-grid">
+        {items.map((item, index) => {
+          const image = firstText(item?.imageUrl, item?.thumbnailUrl, item?.thumbnail);
+          const date = formatDate(firstText(item?.date, item?.startTime));
+          const duration = formatDuration(item?.duration);
+          const teacher = firstText(item?.teacherName, item?.facultyName);
+          return (
+            <article className="lecture-card" key={`${firstText(item?.id, item?._id)}-${index}`} onClick={() => openLecture(item)}>
+              <div className="lecture-thumb">
+                {image ? <img src={image} alt="" loading="lazy" decoding="async" /> : (
+                  <div className="lecture-fallback">
+                    <small>{pageTitle}</small>
+                    <strong>{firstText(item?.title, item?.topic, "Lecture")}</strong>
+                    {teacher ? <span>By {teacher}</span> : null}
+                  </div>
+                )}
+                <span className="play-fab"><Icon name="play" size={21}/></span>
+              </div>
+              <div className="lecture-meta-row">
+                <span>{date || "Lecture"}</span>
+                {duration ? <span className="duration"><Icon name="clock" size={13}/>{duration}</span> : null}
+              </div>
+              <h3>{firstText(item?.title, item?.topic, `Lecture ${index + 1}`)}</h3>
+            </article>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderDocuments(items: ContentItem[]) {
+    return (
+      <div className="document-grid">
+        {items.map((item, index) => (
+          <article className="document-card" key={`${firstText(item?.id, item?._id, itemUrl(item))}-${index}`}>
+            <button className="document-copy" type="button" onClick={() => openDocument(item)}>
+              <h3>{firstText(item?.title, item?.topic, activeTab === "DPP_PDF" ? "DPP PDF" : "Class Notes")}</h3>
+              <p>{formatDate(firstText(item?.date, item?.startTime)) ? `Uploaded on ${formatDate(firstText(item?.date, item?.startTime))}` : "Open document"}</p>
+            </button>
+            <div className="document-actions">
+              <button className="view-file" type="button" onClick={() => openDocument(item)} aria-label="Open file"><Icon name="file" size={20}/></button>
+              <button className="download-file" type="button" onClick={() => void downloadDocument(item)} aria-label="Download file"><Icon name="download" size={20}/></button>
+            </div>
+          </article>
+        ))}
+      </div>
+    );
+  }
+
+  function renderQuiz(items: ContentItem[]) {
+    return (
+      <div className="quiz-grid">
+        {items.map((item, index) => {
+          const attempted = Boolean(item?.isAttempted) || /attempt|complete/i.test(firstText(item?.status));
+          const questions = Number(item?.totalQuestions || 0);
+          const marks = Number(item?.totalMarks || 0);
+          return (
+            <article className="quiz-card" key={`${firstText(item?.testId, item?.id, item?._id)}-${index}`}>
+              <div className="quiz-top">
+                <span className="quiz-icon"><Icon name="chart" size={21}/></span>
+                <span className={`quiz-status ${attempted ? "attempted" : ""}`}>{attempted ? "ATTEMPTED" : firstText(item?.status, "READY")}</span>
+              </div>
+              <h3>{firstText(item?.title, item?.topic, `DPP ${index + 1}`)}</h3>
+              <p>{formatDate(firstText(item?.date, item?.startTime)) ? `Uploaded: ${formatDate(firstText(item?.date, item?.startTime)).replace(/ \d{4}$/, "")}` : "DPP Quiz"}</p>
+              <div className="quiz-stats">
+                <div><small>QUESTIONS</small><strong>{questions}</strong></div>
+                <div><small>MARKS</small><strong className="green">{marks}</strong></div>
+              </div>
+              <button className="start-dpp" type="button" onClick={() => openDpp(item)}><Icon name="play" size={17}/>{attempted ? "OPEN" : "START"}</button>
+            </article>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderEmpty() {
+    if (activeTab === "DPP_VIDEOS") {
+      return <div className="coming-soon" aria-label="DPP videos coming soon"><span>COMING</span><strong>SOON</strong></div>;
+    }
+    const label = TABS.find((tab) => tab.key === activeTab)?.label || "content";
+    return <div className="empty-state">No {label} available yet.</div>;
+  }
+
+  return (
+    <Shell onBack={() => router.back()}>
+      <section className="topic-page">
+        <h1 className="topic-heading">{pageTitle}</h1>
+
+        <div className="tabs-wrap">
+          {TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              className={activeTab === tab.key ? "active" : ""}
+              onClick={() => setActiveTab(tab.key)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <section className="tab-content">
+          {state.loading || !state.loaded ? renderLoading() : state.error ? (
+            <div className="error-state">
+              <strong>Could not load {TABS.find((tab) => tab.key === activeTab)?.label}.</strong>
+              <span>{state.error}</span>
+              <button type="button" onClick={() => void loadTab(activeTab, 1, false, true)}>Retry</button>
+            </div>
+          ) : state.items.length === 0 ? renderEmpty() : activeTab === "LECTURES" || activeTab === "DPP_VIDEOS" ? (
+            renderLectures(state.items)
+          ) : activeTab === "DPP_QUIZ" ? (
+            renderQuiz(state.items)
+          ) : (
+            renderDocuments(state.items)
+          )}
+
+          {state.loaded && !state.loading && !state.error && state.items.length > 0 && state.hasMore ? (
+            <div className="load-more-wrap">
+              <button
+                className="load-more"
+                type="button"
+                disabled={state.loadingMore}
+                onClick={() => void loadTab(activeTab, state.page + 1, true, true)}
+              >
+                {state.loadingMore ? "Loading..." : "Load More"}
+              </button>
+            </div>
+          ) : null}
+        </section>
+      </section>
+
+      {toast ? <div className="toast">{toast}</div> : null}
+
+      <style jsx global>{`
+        :root{--bg:#f5f8fc;--panel:#fff;--panel2:#f6f8fb;--text:#0b1220;--muted:#64748b;--border:#dbe5f1;--soft:#eef2f7;--active:#252a31;--activeText:#fff;--purple:#4f46ff;--purpleSoft:#eef0ff;--green:#16a34a}
+        html[data-pw-theme="dark"]{--bg:#0b1118;--panel:#0d131b;--panel2:#111923;--text:#f8fafc;--muted:#93a4ba;--border:#334155;--soft:#17212d;--active:#e7ebef;--activeText:#111827;--purple:#655cff;--purpleSoft:#181c38;--green:#22c55e}
+        *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Arial,system-ui,sans-serif}button{font:inherit;color:inherit}a{color:inherit;text-decoration:none}
+        .app{display:flex;min-height:100vh;background:var(--bg);color:var(--text)}
+        .side{width:256px;min-width:256px;height:100vh;position:fixed;left:0;top:0;z-index:40;background:var(--panel);border-right:1px solid var(--border)}
+        .brand{height:74px;padding:0 24px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border);font-size:16px;font-weight:700}.brand img{width:40px;height:40px;flex:0 0 40px;border-radius:50%;object-fit:cover;background:var(--soft)}.brand-name{font-weight:750}.brand-cap{margin-left:auto;display:grid;place-items:center}.brand-cap svg{width:20px;height:20px}
+        .side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.side nav a{min-height:46px;padding:13px 16px;display:flex;align-items:center;gap:12px;border-radius:7px;color:var(--text);font-size:14px;font-weight:500}.side nav a:hover{background:var(--soft)}.side nav a.active{background:var(--active);color:var(--activeText)}.nav-icon{width:20px;min-width:20px;height:20px;display:grid;place-items:center}
+        .main{width:calc(100% - 256px);min-width:0;min-height:100vh;margin-left:256px;background:var(--bg)}
+        .top{height:74px;padding:0 20px;position:sticky;top:0;z-index:35;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 96%,transparent);box-shadow:0 1px 3px rgba(15,23,42,.05);backdrop-filter:blur(10px)}.top-left{display:flex;align-items:center;gap:12px}.hamb,.back,.theme{border:0;background:transparent;cursor:pointer;color:var(--text)}.hamb{display:none;width:38px;height:38px;border-radius:9px;font-size:18px;line-height:1}.back{min-height:38px;padding:0 8px;display:flex;align-items:center;gap:8px;border-radius:8px;font-size:14px}.back:hover,.theme:hover,.hamb:hover{background:var(--soft)}.back-arrow{font-size:23px;line-height:1}.right{margin-left:auto;display:flex;align-items:center;gap:14px;position:relative;font-size:14px}.theme-wrap{position:relative}.theme{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:9px;color:var(--text)!important;font-size:26px;line-height:1;opacity:1!important}.theme-menu{position:absolute;right:0;top:42px;z-index:180;width:170px;overflow:hidden;border:1px solid var(--border);border-radius:9px;background:var(--panel);box-shadow:0 10px 30px rgba(15,23,42,.18)}.theme-menu button{width:100%;height:43px;padding:0 14px;display:flex;align-items:center;gap:10px;border:0;background:var(--panel);color:var(--text);text-align:left;font-size:14px;cursor:pointer}.theme-menu button:hover,.theme-menu button.selected{background:var(--soft)}
+        .online{min-height:27px;padding:0 9px;display:inline-flex;align-items:center;gap:5px;border:1px solid #bbf7d0;border-radius:999px;background:#f0fdf4;color:#166534;font-size:10px;font-weight:650}.online i{width:6px;height:6px;border-radius:50%;background:#22c55e}.online.off{border-color:#fecaca;background:#fff1f2;color:#b91c1c}.online.off i{background:#ef4444}.user-name{font-size:13px}.avatar{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--soft);font-size:13px}
+        html[data-pw-theme="dark"] .online{background:#052e16;border-color:#166534;color:#86efac}html[data-pw-theme="dark"] .online.off{background:#450a0a;border-color:#7f1d1d;color:#fecaca}
+        .content{min-height:calc(100vh - 74px);padding:24px 16px 36px}.topic-page{min-height:480px;padding:25px 28px 28px;border:1px solid var(--border);border-radius:9px;background:var(--panel);box-shadow:0 2px 8px rgba(15,23,42,.04)}.topic-heading{margin:0 0 20px;font-size:26px;line-height:34px;font-weight:800;letter-spacing:-.02em}
+        .tabs-wrap{width:max-content;max-width:100%;padding:7px 5px;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-radius:6px;background:var(--soft)}.tabs-wrap::-webkit-scrollbar{display:none}.tabs-wrap button{height:42px;padding:0 20px;flex:0 0 auto;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:16px;font-weight:600;cursor:pointer}.tabs-wrap button:hover{background:color-mix(in srgb,var(--panel) 65%,transparent);color:var(--text)}.tabs-wrap button.active{background:var(--purple);color:#fff;box-shadow:0 2px 6px rgba(79,70,229,.18)}
+        .tab-content{padding-top:28px}.lecture-grid{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:20px;align-items:start}.lecture-card{width:240px;min-width:0;overflow:hidden;border:1px solid var(--border);border-radius:7px;background:var(--panel);box-shadow:0 2px 7px rgba(15,23,42,.08);cursor:pointer;transition:.16s}.lecture-card:hover{transform:translateY(-2px);box-shadow:0 7px 18px rgba(15,23,42,.12)}.lecture-thumb{height:134px;position:relative;overflow:hidden;background:linear-gradient(135deg,#f7f7fb,#e9edf4)}.lecture-thumb>img{width:100%;height:100%;object-fit:cover;display:block}.lecture-fallback{height:100%;padding:20px 12px 15px;display:flex;flex-direction:column;justify-content:center;background:linear-gradient(135deg,#faf7ff,#eef2ff);color:#25215c}.lecture-fallback small{margin-bottom:8px;color:#6d28d9;font-size:10px;font-weight:800}.lecture-fallback strong{font-size:11px;line-height:16px}.lecture-fallback span{margin-top:14px;color:#64748b;font-size:10px}.play-fab{width:34px;height:34px;position:absolute;right:10px;bottom:10px;display:grid;place-items:center;border-radius:50%;background:var(--purple);color:#fff;box-shadow:0 5px 13px rgba(79,70,229,.38)}.lecture-meta-row{height:31px;padding:0 9px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}.duration{display:flex;align-items:center;gap:4px;white-space:nowrap}.lecture-card h3{min-height:52px;margin:0;padding:3px 9px 12px;color:var(--text);font-size:14px;line-height:20px;font-weight:750;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+        html[data-pw-theme="dark"] .lecture-fallback{background:linear-gradient(135deg,#171629,#111827);color:#f8fafc}.document-grid{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:20px;align-items:start}.document-card{width:240px;min-height:150px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:7px;background:var(--panel);box-shadow:0 2px 7px rgba(15,23,42,.08)}.document-copy{min-height:92px;padding:16px;text-align:left;border:0;background:transparent;cursor:pointer}.document-copy h3{margin:0;color:var(--text);font-size:14px;line-height:20px;font-weight:750;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.document-copy p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:17px}.document-actions{min-height:56px;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--border)}.document-actions button{width:31px;height:31px;display:grid;place-items:center;border-radius:6px;cursor:pointer}.view-file{border:1px solid var(--purple);background:transparent;color:var(--purple)}.download-file{border:0;background:#111820;color:#fff}html[data-pw-theme="dark"] .download-file{background:#f8fafc;color:#0f172a}
+        .quiz-grid{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:20px;align-items:start}.quiz-card{width:240px;min-height:290px;padding:20px;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:14px;background:var(--panel);box-shadow:0 2px 9px rgba(15,23,42,.07)}.quiz-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.quiz-icon{width:38px;height:38px;display:grid;place-items:center;border-radius:8px;background:#dcfce7;color:#16a34a}.quiz-status{max-width:110px;padding:5px 9px;border-radius:5px;background:var(--soft);color:var(--muted);font-size:10px;font-weight:800;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quiz-status.attempted{background:#dcfce7;color:#166534}.quiz-card h3{margin:14px 0 0;font-size:14px;line-height:20px;font-weight:800}.quiz-card>p{margin:5px 0 0;color:var(--muted);font-size:12px}.quiz-stats{margin-top:17px;padding-top:16px;display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border)}.quiz-stats>div{display:flex;flex-direction:column;gap:4px}.quiz-stats small{color:var(--muted);font-size:10px;font-weight:800}.quiz-stats strong{font-size:13px}.quiz-stats .green{color:#22c55e}.start-dpp{height:42px;margin-top:auto;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:11px;background:#18ad4e;color:#fff;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 7px 14px rgba(22,163,74,.18)}
+        .coming-soon{width:240px;height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:3px solid #7e3ca6;color:#7e3ca6;font-weight:950;transform:rotate(-1deg);margin-top:32px}.coming-soon span,.coming-soon strong{font-size:48px;line-height:.98;letter-spacing:-.04em}.coming-soon strong{font-size:58px}.empty-state,.error-state{min-height:170px;padding:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;border:1px dashed var(--border);border-radius:10px;color:var(--muted);text-align:center}.error-state strong{color:var(--text)}.error-state button{height:35px;padding:0 16px;border:0;border-radius:7px;background:#111827;color:#fff;cursor:pointer}.load-more-wrap{padding-top:24px;display:flex;justify-content:center}.load-more{min-width:132px;height:43px;padding:0 19px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font-size:14px;cursor:pointer}.load-more:hover{background:var(--soft)}.load-more:disabled{opacity:.6;cursor:wait}
+        .sk{border-radius:5px;background:linear-gradient(90deg,var(--soft) 25%,color-mix(in srgb,var(--soft) 65%,var(--border)) 37%,var(--soft) 63%);background-size:400% 100%;animation:shimmer 1.2s ease infinite}.skeleton-card{pointer-events:none}.lecture-image-sk{width:100%;height:134px;border-radius:0}.sk-line{height:14px}.sk-line.a{width:82%}.sk-line.b{width:57%;margin-top:10px}.lecture-card-body{padding:12px}.document-copy .sk-line.a{width:92%;height:17px}.document-copy .sk-line.b{width:70%;margin-top:12px}.action-sk{width:31px;height:31px}.quiz-icon-sk{width:38px;height:38px}.quiz-card>.sk-line.a{width:94%;margin-top:17px}.quiz-card>.sk-line.b{width:61%;margin-top:10px}.quiz-button-sk{width:100%;height:42px;margin-top:auto;border-radius:11px}@keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+        .toast{position:fixed;left:50%;bottom:28px;z-index:220;transform:translateX(-50%);max-width:min(90vw,520px);padding:10px 15px;border-radius:8px;background:#111827;color:#fff;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.24)}.backdrop{display:none;position:fixed;inset:0;z-index:85;border:0;background:rgba(15,23,42,.5)}
+        @media(max-width:900px){.side{transform:translateX(-105%);transition:transform .2s;z-index:90;width:256px;min-width:256px}.side.open{transform:translateX(0)}.backdrop.show{display:block}.main{width:100%;margin-left:0}.hamb{display:grid;place-items:center;color:var(--text)!important;border:1px solid var(--border);background:var(--panel)}.top{height:58px;padding:0 10px}.content{min-height:calc(100vh - 58px);padding:12px 9px 28px}.topic-page{padding:20px 18px 26px}.topic-heading{font-size:23px;line-height:31px}.tab-content{padding-top:24px}}
+        @media(max-width:680px){.user-name{display:none}.tabs-wrap{width:100%;padding:5px 4px}.tabs-wrap button{height:40px;padding:0 16px;font-size:14px}.lecture-grid,.document-grid,.quiz-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.lecture-card,.document-card,.quiz-card{width:100%}.lecture-thumb{height:120px}.coming-soon{width:min(240px,78vw)}}
+        @media(max-width:520px){.theme{width:32px;height:32px;color:var(--text)!important}.theme-menu{right:-42px;width:154px}.online-text{display:none}.online{width:28px;min-width:28px;height:28px;min-height:28px;justify-content:center;padding:0}.avatar{width:32px;height:32px}.topic-page{padding:18px 12px 24px}.topic-heading{margin-bottom:16px;font-size:21px;line-height:28px}.tabs-wrap{gap:2px}.tabs-wrap button{padding:0 13px}.lecture-grid,.document-grid,.quiz-grid{grid-template-columns:1fr}.lecture-card,.document-card,.quiz-card{max-width:320px}.lecture-thumb{height:165px}.lecture-card h3{min-height:auto}.quiz-card{min-height:270px}.coming-soon{margin-top:18px}.tab-content{padding-top:20px}}
+      `}</style>
+    </Shell>
+  );
+}
