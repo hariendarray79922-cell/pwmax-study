@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 type Params = Record<string, string | string[]>;
 type TabKey = "chapters" | "study-material" | "digital-books";
 type TopicItem = { id:string; title:string; lectureDone:number; lectureTotal:number; dppDone:number; dppTotal:number; notesTotal:number; raw:any };
-type BookItem = { id:string; title:string; imageUrl:string; url:string; raw:any };
+type BookItem = { id:string; bookId:string; title:string; imageUrl:string; url:string; raw:any };
 type NoticeItem = {
   id:string;
   title:string;
@@ -44,7 +44,7 @@ const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 20;
-const SESSION_CACHE_PREFIX = "pwmax_subject_v8_digital_books_v1";
+const SESSION_CACHE_PREFIX = "pwmax_subject_v9_digital_books_bookid_fix";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -198,7 +198,27 @@ function normalizeTopic(raw:any,index:number):TopicItem{
   return {id:cleanId(raw)||`topic-${index+1}`,title:firstText(raw?.name,raw?.title,raw?.topic,raw?.tagName,raw?.topicName,raw?.chapterName,raw?.displayName,raw?.label,`Chapter ${index+1}`),...topicCounts(raw),raw};
 }
 function normalizeBook(raw:any,index:number):BookItem{
-  return {id:cleanId(raw)||`book-${index+1}`,title:firstText(raw?.name,raw?.title,raw?.bookName,raw?.displayName,`Digital Book ${index+1}`),imageUrl:firstText(raw?.imageUrl,raw?.coverImageUrl,raw?.thumbnail,raw?.image,raw?.cover),url:firstText(raw?.url,raw?.bookUrl,raw?.pdfUrl,raw?.fileUrl,raw?.downloadUrl),raw};
+  // IMPORTANT: Digital Books API has two IDs:
+  // _id = batch/catalog mapping row, bookId = actual NCERT book used by /api/ncert-chapters.
+  // Always route with bookId first.
+  const bookId=firstText(raw?.bookId,raw?.book_id,raw?.id,raw?._id)||`book-${index+1}`;
+  const imageUrl=firstText(
+    raw?.imageUrl,
+    raw?.coverImageUrl,
+    raw?.coverImage?.fullUrl,
+    raw?.coverImage?.url,
+    raw?.thumbnail,
+    raw?.image,
+    raw?.cover
+  ) || mediaUrl(raw?.coverImage);
+  return {
+    id:bookId,
+    bookId,
+    title:firstText(raw?.name,raw?.title,raw?.bookName,raw?.displayName,`Digital Book ${index+1}`),
+    imageUrl,
+    url:firstText(raw?.url,raw?.bookUrl,raw?.pdfUrl,raw?.fileUrl,raw?.downloadUrl,raw?.onelinkUrl),
+    raw
+  };
 }
 
 function mediaUrl(value:any):string{
@@ -915,19 +935,25 @@ export default function SubjectPage(){
   };
 
   const openDigitalBook=(book:BookItem)=>{
+    const actualBookId=firstText(book.bookId,book.raw?.bookId,book.raw?.book_id,book.id);
+    if(!actualBookId) return;
+
     const q=new URLSearchParams();
     if(apiBatchId) q.set("batchId",apiBatchId);
     if(subjectId) q.set("subjectId",subjectId);
     if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+    q.set("bookId",actualBookId);
     if(book.title) q.set("bookName",book.title);
     if(book.imageUrl) q.set("bookImage",book.imageUrl);
 
     if(typeof window!=="undefined"){
       try{
         window.sessionStorage.setItem(
-          `pwmax:digital-book:${book.id}`,
+          `pwmax:digital-book:${actualBookId}`,
           JSON.stringify({
-            id:book.id,
+            id:actualBookId,
+            bookId:actualBookId,
+            rowId:firstText(book.raw?._id,book.raw?.id),
             title:book.title,
             imageUrl:book.imageUrl,
             batchId:apiBatchId,
@@ -939,7 +965,7 @@ export default function SubjectPage(){
     }
 
     router.push(
-      `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/digital-books/${encodeURIComponent(book.id)}?${q.toString()}`,
+      `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/digital-books/${encodeURIComponent(actualBookId)}?${q.toString()}`,
       {scroll:false}
     );
   };
