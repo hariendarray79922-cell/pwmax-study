@@ -2481,10 +2481,13 @@ export default function UniversalTestPage() {
           `${isDpp ? "/api/dpp-instructions" : "/api/test-instructions"}?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
           `&_=${Date.now()}`;
-        const questionsPath =
-          `${isDpp ? "/api/dpp-questions" : "/api/test-questions"}?testId=${encodeURIComponent(testId)}` +
-          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
-          `&source=${isDpp ? "dpp" : "test"}`;
+        const questionsPath = batchId
+          ? `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
+            `&testid=${encodeURIComponent(testId)}` +
+            (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
+            `&source=${isDpp ? "dpp" : "batch"}&mode=attempt&_=${Date.now()}`
+          : `${isDpp ? "/api/dpp-questions" : "/api/test-questions"}?testId=${encodeURIComponent(testId)}` +
+            `&source=${isDpp ? "dpp" : "test"}`;
         const batchDetailsPath = batchId
           ? `/api/batch-details?batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`
           : "";
@@ -3083,9 +3086,13 @@ export default function UniversalTestPage() {
       // testdpp.js fetches Preview immediately after successful Submit and stores
       // compact Q+answer+solution(+video metadata) in R2. Read that cached Preview now.
       const qs = buildPreviewQuery(mappingId);
-      const preview = await apiGet(
-        `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
-      );
+      const reviewPath = batchId
+        ? `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
+          `&testid=${encodeURIComponent(testId)}` +
+          (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
+          `&source=${isDpp ? "dpp" : "batch"}&mode=review&_=${Date.now()}`
+        : `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`;
+      const preview = await apiGet(reviewPath);
 
       if (preview.res.ok && preview.data?.success !== false) {
         const previewData = preview.data;
@@ -3262,9 +3269,13 @@ export default function UniversalTestPage() {
       if (previewData == null) {
         const qs = buildPreviewQuery(mappingId);
 
-        const preview = await apiGet(
-          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
-        );
+        const reviewPath = batchId
+          ? `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
+            `&testid=${encodeURIComponent(testId)}` +
+            (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
+            `&source=${isDpp ? "dpp" : "batch"}&mode=review&_=${Date.now()}`
+          : `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`;
+        const preview = await apiGet(reviewPath);
 
         if (preview.res.ok && preview.data?.success !== false) {
           previewData = preview.data;
