@@ -9,25 +9,6 @@ type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 type Reaction = { id: number; emoji: string; x: number };
 
-const RECORDED_AUTO_COMMENTS = [
-  "Sir ye point ek baar phir explain karna.",
-  "Concept clear ho gaya 👍",
-  "Notes me ye formula mark kar liya.",
-  "Is question ka approach mast tha.",
-  "Revision ke liye useful class hai.",
-  "Next example bhi isi method se hoga kya?",
-];
-
-const LIVE_AUTO_CHAT = [
-  "Live clear aa raha hai ✅",
-  "Sir voice clear hai",
-  "Present 🙌",
-  "Ye wala question important hai",
-  "Samajh aa gaya 🔥",
-  "Notes bana rahe hain sir",
-  "Speed perfect hai",
-];
-
 function s(v: unknown) { return String(v ?? "").trim(); }
 
 function formatTime(sec: number) {
@@ -74,6 +55,7 @@ function WatchVideoInner() {
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const timelineBodyRef = useRef<HTMLDivElement>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const chatQueueRef = useRef<ChatMessage[]>([]); 
   
@@ -109,6 +91,7 @@ function WatchVideoInner() {
   const [displayBuffered, setDisplayBuffered] = useState(0);
   
   const [isLiveStream, setIsLiveStream] = useState(false);
+  const [streamKind, setStreamKind] = useState<'unknown' | 'live' | 'vod'>('unknown');
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
@@ -160,6 +143,16 @@ function WatchVideoInner() {
     });
     return id;
   }, [displayCurrent, slides]);
+
+  // Auto-scroll the Timeline popup to the slide matching the current video time.
+  useEffect(() => {
+    if (activePanel !== 'timeline' || !activeSlideId) return;
+    const body = timelineBodyRef.current;
+    const card = document.getElementById(`slide-${activeSlideId}`);
+    if (!body || !card) return;
+    const top = card.offsetTop - body.clientHeight / 2 + card.clientHeight / 2;
+    body.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, [activePanel, activeSlideId]);
 
   // ================= 🚀 BACK / HISTORY FIX =================
   useEffect(() => { activePanelRef.current = activePanel; }, [activePanel]);
@@ -238,57 +231,76 @@ function WatchVideoInner() {
     preFetchUrl();
   }, [params.parentId, params.childId]);
 
-  // ================= 🕒 TIMELINE FETCHER (SMART LOAD: ONCE FOR VOD) 🕒 =================
+  // ================= 🕒 TIMELINE / SLIDES FETCHER =================
+  // Recorded: 3 quick calls, then stop. Live: refresh every 10 seconds.
   useEffect(() => {
-    let interval: any;
+    if (streamKind === 'unknown') return;
+    let cancelled = false;
+    const timers: number[] = [];
+    let interval: number | null = null;
+
     const fetchTimelineAndSlug = async () => {
-      if (!params.parentId || !params.childId) return;
+      if (cancelled || !params.parentId || !params.childId) return;
       try {
         const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
         const res = await fetch(fetchUrl, { credentials: 'include', cache: 'no-store' });
         const json = await res.json();
-        
+        if (cancelled) return;
         if (json?.data?.slug) setScheduleSlug(json.data.slug);
-        let fetchedSlides = [];
+
+        let fetchedSlides: any[] = [];
         if (json && json.data && Array.isArray(json.data.slides)) fetchedSlides = json.data.slides;
         else if (json && Array.isArray(json.slides)) fetchedSlides = json.slides;
         else if (json && json.data && Array.isArray(json.data)) fetchedSlides = json.data;
         else if (Array.isArray(json)) fetchedSlides = json;
-        
+
         if (fetchedSlides.length > 0) {
           const validSlides: Slide[] = [];
           for (let i = 0; i < fetchedSlides.length; i++) {
-            const s = fetchedSlides[i];
+            const slideRow = fetchedSlides[i];
             let rawUrl = "";
-            if (s.img && s.img.baseUrl && s.img.key) rawUrl = `${String(s.img.baseUrl).trim().replace(/\/+$/, '')}/${String(s.img.key).trim().replace(/^\/+/, '')}`;
-            else if (s.img?.key) rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(s.img.key).trim().replace(/^\/+/, '')}`;
-            else if (s.url || s.imageUrl || s.image) rawUrl = String(s.url || s.imageUrl || s.image).trim();
+            if (slideRow.img && slideRow.img.baseUrl && slideRow.img.key) {
+              rawUrl = `${String(slideRow.img.baseUrl).trim().replace(/\/+$/, '')}/${String(slideRow.img.key).trim().replace(/^\/+/, '')}`;
+            } else if (slideRow.img?.key) {
+              rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(slideRow.img.key).trim().replace(/^\/+/, '')}`;
+            } else if (slideRow.url || slideRow.imageUrl || slideRow.image) {
+              rawUrl = String(slideRow.url || slideRow.imageUrl || slideRow.image).trim();
+            }
 
             if (rawUrl) {
-                const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=12";
-                let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
-                if (time > 10000000) time = Math.floor(time / 1000); 
-                validSlides.push({ id: String(s._id || s.id || `slide-${i}`), url: rawUrl, time: time, label: `Slide ${s.serialNumber || i + 1}` });
+              const connector = rawUrl.includes("?") ? "&" : "?";
+              rawUrl = rawUrl + connector + "pwfix=12";
+              let time = parseInt(slideRow.timeStamp || slideRow.time || slideRow.timestamp || "0", 10);
+              if (time > 10000000) time = Math.floor(time / 1000);
+              validSlides.push({
+                id: String(slideRow._id || slideRow.id || `slide-${i}`),
+                url: rawUrl,
+                time,
+                label: `Slide ${slideRow.serialNumber || i + 1}`,
+              });
             }
           }
+          validSlides.sort((a, b) => a.time - b.time);
           setSlides(validSlides);
         }
       } catch (e) {}
     };
 
-    fetchTimelineAndSlug();
-    
-    interval = setInterval(() => {
-        if (isVODRef.current) {
-            clearInterval(interval);
-            return;
-        }
-        fetchTimelineAndSlug();
-    }, 15000); 
+    if (streamKind === 'vod') {
+      void fetchTimelineAndSlug();
+      timers.push(window.setTimeout(() => void fetchTimelineAndSlug(), 1800));
+      timers.push(window.setTimeout(() => void fetchTimelineAndSlug(), 4500));
+    } else {
+      void fetchTimelineAndSlug();
+      interval = window.setInterval(() => void fetchTimelineAndSlug(), 10000);
+    }
 
-    return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.subjectId]);
+    return () => {
+      cancelled = true;
+      timers.forEach((id) => window.clearTimeout(id));
+      if (interval !== null) window.clearInterval(interval);
+    };
+  }, [params.parentId, params.childId, params.subjectId, streamKind]);
 
   // ================= 🔥 LIVE REACTIONS =================
   const spawnReaction = useCallback((emoji?: string) => {
@@ -304,14 +316,6 @@ function WatchVideoInner() {
     }, 2200);
   }, []);
 
-  useEffect(() => {
-    if (!isLiveStream) return;
-    const interval = window.setInterval(() => {
-      if (Math.random() > 0.45) spawnReaction();
-    }, 900);
-    return () => window.clearInterval(interval);
-  }, [isLiveStream, spawnReaction]);
-
   // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
     const speed = isLiveStream ? 150 : 500; 
@@ -324,91 +328,77 @@ function WatchVideoInner() {
     return () => clearInterval(chatInterval);
   }, [isLiveStream]);
 
-  // ================= 💬 CHAT POLLING (ONCE FOR VOD) 💬 =================
+  // ================= 💬 REAL CHAT / COMMENTS POLLING =================
+  // Live: refresh every 2.5 seconds. Recorded: load comments once.
+  // No synthetic Auto Live / Auto Student comments are injected.
   useEffect(() => {
-    if (activePanel !== 'chat') return;
-    let interval: any; let emptyCount = 0;
-    const fetchChat = async () => {
-      if (!params.parentId || !params.childId) return;
-      try {
-        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`, { credentials: 'include' });
-        const json = await res.json();
-        let commentsArray = [];
-        if (Array.isArray(json)) commentsArray = json;
-        else if (Array.isArray(json?.data)) commentsArray = json.data;
-        else if (Array.isArray(json?.data?.comments)) commentsArray = json.data.comments;
-        else if (Array.isArray(json?.data?.data)) commentsArray = json.data.data;
-        
-        if (commentsArray.length === 0) {
-            emptyCount++;
-            setIsChatOff(false);
-            setChatMessages(prev => {
-              if (prev.length > 0) return prev;
-              const source = isVODRef.current ? RECORDED_AUTO_COMMENTS : LIVE_AUTO_CHAT.slice(0, 4);
-              return source.map((text, index) => ({
-                id: `auto-seed-${index}-${params.childId}`,
-                user: isVODRef.current ? `Auto Student ${index + 1}` : `Auto Live ${index + 1}`,
-                text,
-                time: isVODRef.current ? `${index + 1}m` : 'now',
-                isAuto: true,
-              }));
-            });
-        } else {
-            emptyCount = 0; setIsChatOff(false);
-            const realMsgs = commentsArray.reverse().map((c: any) => {
-              const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
-              return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
-            }).filter((c: any) => c.text); 
+    if (activePanel !== 'chat' || streamKind === 'unknown') return;
+    let cancelled = false;
+    let interval: number | null = null;
 
-            if (!isVODRef.current) {
-                setChatMessages(prev => {
-                  const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
-                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-                  if (newUnique.length > 0) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
-                  return prev;
-                });
-            } else {
-                setChatMessages(prev => {
-                  const existingIds = new Set(prev.map(m => m.id));
-                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-                  return [...prev, ...newUnique].slice(-500); 
-                });
+    const extractComments = (json: any): any[] => {
+      const candidates = [
+        json, json?.data, json?.data?.comments, json?.data?.data,
+        json?.comments, json?.result?.comments, json?.result?.data,
+      ];
+      for (const candidate of candidates) if (Array.isArray(candidate)) return candidate;
+      return [];
+    };
+
+    const fetchChat = async () => {
+      if (cancelled || !params.parentId || !params.childId) return;
+      try {
+        const res = await fetch(
+          `/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1&_t=${Date.now()}`,
+          { credentials: 'include', cache: 'no-store' }
+        );
+        const json = await res.json();
+        if (cancelled) return;
+
+        const commentsArray = extractComments(json);
+        setIsChatOff(Boolean(json?.chatOff || json?.data?.chatOff || json?.isChatOff));
+
+        const realMsgs: ChatMessage[] = [...commentsArray]
+          .reverse()
+          .map((c: any, index: number) => {
+            const userName =
+              c?.createdBy?.name || c?.user?.name || c?.sender?.name ||
+              (c?.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : "") ||
+              c?.name || "Student";
+            const messageText = s(c?.message || c?.text || c?.comment || c?.body);
+            const created = c?.createdAt || c?.time || c?.timestamp;
+            let time = "now";
+            if (created) {
+              const d = new Date(created);
+              if (!Number.isNaN(d.getTime())) {
+                time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+              }
             }
-        }
+            return {
+              id: String(c?._id || c?.id || c?.commentId || `${created || 'msg'}-${index}-${messageText}`),
+              user: userName, text: messageText, time, isLocal: false,
+            };
+          })
+          .filter((m) => Boolean(m.text));
+
+        setChatMessages((prev) => {
+          const local = prev.filter((m) => m.isLocal);
+          const merged = new Map<string, ChatMessage>();
+          for (const m of realMsgs) merged.set(m.id, m);
+          for (const m of local) merged.set(m.id, m);
+          return [...merged.values()].slice(-500);
+        });
       } catch (e) {}
     };
 
-    fetchChat(); 
-    
-    interval = setInterval(() => {
-        if (isVODRef.current) {
-            clearInterval(interval);
-            return;
-        }
-        fetchChat();
-    }, 3000); 
+    void fetchChat();
+    if (streamKind === 'live') interval = window.setInterval(() => void fetchChat(), 2500);
 
-    return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.videoId, activePanel]);
-
-  // Clearly-labelled fallback live chat. Real /api/get-chat messages keep priority.
-  useEffect(() => {
-    if (!isLiveStream || activePanel !== 'chat') return;
-    let cursor = 0;
-    const interval = window.setInterval(() => {
-      const text = LIVE_AUTO_CHAT[cursor % LIVE_AUTO_CHAT.length];
-      cursor++;
-      const msg: ChatMessage = {
-        id: `auto-live-${Date.now()}-${cursor}`,
-        user: `Auto Live ${((cursor - 1) % 6) + 1}`,
-        text,
-        time: 'now',
-        isAuto: true,
-      };
-      chatQueueRef.current = [...chatQueueRef.current, msg].slice(-80);
-    }, 4500);
-    return () => window.clearInterval(interval);
-  }, [activePanel, isLiveStream]);
+    return () => {
+      cancelled = true;
+      if (interval !== null) window.clearInterval(interval);
+    };
+  }, [params.parentId, params.childId, params.videoId, activePanel, streamKind]);
 
   // 🔥 CHAT OPEN HOTE HI SCROLL TO BOTTOM (INSTANT FIX) 🔥
   useEffect(() => {
@@ -567,9 +557,15 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
-        isVODRef.current = !isLive; 
-        
-        if (isLive) player.configure({ streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }});
+        setStreamKind(isLive ? 'live' : 'vod');
+        isVODRef.current = !isLive;
+
+        // DVR-friendly live buffering. The actual rewind limit still comes from Shaka seekRange().
+        if (isLive) {
+          player.configure({
+            streaming: { bufferingGoal: 30, rebufferingGoal: 1, bufferBehind: 120, lowLatencyMode: true },
+          });
+        }
 
         syncQualities(player);
         setLoading(false);
@@ -660,29 +656,56 @@ function WatchVideoInner() {
       }
   };
   
+  const seekWithinAvailableWindow = (target: number, autoPlay = false) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(target)) return;
+
+    let start = 0;
+    let end = Number.isFinite(video.duration) ? video.duration : target;
+    try {
+      const player = playerRef.current;
+      if (player?.seekRange) {
+        const range = player.seekRange();
+        if (Number.isFinite(range?.start)) start = Number(range.start);
+        if (Number.isFinite(range?.end)) end = Number(range.end);
+      }
+    } catch {}
+
+    if (!Number.isFinite(end) || end <= start) end = target;
+    const safeTarget = Math.max(start, Math.min(end, target));
+    try {
+      video.currentTime = safeTarget;
+      setDisplayCurrent(safeTarget);
+      if (isLiveStream) setShowGoLive(safeTarget < end - 3);
+      if (autoPlay) video.play().catch(() => {});
+    } catch {}
+  };
+
   const seekSliderChange = (e: any) => {
-    if (!videoRef.current) return;
-    const val = Number(e.target.value);
-    setDisplayCurrent(val);
-    videoRef.current.currentTime = val;
+    seekWithinAvailableWindow(Number(e.target.value));
   };
 
   const seekToSlide = (timeInSec: number) => {
-    if (!videoRef.current) return;
-    videoRef.current.currentTime = timeInSec;
-    videoRef.current.play().catch(()=>{}); 
+    seekWithinAvailableWindow(timeInSec, true);
   };
 
   const skip = (sec: number) => {
-    if (!videoRef.current) return;
-    videoRef.current.currentTime += sec;
+    const video = videoRef.current;
+    if (!video) return;
+    seekWithinAvailableWindow(video.currentTime + sec);
   };
   
   const jumpToLive = () => {
-    if (playerRef.current && videoRef.current) {
-      videoRef.current.currentTime = playerRef.current.seekRange().end;
-      setRate(1); videoRef.current.playbackRate = 1;
-    }
+    const video = videoRef.current;
+    const player = playerRef.current;
+    if (!video || !player) return;
+    try {
+      const end = Number(player.seekRange()?.end || video.currentTime);
+      seekWithinAvailableWindow(end, true);
+      setRate(1);
+      video.playbackRate = 1;
+      setShowGoLive(false);
+    } catch {}
   };
   
   const fullscreen = async () => {
@@ -916,7 +939,16 @@ function WatchVideoInner() {
                  <div className="progress-bg"></div>
                  <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={timelineStart} max={timelineEnd || 0} step="0.1" value={displayCurrent} onChange={seekSliderChange} />
+                 <input
+                   className="progress-slider"
+                   type="range"
+                   min={timelineStart}
+                   max={timelineEnd || 0}
+                   step="0.1"
+                   value={displayCurrent}
+                   onChange={seekSliderChange}
+                   title={isLiveStream ? "Drag left to rewind live" : "Seek video"}
+                 />
               </div>
               
               <div className="control-row">
@@ -1055,10 +1087,8 @@ function WatchVideoInner() {
                     chatMessages.map(msg => (
                       <div key={msg.id} className="chat-msg">
                         <div className="chat-meta">
-                          <div className="avatar">👤</div>
+                          <div className="avatar">{(msg.user || "S").slice(0, 1).toUpperCase()}</div>
                           <span className="user">{msg.user}</span>
-                          {msg.isAuto ? <span className="badge badge-auto">AUTO</span> : null}
-                          {msg.badge1 !== undefined && !msg.isAuto && <span className="badge badge-purple">{msg.badge1}</span>}
                           <span className="time">• {msg.time}</span>
                         </div>
                         <div className="text">{msg.text}</div>
@@ -1087,7 +1117,7 @@ function WatchVideoInner() {
             )}
 
             {activePanel === 'timeline' && (
-              <div className="panel-body timeline-body">
+              <div className="panel-body timeline-body" ref={timelineBodyRef}>
                 {slides.length === 0 ? (
                   <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
                 ) : (
@@ -1207,10 +1237,11 @@ function WatchVideoInner() {
 
         .chat-body { padding: 0 10px; display: flex; flex-direction: column; }
         .chat-off-msg { text-align: center; color: #888; font-weight: bold; padding: 20px; margin-top: 50%; font-size: 14px; background: #f4f5f8; border-radius: 8px; }
-        .chat-msg { display: flex; flex-direction: column; padding: 12px 10px; border-bottom: 1px solid #f5f5f5;}
+        .chat-empty-msg { margin:auto; padding:24px 12px; color:#8b8b8b; text-align:center; font-size:13px; }
+        .chat-msg { display: flex; flex-direction: column; padding: 12px 10px; border-bottom: 1px solid #f1f1f1; background:#fff;}
         .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-        .chat-meta .avatar { width: 24px; height: 24px; background: #eee; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:12px;}
-        .chat-meta .user { font-weight: 600; color: #333; }
+        .chat-meta .avatar { width: 28px; height: 28px; background: #ece9ff; color:#6552d9; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; flex:0 0 auto;}
+        .chat-meta .user { font-weight: 600; color: #333; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .chat-meta .time { color: #999; }
         .chat-meta .badge { padding: 2px 6px; border-radius: 12px; color: white; font-size: 10px; font-weight: bold;}
         .badge-purple { background: #7a63ff; }
