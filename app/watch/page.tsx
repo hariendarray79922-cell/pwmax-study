@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
-type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean; isAuto?: boolean };
+type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 type Reaction = { id: number; emoji: string; x: number };
@@ -19,35 +19,6 @@ function formatTime(sec: number) {
   const ss = total % 60;
   if (h > 0) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
-}
-
-const RECORDED_AUTO_COMMENTS = [
-  ["PW MAX Community", "Class ka concept clear ho gaya 👍"],
-  ["PW MAX Community", "Important point ko note kar lena."],
-  ["PW MAX Community", "Revision ke time ye part dobara dekhna useful hai."],
-  ["PW MAX Community", "Lecture ka pace mast hai 🔥"],
-  ["PW MAX Community", "DPP ke saath revise karna mat bhoolna."],
-];
-
-const LIVE_AUTO_MESSAGES = [
-  ["PW MAX Live", "Sir ek baar formula repeat kar dijiye 🙏"],
-  ["PW MAX Live", "Yes sir, clear hai ✅"],
-  ["PW MAX Live", "Attendance done 🔥"],
-  ["PW MAX Live", "Aaj ka session mast chal raha hai"],
-  ["PW MAX Live", "Notes bana rahe hain sir 👍"],
-  ["PW MAX Live", "Live live ❤️"],
-];
-
-function relativeChatTime(value: unknown) {
-  const raw = s(value);
-  if (!raw) return "now";
-  const t = new Date(raw).getTime();
-  if (!Number.isFinite(t)) return "now";
-  const diff = Math.max(0, Math.floor((Date.now() - t) / 1000));
-  if (diff < 60) return "now";
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
-  return `${Math.floor(diff / 86400)}d`;
 }
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
@@ -95,8 +66,6 @@ function WatchVideoInner() {
   // 🔥 DEVICE SELECTION & PAYLOAD STATE 🔥
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
-  const playbackRequestRef = useRef(0);
-  const autoFallbackRef = useRef(false);
 
   // Core State
   const [loading, setLoading] = useState(false);
@@ -119,10 +88,6 @@ function WatchVideoInner() {
   const [displayCurrent, setDisplayCurrent] = useState(0);
   const [displayDuration, setDisplayDuration] = useState(0);
   const [displayBuffered, setDisplayBuffered] = useState(0);
-  const [liveSeekStart, setLiveSeekStart] = useState(0);
-  const [liveSeekEnd, setLiveSeekEnd] = useState(0);
-  const [liveBehindSeconds, setLiveBehindSeconds] = useState(0);
-  const [streamKind, setStreamKind] = useState<'unknown' | 'live' | 'recorded'>('unknown');
   
   const [isLiveStream, setIsLiveStream] = useState(false);
   const [showGoLive, setShowGoLive] = useState(false);
@@ -153,12 +118,8 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  const progressStart = isLiveStream ? liveSeekStart : 0;
-  const progressEnd = isLiveStream ? liveSeekEnd : displayDuration;
-  const progressSpan = Math.max(0.001, progressEnd - progressStart);
-  const progressPercent = Math.max(0, Math.min(100, ((displayCurrent - progressStart) / progressSpan) * 100));
-  const bufferPercent = Math.max(0, Math.min(100, ((displayBuffered - progressStart) / progressSpan) * 100));
-  const liveWindowSeconds = Math.max(0, liveSeekEnd - liveSeekStart);
+  const progressPercent = displayDuration > 0 ? (displayCurrent / displayDuration) * 100 : 0;
+  const bufferPercent = displayDuration > 0 ? Math.min(100, (displayBuffered / displayDuration) * 100) : 0;
 
   const activeSlideId = useMemo(() => {
     let id = null;
@@ -186,50 +147,21 @@ function WatchVideoInner() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // ================= 🚀 CONTAINER-AWARE VIDEO URL FETCH 🚀 =================
+  // ================= 🚀 PRE-FETCH API 🚀 =================
   useEffect(() => {
-    if (playbackDeviceMode === 'pending' || !params.parentId || !params.childId) return;
-
-    const requestId = ++playbackRequestRef.current;
-    const ctl = new AbortController();
-
-    async function fetchVideoUrlForMode() {
-      setLoading(true);
-      setError("");
-      setVideoPayload(null);
-
+    if (!params.parentId || !params.childId) return;
+    async function preFetchUrl() {
       try {
-        const qs = new URLSearchParams({
-          type: "BATCHES",
-          videoContainerType: playbackDeviceMode,
-          childId: params.childId,
-          parentId: params.parentId,
-          reqTime: Date.now().toString(),
-        });
-
-        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, {
-          credentials: 'include',
-          cache: 'no-store',
-          signal: ctl.signal,
-        });
+        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
+        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
         const payload = await apiRes.json().catch(() => ({}));
-
-        if (!apiRes.ok || !payload?.success || !payload?.data?.url) {
-          throw new Error(payload?.message || `Video URL request failed (${apiRes.status})`);
-        }
-
-        if (requestId !== playbackRequestRef.current || ctl.signal.aborted) return;
         setVideoPayload(payload);
-      } catch (e: any) {
-        if (e?.name === 'AbortError' || requestId !== playbackRequestRef.current) return;
-        setError(e?.message || 'Failed to fetch stream URL.');
-        setLoading(false);
+      } catch (e) {
+        console.error("Pre-fetch failed", e);
       }
     }
-
-    void fetchVideoUrlForMode();
-    return () => ctl.abort();
-  }, [playbackDeviceMode, params.parentId, params.childId]);
+    preFetchUrl();
+  }, [params.parentId, params.childId]);
 
   // ================= 🕒 TIMELINE FETCHER (SMART LOAD: ONCE FOR VOD) 🕒 =================
   useEffect(() => {
@@ -283,121 +215,93 @@ function WatchVideoInner() {
     return () => clearInterval(interval);
   }, [params.parentId, params.childId, params.subjectId]);
 
-  // ================= ❤️ LIVE REACTIONS + AUTO CHAT =================
-  const pushReaction = useCallback((emoji = '❤️') => {
-    if (!isLiveStream) return;
-    const newReact: Reaction = {
-      id: Date.now() + Math.random(),
-      emoji,
-      x: Math.floor(Math.random() * 46 - 23),
-    };
-    setReactions(prev => [...prev, newReact].slice(-18));
-    window.setTimeout(() => {
-      setReactions(prev => prev.filter(r => r.id !== newReact.id));
-    }, 2200);
-  }, [isLiveStream]);
-
+  // ================= 🔥 FAST FLOATING REACTIONS ENGINE (LIVE) 🔥 =================
   useEffect(() => {
     if (!isLiveStream) return;
     const emojis = ['❤️', '🔥', '😂', '👍', '👏', '🎉', '💯'];
-    const interval = window.setInterval(() => {
-      if (Math.random() > 0.35) pushReaction(emojis[Math.floor(Math.random() * emojis.length)]);
-    }, 950);
-    return () => window.clearInterval(interval);
-  }, [isLiveStream, pushReaction]);
+    const interval = setInterval(() => {
+      if (Math.random() > 0.2) { 
+        const newReact = { 
+            id: Date.now() + Math.random(), 
+            emoji: emojis[Math.floor(Math.random() * emojis.length)],
+            x: Math.floor(Math.random() * 40 - 20)
+        };
+        setReactions(prev => [...prev, newReact].slice(-25));
+        setTimeout(() => {
+           setReactions(prev => prev.filter(r => r.id !== newReact.id));
+        }, 2000);
+      }
+    }, 200); 
+    return () => clearInterval(interval);
+  }, [isLiveStream]);
 
-  // Real live chat keeps polling; recorded comments load once.
+  // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
-    if (activePanel !== 'chat' || streamKind === 'unknown') return;
-    let interval: any;
+    const speed = isLiveStream ? 150 : 500; 
+    const chatInterval = setInterval(() => {
+      if (chatQueueRef.current.length > 0) {
+        const nextMsg = chatQueueRef.current.shift(); 
+        if (nextMsg) setChatMessages(prev => [...prev, nextMsg].slice(-300)); 
+      }
+    }, speed);
+    return () => clearInterval(chatInterval);
+  }, [isLiveStream]);
 
+  // ================= 💬 CHAT POLLING (ONCE FOR VOD) 💬 =================
+  useEffect(() => {
+    if (activePanel !== 'chat') return;
+    let interval: any; let emptyCount = 0;
     const fetchChat = async () => {
       if (!params.parentId || !params.childId) return;
       try {
-        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`, { credentials: 'include', cache: 'no-store' });
-        const json = await res.json().catch(() => ({}));
-        let commentsArray: any[] = [];
+        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`, { credentials: 'include' });
+        const json = await res.json();
+        let commentsArray = [];
         if (Array.isArray(json)) commentsArray = json;
         else if (Array.isArray(json?.data)) commentsArray = json.data;
-        else if (Array.isArray(json?.items)) commentsArray = json.items;
-        else if (Array.isArray(json?.comments)) commentsArray = json.comments;
         else if (Array.isArray(json?.data?.comments)) commentsArray = json.data.comments;
-        else if (Array.isArray(json?.data?.items)) commentsArray = json.data.items;
         else if (Array.isArray(json?.data?.data)) commentsArray = json.data.data;
-
-        const realMsgs: ChatMessage[] = [...commentsArray].reverse().map((c: any) => {
-          const creatorName = c.createdBy?.name || [c.createdBy?.firstName, c.createdBy?.lastName].filter(Boolean).join(' ');
-          const userName = creatorName || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || 'Student';
-          return {
-            id: String(c._id || c.id || `real-${Math.random()}`),
-            user: userName,
-            text: s(c.message || c.text || c.comment?.message || c.comment?.text || c.comment),
-            time: relativeChatTime(c.createdAt || c.updatedAt || c.time),
-            isLocal: false,
-            isAuto: false,
-          };
-        }).filter((c: ChatMessage) => c.text);
-
-        setIsChatOff(false);
-
-        if (streamKind === 'live') {
-          setChatMessages(prev => {
-            const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
-            const fresh = realMsgs.filter(m => !existingIds.has(m.id));
-            if (fresh.length) chatQueueRef.current = [...chatQueueRef.current, ...fresh];
-            return prev;
-          });
+        
+        if (commentsArray.length === 0) {
+            emptyCount++;
+            if (emptyCount >= 3) setIsChatOff(true); 
         } else {
-          const autoRows: ChatMessage[] = RECORDED_AUTO_COMMENTS.map(([user, text], i) => ({
-            id: `auto-vod-${i}`, user, text, time: `${i + 2}m`, isAuto: true, isLocal: false,
-          }));
-          setChatMessages(prev => {
-            const existing = new Set(prev.map(m => m.id));
-            const merged = [...prev];
-            for (const row of [...realMsgs, ...autoRows]) if (!existing.has(row.id)) { existing.add(row.id); merged.push(row); }
-            return merged.slice(-500);
-          });
+            emptyCount = 0; setIsChatOff(false);
+            const realMsgs = commentsArray.reverse().map((c: any) => {
+              const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
+              return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
+            }).filter((c: any) => c.text); 
+
+            if (!isVODRef.current) {
+                setChatMessages(prev => {
+                  const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
+                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
+                  if (newUnique.length > 0) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
+                  return prev;
+                });
+            } else {
+                setChatMessages(prev => {
+                  const existingIds = new Set(prev.map(m => m.id));
+                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
+                  return [...prev, ...newUnique].slice(-500); 
+                });
+            }
         }
-      } catch {
-        if (streamKind === 'recorded') {
-          setChatMessages(prev => prev.length ? prev : RECORDED_AUTO_COMMENTS.map(([user, text], i) => ({
-            id: `auto-vod-${i}`, user, text, time: `${i + 2}m`, isAuto: true, isLocal: false,
-          })));
-        }
-      }
+      } catch (e) {}
     };
 
-    void fetchChat();
-    if (streamKind === 'live') interval = window.setInterval(fetchChat, 3000);
-    return () => { if (interval) window.clearInterval(interval); };
-  }, [params.parentId, params.childId, params.videoId, activePanel, streamKind]);
+    fetchChat(); 
+    
+    interval = setInterval(() => {
+        if (isVODRef.current) {
+            clearInterval(interval);
+            return;
+        }
+        fetchChat();
+    }, 3000); 
 
-  useEffect(() => {
-    if (activePanel !== 'chat' || streamKind !== 'live') return;
-    let timeout = 0;
-    const scheduleNext = () => {
-      timeout = window.setTimeout(() => {
-        const [user, text] = LIVE_AUTO_MESSAGES[Math.floor(Math.random() * LIVE_AUTO_MESSAGES.length)];
-        chatQueueRef.current.push({
-          id: `auto-live-${Date.now()}-${Math.random()}`,
-          user, text, time: 'now', isAuto: true, isLocal: false,
-        });
-        scheduleNext();
-      }, 3500 + Math.floor(Math.random() * 3500));
-    };
-    scheduleNext();
-    return () => window.clearTimeout(timeout);
-  }, [activePanel, streamKind]);
-
-  // Keep chat animation light on mobile and desktop.
-  useEffect(() => {
-    const speed = streamKind === 'live' ? 240 : 500;
-    const chatInterval = window.setInterval(() => {
-      const nextMsg = chatQueueRef.current.shift();
-      if (nextMsg) setChatMessages(prev => [...prev, nextMsg].slice(-300));
-    }, speed);
-    return () => window.clearInterval(chatInterval);
-  }, [streamKind]);
+    return () => clearInterval(interval);
+  }, [params.parentId, params.childId, params.videoId, activePanel]);
 
   // 🔥 CHAT OPEN HOTE HI SCROLL TO BOTTOM (INSTANT FIX) 🔥
   useEffect(() => {
@@ -484,9 +388,11 @@ function WatchVideoInner() {
         
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
-        // IMPORTANT: use the exact URL returned for the selected container.
-        // Do not rewrite .mpd -> .m3u8 because signatures and paths can differ.
-        const proxyUrl = String(videoPayload.data.url);
+        let proxyUrl = videoPayload.data.url;
+        
+        if (playbackDeviceMode === 'HLS') {
+            proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
+        }
 
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
@@ -494,59 +400,53 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
-        const describeShakaError = (err: any) => {
-          const code = Number(err?.code || err?.detail?.code || 0);
-          if (code === 6012) return "DRM license server missing for this DASH stream (Shaka 6012).";
-          if (code === 6007) return "DRM license request failed (Shaka 6007).";
-          if (code === 6008) return "DRM license response was rejected (Shaka 6008).";
-          if (code) return `Shaka ${code}: ${err?.message || 'Playback failed'}`;
-          return err?.message || "Unable to start video.";
-        };
-
-        player.addEventListener('error', (event: any) => {
-          const detail = event?.detail || event;
-          const code = Number(detail?.code || 0);
-
-          // Safe fallback: if protected DASH has no configured license server, ask
-          // the backend for its real HLS variant instead of fabricating an HLS URL.
-          if (code === 6012 && playbackDeviceMode === 'DASH' && !autoFallbackRef.current) {
-            autoFallbackRef.current = true;
-            setError("DASH needs a license server. Trying HLS…");
-            setPlaybackDeviceMode('HLS');
-            return;
-          }
-
-          setError(describeShakaError(detail));
+        // 🔥 HLS KEY INTERCEPTOR 🔥
+        player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
+            if (playbackDeviceMode === 'HLS') {
+                const uri = request.uris[0] || "";
+                const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY || 
+                                     uri.includes("get-hls-key") || 
+                                     uri.includes("get-otp") || 
+                                     uri.includes("enc.key");
+                
+                if (isKeyRequest && videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
+                    try {
+                        const hexKey = videoPayload.data.clearKeys[0].split(":")[1]?.trim();
+                        if (hexKey) {
+                            const bytes = new Uint8Array(hexKey.match(/.{1,2}/g)!.map((byte: string) => parseInt(byte, 16)));
+                            let binaryString = '';
+                            for (let i = 0; i < bytes.byteLength; i++) {
+                                binaryString += String.fromCharCode(bytes[i]);
+                            }
+                            request.uris = [`data:application/octet-stream;base64,${window.btoa(binaryString)}`];
+                        }
+                    } catch (err) {
+                        console.error("HLS Key Override Error:", err);
+                    }
+                }
+            }
         });
-
-        // Authorized DRM integration only: use a license server/token when the backend provides one.
-        const licenseUrl = s(videoPayload?.data?.licenseUrl);
-        const licenseToken = s(videoPayload?.data?.licenseToken);
-        if (licenseUrl) {
-          const keySystem = s(videoPayload?.data?.keySystem) || 'com.widevine.alpha';
-          player.configure({
-            drm: { servers: { [keySystem]: licenseUrl } },
-          });
-          if (licenseToken) {
-            player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
-              if (type === shaka.net.NetworkingEngine.RequestType.LICENSE) {
-                request.headers = { ...(request.headers || {}), authorization: `Bearer ${licenseToken}` };
-              }
-            });
-          }
-        }
 
         player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
 
+        const clearKeysConfig: Record<string, string> = {};
+        if (videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
+            for (const keyPair of videoPayload.data.clearKeys || []) {
+                const [kid, key] = keyPair.split(":");
+                if (kid && key) clearKeysConfig[kid.trim()] = key.trim();
+            }
+        }
+        
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 1500000 }, 
+          abr: { enabled: true, defaultBandwidthEstimate: 1000000 }, 
           streaming: { 
-            jumpLargeGaps: true,
-            bufferingGoal: 30,
-            rebufferingGoal: 2,
-            bufferBehind: 45,
+              jumpLargeGaps: true, 
+              bufferingGoal: 30,     
+              rebufferingGoal: 2,    
+              bufferBehind: 30 
           },
           manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
+          drm: { clearKeys: clearKeysConfig } 
         });
 
         player.addEventListener("trackschanged", () => syncQualities(player));
@@ -558,32 +458,16 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
-        setStreamKind(isLive ? 'live' : 'recorded');
         isVODRef.current = !isLive; 
         
-        if (isLive) {
-          player.configure({ streaming: { bufferingGoal: 12, rebufferingGoal: 1, bufferBehind: 120, lowLatencyMode: true }});
-        } else {
-          // YouTube-like VOD feel: keep a larger forward buffer ready when bandwidth allows.
-          player.configure({ streaming: { bufferingGoal: 45, rebufferingGoal: 2, bufferBehind: 45, lowLatencyMode: false }});
-        }
+        if (isLive) player.configure({ streaming: { bufferingGoal: 15, rebufferingGoal: 1, bufferBehind: 15, lowLatencyMode: true }});
 
         syncQualities(player);
         setLoading(false);
         try { await video.play(); } catch {}
       } catch (e: any) {
         if (cancelled) return;
-        const code = Number(e?.code || e?.detail?.code || 0);
-        if (code === 6012 && playbackDeviceMode === 'DASH' && !autoFallbackRef.current) {
-          autoFallbackRef.current = true;
-          setError("DASH needs a license server. Trying HLS…");
-          setLoading(false);
-          setPlaybackDeviceMode('HLS');
-          return;
-        }
-        if (code === 6012) setError("Shaka 6012: this protected stream needs an authorized DRM license server.");
-        else if (code) setError(`Shaka ${code}: ${e?.message || 'Playback failed'}`);
-        else setError(e?.message || "Unable to start video.");
+        setError(e?.message || "Unable to start video.");
         setLoading(false);
       }
     }
@@ -601,8 +485,7 @@ function WatchVideoInner() {
         const range = player.seekRange();
         if (!range) return;
 
-        const start = Number(range.start || 0);
-        const end = Number(range.end || 0);
+        const end = range.end;
         let d = isLiveStream ? end : (video.duration || end);
         let c = video.currentTime;
 
@@ -613,25 +496,15 @@ function WatchVideoInner() {
         if (!isDragging) setDisplayCurrent(c);
 
         const b = video.buffered;
-        let maxBuf = c;
+        let maxBuf = 0;
         for (let i = 0; i < b.length; i++) {
           if (b.start(i) <= c && c <= b.end(i)) { maxBuf = b.end(i); break; }
         }
-        if (maxBuf === c && b.length > 0) maxBuf = b.end(b.length - 1);
+        if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
         setDisplayBuffered(maxBuf);
 
-        if (isLiveStream) {
-          const behind = Math.max(0, end - c);
-          setLiveSeekStart(start);
-          setLiveSeekEnd(end);
-          setLiveBehindSeconds(behind);
-          setShowGoLive(behind > 3);
-        } else {
-          setLiveSeekStart(0);
-          setLiveSeekEnd(0);
-          setLiveBehindSeconds(0);
-          setShowGoLive(false);
-        }
+        if (isLiveStream) setShowGoLive(c < end - 15);
+        else setShowGoLive(false);
       } catch (e) {}
     }, 500);
     return () => clearInterval(timer);
@@ -674,19 +547,14 @@ function WatchVideoInner() {
   };
 
   const skip = (sec: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const min = isLiveStream ? liveSeekStart : 0;
-    const max = isLiveStream ? liveSeekEnd : (Number.isFinite(video.duration) ? video.duration : displayDuration);
-    video.currentTime = Math.max(min, Math.min(max || video.currentTime + sec, video.currentTime + sec));
+    if (!videoRef.current) return;
+    videoRef.current.currentTime += sec;
   };
   
   const jumpToLive = () => {
     if (playerRef.current && videoRef.current) {
-      const end = Number(playerRef.current.seekRange()?.end || liveSeekEnd || 0);
-      videoRef.current.currentTime = Math.max(0, end - 0.15);
+      videoRef.current.currentTime = playerRef.current.seekRange().end;
       setRate(1); videoRef.current.playbackRate = 1;
-      videoRef.current.play().catch(() => {});
     }
   };
   
@@ -784,7 +652,7 @@ function WatchVideoInner() {
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-    setChatMessages(prev => [...prev, { id: "l_"+Date.now(), user: "PW Max", text: chatInput, time: "now", isLocal: true, isAuto: false }]);
+    setChatMessages(prev => [...prev, { id: "l_"+Date.now(), user: "PW Max", text: chatInput, time: "now", badge1: 10, isLocal: true }]);
     setChatInput("");
     scrollToBottom();
   };
@@ -822,11 +690,11 @@ function WatchVideoInner() {
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
-                <button className="device-btn" onClick={() => { autoFallbackRef.current = false; setPlaybackDeviceMode("DASH"); }}>
+                <button className="device-btn" onClick={() => setPlaybackDeviceMode("DASH")}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></div>
                   <div className="device-info"><span className="device-title">Android / Windows</span><span className="device-desc">High Quality Dash Stream</span></div>
                 </button>
-                <button className="device-btn" onClick={() => { autoFallbackRef.current = true; setPlaybackDeviceMode("HLS"); }}>
+                <button className="device-btn" onClick={() => setPlaybackDeviceMode("HLS")}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
@@ -836,7 +704,7 @@ function WatchVideoInner() {
           )}
 
           {/* 🔥 ZOOM FIXED 🔥 */}
-          <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
+          <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline />
           
           {(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
@@ -890,11 +758,10 @@ function WatchVideoInner() {
             <div className="bottom-bar">
               <div className="time-row-above">
                 {isLiveStream ? (
-                  <div className="live-time-wrap">
-                    <span className={`live-state ${showGoLive ? 'behind' : ''}`}><i /> LIVE</span>
-                    <span className="live-behind">{showGoLive ? `-${formatTime(liveBehindSeconds)} behind` : 'At live edge'}</span>
-                    <span className="live-window">DVR {formatTime(liveWindowSeconds)}</span>
-                  </div>
+                  <span className="time-display" style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff4b4b' }}>
+                    <div style={{ width: '8px', height: '8px', background: '#ff4b4b', borderRadius: '50%', boxShadow: '0 0 5px #ff4b4b' }}></div>
+                    {formatTime(displayCurrent)}
+                  </span>
                 ) : (
                   <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
                 )}
@@ -905,7 +772,7 @@ function WatchVideoInner() {
                  <div className="progress-bg"></div>
                  <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <input className="progress-slider" type="range" min={progressStart} max={progressEnd || 0} step="0.1" value={Math.max(progressStart, Math.min(progressEnd || displayCurrent, displayCurrent))} onChange={seekSliderChange} />
+                 <input className="progress-slider" type="range" min={0} max={displayDuration || 0} step="0.1" value={displayCurrent} onChange={seekSliderChange} />
               </div>
               
               <div className="control-row">
@@ -997,7 +864,7 @@ function WatchVideoInner() {
             <div className="panel-head">
                {/* 🔥 RECORDED VS LIVE LABEL 🔥 */}
                <span>
-                 {activePanel === 'chat' ? (streamKind === 'live' ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'chat' ? (isLiveStream ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}>
                   <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
@@ -1024,8 +891,6 @@ function WatchVideoInner() {
                         <div className="chat-meta">
                           <div className="avatar">👤</div>
                           <span className="user">{msg.user}</span>
-                          {msg.isAuto && <span className="badge badge-auto">AUTO</span>}
-                          {msg.isLocal && <span className="badge badge-local">YOU</span>}
                           {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
                           <span className="time">• {msg.time}</span>
                         </div>
@@ -1045,10 +910,10 @@ function WatchVideoInner() {
                 
                 <div className="panel-foot chat-foot">
                   <form onSubmit={handleSendChat} className="chat-input-box">
-                    <input type="text" placeholder={isLiveStream ? "Send live chat" : "Add a comment"} value={chatInput} onChange={e => setChatInput(e.target.value)} />
+                    <input type="text" placeholder="Add a comment" value={chatInput} onChange={e => setChatInput(e.target.value)} />
                     <button type="submit">➤</button>
                     {/* 🔥 SHOW REACTION BUTTON ONLY ON LIVE 🔥 */}
-                    {isLiveStream && <button type="button" className="reaction-btn" onClick={() => pushReaction('❤️')} title="Send reaction">❤️</button>}
+                    {isLiveStream && <button type="button" className="reaction-btn" onClick={() => {}}>❤️</button>}
                   </form>
                 </div>
               </>
@@ -1129,12 +994,6 @@ function WatchVideoInner() {
         .time-display { font-size: 13px; font-weight: 500; font-family: monospace; }
         .speed-pill { background: rgba(255,255,255,0.2); border: none; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
         .speed-pill:hover { background: rgba(255,255,255,0.3); }
-        .live-time-wrap { display:flex; align-items:center; gap:8px; min-width:0; font-size:12px; font-weight:600; }
-        .live-state { display:inline-flex; align-items:center; gap:5px; color:#ff4b4b; }
-        .live-state i { width:7px; height:7px; border-radius:50%; background:#ff4b4b; box-shadow:0 0 6px rgba(255,75,75,.8); }
-        .live-state.behind { color:#fff; }
-        .live-behind { color:#fff; opacity:.92; }
-        .live-window { color:#c9c9cf; font-weight:500; }
         .progress-container { position: relative; width: 100%; height: 16px; display: flex; align-items: center; cursor: pointer; }
         .progress-bg { position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; pointer-events: none; }
         .progress-buffer { position: absolute; left: 0; height: 4px; background: rgba(255,255,255,0.6); border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
@@ -1182,8 +1041,6 @@ function WatchVideoInner() {
         .chat-meta .time { color: #999; }
         .chat-meta .badge { padding: 2px 6px; border-radius: 12px; color: white; font-size: 10px; font-weight: bold;}
         .badge-purple { background: #7a63ff; }
-        .badge-auto { background:#eef0ff; color:#5b50f6 !important; border:1px solid #dcd8ff; }
-        .badge-local { background:#dcfce7; color:#15803d !important; border:1px solid #bbf7d0; }
         .chat-msg .text { font-size: 14px; color: #222; margin-top: 6px; padding-left: 32px; word-break: break-word;}
         .chat-foot { padding: 15px 20px; background: #fff; border-top: 1px solid #eee; flex-shrink: 0;}
         .chat-input-box { display: flex; align-items: center; background: #f4f5f8; border-radius: 24px; padding: 4px 16px; gap: 8px;}
@@ -1229,25 +1086,11 @@ function WatchVideoInner() {
           .player-wrapper { flex-direction: column; }
           .cut-icon-desktop { display: none; }
           .cut-icon-mobile { display: block; }
-          .video-area { width:100vw !important; height:clamp(180px, 31dvh, 220px) !important; min-height:180px; max-height:220px; flex:none; position:relative; z-index:40; margin:0; padding:0; background:#000; display:block; }
-          .player-wrapper.panel-open .video-area { height:clamp(170px, 27dvh, 195px) !important; min-height:170px; max-height:195px; }
-          .video-element { width:100%; height:100%; object-fit:contain; }
-          .side-panel { width:100vw !important; min-height:0; flex:1; border-left:none; border-top:1px solid #333; }
-          .top-bar { padding:8px 10px; }
-          .bottom-bar { padding:0 10px 8px; gap:6px; }
-          .left-controls, .right-controls { gap:7px; }
-          .ctrl-btn { width:28px; height:28px; }
-          .ctrl-btn svg { width:21px; height:21px; }
-          .skip { display:none; }
-          .volume-group { display:none; }
-          .settings-menu { right:8px; bottom:52px; max-height:62dvh; overflow:auto; }
-          .time-row-above { gap:7px; padding-left:2px; overflow:hidden; }
-          .live-time-wrap { gap:6px; font-size:10px; white-space:nowrap; }
-          .live-window { display:none; }
-          .panel-head { padding:11px 14px; }
-          .chat-foot { padding:9px 10px; }
-          .pinned-chat { padding:9px 10px; font-size:12px; }
-          .vol-slider { display:none; }
+          /* 🔥 MOBILE VIDEO SIZE FIX: Full Width, No Margins 🔥 */
+          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 250px; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
+          .video-element { width: 100%; height: 100%; }
+          .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
+          .vol-slider { display: none; } 
         }
 
         /* 🔥 FULLSCREEN OVERLAY PANEL (Youtube Style side menu) 🔥 */
@@ -1261,16 +1104,7 @@ function WatchVideoInner() {
               background: rgba(255,255,255,0.95);
               box-shadow: -5px 0 20px rgba(0,0,0,0.5);
           }
-          .vol-slider { display: none; }
-          .bottom-bar { padding:0 12px 8px; }
-          .left-controls, .right-controls { gap:8px; }
-        }
-
-        @media (max-width: 430px) and (orientation: portrait) {
-          .video-area { height:190px !important; min-height:170px; }
-          .player-wrapper.panel-open .video-area { height:168px !important; min-height:160px; }
-          .dot-menu { padding:2px; }
-          .online-mobile-hide { display:none; }
+          .vol-slider { display: none; } 
         }
       `}</style>
     </main>
