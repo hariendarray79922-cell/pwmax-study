@@ -1,5 +1,7 @@
 "use client";
 
+// PWMAX TEST/DPP R2 FINAL FIX V2 - stale initial-loader reference removed.
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
@@ -2609,7 +2611,6 @@ export default function UniversalTestPage() {
         let questionsResult: ApiResult = initialQuestionsResult;
         let questions: TestQuestion[] = normalizeQuestions(initialQuestionsResult.data, globalMarks);
         let actionResult: ApiResult | null = null;
-        let previewResult: ApiResult | null = null;
         let actionUsed = "";
         let dppFailureMessage = "";
         let dppActionTestId = testId;
@@ -2756,15 +2757,14 @@ export default function UniversalTestPage() {
         if (!questions.length) {
           throw new Error(
             dppFailureMessage ||
-            "Questions are not available from DPP Questions, Preview, Start, Reattempt or Resume."
+            "Questions are not available from Questions, Start, Reattempt or Resume."
           );
         }
 
         mappingId =
           mappingId ||
           findMappingId(questionsResult.data, testId) ||
-          findMappingId(actionResult?.data, testId) ||
-          findMappingId(previewResult?.data, testId);
+          findMappingId(actionResult?.data, testId);
 
         // Cache the exact successful source payload, not a fabricated question shape.
         // This preserves images/options/languages/marking for future reloads.
@@ -2786,8 +2786,7 @@ export default function UniversalTestPage() {
           instructionsPayload?.raw,
           instructionsPayload?.data,
           questionsResult.data?.raw,
-          actionResult?.data,
-          previewResult?.data
+          actionResult?.data
         );
 
         // UI timer stays client-side; Test/DPP content and Preview caching are handled by testdpp.js/R2.
@@ -2819,7 +2818,6 @@ export default function UniversalTestPage() {
 
         const payloadTitle = titleFromPayload(
           questionsResult.data?.raw,
-          previewResult?.data,
           actionResult?.data,
           instructionsPayload?.raw,
           instructionsPayload?.data,
