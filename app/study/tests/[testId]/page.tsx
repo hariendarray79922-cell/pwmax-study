@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP R2-ONLY PAGE V4 - first visit registers batch; auto-retries R2 warming; questions remain R2-only.
+// PWMAX TEST/DPP R2-ONLY PAGE V5 - first visit registers batch; R2 auto-retry; Preview cache is read-only.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
