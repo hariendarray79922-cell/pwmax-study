@@ -10,6 +10,7 @@ type Attachment = { id: string; title: string; url: string; kind: string };
 type Reaction = { id: number; emoji: string; x: number };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
+function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
 
 function formatTime(sec: number) {
   if (!Number.isFinite(sec) || sec < 0 || isNaN(sec)) return "00:00";
@@ -66,6 +67,7 @@ function WatchVideoInner() {
   // 🔥 DEVICE SELECTION & PAYLOAD STATE 🔥
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
+  const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
 
   // Core State
   const [loading, setLoading] = useState(false);
@@ -115,8 +117,160 @@ function WatchVideoInner() {
       videoId: s(search.get("videoId")) || childId,
       subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
       title: s(search.get("title")) || "Class",
+      startTime: s(search.get("startTime")),
+      routeStatus: s(search.get("status") || search.get("tag")),
+      routeLectureType: s(search.get("lectureType")),
     };
   }, [search]);
+
+  // ================= 🔴 LIVE = DIRECT / RECORDED = DEVICE CHOOSER =================
+  useEffect(() => {
+    let cancelled = false;
+    const lower = (v: unknown) => s(v).toLowerCase();
+
+    const idOf = (row: any) =>
+      s(
+        row?.childId ||
+        row?.scheduleId ||
+        row?.id ||
+        row?._id ||
+        row?.raw?.childId ||
+        row?.raw?.scheduleId ||
+        row?.raw?._id ||
+        row?.raw?.videoDetails?._id
+      );
+
+    const isLiveRow = (row: any) => {
+      const raw = row?.raw || row || {};
+      const details =
+        raw?.bulkScheduleDetails ||
+        raw?.scheduleDetails ||
+        raw?.videoDetails ||
+        raw?.lectureDetails ||
+        raw?.liveDetails ||
+        raw;
+
+      // lectureType=LIVE can stay on an ended replay, so current status/tag wins.
+      const statusText = [
+        row?.status,
+        row?.tag,
+        raw?.status,
+        raw?.tag,
+        details?.status,
+        details?.tag,
+        details?.scheduleCode,
+      ].map(lower).join(" ");
+
+      if (/(^|\s)(live|ongoing|started|in-progress|in_progress)(\s|$)/.test(statusText)) {
+        return true;
+      }
+
+      const activeAt = Date.parse(
+        s(details?.classActiveTime || raw?.classActiveTime || row?.startTime || params.startTime)
+      );
+      const endedAt = Date.parse(
+        s(details?.classEndTime || raw?.classEndTime || row?.endTime)
+      );
+      const clearlyEnded = /(ended|completed|expired)/.test(statusText);
+
+      return Number.isFinite(activeAt) && !Number.isFinite(endedAt) && !clearlyEnded;
+    };
+
+    const fallbackLikelyLive = () => {
+      const explicitStatus = lower(params.routeStatus);
+      if (/(^|\s)(live|ongoing|started)(\s|$)/.test(explicitStatus)) return true;
+      if (/(ended|completed|recorded|expired)/.test(explicitStatus)) return false;
+
+      const explicitType = lower(params.routeLectureType);
+      const titleText = lower(params.title);
+      if (explicitType.includes("recorded") || titleText.includes("recorded")) return false;
+
+      const startMs = Date.parse(params.startTime);
+      if (!Number.isFinite(startMs)) return false;
+
+      const now = Date.now();
+      return now >= startMs - 5 * 60 * 1000 && now <= startMs + 4 * 60 * 60 * 1000;
+    };
+
+    async function detectPlaybackKind() {
+      if (!params.parentId || !params.childId) {
+        if (!cancelled) setPlaybackKind('recorded');
+        return;
+      }
+
+      const explicitStatus = lower(params.routeStatus);
+      if (/(^|\s)(live|ongoing|started)(\s|$)/.test(explicitStatus)) {
+        if (!cancelled) setPlaybackKind('live');
+        return;
+      }
+      if (/(ended|completed|recorded|expired)/.test(explicitStatus)) {
+        if (!cancelled) setPlaybackKind('recorded');
+        return;
+      }
+
+      try {
+        const date =
+          (params.startTime && params.startTime.slice(0, 10)) ||
+          new Date().toISOString().slice(0, 10);
+
+        const qs = new URLSearchParams({
+          batchId: params.parentId,
+          batchSubjectId: "",
+          startDate: date,
+          endDate: date,
+          date,
+          page: "1",
+          _t: String(Date.now()),
+        });
+
+        const res = await fetch(`/api/weekly-schedules?${qs.toString()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        const json = await res.json().catch(() => ({}));
+
+        const rows = Array.isArray(json?.items)
+          ? json.items
+          : Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json?.results)
+          ? json.results
+          : Array.isArray(json?.data?.items)
+          ? json.data.items
+          : Array.isArray(json?.data?.data)
+          ? json.data.data
+          : [];
+
+        const match = rows.find((row: any) => idOf(row) === params.childId);
+
+        if (!cancelled) {
+          if (match) setPlaybackKind(isLiveRow(match) ? 'live' : 'recorded');
+          else setPlaybackKind(fallbackLikelyLive() ? 'live' : 'recorded');
+        }
+      } catch {
+        if (!cancelled) setPlaybackKind(fallbackLikelyLive() ? 'live' : 'recorded');
+      }
+    }
+
+    setPlaybackKind('checking');
+    void detectPlaybackKind();
+    return () => { cancelled = true; };
+  }, [
+    params.parentId,
+    params.childId,
+    params.startTime,
+    params.routeStatus,
+    params.routeLectureType,
+    params.title,
+  ]);
+
+  // LIVE: no popup. Use whatever manifest type get-video-url already returned.
+  // RECORDED: mode stays pending until user chooses Android/Windows or iPhone/Mac.
+  useEffect(() => {
+    if (playbackKind !== 'live' || !videoPayload?.data?.url) return;
+    const url = lowerUrl(videoPayload.data.url);
+    setPlaybackDeviceMode(url.includes('.m3u8') ? 'HLS' : 'DASH');
+  }, [playbackKind, videoPayload]);
 
   const progressPercent = displayDuration > 0 ? (displayCurrent / displayDuration) * 100 : 0;
   const bufferPercent = displayDuration > 0 ? Math.min(100, (displayBuffered / displayDuration) * 100) : 0;
@@ -685,8 +839,8 @@ function WatchVideoInner() {
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
         >
-          {/* 🔥 FIXED CENTERED MODAL 🔥 */}
-          {playbackDeviceMode === 'pending' && (
+          {/* 🔥 RECORDED ONLY: DEVICE CHOOSER 🔥 */}
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -706,7 +860,11 @@ function WatchVideoInner() {
           {/* 🔥 ZOOM FIXED 🔥 */}
           <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline />
           
-          {(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
+                    {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
+            <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
+          )}
+
+{(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
