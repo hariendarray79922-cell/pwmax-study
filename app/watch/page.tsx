@@ -95,6 +95,8 @@ function WatchVideoInner() {
   // 🔥 DEVICE SELECTION & PAYLOAD STATE 🔥
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
+  const playbackRequestRef = useRef(0);
+  const autoFallbackRef = useRef(false);
 
   // Core State
   const [loading, setLoading] = useState(false);
@@ -184,21 +186,50 @@ function WatchVideoInner() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // ================= 🚀 PRE-FETCH API 🚀 =================
+  // ================= 🚀 CONTAINER-AWARE VIDEO URL FETCH 🚀 =================
   useEffect(() => {
-    if (!params.parentId || !params.childId) return;
-    async function preFetchUrl() {
+    if (playbackDeviceMode === 'pending' || !params.parentId || !params.childId) return;
+
+    const requestId = ++playbackRequestRef.current;
+    const ctl = new AbortController();
+
+    async function fetchVideoUrlForMode() {
+      setLoading(true);
+      setError("");
+      setVideoPayload(null);
+
       try {
-        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
-        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
+        const qs = new URLSearchParams({
+          type: "BATCHES",
+          videoContainerType: playbackDeviceMode,
+          childId: params.childId,
+          parentId: params.parentId,
+          reqTime: Date.now().toString(),
+        });
+
+        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: ctl.signal,
+        });
         const payload = await apiRes.json().catch(() => ({}));
+
+        if (!apiRes.ok || !payload?.success || !payload?.data?.url) {
+          throw new Error(payload?.message || `Video URL request failed (${apiRes.status})`);
+        }
+
+        if (requestId !== playbackRequestRef.current || ctl.signal.aborted) return;
         setVideoPayload(payload);
-      } catch (e) {
-        console.error("Pre-fetch failed", e);
+      } catch (e: any) {
+        if (e?.name === 'AbortError' || requestId !== playbackRequestRef.current) return;
+        setError(e?.message || 'Failed to fetch stream URL.');
+        setLoading(false);
       }
     }
-    preFetchUrl();
-  }, [params.parentId, params.childId]);
+
+    void fetchVideoUrlForMode();
+    return () => ctl.abort();
+  }, [playbackDeviceMode, params.parentId, params.childId]);
 
   // ================= 🕒 TIMELINE FETCHER (SMART LOAD: ONCE FOR VOD) 🕒 =================
   useEffect(() => {
@@ -453,11 +484,9 @@ function WatchVideoInner() {
         
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
-        let proxyUrl = videoPayload.data.url;
-        
-        if (playbackDeviceMode === 'HLS') {
-            proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
-        }
+        // IMPORTANT: use the exact URL returned for the selected container.
+        // Do not rewrite .mpd -> .m3u8 because signatures and paths can differ.
+        const proxyUrl = String(videoPayload.data.url);
 
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
@@ -465,18 +494,38 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
+        const describeShakaError = (err: any) => {
+          const code = Number(err?.code || err?.detail?.code || 0);
+          if (code === 6012) return "DRM license server missing for this DASH stream (Shaka 6012).";
+          if (code === 6007) return "DRM license request failed (Shaka 6007).";
+          if (code === 6008) return "DRM license response was rejected (Shaka 6008).";
+          if (code) return `Shaka ${code}: ${err?.message || 'Playback failed'}`;
+          return err?.message || "Unable to start video.";
+        };
+
+        player.addEventListener('error', (event: any) => {
+          const detail = event?.detail || event;
+          const code = Number(detail?.code || 0);
+
+          // Safe fallback: if protected DASH has no configured license server, ask
+          // the backend for its real HLS variant instead of fabricating an HLS URL.
+          if (code === 6012 && playbackDeviceMode === 'DASH' && !autoFallbackRef.current) {
+            autoFallbackRef.current = true;
+            setError("DASH needs a license server. Trying HLS…");
+            setPlaybackDeviceMode('HLS');
+            return;
+          }
+
+          setError(describeShakaError(detail));
+        });
+
         // Authorized DRM integration only: use a license server/token when the backend provides one.
         const licenseUrl = s(videoPayload?.data?.licenseUrl);
         const licenseToken = s(videoPayload?.data?.licenseToken);
         if (licenseUrl) {
+          const keySystem = s(videoPayload?.data?.keySystem) || 'com.widevine.alpha';
           player.configure({
-            drm: {
-              servers: {
-                'com.widevine.alpha': licenseUrl,
-                'com.microsoft.playready': licenseUrl,
-                'com.apple.fps': licenseUrl,
-              },
-            },
+            drm: { servers: { [keySystem]: licenseUrl } },
           });
           if (licenseToken) {
             player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
@@ -493,7 +542,7 @@ function WatchVideoInner() {
           abr: { enabled: true, defaultBandwidthEstimate: 1500000 }, 
           streaming: { 
             jumpLargeGaps: true,
-            bufferingGoal: 60,
+            bufferingGoal: 30,
             rebufferingGoal: 2,
             bufferBehind: 45,
           },
@@ -516,7 +565,7 @@ function WatchVideoInner() {
           player.configure({ streaming: { bufferingGoal: 12, rebufferingGoal: 1, bufferBehind: 120, lowLatencyMode: true }});
         } else {
           // YouTube-like VOD feel: keep a larger forward buffer ready when bandwidth allows.
-          player.configure({ streaming: { bufferingGoal: 90, rebufferingGoal: 2, bufferBehind: 45, lowLatencyMode: false }});
+          player.configure({ streaming: { bufferingGoal: 45, rebufferingGoal: 2, bufferBehind: 45, lowLatencyMode: false }});
         }
 
         syncQualities(player);
@@ -524,7 +573,17 @@ function WatchVideoInner() {
         try { await video.play(); } catch {}
       } catch (e: any) {
         if (cancelled) return;
-        setError(e?.message || "Unable to start video.");
+        const code = Number(e?.code || e?.detail?.code || 0);
+        if (code === 6012 && playbackDeviceMode === 'DASH' && !autoFallbackRef.current) {
+          autoFallbackRef.current = true;
+          setError("DASH needs a license server. Trying HLS…");
+          setLoading(false);
+          setPlaybackDeviceMode('HLS');
+          return;
+        }
+        if (code === 6012) setError("Shaka 6012: this protected stream needs an authorized DRM license server.");
+        else if (code) setError(`Shaka ${code}: ${e?.message || 'Playback failed'}`);
+        else setError(e?.message || "Unable to start video.");
         setLoading(false);
       }
     }
@@ -763,11 +822,11 @@ function WatchVideoInner() {
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
-                <button className="device-btn" onClick={() => setPlaybackDeviceMode("DASH")}>
+                <button className="device-btn" onClick={() => { autoFallbackRef.current = false; setPlaybackDeviceMode("DASH"); }}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></div>
                   <div className="device-info"><span className="device-title">Android / Windows</span><span className="device-desc">High Quality Dash Stream</span></div>
                 </button>
-                <button className="device-btn" onClick={() => setPlaybackDeviceMode("HLS")}>
+                <button className="device-btn" onClick={() => { autoFallbackRef.current = true; setPlaybackDeviceMode("HLS"); }}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
