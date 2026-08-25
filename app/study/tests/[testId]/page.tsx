@@ -13,6 +13,12 @@ type TestOption = {
   raw?: any;
 };
 
+type SolutionVideo = {
+  id?: string;
+  url: string;
+  title?: string;
+};
+
 type TestQuestion = {
   id: string;
   textByLanguage: LocalizedText;
@@ -24,6 +30,7 @@ type TestQuestion = {
   subject?: string;
   correctOptionIds: string[];
   solutionByLanguage: LocalizedText;
+  solutionVideos: SolutionVideo[];
   raw?: any;
 };
 
@@ -97,15 +104,33 @@ async function apiGet(path: string): Promise<ApiResult> {
     cache: "no-store",
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "thor-dynamic-test-player-v5",
+      "x-pwmax-client": "pwmax-testdpp-r2-v1",
     },
   });
   const data = await res.json().catch(() => null);
   return { res, data };
 }
 
-const TEST_LONG_CACHE_TTL_MS = 100 * 24 * 60 * 60 * 1000;
-const TEST_LONG_CACHE_PREFIX = "pwmax:test-long-cache:v1:";
+async function apiPost(path: string, body: any): Promise<ApiResult> {
+  const res = await fetch(apiUrl(path), {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+    headers: {
+      accept: "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "x-pwmax-client": "pwmax-testdpp-r2-v1",
+    },
+    body: JSON.stringify(body ?? {}),
+  });
+  const data = await res.json().catch(() => null);
+  return { res, data };
+}
+
+// R2 is now the canonical long-lived cache. This browser cache is only a short
+// UI acceleration layer and uses a new namespace so old answer-key caches are ignored.
+const TEST_LONG_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const TEST_LONG_CACHE_PREFIX = "pwmax:test-r2-ui:v2:";
 
 type LongCacheEnvelope = {
   at: number;
@@ -535,9 +560,11 @@ function looksLikeQuestion(value: any) {
       value.image_ids ||
       value.images ||
       value.imageUrl ||
-      value.image
+      value.image ||
+      value.q ||
+      value.m
   );
-  const options = value.options || value.option || value.answers || value.answerOptions || value.choices || value.mcqOptions;
+  const options = value.options || value.option || value.answers || value.answerOptions || value.choices || value.mcqOptions || value.o;
   return hasContent && Array.isArray(options);
 }
 
@@ -614,6 +641,7 @@ function rawOptionId(option: any, index: number) {
   return s(
     option?._id ||
       option?.id ||
+      option?.i ||
       option?.optionId ||
       option?.option_id ||
       option?.uuid ||
@@ -796,6 +824,12 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     }
   };
 
+  // Compact R2 preview shape from testdpp.js: {i,q,o,a,s,v}.
+  // `a` exists only on Preview/Review responses; /questions sanitizes it away.
+  if (rawQuestion?.a != null && Array.isArray(rawQuestion?.o)) {
+    addValues(rawQuestion.a);
+  }
+
   const nestedQuestion = rawQuestion?.question && typeof rawQuestion.question === "object"
     ? rawQuestion.question
     : rawQuestion?.questionData && typeof rawQuestion.questionData === "object"
@@ -805,8 +839,8 @@ function correctTokensFromQuestionObject(rawQuestion: any): { tokens: string[]; 
     : null;
 
   const rawOptions =
-    rawQuestion?.options || rawQuestion?.option || rawQuestion?.answerOptions || rawQuestion?.choices || rawQuestion?.mcqOptions ||
-    nestedQuestion?.options || nestedQuestion?.option || nestedQuestion?.answerOptions || nestedQuestion?.choices || nestedQuestion?.mcqOptions ||
+    rawQuestion?.options || rawQuestion?.option || rawQuestion?.answerOptions || rawQuestion?.choices || rawQuestion?.mcqOptions || rawQuestion?.o ||
+    nestedQuestion?.options || nestedQuestion?.option || nestedQuestion?.answerOptions || nestedQuestion?.choices || nestedQuestion?.mcqOptions || nestedQuestion?.o ||
     [];
 
   if (Array.isArray(rawOptions)) {
@@ -885,6 +919,7 @@ function questionMarking(rawQuestion: any): { positive?: number; negative?: numb
   const base = rawQuestion?.raw && typeof rawQuestion.raw === "object" ? rawQuestion.raw : rawQuestion;
   const q = base?.question && typeof base.question === "object" ? base.question : base;
   const positive = firstExplicitNumber(q, [
+    "p",
     "positiveMarks",
     "positiveMark",
     "correctMarks",
@@ -894,6 +929,7 @@ function questionMarking(rawQuestion: any): { positive?: number; negative?: numb
     "markForCorrect",
   ], 3);
   const negative = firstExplicitNumber(q, [
+    "n",
     "negativeMarks",
     "negativeMark",
     "incorrectMarks",
@@ -1050,6 +1086,7 @@ function solutionMap(rawQuestion: any): LocalizedText {
 
   for (const root of [base, nestedQuestion].filter(Boolean)) {
     for (const candidate of [
+      root?.s,
       root?.solution,
       root?.solutionText,
       root?.solutionHtml,
@@ -1064,6 +1101,52 @@ function solutionMap(rawQuestion: any): LocalizedText {
     consumeDescription(root?.solutionDescriptions);
   }
 
+  return out;
+}
+
+function solutionVideosFromQuestion(rawQuestion: any): SolutionVideo[] {
+  const base = rawQuestion?.raw && typeof rawQuestion.raw === "object" ? rawQuestion.raw : rawQuestion;
+  const values = [
+    base?.v,
+    base?.videoSolution,
+    base?.videoSolutions,
+    base?.solutionVideo,
+    base?.solutionVideos,
+    base?.videoUrl,
+  ];
+  const out: SolutionVideo[] = [];
+  const seen = new Set<string>();
+
+  const add = (value: any) => {
+    if (!value) return;
+    if (Array.isArray(value)) {
+      value.forEach(add);
+      return;
+    }
+    if (typeof value === "string") {
+      const url = value.trim();
+      if (/^https?:\/\//i.test(url) && !seen.has(url)) {
+        seen.add(url);
+        out.push({ url });
+      }
+      return;
+    }
+    if (typeof value !== "object") return;
+
+    const direct = s(value.u || value.url || value.videoUrl || value.videoURL || value.solutionVideoUrl || value.fullUrl || value.streamUrl);
+    const baseUrl = s(value.b || value.baseUrl || value.base_url);
+    const key = s(value.k || value.key || value.path || value.fileKey);
+    const url = direct || (baseUrl && key ? `${baseUrl.replace(/\/+$/, "")}/${key.replace(/^\/+/, "")}` : "");
+    if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) return;
+    seen.add(url);
+    out.push({
+      id: s(value.i || value._id || value.id || value.videoId) || undefined,
+      url,
+      title: s(value.t || value.title || value.name) || undefined,
+    });
+  };
+
+  values.forEach(add);
   return out;
 }
 
@@ -1170,19 +1253,22 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       raw?.answerOptions ||
       raw?.choices ||
       raw?.mcqOptions ||
+      raw?.o ||
       row?.options ||
+      row?.o ||
       [];
 
     const options: TestOption[] = Array.isArray(rawOptions)
       ? rawOptions.map((option: any, optionIndex: number) => {
           const fallbackRow = Array.isArray(row?.options) ? row.options[optionIndex] : null;
-          const textCandidate = option?.texts ?? option?.text ?? option?.option ?? option?.value ?? option?.title ?? option?.name ?? fallbackRow?.text ?? option;
+          const textCandidate = option?.texts ?? option?.text ?? option?.t ?? option?.option ?? option?.value ?? option?.title ?? option?.name ?? fallbackRow?.text ?? fallbackRow?.t ?? option;
           const optionImageSource =
             option?.imageIds ||
             option?.image_ids ||
             option?.images ||
             option?.imageUrl ||
             option?.image ||
+            option?.m ||
             option?.file ||
             option?.media ||
             fallbackRow?.imageUrl;
@@ -1202,8 +1288,8 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
         })
       : [];
 
-    const textCandidate = raw?.texts ?? raw?.question ?? raw?.questionText ?? raw?.text ?? raw?.title ?? raw?.description ?? raw?.name ?? row?.text;
-    const id = s(row?._id || row?.id || row?.questionId || raw?._id || raw?.id || raw?.questionId || `q-${index + 1}`);
+    const textCandidate = raw?.texts ?? raw?.question ?? raw?.questionText ?? raw?.text ?? raw?.q ?? raw?.title ?? raw?.description ?? raw?.name ?? row?.text ?? row?.q;
+    const id = s(row?._id || row?.id || row?.i || row?.questionId || raw?._id || raw?.id || raw?.i || raw?.questionId || `q-${index + 1}`);
     if (!id || seen.has(id)) return;
 
     const textByLanguage = localizedMap(textCandidate, htmlValue(row?.text));
@@ -1217,6 +1303,7 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       raw?.images ||
       raw?.imageUrl ||
       raw?.image ||
+      raw?.m ||
       raw?.file ||
       raw?.media ||
       raw?.attachment ||
@@ -1240,6 +1327,7 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       subject: s(raw?.subject || raw?.subjectName || raw?.section || raw?.sectionName || row?.subject),
       correctOptionIds: resolveCorrectOptionIds(raw, options),
       solutionByLanguage: solutionMap(raw),
+      solutionVideos: solutionVideosFromQuestion(raw),
       raw: previewNestedQuestion
         ? {
             ...raw,
@@ -1642,6 +1730,9 @@ function mergePwPreviewExact(
       solutionByLanguage: Object.keys(solutionByLanguage).length
         ? mergeLocalizedMaps(baseQuestion.solutionByLanguage, solutionByLanguage)
         : baseQuestion.solutionByLanguage,
+      solutionVideos: solutionVideosFromQuestion(q).length
+        ? solutionVideosFromQuestion(q)
+        : baseQuestion.solutionVideos,
     };
   });
 
@@ -1709,6 +1800,7 @@ function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks
       solutionByLanguage: Object.keys(matched.solutionByLanguage).length
         ? mergeLocalizedMaps(question.solutionByLanguage, matched.solutionByLanguage)
         : question.solutionByLanguage,
+      solutionVideos: matched.solutionVideos?.length ? matched.solutionVideos : question.solutionVideos,
     };
   });
 
@@ -2345,8 +2437,8 @@ export default function UniversalTestPage() {
     };
   }, []);
 
-  // Every visit is a brand-new LOCAL attempt. Questions/preview stay in long cache,
-  // but answers/current question/result state never survive a close or reload.
+  // Every visit is a fresh UI attempt. Canonical Test/DPP content lives in backend R2;
+  // local browser state never carries answers/current question across a reload.
   useEffect(() => {
     try {
       sessionStorage.removeItem(`pwmax:test-local:v5:${testId || "unknown"}`);
@@ -2380,7 +2472,9 @@ export default function UniversalTestPage() {
       setError("");
 
       try {
-        const statusPath = `/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`;
+        const statusPath = `/api/${isDpp ? "dpp" : "test"}-status?testId=${encodeURIComponent(testId)}` +
+          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+          `&_=${Date.now()}`;
         const instructionsPath =
           `${isDpp ? "/api/dpp-instructions" : "/api/test-instructions"}?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
@@ -2520,85 +2614,11 @@ export default function UniversalTestPage() {
         let dppFailureMessage = "";
         let dppActionTestId = testId;
 
-        // Q SOURCE ORDER:
-        // 1) /api/test-questions or /api/dpp-questions
-        // 2) DPP: READ-ONLY Preview resolver (before Start/Resume/Reattempt)
-        // 3) Normal Test: Start -> Reattempt -> Resume
-        // 4) DPP: Start/Reattempt/Resume
-        // 5) Final Preview auto-unlock as last fallback.
-        //
-        // Preview can expose full questions/options/solutions from an existing
-        // mapping even when Start returns "Test not found".
+        // Q SOURCE ORDER (R2-first):
+        // 1) /api/test-questions or /api/dpp-questions -> testdpp.js serves sanitized R2 first.
+        // 2) If R2 has no questions yet, user opening the assessment may Start/Resume/Reattempt.
+        // 3) Preview is NEVER fetched before submission; correct answers stay out of the attempt UI.
 
-        if (!questions.length && isDpp) {
-          const previewQs = new URLSearchParams({
-            testId,
-            exerciseId,
-            autoUnlock: "0",
-          });
-
-          if (batchId) previewQs.set("batchId", batchId);
-          if (cohortId) previewQs.set("cohortId", cohortId);
-          if (mappingId) previewQs.set("mappingId", mappingId);
-          if (resolvedScheduleId) {
-            previewQs.set("batchScheduleId", resolvedScheduleId);
-          }
-          if (resolvedSubjectId) {
-            previewQs.set("subjectId", resolvedSubjectId);
-          }
-          previewQs.set("testSource", "BATCH_QUIZ");
-          previewQs.set("_", String(Date.now()));
-
-          previewResult = await apiGet(
-            `/api/dpp-preview?${previewQs.toString()}`
-          );
-
-          if (cancelled) return;
-
-          if (
-            previewResult.res.ok &&
-            previewResult.data?.success !== false
-          ) {
-            const previewActualTestId =
-              s(previewResult.data?.actualTestId) ||
-              s(previewResult.data?.testId) ||
-              s(
-                deepFindPrimitive(
-                  previewResult.data,
-                  ["actualTestId"]
-                )
-              );
-
-            if (previewActualTestId) {
-              dppActionTestId = previewActualTestId;
-            }
-
-            const previewQuestions = normalizeQuestions(
-              previewResult.data,
-              globalMarks
-            );
-
-            if (previewQuestions.length) {
-              questions = previewQuestions;
-              mappingId =
-                s(previewResult.data?.mappingId) ||
-                findMappingId(previewResult.data, testId) ||
-                mappingId;
-
-              if (mappingId) {
-                writeLongCache(
-                  previewCacheKey(mappingId),
-                  previewResult.data
-                );
-              }
-
-              writeLongCache(
-                previewTestCacheKey,
-                previewResult.data
-              );
-            }
-          }
-        }
         if (!questions.length) {
           if (isDpp) {
             if (!batchId) throw new Error("DPP batchId missing.");
@@ -2731,60 +2751,7 @@ export default function UniversalTestPage() {
           }
         }
 
-        // Final read-only mapping preview fallback. Preview answer-key payloads are also
-        // kept locally for 100 days, but only when they actually expose correct answers.
-        if (!questions.length && (mappingId || isDpp)) {
-          const cachedPreview = readLongCache(previewCacheKey(mappingId));
-          previewResult = cachedPreview != null
-            ? cachedApiResult(cachedPreview)
-            : await apiGet(
-                (() => {
-                  const qs = new URLSearchParams({
-                    testId,
-                    autoUnlock: "1",
-                  });
-                  if (mappingId) qs.set("mappingId", mappingId);
-                  if (batchId) qs.set("batchId", batchId);
-                  if (cohortId) qs.set("cohortId", cohortId);
-                  if (isDpp) {
-                    qs.set("exerciseId", exerciseId);
-                    if (resolvedScheduleId) qs.set("batchScheduleId", resolvedScheduleId);
-                    if (resolvedSubjectId) qs.set("subjectId", resolvedSubjectId);
-                    qs.set("testSource", "BATCH_QUIZ");
-                  } else {
-                    qs.set("testSource", source || "BATCH_TEST_SERIES");
-                  }
-                  return `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`;
-                })()
-              );
-          if (cancelled) return;
-          questions = normalizeQuestions(previewResult.data, globalMarks);
-
-          const resolvedPreviewMappingId =
-            s(previewResult.data?.mappingId) ||
-            findMappingId(previewResult.data, testId) ||
-            mappingId;
-
-          if (resolvedPreviewMappingId) {
-            mappingId = resolvedPreviewMappingId;
-          }
-
-          if (
-            cachedPreview == null &&
-            questions.some((q) => q.correctOptionIds.length > 0)
-          ) {
-            if (mappingId) {
-              writeLongCache(
-                previewCacheKey(mappingId),
-                previewResult.data
-              );
-            }
-            writeLongCache(
-              previewTestCacheKey,
-              previewResult.data
-            );
-          }
-        }
+        // Preview/answer-key is intentionally deferred until the user submits.
 
         if (!questions.length) {
           throw new Error(
@@ -2805,7 +2772,6 @@ export default function UniversalTestPage() {
           const questionSourceCandidates = [
             questionsResult?.data,
             actionResult?.data,
-            previewResult?.data,
           ].filter(Boolean);
           for (const candidate of questionSourceCandidates) {
             if (normalizeQuestions(candidate, globalMarks).length > 0) {
@@ -2824,9 +2790,7 @@ export default function UniversalTestPage() {
           previewResult?.data
         );
 
-        // Timer is intentionally local-only. We use the configured duration from
-        // instructions, but never reuse PW attempt start/end/remaining timestamps.
-        // Reload/new browser user => a fresh full local duration.
+        // UI timer stays client-side; Test/DPP content and Preview caching are handled by testdpp.js/R2.
         const timing = timingInfo(
           instructionsPayload?.raw,
           instructionsPayload?.data,
@@ -2936,7 +2900,6 @@ export default function UniversalTestPage() {
       qs.set("testSource", source || "BATCH_TEST_SERIES");
     }
 
-    qs.set("autoUnlock", "1");
 
     if (queryTitle) qs.set("testName", queryTitle);
     qs.set("_", String(Date.now()));
@@ -2956,106 +2919,11 @@ export default function UniversalTestPage() {
 
 
 
-  // Warm the immutable Preview answer-key once per test. If PW has not unlocked
-  // Preview yet, the Worker v4 performs Resume -> Start -> Reattempt, submits one
-  // UnAttempted upstream response, fetches Preview, then stores a 100-day safe
-  // answer-key cache. This never submits the user's LOCAL answers.
-  useEffect(() => {
-    if (!ready || !testId || !batchId || !resolvedCohortId) return;
-    if (isDpp && (!resolvedDppScheduleId || !resolvedDppSubjectId)) return;
-    if (readLongCache(previewTestCacheKey) != null) return;
-
-    let cancelled = false;
-
-    const warm = async () => {
-      try {
-        const qs = buildPreviewQuery(state.mappingId);
-        const preview = await apiGet(
-          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
-        );
-
-        if (
-          cancelled ||
-          !preview.res.ok ||
-          preview.data?.success === false
-        ) {
-          return;
-        }
-
-        const globalMarks = globalMarkingFromInstructions(
-          state.instructionsHtml
-        );
-
-        const exact = mergePwPreviewExact(
-          state.questions,
-          preview.data,
-          globalMarks
-        );
-
-        if (
-          exact.matched > 0 ||
-          exact.questions.some((q) => q.correctOptionIds.length > 0)
-        ) {
-          writeLongCache(previewTestCacheKey, preview.data);
-
-          const resolvedMappingId =
-            s(preview.data?.mappingId) ||
-            state.mappingId;
-
-          if (resolvedMappingId) {
-            writeLongCache(
-              previewCacheKey(resolvedMappingId),
-              preview.data
-            );
-          }
-
-          const enrichedLanguages = detectLanguages(
-            exact.questions,
-            preview.data,
-            state.languages
-          );
-
-          setState((old) => ({
-            ...old,
-            questions: exact.questions,
-            languages: enrichedLanguages,
-            mappingId: resolvedMappingId || old.mappingId,
-          }));
-
-          setSelectedLanguage((old) =>
-            enrichedLanguages.some((lang) => lang.code === old)
-              ? old
-              : enrichedLanguages[0]?.code || "en"
-          );
-        }
-      } catch {
-        // Background warm-up must never block the local test UI.
-      }
-    };
-
-    void warm();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    ready,
-    isDpp,
-    testId,
-    batchId,
-    resolvedCohortId,
-    resolvedDppScheduleId,
-    resolvedDppSubjectId,
-    previewTestCacheKey,
-    previewCacheKey,
-    buildPreviewQuery,
-    state.mappingId,
-    state.instructionsHtml,
-    state.questions,
-  ]);
+  // Preview is not warmed in the browser. testdpp.js handles R2 background sync,
+  // while this page waits until Submit before requesting answer-key/review data.
 
   function closeLocalAttempt() {
-    // Close means discard only the local attempt. Long-lived Q/Preview caches are intentionally kept.
+    // Close discards only the local UI attempt. Backend R2 cache is unaffected.
     try {
       sessionStorage.removeItem(`pwmax:test-local:v5:${testId || "unknown"}`);
       sessionStorage.removeItem(`pwmax:test-timer:v5:${testId || "unknown"}`);
@@ -3077,7 +2945,11 @@ export default function UniversalTestPage() {
   const ensureMappingForPreview = useCallback(async (currentMappingId: string): Promise<string> => {
     if (currentMappingId) return currentMappingId;
 
-    const status = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+    const status = await apiGet(
+      `/api/${isDpp ? "dpp" : "test"}-status?testId=${encodeURIComponent(testId)}` +
+      (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+      `&_=${Date.now()}`
+    );
     let mappingId = status.res.ok && status.data ? findMappingId(status.data, testId) : "";
     if (mappingId) return mappingId;
 
@@ -3116,7 +2988,7 @@ export default function UniversalTestPage() {
         const actionResult = await apiGet(`/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`);
         mappingId = findMappingId(actionResult.data, testId);
         if (!mappingId) {
-          const after = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+          const after = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`);
           mappingId = after.res.ok && after.data ? findMappingId(after.data, testId) : "";
         }
         if (mappingId) return mappingId;
@@ -3136,7 +3008,7 @@ export default function UniversalTestPage() {
       const actionResult = await apiGet(`${path}?${baseQs.toString()}&_=${Date.now()}`);
       mappingId = findMappingId(actionResult.data, testId);
       if (!mappingId) {
-        const after = await apiGet(`/api/dpp-status?testId=${encodeURIComponent(testId)}&_=${Date.now()}`);
+        const after = await apiGet(`/api/test-status?testId=${encodeURIComponent(testId)}&batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`);
         mappingId = after.res.ok && after.data ? findMappingId(after.data, testId) : "";
       }
       if (mappingId) return mappingId;
@@ -3157,7 +3029,7 @@ export default function UniversalTestPage() {
     setSubmitted(true);
     setSubmitReason(reason);
     setResultVerified(false);
-    setResultMessage("Checking answer key from PW Preview...");
+    setResultMessage("Submitting attempt and loading R2 Preview...");
 
     let mappingId = state.mappingId;
     let mergedQuestions = state.questions;
@@ -3165,57 +3037,86 @@ export default function UniversalTestPage() {
     let message = "";
 
     try {
-      // 1) 100-day test-level answer-key cache first.
-      let previewData = readLongCache(previewTestCacheKey);
-      let previewSource = previewData != null ? "cached" : "";
+      if (!batchId) throw new Error("batchId missing.");
 
-      // 2) Cache miss => call Preview with autoUnlock. Worker v4 first tries the
-      // existing mapping read-only, then can Resume/Start/Reattempt + submit one
-      // UnAttempted upstream response to unlock Preview. Local answers stay local.
-      if (previewData == null) {
-        const qs = buildPreviewQuery(mappingId);
+      // A mapping is required by the real upstream Submit endpoint. Mapping creation
+      // happens only because the USER is submitting/opening this assessment.
+      mappingId = await ensureMappingForPreview(mappingId);
+      if (!mappingId) throw new Error("Test mapping could not be resolved for submit.");
 
-        const preview = await apiGet(
-          `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
+      const cohortId = resolvedCohortId || s(search.get("cohortId"));
+      if (!cohortId) throw new Error("cohortId could not be resolved for submit.");
+
+      const questionsResponses = state.questions.map((q) => {
+        const selected = s(answers[q.id]);
+        return {
+          questionId: q.id,
+          timeTaken: 0,
+          attemptTime: 0,
+          status: selected ? "Attempted" : "UnAttempted",
+          markedSolutions: selected ? [selected] : [],
+          markedSolutionText: "",
+        };
+      });
+
+      const lastVisitedQuestionId = state.questions[current]?.id || state.questions[0]?.id || "";
+      const submitBody: any = {
+        mappingId,
+        batchId,
+        cohortId,
+        testId,
+        lastVisitedQuestionId,
+        language: languageLabel(selectedLanguage),
+        questionsResponses,
+      };
+      if (isDpp && resolvedDppScheduleId) submitBody.batchScheduleId = resolvedDppScheduleId;
+
+      const submit = await apiPost(
+        isDpp ? "/api/dpp-submit" : "/api/test-submit",
+        submitBody
+      );
+
+      if (!submit.res.ok || submit.data?.success === false) {
+        throw new Error(
+          s(submit.data?.message) || `Submit failed (${submit.res.status || 0}).`
         );
-
-        if (preview.res.ok && preview.data?.success !== false) {
-          previewData = preview.data;
-          previewSource = "real";
-          mappingId = s(preview.data?.mappingId) || mappingId;
-        } else {
-          message =
-            s(preview.data?.message) ||
-            `PW Preview failed (${preview.res.status || 0}).`;
-        }
       }
 
-      if (previewData != null) {
+      // testdpp.js fetches Preview immediately after successful Submit and stores
+      // compact Q+answer+solution(+video metadata) in R2. Read that cached Preview now.
+      const qs = buildPreviewQuery(mappingId);
+      const preview = await apiGet(
+        `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`
+      );
+
+      if (preview.res.ok && preview.data?.success !== false) {
+        const previewData = preview.data;
+        mappingId = s(previewData?.mappingId) || mappingId;
         const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
         const exactPreview = mergePwPreviewExact(
           state.questions,
           previewData,
           globalMarks
         );
-
         mergedQuestions = exactPreview.questions;
         verified = hasUsableAnswerKey(mergedQuestions, answers);
 
+        // Short browser cache only speeds repeat Result/Review rendering; R2 remains source of truth.
         if (exactPreview.matched > 0 || mergedQuestions.some((q) => q.correctOptionIds.length > 0)) {
           writeLongCache(previewTestCacheKey, previewData);
-          if (mappingId) writeLongCache(previewCacheKey(mappingId), previewData);
+          writeLongCache(previewCacheKey(mappingId), previewData);
         }
-      }
 
-      if (verified) {
-        message = `Result verified from ${previewSource || "PW Preview"} answer key.`;
-      } else if (mergedQuestions.some((q) => q.correctOptionIds.length > 0)) {
-        message = "PW Preview answer key was partial. Unknown questions are not guessed.";
-      } else if (!message) {
-        message = "PW Preview did not return a previewable Completed/Submitted mapping for this test.";
+        message = verified
+          ? "Submitted successfully. Result verified from R2 Preview."
+          : "Submitted successfully. Preview was returned but some answers could not be verified.";
+      } else {
+        message =
+          s(preview.data?.message) ||
+          "Submitted successfully, but Preview is not available yet. Open Review again to retry.";
       }
     } catch (e: any) {
-      message = s(e?.message) || "PW Preview answer key could not be loaded.";
+      message = s(e?.message) || "Submit/Preview could not be completed.";
     }
 
     const exactResult = resultSummary(mergedQuestions, answers);
@@ -3235,11 +3136,18 @@ export default function UniversalTestPage() {
     state.questions,
     state.instructionsHtml,
     testId,
+    batchId,
     isDpp,
+    resolvedCohortId,
+    resolvedDppScheduleId,
+    selectedLanguage,
+    current,
     previewCacheKey,
     previewTestCacheKey,
     answers,
     buildPreviewQuery,
+    ensureMappingForPreview,
+    search,
   ]);
   useEffect(() => {
     if (!isDpp || !ready || submitted) return;
@@ -3392,7 +3300,7 @@ export default function UniversalTestPage() {
 
       if (!loaded) {
         setReviewMessage(
-          "No previewable Completed/Submitted mapping was found. Start/Resume is not called from review."
+          "Preview is not available yet. The backend will keep the assessment cached in R2 after a successful submit."
         );
       }
     } catch (e: any) {
@@ -3834,9 +3742,34 @@ export default function UniversalTestPage() {
                     <HtmlBlock html={localizedValue(question.solutionByLanguage, selectedLanguage)} className="solution-html" />
                   ) : currentCorrectIds.length ? (
                     <p>Correct option is highlighted above.</p>
-                  ) : (
+                  ) : !question.solutionVideos?.length ? (
                     <p>Solution is not available for this question.</p>
-                  )}
+                  ) : null}
+
+                  {question.solutionVideos?.length ? (
+                    <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+                      {question.solutionVideos.map((video, index) => (
+                        <div key={`${video.url}-${index}`}>
+                          {video.title ? <div style={{ fontWeight: 700, marginBottom: 6 }}>{video.title}</div> : null}
+                          <video
+                            src={video.url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            style={{ width: "100%", maxHeight: 420, borderRadius: 12, background: "#000" }}
+                          />
+                          <a
+                            href={video.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: "inline-block", marginTop: 6, fontSize: 13 }}
+                          >
+                            Open video solution
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
