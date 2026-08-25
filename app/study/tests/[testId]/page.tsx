@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP R2-ONLY PAGE V3 - questions from R2 only; instructions/time only; no Start/Resume/Reattempt/upstream Submit.
+// PWMAX TEST/DPP R2-ONLY PAGE V4 - first visit registers batch; auto-retries R2 warming; questions remain R2-only.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -2495,26 +2495,53 @@ export default function UniversalTestPage() {
           (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
           `&source=${isDpp ? "dpp" : "batch"}&mode=attempt&_=${Date.now()}`;
 
-        const [instructionsResult, initialQuestionsResult] = await Promise.all([
-          apiGet(instructionsPath),
-          apiGet(r2AttemptPath),
-        ]);
+        // First request may be the request that creates testdpp/<batchId>/_batch.json.
+        // Keep retrying the R2 read while the backend warms the newly-registered batch.
+        const instructionsPromise = apiGet(instructionsPath);
 
+        let initialQuestionsResult: ApiResult | null = null;
+        const maxWarmAttempts = 16;
+
+        for (let attempt = 0; attempt < maxWarmAttempts; attempt++) {
+          initialQuestionsResult = await apiGet(r2AttemptPath);
+          if (cancelled) return;
+
+          const ready =
+            initialQuestionsResult.res.ok &&
+            initialQuestionsResult.data?.success !== false;
+
+          if (ready) break;
+
+          const retryable =
+            initialQuestionsResult.res.status === 202 ||
+            initialQuestionsResult.data?.retryable === true ||
+            initialQuestionsResult.data?.source === "r2-warming" ||
+            initialQuestionsResult.data?.metadataOnly === true;
+
+          if (!retryable) break;
+
+          // 1st user request creates _batch.json immediately. Full Test/DPP data
+          // can take a few seconds, so the page waits instead of showing a false 404.
+          await new Promise((resolve) =>
+            window.setTimeout(resolve, attempt < 4 ? 1000 : 2000)
+          );
+        }
+
+        const instructionsResult = await instructionsPromise;
         if (cancelled) return;
 
-        if (!initialQuestionsResult.res.ok || initialQuestionsResult.data?.success === false) {
+        if (
+          !initialQuestionsResult ||
+          !initialQuestionsResult.res.ok ||
+          initialQuestionsResult.data?.success === false
+        ) {
           const backendMessage =
-            s(initialQuestionsResult.data?.message) ||
-            `R2 assessment is not ready (${initialQuestionsResult.res.status || 0}).`;
+            s(initialQuestionsResult?.data?.message) ||
+            `R2 assessment is still warming (${initialQuestionsResult?.res?.status || 0}).`;
 
-          if (initialQuestionsResult.data?.metadataOnly) {
-            throw new Error(
-              "R2 object exists but it is metadata-only: q[] is missing. " +
-              "Wait for backend batch sync/preview cache to fill this assessment."
-            );
-          }
-
-          throw new Error(backendMessage);
+          throw new Error(
+            `${backendMessage} The batch folder has been registered; Retry will check R2 again.`
+          );
         }
 
         const instructionsPayload =
