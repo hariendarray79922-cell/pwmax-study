@@ -415,16 +415,15 @@ function WatchVideoInner() {
   const bufferPercent = Math.max(0, Math.min(100, ((displayBuffered - timelineStart) / timelineSpan) * 100));
   const sliderValue = Math.max(timelineStart, Math.min(timelineEnd || displayCurrent, displayCurrent));
 
-  // PW-style clock: at LIVE show total class elapsed; after rewind show the position
-  // inside that live class (e.g. Go Live 07:18). Never use bogus 2^32 live sentinels.
-  const scheduledStartMs = effectiveLiveStartMs;
-  const rawScheduledElapsed = Number.isFinite(scheduledStartMs) ? (Date.now() - scheduledStartMs) / 1000 : NaN;
-  const scheduledElapsed = Number.isFinite(rawScheduledElapsed) && rawScheduledElapsed >= 0 && rawScheduledElapsed <= 12 * 60 * 60
-    ? rawScheduledElapsed
-    : 0;
-  const liveTotalElapsed = Math.max(0, scheduledElapsed || liveDuration);
-  const liveBehindSeconds = Math.max(0, Math.min(liveDuration, seekRangeEnd - displayCurrent));
-  const livePlaybackElapsed = Math.max(0, liveTotalElapsed - liveBehindSeconds);
+  // PW-style clock from the REAL HLS EVENT manifest timeline.
+  // At LIVE: total real seekable event duration.
+  // Rewound: current real position from the first seekable EVENT segment.
+  const liveTotalElapsed = Math.max(0, liveDuration);
+  const livePlaybackElapsed = Math.max(
+    0,
+    Math.min(liveTotalElapsed, displayCurrent - seekRangeStart)
+  );
+
 
   const activeSlideId = useMemo(() => {
     let id = null;
@@ -846,15 +845,31 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
-        // HLS KEY INTERCEPTOR
+        // HLS MANIFEST + KEY FILTER
+        // PW's DVR works because the MEDIA playlist itself carries
+        // start=<class-start-epoch>. Relative child playlists do not inherit the
+        // master's query string, so propagate start= to EVERY HLS manifest request.
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
             if (playbackDeviceMode === 'HLS') {
+                if (
+                  playbackKind === 'live' &&
+                  type === shaka.net.NetworkingEngine.RequestType.MANIFEST &&
+                  Array.isArray(request.uris)
+                ) {
+                  request.uris = request.uris.map((u: string) =>
+                    ensureLiveEventStart(u, effectiveLiveStartMs)
+                  );
+                  if (request.uris[0] && /\.m3u8(?:$|\?)/i.test(request.uris[0])) {
+                    console.info('[PWMax HLS manifest]', request.uris[0]);
+                  }
+                }
+
                 const uri = request.uris[0] || "";
-                const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY || 
-                                     uri.includes("get-hls-key") || 
-                                     uri.includes("get-otp") || 
+                const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY ||
+                                     uri.includes("get-hls-key") ||
+                                     uri.includes("get-otp") ||
                                      uri.includes("enc.key");
-                
+
                 if (isKeyRequest && videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
                     try {
                         const hexKey = videoPayload.data.clearKeys[0].split(":")[1]?.trim();
@@ -895,8 +910,8 @@ function WatchVideoInner() {
           streaming: playbackKind === 'live'
             ? {
                 jumpLargeGaps: true,
-                bufferingGoal: playbackDeviceMode === 'HLS' ? 10 : 8,
-                rebufferingGoal: 1,
+                bufferingGoal: playbackDeviceMode === 'HLS' ? 6 : 8,
+                rebufferingGoal: playbackDeviceMode === 'HLS' ? 1.25 : 1,
                 bufferBehind: 1800,
                 // EVENT HLS is not LL-HLS. Keeping lowLatencyMode off prevents the
                 // player from aggressively chasing the edge after a DVR seek.
@@ -961,8 +976,8 @@ function WatchVideoInner() {
           player.configure({
             streaming: {
               jumpLargeGaps: true,
-              bufferingGoal: playbackDeviceMode === 'HLS' ? 10 : 8,
-              rebufferingGoal: 1,
+              bufferingGoal: playbackDeviceMode === 'HLS' ? 6 : 8,
+              rebufferingGoal: playbackDeviceMode === 'HLS' ? 1.25 : 1,
               bufferBehind: 1800,
               lowLatencyMode: playbackDeviceMode === 'DASH',
               autoLowLatencyMode: false,
@@ -970,12 +985,20 @@ function WatchVideoInner() {
             },
           });
           try {
-            // Remember the real media clock at LIVE. Do not force a seek during boot;
-            // Shaka already starts at the live edge and forcing a synthetic target can
-            // destroy DVR state on dynamic manifests.
-            const nowMedia = Number(video.currentTime || 0);
-            if (Number.isFinite(nowMedia) && nowMedia > 0) {
-              liveEdgeMediaTimeRef.current = nowMedia;
+            // Full EVENT playlists may expose the whole class. Start the viewer at the
+            // true live edge while keeping the complete DVR range available.
+            const r = player.seekRange?.();
+            const start = Number(r?.start || 0);
+            const end = Number(r?.end || 0);
+            if (Number.isFinite(end) && end > start) {
+              const liveTarget = Math.max(start, end - 1.5);
+              pendingSeekTargetRef.current = null;
+              video.currentTime = liveTarget;
+              setDisplayCurrent(liveTarget);
+              setSeekRangeStart(start);
+              setSeekRangeEnd(end);
+              setShowGoLive(false);
+              liveEdgeMediaTimeRef.current = end;
               liveEdgeWallClockRef.current = Date.now();
             }
           } catch {}
@@ -1084,8 +1107,8 @@ function WatchVideoInner() {
         streaming: behindLive
           ? {
               jumpLargeGaps: true,
-              bufferingGoal: 15,
-              rebufferingGoal: 2,
+              bufferingGoal: 8,
+              rebufferingGoal: 1.5,
               bufferBehind: 1800,
               lowLatencyMode: false,
               autoLowLatencyMode: false,
@@ -1093,8 +1116,8 @@ function WatchVideoInner() {
             }
           : {
               jumpLargeGaps: true,
-              bufferingGoal: playbackDeviceMode === 'HLS' ? 10 : 8,
-              rebufferingGoal: 1,
+              bufferingGoal: playbackDeviceMode === 'HLS' ? 6 : 8,
+              rebufferingGoal: playbackDeviceMode === 'HLS' ? 1.25 : 1,
               bufferBehind: 1800,
               lowLatencyMode: playbackDeviceMode === 'DASH',
               autoLowLatencyMode: false,
@@ -1127,59 +1150,47 @@ function WatchVideoInner() {
       liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, end);
       liveEdgeWallClockRef.current = Date.now();
     }
-    liveDvrConfig(behindLive);
 
-    const shouldResume = autoPlay || wasPlayingBeforeSeekRef.current || !video.paused;
-    try { video.pause(); } catch {}
-    video.playbackRate = 1;
-    setRate(1);
+    liveDvrConfig(behindLive);
     setDisplayCurrent(target);
     if (isLiveStream) setShowGoLive(behindLive);
 
-    const land = () => {
-      const v = videoRef.current;
-      if (!v) return false;
-      const now = Number(v.currentTime || 0);
-      return Number.isFinite(now) && Math.abs(now - target) <= 2.5;
-    };
-
-    const doSeek = () => {
-      const v = videoRef.current;
-      if (!v) return;
-      try { v.currentTime = target; } catch {}
-    };
-
-    doSeek();
+    const shouldPlay = autoPlay || !video.paused;
     if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
 
-    // Dynamic live streams sometimes ignore the first MSE seek while the old live
-    // segment is still active. Retry a few times and only resume after the media clock
-    // actually lands on the requested DVR timestamp.
-    let attempts = 0;
-    const verify = () => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
       const v = videoRef.current;
       if (!v) return;
-      if (land() || !behindLive) {
-        pendingSeekTargetRef.current = null;
-        if (shouldResume) v.play().catch(() => {});
-        return;
-      }
-      attempts += 1;
-      if (attempts <= 4) {
-        doSeek();
-        seekCommitTimerRef.current = setTimeout(verify, attempts === 1 ? 280 : 450);
-      } else {
-        // The target is not in the real manifest/media seek window. Do not fake DVR.
-        // Return UI to the actual media clock so slider and video always agree.
-        const actual = Number(v.currentTime || 0);
-        pendingSeekTargetRef.current = null;
-        if (Number.isFinite(actual)) setDisplayCurrent(actual);
-        const realRange = getAvailableSeekWindow();
-        setShowGoLive(isLiveStream && actual < Number(realRange.end || actual) - 3);
-        if (shouldResume) v.play().catch(() => {});
-      }
+      pendingSeekTargetRef.current = null;
+      const actual = Number(v.currentTime || 0);
+      if (Number.isFinite(actual)) setDisplayCurrent(actual);
+      const r = getAvailableSeekWindow();
+      const realEnd = Number(r.end || actual);
+      if (isLiveStream) setShowGoLive(Number.isFinite(actual) && actual < realEnd - 3);
+      setIsBuffering(false);
+      if (shouldPlay) v.play().catch(() => {});
     };
-    seekCommitTimerRef.current = setTimeout(verify, 260);
+
+    const onSeeked = () => finish();
+    video.addEventListener("seeked", onSeeked, { once: true });
+
+    try {
+      // One committed MSE seek. Repeated currentTime writes on a dynamic stream can
+      // cancel the same segment request again and again and leave the player spinning.
+      video.currentTime = target;
+    } catch {
+      finish();
+      return;
+    }
+
+    // Never allow an invalid/unavailable DVR point to leave an endless spinner.
+    seekCommitTimerRef.current = setTimeout(() => {
+      try { video.removeEventListener("seeked", onSeeked); } catch {}
+      finish();
+    }, 6000);
   };
 
   const previewSeekFromPointer = (clientX: number) => {
