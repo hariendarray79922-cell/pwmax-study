@@ -23,6 +23,34 @@ function parseFlexibleTimeMs(value: unknown) {
   return Number.isFinite(parsed) ? parsed : NaN;
 }
 
+function firstFiniteTimeMs(...values: unknown[]) {
+  for (const value of values) {
+    const ms = parseFlexibleTimeMs(value);
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return NaN;
+}
+
+function getRawQueryValue(url: string, key: string) {
+  try {
+    return new URL(url).searchParams.get(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+// Preserve the signed URL byte-for-byte and only append the EVENT start parameter
+// when it is genuinely absent. Rebuilding the whole URL through URLSearchParams can
+// alter escaping inside signed query values, so do not do that here.
+function ensureLiveEventStart(url: string, startMs: number) {
+  const raw = s(url);
+  if (!raw || !/\.m3u8(?:$|\?)/i.test(raw)) return raw;
+  if (/[?&]start=\d+/i.test(raw)) return raw;
+  if (!Number.isFinite(startMs) || startMs <= 0) return raw;
+  const epoch = Math.floor(startMs / 1000);
+  return `${raw}${raw.includes("?") ? "&" : "?"}start=${epoch}`;
+}
+
 function formatTime(sec: number) {
   if (!Number.isFinite(sec) || sec < 0 || isNaN(sec)) return "00:00";
   const total = Math.floor(sec);
@@ -364,6 +392,20 @@ function WatchVideoInner() {
     setPlaybackDeviceMode(url.includes('.m3u8') || declared.includes('hls') ? 'HLS' : 'DASH');
   }, [playbackKind, videoPayload]);
 
+  // PW's captured live request is an HLS EVENT playlist with a stable `start=`
+  // epoch. Prefer that exact value when present; otherwise use schedule/payload time.
+  const eventStartFromUrl = Number(getRawQueryValue(s(videoPayload?.data?.url), "start"));
+  const effectiveLiveStartMs = Number.isFinite(eventStartFromUrl) && eventStartFromUrl > 0
+    ? eventStartFromUrl * 1000
+    : firstFiniteTimeMs(
+        params.startTime,
+        videoPayload?.data?.classActiveTime,
+        videoPayload?.data?.liveStartTime,
+        videoPayload?.data?.startTime,
+        videoPayload?.data?.scheduleStartTime,
+        videoPayload?.data?.scheduledStartTime
+      );
+
   // 🔥 CLAMPED PROGRESS MATH FOR LIVE & VOD 🔥
   const liveDuration = Math.max(0, seekRangeEnd - seekRangeStart);
   const timelineStart = isLiveStream ? seekRangeStart : 0;
@@ -375,7 +417,7 @@ function WatchVideoInner() {
 
   // PW-style clock: at LIVE show total class elapsed; after rewind show the position
   // inside that live class (e.g. Go Live 07:18). Never use bogus 2^32 live sentinels.
-  const scheduledStartMs = parseFlexibleTimeMs(params.startTime);
+  const scheduledStartMs = effectiveLiveStartMs;
   const rawScheduledElapsed = Number.isFinite(scheduledStartMs) ? (Date.now() - scheduledStartMs) / 1000 : NaN;
   const scheduledElapsed = Number.isFinite(rawScheduledElapsed) && rawScheduledElapsed >= 0 && rawScheduledElapsed <= 12 * 60 * 60
     ? rawScheduledElapsed
@@ -432,19 +474,20 @@ function WatchVideoInner() {
     async function preFetchUrl() {
       try {
         // Recorded stays DASH-first exactly like before.
-        // LIVE: on normal desktop/Android/ChromeOS prefer DASH because Shaka can
-        // expose the manifest's full live availability window for DVR. Apple/Safari
-        // keeps HLS-first for compatibility.
-        const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-        const appleWeb = /iPhone|iPad|iPod|Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|CriOS|Chromium|Edg/i.test(ua);
+        // LIVE is HLS-first on every browser because the captured PW player on
+        // ChromeOS itself uses an HLS EVENT media playlist with a `start=` epoch and
+        // retains all older 4-second segments for real DVR/start-over playback.
         const order: Array<'DASH' | 'HLS'> = playbackKind === 'live'
-          ? (appleWeb ? ['HLS', 'DASH'] : ['DASH', 'HLS'])
+          ? ['HLS', 'DASH']
           : ['DASH'];
         let last: any = null;
         for (const container of order) {
           const payload = await requestContainer(container);
           last = payload;
-          if (payload?.success && payload?.data?.url) {
+          const rawUrl = s(payload?.data?.url);
+          const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
+          const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
+          if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
             if (!cancelled) setVideoPayload({
               ...payload,
               data: { ...payload.data, requestedContainerType: container },
@@ -770,6 +813,15 @@ function WatchVideoInner() {
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
         let proxyUrl = videoPayload.data.url;
+
+        // PW live DVR is server-backed HLS EVENT. Their captured media-playlist URL
+        // carries `start=<class-start-epoch>`; that makes the playlist begin at class
+        // start instead of exposing only a tiny sliding window. Preserve an existing
+        // `start=` exactly, otherwise append the best known schedule start.
+        if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
+          proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
+        }
+
         const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
         
         if (!isApp && proxyUrl.includes("cloudfront.net")) {
@@ -843,10 +895,12 @@ function WatchVideoInner() {
           streaming: playbackKind === 'live'
             ? {
                 jumpLargeGaps: true,
-                bufferingGoal: 8,
+                bufferingGoal: playbackDeviceMode === 'HLS' ? 10 : 8,
                 rebufferingGoal: 1,
-                bufferBehind: 900,
-                lowLatencyMode: true,
+                bufferBehind: 1800,
+                // EVENT HLS is not LL-HLS. Keeping lowLatencyMode off prevents the
+                // player from aggressively chasing the edge after a DVR seek.
+                lowLatencyMode: playbackDeviceMode === 'DASH',
                 autoLowLatencyMode: false,
                 liveSync: false,
               }
@@ -858,17 +912,21 @@ function WatchVideoInner() {
                 lowLatencyMode: true,
               },
           manifest: {
-            // IMPORTANT: availabilityWindowOverride belongs to manifest itself.
-            // Keeping it under manifest.dash is ignored by Shaka. A long real
-            // availability window lets the live DASH timeline retain/fetch older
-            // segments when the upstream server still exposes them.
-            ...(playbackKind === 'live' ? { availabilityWindowOverride: 12 * 60 * 60 } : {}),
+            // Keep the old DASH fallback generous, but do not override the HLS EVENT
+            // playlist's own real start/end. Its segment list is the DVR authority.
+            ...(playbackKind === 'live' && playbackDeviceMode === 'DASH'
+              ? { availabilityWindowOverride: 12 * 60 * 60 }
+              : {}),
             dash: {
               ignoreMinBufferTime: true,
             },
             hls: {
               ignoreTextStreamFailures: true,
+              // PW's EVENT playlist includes EXT-X-PROGRAM-DATE-TIME. Keep those
+              // timestamps enabled so Shaka can align the long event timeline.
+              ignoreManifestProgramDateTime: false,
               liveSegmentsDelay: 3,
+              sequenceMode: false,
             },
           },
           drm: { clearKeys: clearKeysConfig } 
@@ -890,13 +948,23 @@ function WatchVideoInner() {
         isVODRef.current = !isLive;
 
         if (isLive) {
+          try {
+            const r = player.seekRange?.();
+            console.info('[PWMax live DVR]', {
+              format: playbackDeviceMode,
+              hasEventStart: /[?&]start=\d+/i.test(String(proxyUrl)),
+              seekStart: Number(r?.start || 0),
+              seekEnd: Number(r?.end || 0),
+              seekWindow: Number(r?.end || 0) - Number(r?.start || 0),
+            });
+          } catch {}
           player.configure({
             streaming: {
               jumpLargeGaps: true,
-              bufferingGoal: 8,
+              bufferingGoal: playbackDeviceMode === 'HLS' ? 10 : 8,
               rebufferingGoal: 1,
-              bufferBehind: 900,
-              lowLatencyMode: true,
+              bufferBehind: 1800,
+              lowLatencyMode: playbackDeviceMode === 'DASH',
               autoLowLatencyMode: false,
               liveSync: false,
             },
@@ -1025,10 +1093,10 @@ function WatchVideoInner() {
             }
           : {
               jumpLargeGaps: true,
-              bufferingGoal: 8,
+              bufferingGoal: playbackDeviceMode === 'HLS' ? 10 : 8,
               rebufferingGoal: 1,
-              bufferBehind: 900,
-              lowLatencyMode: true,
+              bufferBehind: 1800,
+              lowLatencyMode: playbackDeviceMode === 'DASH',
               autoLowLatencyMode: false,
               liveSync: false,
             },
