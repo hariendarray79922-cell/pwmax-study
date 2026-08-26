@@ -1521,18 +1521,36 @@ function getImageUrl(url?: string) {
   const src = String(url || "").trim();
   if (!src || src === "undefined" || src === "null") return "";
 
-  // Browser <img> can request public/static assets cross-origin directly.
-  // Avoid the Cloudflare /api/image proxy entirely for these images.
-  if (src.startsWith("//")) return `https:${src}`;
+  // Keep already-proxied image URLs unchanged.
+  if (src.startsWith("/api/teacher-avatar") || src.startsWith("/api/image")) {
+    return src;
+  }
 
+  // PW/static image hosts were the reliable path on this page through the image
+  // endpoint. Restore that behavior so teacher photos don't disappear.
+  if (src.startsWith("//")) {
+    return `/api/image?url=${encodeURIComponent(`https:${src}`)}`;
+  }
+
+  if (
+    src.startsWith("https://static.pw.live") ||
+    src.startsWith("https://www.pw.live") ||
+    src.startsWith("https://pw.live")
+  ) {
+    return `/api/image?url=${encodeURIComponent(src)}`;
+  }
+
+  // Other absolute image hosts can still load directly.
   if (src.startsWith("http://") || src.startsWith("https://")) {
     return src;
   }
 
-  // PW APIs frequently return only a static asset path/key.
-  return src.startsWith("/")
+  // PW payloads often contain only a static key/path.
+  const absolute = src.startsWith("/")
     ? `https://static.pw.live${src}`
     : `https://static.pw.live/${src}`;
+
+  return `/api/image?url=${encodeURIComponent(absolute)}`;
 }
 
 
@@ -1540,9 +1558,20 @@ function teacherImageSrc(lecture: Lecture) {
   const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();
   const normalized = rawSrc ? getImageUrl(rawSrc) : "";
 
-  // Only use an image URL already present in schedule data. Do not call the
-  // Cloudflare teacher-avatar resolver as an automatic fallback.
-  return normalized || scheduleImageSrc(lecture);
+  // Real API teacher image is primary.
+  if (normalized) return normalized;
+
+  // Reliable resolver fallback when the schedule row contains only teacher identity.
+  const name = String((lecture as any)?.teacherName || "PW Faculty");
+  const ids = Array.isArray((lecture as any)?.teacherIds)
+    ? (lecture as any).teacherIds
+    : [];
+  const id = String((lecture as any)?.teacherId || ids[0] || "");
+  const batchId = String((lecture as any)?.batchId || "");
+
+  return `/api/teacher-avatar?name=${encodeURIComponent(
+    name
+  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
 }
 
 
@@ -1566,10 +1595,25 @@ function lectureCardFallbackSrc(lecture: Lecture) {
   const primary = lectureCardImageSrc(lecture);
   const schedule = scheduleImageSrc(lecture);
 
-  if (schedule && primary !== schedule) return schedule;
+  const name = String((lecture as any)?.teacherName || "PW Faculty");
+  const ids = Array.isArray((lecture as any)?.teacherIds)
+    ? (lecture as any).teacherIds
+    : [];
+  const id = String((lecture as any)?.teacherId || ids[0] || "");
+  const batchId = String((lecture as any)?.batchId || "");
+
+  const avatar = `/api/teacher-avatar?name=${encodeURIComponent(
+    name
+  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
+
+  // Fallback order:
+  // 1. teacher-avatar resolver
+  // 2. schedule/thumbnail image
+  // 3. hide broken image
+  if (primary !== avatar) return avatar;
+  if (primary !== schedule && schedule) return schedule;
   return "";
 }
-
 
 function lectureStatus(lecture: Lecture) {
   const rawStatus = String((lecture as any)?.status || "").toLowerCase();
@@ -7826,6 +7870,82 @@ html[data-pw-theme="dark"] .pw-greeting-prefix{
     border-color:#475569!important;
   }
 }
+
+/* ================= FINAL CLEAN HEADER / NO-LINE POLISH ================= */
+
+/* Rounded floating header: no straight separator line across the page. */
+.pw-head{
+  width:calc(100% - 24px)!important;
+  height:60px!important;
+  min-height:60px!important;
+  margin:10px 12px 0!important;
+  padding:8px 14px!important;
+  top:10px!important;
+  border:0!important;
+  border-bottom:0!important;
+  border-radius:16px!important;
+  background:rgba(255,255,255,.94)!important;
+  box-shadow:0 8px 28px rgba(15,23,42,.075)!important;
+  overflow:visible!important;
+}
+
+/* Remove the thin structural separator lines the old theme kept showing. */
+.pw-side{
+  border-right:0!important;
+}
+
+.pw-brand{
+  border-bottom:0!important;
+}
+
+.meta-row{
+  border-bottom:0!important;
+}
+
+/* Cards stay visually separated with soft shadow/background, not hard lines. */
+.study-card,
+.community{
+  border-color:transparent!important;
+}
+
+.lecture-card{
+  border-color:transparent!important;
+}
+
+.select-box select,
+.date-card{
+  border-color:transparent!important;
+}
+
+/* Keep interactive controls readable without creating full-width page lines. */
+.pw-back,
+.pw-theme,
+.pw-mobile-menu,
+.pw-network-status{
+  border-color:rgba(148,163,184,.22)!important;
+}
+
+/* Dark mode floating header */
+html[data-pw-theme="dark"] .pw-head{
+  background:rgba(11,18,32,.94)!important;
+  border:0!important;
+  border-bottom:0!important;
+  box-shadow:0 10px 30px rgba(0,0,0,.24)!important;
+}
+
+/* Mobile: same rounded header, tighter outer spacing. */
+@media(max-width:900px){
+  .pw-head{
+    width:calc(100% - 16px)!important;
+    height:56px!important;
+    min-height:56px!important;
+    margin:8px 8px 0!important;
+    padding:7px 9px!important;
+    top:8px!important;
+    border-radius:14px!important;
+  }
+}
+
 
 `;
 
