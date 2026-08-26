@@ -7,7 +7,6 @@ type Quality = { id: number; height: number; bandwidth: number; label: string; a
 type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
-type Reaction = { id: number; emoji: string; x: number };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
 function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
@@ -57,6 +56,7 @@ function WatchVideoInner() {
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -116,7 +116,7 @@ function WatchVideoInner() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
   const [scheduleSlug, setScheduleSlug] = useState(""); 
-  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [liveReactionCounts, setLiveReactionCounts] = useState<Record<string, number>>({});
   const [slidePopup, setSlidePopup] = useState<Slide | null>(null);
   const [recordedChatPage, setRecordedChatPage] = useState(1);
   const [hasMoreRecordedComments, setHasMoreRecordedComments] = useState(true);
@@ -149,6 +149,7 @@ function WatchVideoInner() {
     setRecordedChatPage(1);
     setHasMoreRecordedComments(true);
     setIsChatOff(false);
+    setLiveReactionCounts({});
     setIsLiveStream(false);
     isVODRef.current = false;
   }, [params.childId]);
@@ -268,6 +269,18 @@ function WatchVideoInner() {
   const progressPercent = Math.max(0, Math.min(100, ((displayCurrent - timelineStart) / timelineSpan) * 100));
   const bufferPercent = Math.max(0, Math.min(100, ((displayBuffered - timelineStart) / timelineSpan) * 100));
   const sliderValue = Math.max(timelineStart, Math.min(timelineEnd || displayCurrent, displayCurrent));
+
+  // PW-style live clock: show how long the class has been live, not just the DVR window.
+  // If the manifest starts at ~0, its seekRange end is the most accurate source.
+  // For a sliding DVR window, fall back to the scheduled class start and subtract how far behind live we are.
+  const scheduledStartMs = Date.parse(params.startTime);
+  const scheduledElapsed = Number.isFinite(scheduledStartMs)
+    ? Math.max(0, (Date.now() - scheduledStartMs) / 1000)
+    : 0;
+  const manifestElapsed = seekRangeStart <= 2 ? Math.max(0, seekRangeEnd) : 0;
+  const liveTotalElapsed = Math.max(0, manifestElapsed || scheduledElapsed || liveDuration);
+  const liveBehindSeconds = Math.max(0, seekRangeEnd - displayCurrent);
+  const livePlaybackElapsed = Math.max(0, liveTotalElapsed - liveBehindSeconds);
 
   const activeSlideId = useMemo(() => {
     let id = null;
@@ -391,29 +404,9 @@ function WatchVideoInner() {
     slidePopupTimerRef.current = setTimeout(() => setSlidePopup(null), 3500);
   }, [activeSlideId, activePanel, displayCurrent, isLiveStream, playbackKind, slides]);
 
-  // ================= 🔥 FAST FLOATING REACTIONS ENGINE (LIVE) 🔥 =================
-  useEffect(() => {
-    if (!isLiveStream) return;
-    const emojis = ['❤️', '🔥', '😂', '👍', '👏', '🎉', '💯'];
-    const interval = setInterval(() => {
-      if (Math.random() > 0.2) { 
-        const newReact = { 
-            id: Date.now() + Math.random(), 
-            emoji: emojis[Math.floor(Math.random() * emojis.length)],
-            x: Math.floor(Math.random() * 40 - 20) // Random X offset for spread
-        };
-        setReactions(prev => [...prev, newReact].slice(-25)); // Keep max 25 on screen
-        setTimeout(() => {
-           setReactions(prev => prev.filter(r => r.id !== newReact.id));
-        }, 2000); // 2s animation
-      }
-    }, 200); 
-    return () => clearInterval(interval);
-  }, [isLiveStream]);
-
   // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
-    const speed = isLiveStream ? 220 : 500; // fast staggered live chat
+    const speed = isLiveStream ? 140 : 500; // PW-style staggered live chat
     const chatInterval = setInterval(() => {
       if (chatQueueRef.current.length > 0) {
         const nextMsg = chatQueueRef.current.shift(); 
@@ -689,7 +682,7 @@ function WatchVideoInner() {
           if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
           if (e.buffering) {
             // Hide tiny network hiccups; show spinner only if buffering persists.
-            bufferingTimerRef.current = setTimeout(() => setIsBuffering(true), 250);
+            bufferingTimerRef.current = setTimeout(() => setIsBuffering(true), 500);
           } else {
             setIsBuffering(false);
           }
@@ -709,9 +702,9 @@ function WatchVideoInner() {
           streaming: playbackKind === 'live'
             ? {
                 jumpLargeGaps: true,
-                bufferingGoal: 4,
-                rebufferingGoal: 0.5,
-                bufferBehind: 180,
+                bufferingGoal: 8,
+                rebufferingGoal: 1,
+                bufferBehind: 300,
                 lowLatencyMode: true,
               }
             : {
@@ -740,9 +733,9 @@ function WatchVideoInner() {
           player.configure({
             streaming: {
               jumpLargeGaps: true,
-              bufferingGoal: 6,
-              rebufferingGoal: 0.5,
-              bufferBehind: 180,
+              bufferingGoal: 8,
+              rebufferingGoal: 1,
+              bufferBehind: 300,
               lowLatencyMode: true,
             },
           });
@@ -994,10 +987,8 @@ function WatchVideoInner() {
     requestAnimationFrame(scrollToBottom);
   };
 
-  const sendLocalReaction = () => {
-    const reaction: Reaction = { id: Date.now() + Math.random(), emoji: '❤️', x: Math.floor(Math.random() * 40 - 20) };
-    setReactions(prev => [...prev, reaction].slice(-25));
-    setTimeout(() => setReactions(prev => prev.filter(r => r.id !== reaction.id)), 2000);
+  const sendLocalReaction = (key: string) => {
+    setLiveReactionCounts(prev => ({ ...prev, [key]: Number(prev[key] || 0) + 1 }));
   };
 
   const handleDownload = () => {
@@ -1078,15 +1069,6 @@ function WatchVideoInner() {
             </button>
           )}
 
-          {/* 🔥 FLOATING REACTIONS RENDER 🔥 */}
-          {isLiveStream && reactions.length > 0 && (
-             <div className="floating-reactions">
-               {reactions.map(r => (
-                  <div key={r.id} className="reaction-item" style={{ left: `${r.x}px` }}>{r.emoji}</div>
-               ))}
-             </div>
-          )}
-          
           {/* Overlay Controls */}
           <div 
             className={`controls-overlay ${(showControls || !playing) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
@@ -1117,11 +1099,17 @@ function WatchVideoInner() {
             <div className="bottom-bar">
               <div className="time-row-above">
                 {isLiveStream ? (
-                  <span className="time-display" style={{ display: 'flex', alignItems: 'center', gap: '6px', color: !showGoLive ? '#ff4b4b' : '#ccc' }}>
-                    <div style={{ width: '8px', height: '8px', background: !showGoLive ? '#ff4b4b' : '#ccc', borderRadius: '50%', boxShadow: !showGoLive ? '0 0 5px #ff4b4b' : 'none' }}></div>
-                    {/* 🔥 SHOW EXACT TIME ELAPSED FOR LIVE DVR 🔥 */}
-                    {formatTime(displayCurrent - seekRangeStart)} / {formatTime(seekRangeEnd - seekRangeStart)}
-                  </span>
+                  showGoLive ? (
+                    <div className="live-time-state behind-live">
+                      <button className="go-live-inline" onClick={jumpToLive}>Go Live</button>
+                      <span className="time-display">{formatTime(livePlaybackElapsed)}</span>
+                    </div>
+                  ) : (
+                    <div className="live-time-state at-live-edge">
+                      <span className="live-red-dot" />
+                      <span className="time-display">{formatTime(liveTotalElapsed)}</span>
+                    </div>
+                  )
                 ) : (
                   <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
                 )}
@@ -1165,11 +1153,6 @@ function WatchVideoInner() {
                     <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
                   </div>
                   
-                  {isLiveStream && (
-                    <button className={`go-live-badge ${!showGoLive ? 'is-live-edge' : ''}`} onClick={jumpToLive}>
-                       {!showGoLive ? '• LIVE' : `Go Live`}
-                    </button>
-                  )}
                 </div>
 
                 <div className="right-controls">
@@ -1261,7 +1244,7 @@ function WatchVideoInner() {
                           <div className="avatar">👤</div>
                           <span className="user">{msg.user}</span>
                           {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
-                          <span className="time">• {msg.time}{msg.isLocal ? ' · on this device' : ''}</span>
+                          <span className="time">• {msg.isLocal ? 'You · shown instantly' : msg.time}</span>
                         </div>
                         <div className="text">{msg.text}</div>
                       </div>
@@ -1282,13 +1265,35 @@ function WatchVideoInner() {
                   )}
                 </div>
                 
-                <div className="panel-foot chat-foot">
+                <div className={`panel-foot chat-foot ${isLiveStream ? 'live-chat-foot' : ''}`}>
+                  {isLiveStream && (
+                    <div className="live-reaction-summary">
+                      {[
+                        ['laugh','🤣'],
+                        ['yes','Yes'],
+                        ['no','No'],
+                      ].map(([key,label]) => (
+                        <button key={key} type="button" onClick={() => sendLocalReaction(key)} className="reaction-summary-chip">
+                          <span>{label}</span>
+                          {Number(liveReactionCounts[key] || 0) > 0 && <b>{liveReactionCounts[key]}</b>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <form onSubmit={handleSendChat} className="chat-input-box">
-                    <input type="text" placeholder={isLiveStream ? 'Message (shows instantly here)' : 'Add a comment'} value={chatInput} onChange={e => setChatInput(e.target.value)} />
-                    <button type="submit">➤</button>
-                    {/* 🔥 SHOW REACTION BUTTON ONLY ON LIVE 🔥 */}
-                    {isLiveStream && <button type="button" className="reaction-btn" onClick={sendLocalReaction}>❤️</button>}
+                    <input ref={chatInputRef} type="text" placeholder={isLiveStream ? 'Type a message' : 'Add a comment'} value={chatInput} onChange={e => setChatInput(e.target.value)} />
+                    <button type="submit" title="Show message">➤</button>
                   </form>
+                  {isLiveStream && (
+                    <div className="live-chat-actions">
+                      <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
+                      <button type="button" onClick={() => sendLocalReaction('100')}>💯</button>
+                      <button type="button" onClick={() => sendLocalReaction('laugh')}>🤣</button>
+                      <button type="button" onClick={() => sendLocalReaction('heart')}>🧡</button>
+                      <button type="button" onClick={() => sendLocalReaction('yes')}>Yes</button>
+                      <button type="button" onClick={() => sendLocalReaction('no')}>No</button>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1385,7 +1390,11 @@ function WatchVideoInner() {
         .volume-group { display: flex; align-items: center; gap: 5px; }
         .vol-slider { width: 60px; height: 4px; accent-color: #7a63ff; cursor: pointer; opacity: 0; transition: opacity 0.2s; }
         .volume-group:hover .vol-slider { opacity: 1; }
-        .go-live-badge { background: #ff4b4b; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 4px;}
+        .live-time-state { display:flex; align-items:center; gap:8px; min-height:26px; }
+        .live-time-state.at-live-edge { color:#fff; }
+        .live-red-dot { width:8px; height:8px; border-radius:50%; background:#ff2737; box-shadow:0 0 7px rgba(255,39,55,.7); flex:none; }
+        .go-live-inline { background:rgba(24,24,24,.92); color:#fff; border:1px solid rgba(255,255,255,.42); border-radius:4px; padding:5px 10px; font-size:12px; font-weight:600; cursor:pointer; }
+        .go-live-inline:hover { background:#252525; }
         .settings-menu { position: absolute; bottom: 70px; right: 20px; background: rgba(28,28,28,0.95); border-radius: 8px; padding: 8px 0; min-width: 180px; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(10px); }
         .settings-menu button { background: transparent; border: none; color: white; padding: 10px 16px; text-align: left; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; }
         .settings-menu button:hover { background: rgba(255,255,255,0.1); }
@@ -1425,6 +1434,16 @@ function WatchVideoInner() {
         .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
         .reaction-btn { font-size: 20px !important; margin-left: 5px; transition: transform 0.2s; background: transparent; border: none; cursor: pointer;}
         .reaction-btn:hover { transform: scale(1.2); }
+        .live-chat-foot { padding:0; background:#fff; }
+        .live-reaction-summary { display:flex; align-items:center; gap:8px; padding:9px 12px; border-bottom:1px solid #eee; overflow-x:auto; }
+        .reaction-summary-chip { display:inline-flex; align-items:center; gap:6px; border:1px solid #e4e4e4; background:#fff; color:#333; border-radius:18px; padding:6px 10px; font-size:12px; white-space:nowrap; cursor:pointer; }
+        .reaction-summary-chip b { font-size:11px; font-weight:700; }
+        .live-chat-foot .chat-input-box { margin:8px 12px 6px; }
+        .live-chat-actions { display:flex; align-items:center; gap:3px; padding:0 10px 10px; overflow-x:auto; }
+        .live-chat-actions button { border:0; background:transparent; color:#555; min-width:42px; height:38px; padding:0 8px; font-weight:600; font-size:14px; cursor:pointer; border-radius:6px; }
+        .live-chat-actions button:hover { background:#f4f2ff; color:#6b53e8; }
+        .live-chat-actions .type-action { min-width:72px; background:#6e54e8; color:#fff; }
+        .live-chat-actions .type-action:hover { background:#5d45d4; color:#fff; }
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
@@ -1439,11 +1458,6 @@ function WatchVideoInner() {
         .att-info { display: flex; flex-direction: column; gap: 4px; }
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
-
-        /* 🔥 FLOATING REACTIONS CSS 🔥 */
-        .floating-reactions { position: absolute; bottom: 80px; right: 15px; width: 60px; height: 300px; pointer-events: none; z-index: 15; display: flex; flex-direction: column-reverse; align-items: center; overflow: visible; }
-        .reaction-item { position: absolute; bottom: 0; font-size: 28px; animation: floatUp 2s ease-in forwards; opacity: 0; filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.5)); }
-        @keyframes floatUp { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 10% { transform: translateY(-20px) scale(1.2); opacity: 1; } 100% { transform: translateY(-300px) scale(1); opacity: 0; } }
 
         /* 🔥 DEVICE MODAL STYLES (CENTERED FIXED) 🔥 */
         .device-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
