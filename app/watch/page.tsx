@@ -10,6 +10,7 @@ type Attachment = { id: string; title: string; url: string; kind: string };
 type Reaction = { id: number; emoji: string; x: number };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
+function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
 
 function formatTime(sec: number) {
   if (!Number.isFinite(sec) || sec < 0 || isNaN(sec)) return "00:00";
@@ -57,7 +58,13 @@ function WatchVideoInner() {
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const chatQueueRef = useRef<ChatMessage[]>([]); 
+  const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatQueueRef = useRef<ChatMessage[]>([]);
+  const recordedSlidesLoadedRef = useRef(false);
+  const recordedChatLoadedRef = useRef(false);
+  const lastSlidePopupIdRef = useRef("");
+  const slidePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
   const isHoldingRef = useRef(false);
   const isVODRef = useRef(false); 
@@ -67,6 +74,7 @@ function WatchVideoInner() {
   // 🔥 DEVICE SELECTION & PAYLOAD STATE 🔥
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
+  const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
 
   // Core State
   const [loading, setLoading] = useState(false);
@@ -108,7 +116,11 @@ function WatchVideoInner() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
   const [scheduleSlug, setScheduleSlug] = useState(""); 
-  const [reactions, setReactions] = useState<Reaction[]>([]); 
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [slidePopup, setSlidePopup] = useState<Slide | null>(null);
+  const [recordedChatPage, setRecordedChatPage] = useState(1);
+  const [hasMoreRecordedComments, setHasMoreRecordedComments] = useState(true);
+  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -120,18 +132,142 @@ function WatchVideoInner() {
       videoId: s(search.get("videoId")) || childId,
       subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
       title: s(search.get("title")) || "Class",
+      startTime: s(search.get("startTime")),
+      routeStatus: s(search.get("status") || search.get("tag")),
+      routeLectureType: s(search.get("lectureType")),
     };
   }, [search]);
 
-  // 🔥 DYNAMIC PROGRESS MATH FOR LIVE & VOD 🔥
-  const liveDuration = seekRangeEnd - seekRangeStart;
-  const progressPercent = isLiveStream && liveDuration > 0 
-    ? ((displayCurrent - seekRangeStart) / liveDuration) * 100 
-    : (displayDuration > 0 ? (displayCurrent / displayDuration) * 100 : 0);
-  
-  const bufferPercent = isLiveStream && liveDuration > 0
-    ? ((displayBuffered - seekRangeStart) / liveDuration) * 100
-    : (displayDuration > 0 ? Math.min(100, (displayBuffered / displayDuration) * 100) : 0);
+  useEffect(() => {
+    recordedSlidesLoadedRef.current = false;
+    recordedChatLoadedRef.current = false;
+    lastSlidePopupIdRef.current = "";
+    chatQueueRef.current = [];
+    setSlides([]);
+    setSlidePopup(null);
+    setChatMessages([]);
+    setRecordedChatPage(1);
+    setHasMoreRecordedComments(true);
+    setIsChatOff(false);
+    setIsLiveStream(false);
+    isVODRef.current = false;
+  }, [params.childId]);
+
+  // ================= 🔴 LIVE DIRECT / RECORDED DEVICE CHOOSER =================
+  useEffect(() => {
+    let cancelled = false;
+    const lower = (v: unknown) => s(v).toLowerCase();
+
+    const idOf = (row: any) =>
+      s(
+        row?.childId || row?.scheduleId || row?.id || row?._id ||
+        row?.raw?.childId || row?.raw?.scheduleId || row?.raw?._id ||
+        row?.raw?.videoDetails?._id
+      );
+
+    const isLiveRow = (row: any) => {
+      const raw = row?.raw || row || {};
+      const details =
+        raw?.bulkScheduleDetails || raw?.scheduleDetails || raw?.videoDetails ||
+        raw?.lectureDetails || raw?.liveDetails || raw;
+
+      const statusText = [
+        row?.status, row?.tag, raw?.status, raw?.tag,
+        details?.status, details?.tag, details?.scheduleCode,
+      ].map(lower).join(" ");
+
+      if (/(^|\s)(live|ongoing|started|in-progress|in_progress)(\s|$)/.test(statusText)) return true;
+      if (/(ended|completed|recorded|expired)/.test(statusText)) return false;
+
+      const activeAt = Date.parse(s(details?.classActiveTime || raw?.classActiveTime || row?.startTime || params.startTime));
+      const endedAt = Date.parse(s(details?.classEndTime || raw?.classEndTime || row?.endTime));
+      const now = Date.now();
+
+      if (Number.isFinite(activeAt) && Number.isFinite(endedAt)) return now >= activeAt - 5 * 60_000 && now <= endedAt + 2 * 60_000;
+      if (Number.isFinite(activeAt)) return now >= activeAt - 5 * 60_000 && now <= activeAt + 4 * 60 * 60_000;
+      return false;
+    };
+
+    const fallbackLikelyLive = () => {
+      const explicitStatus = lower(params.routeStatus);
+      if (/(^|\s)(live|ongoing|started|in-progress|in_progress)(\s|$)/.test(explicitStatus)) return true;
+      if (/(ended|completed|recorded|expired)/.test(explicitStatus)) return false;
+
+      const type = lower(params.routeLectureType);
+      if (type.includes("recorded")) return false;
+
+      const startMs = Date.parse(params.startTime);
+      if (!Number.isFinite(startMs)) return false;
+      const now = Date.now();
+      return now >= startMs - 5 * 60_000 && now <= startMs + 4 * 60 * 60_000;
+    };
+
+    async function detectPlaybackKind() {
+      if (!params.parentId || !params.childId) {
+        if (!cancelled) setPlaybackKind('recorded');
+        return;
+      }
+
+      const explicitStatus = lower(params.routeStatus);
+      if (/(^|\s)(live|ongoing|started|in-progress|in_progress)(\s|$)/.test(explicitStatus)) {
+        if (!cancelled) setPlaybackKind('live');
+        return;
+      }
+      if (/(ended|completed|recorded|expired)/.test(explicitStatus)) {
+        if (!cancelled) setPlaybackKind('recorded');
+        return;
+      }
+
+      try {
+        const date = (params.startTime && params.startTime.slice(0, 10)) || new Date().toISOString().slice(0, 10);
+        const qs = new URLSearchParams({
+          batchId: params.parentId,
+          batchSubjectId: "",
+          startDate: date,
+          endDate: date,
+          date,
+          page: "1",
+          _t: String(Date.now()),
+        });
+
+        const res = await fetch(`/api/weekly-schedules?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
+        const json = await res.json().catch(() => ({}));
+        const rows = Array.isArray(json?.items) ? json.items
+          : Array.isArray(json?.data) ? json.data
+          : Array.isArray(json?.results) ? json.results
+          : Array.isArray(json?.data?.items) ? json.data.items
+          : Array.isArray(json?.data?.data) ? json.data.data
+          : [];
+        const match = rows.find((row: any) => idOf(row) === params.childId);
+
+        if (!cancelled) setPlaybackKind(match ? (isLiveRow(match) ? 'live' : 'recorded') : (fallbackLikelyLive() ? 'live' : 'recorded'));
+      } catch {
+        if (!cancelled) setPlaybackKind(fallbackLikelyLive() ? 'live' : 'recorded');
+      }
+    }
+
+    setPlaybackKind('checking');
+    setPlaybackDeviceMode('pending');
+    void detectPlaybackKind();
+    return () => { cancelled = true; };
+  }, [params.parentId, params.childId, params.startTime, params.routeStatus, params.routeLectureType, params.title]);
+
+  // Live uses the manifest format returned by get-video-url and skips the chooser.
+  useEffect(() => {
+    if (playbackKind !== 'live' || !videoPayload?.data?.url) return;
+    const url = lowerUrl(videoPayload.data.url);
+    const declared = lowerUrl(videoPayload?.data?.format || videoPayload?.data?.videoContainerType || videoPayload?.data?.containerType);
+    setPlaybackDeviceMode(url.includes('.m3u8') || declared.includes('hls') ? 'HLS' : 'DASH');
+  }, [playbackKind, videoPayload]);
+
+  // 🔥 CLAMPED PROGRESS MATH FOR LIVE & VOD 🔥
+  const liveDuration = Math.max(0, seekRangeEnd - seekRangeStart);
+  const timelineStart = isLiveStream ? seekRangeStart : 0;
+  const timelineEnd = isLiveStream ? seekRangeEnd : displayDuration;
+  const timelineSpan = Math.max(0.001, timelineEnd - timelineStart);
+  const progressPercent = Math.max(0, Math.min(100, ((displayCurrent - timelineStart) / timelineSpan) * 100));
+  const bufferPercent = Math.max(0, Math.min(100, ((displayBuffered - timelineStart) / timelineSpan) * 100));
+  const sliderValue = Math.max(timelineStart, Math.min(timelineEnd || displayCurrent, displayCurrent));
 
   const activeSlideId = useMemo(() => {
     let id = null;
@@ -175,58 +311,85 @@ function WatchVideoInner() {
     preFetchUrl();
   }, [params.parentId, params.childId]);
 
-  // ================= 🕒 TIMELINE FETCHER (SMART LOAD: ONCE FOR VOD) 🕒 =================
+  // ================= 🕒 SLIDES: LIVE 20s / RECORDED ON-DEMAND ONCE =================
   useEffect(() => {
-    let interval: any;
+    let cancelled = false;
+    let interval: ReturnType<typeof setInterval> | null = null;
+
     const fetchTimelineAndSlug = async () => {
       if (!params.parentId || !params.childId) return;
       try {
         const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
         const res = await fetch(fetchUrl, { credentials: 'include', cache: 'no-store' });
-        const json = await res.json();
-        
-        if (json?.data?.slug) setScheduleSlug(json.data.slug);
-        let fetchedSlides = [];
-        if (json && json.data && Array.isArray(json.data.slides)) fetchedSlides = json.data.slides;
-        else if (json && Array.isArray(json.slides)) fetchedSlides = json.slides;
-        else if (json && json.data && Array.isArray(json.data)) fetchedSlides = json.data;
-        else if (Array.isArray(json)) fetchedSlides = json;
-        
-        if (fetchedSlides.length > 0) {
-          const validSlides: Slide[] = [];
-          for (let i = 0; i < fetchedSlides.length; i++) {
-            const s = fetchedSlides[i];
-            let rawUrl = "";
-            if (s.img && s.img.baseUrl && s.img.key) rawUrl = `${String(s.img.baseUrl).trim().replace(/\/+$/, '')}/${String(s.img.key).trim().replace(/^\/+/, '')}`;
-            else if (s.img?.key) rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(s.img.key).trim().replace(/^\/+/, '')}`;
-            else if (s.url || s.imageUrl || s.image) rawUrl = String(s.url || s.imageUrl || s.image).trim();
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
 
-            if (rawUrl) {
-                const connector = rawUrl.includes("?") ? "&" : "?";
-                rawUrl = rawUrl + connector + "pwfix=12";
-                let time = parseInt(s.timeStamp || s.time || s.timestamp || "0", 10);
-                if (time > 10000000) time = Math.floor(time / 1000); 
-                validSlides.push({ id: String(s._id || s.id || `slide-${i}`), url: rawUrl, time: time, label: `Slide ${s.serialNumber || i + 1}` });
-            }
-          }
-          setSlides(validSlides);
+        if (json?.data?.slug) setScheduleSlug(json.data.slug);
+        let fetchedSlides: any[] = [];
+        if (Array.isArray(json?.data?.slides)) fetchedSlides = json.data.slides;
+        else if (Array.isArray(json?.slides)) fetchedSlides = json.slides;
+        else if (Array.isArray(json?.data)) fetchedSlides = json.data;
+        else if (Array.isArray(json)) fetchedSlides = json;
+
+        const validSlides: Slide[] = [];
+        for (let i = 0; i < fetchedSlides.length; i++) {
+          const row = fetchedSlides[i];
+          let rawUrl = "";
+          if (row.img?.baseUrl && row.img?.key) rawUrl = `${String(row.img.baseUrl).trim().replace(/\/+$/, '')}/${String(row.img.key).trim().replace(/^\/+/, '')}`;
+          else if (row.img?.key) rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(row.img.key).trim().replace(/^\/+/, '')}`;
+          else if (row.url || row.imageUrl || row.image) rawUrl = String(row.url || row.imageUrl || row.image).trim();
+          if (!rawUrl) continue;
+
+          const connector = rawUrl.includes("?") ? "&" : "?";
+          rawUrl += connector + "pwfix=12";
+          let time = parseInt(row.timeStamp || row.time || row.timestamp || "0", 10);
+          if (time > 10000000) time = Math.floor(time / 1000);
+          validSlides.push({
+            id: String(row._id || row.id || `slide-${i}`),
+            url: rawUrl,
+            time,
+            label: `Slide ${row.serialNumber || i + 1}`,
+          });
         }
-      } catch (e) {}
+        validSlides.sort((a, b) => a.time - b.time);
+        setSlides(validSlides);
+      } catch {}
     };
 
-    fetchTimelineAndSlug();
-    
-    // Only set interval for LIVE. If VOD, load once and stop.
-    interval = setInterval(() => {
-        if (isVODRef.current) {
-            clearInterval(interval);
-            return;
-        }
-        fetchTimelineAndSlug();
-    }, 15000); 
+    const liveMode = playbackKind === 'live' || isLiveStream;
+    if (liveMode) {
+      void fetchTimelineAndSlug();
+      interval = setInterval(() => void fetchTimelineAndSlug(), 20_000);
+    } else if (activePanel === 'timeline' && !recordedSlidesLoadedRef.current) {
+      recordedSlidesLoadedRef.current = true;
+      void fetchTimelineAndSlug();
+    }
 
-    return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.subjectId]);
+    return () => {
+      cancelled = true;
+      if (interval) clearInterval(interval);
+    };
+  }, [params.parentId, params.childId, params.subjectId, playbackKind, isLiveStream, activePanel]);
+
+  // Keep the active recorded slide visible in Timeline, just like lecture players.
+  useEffect(() => {
+    if (activePanel !== 'timeline' || !activeSlideId) return;
+    const el = document.getElementById(`slide-${activeSlideId}`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [activeSlideId, activePanel]);
+
+  // Recorded: brief current-slide popup at its timestamp when Timeline is closed.
+  useEffect(() => {
+    if (isLiveStream || playbackKind !== 'recorded' || activePanel === 'timeline' || !activeSlideId || displayCurrent < 1) return;
+    if (lastSlidePopupIdRef.current === activeSlideId) return;
+    const slide = slides.find((x) => x.id === activeSlideId);
+    if (!slide) return;
+
+    lastSlidePopupIdRef.current = activeSlideId;
+    setSlidePopup(slide);
+    if (slidePopupTimerRef.current) clearTimeout(slidePopupTimerRef.current);
+    slidePopupTimerRef.current = setTimeout(() => setSlidePopup(null), 3500);
+  }, [activeSlideId, activePanel, displayCurrent, isLiveStream, playbackKind, slides]);
 
   // ================= 🔥 FAST FLOATING REACTIONS ENGINE (LIVE) 🔥 =================
   useEffect(() => {
@@ -250,7 +413,7 @@ function WatchVideoInner() {
 
   // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
-    const speed = isLiveStream ? 150 : 500; // Ultra fast for Live
+    const speed = isLiveStream ? 220 : 500; // fast staggered live chat
     const chatInterval = setInterval(() => {
       if (chatQueueRef.current.length > 0) {
         const nextMsg = chatQueueRef.current.shift(); 
@@ -260,63 +423,132 @@ function WatchVideoInner() {
     return () => clearInterval(chatInterval);
   }, [isLiveStream]);
 
-  // ================= 💬 CHAT POLLING (SMART LOAD) 💬 =================
+  // ================= 💬 CHAT: LIVE 5s / RECORDED ONCE + LOAD MORE =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
-    let interval: any; let emptyCount = 0;
-    const fetchChat = async () => {
-      if (!params.parentId || !params.childId) return;
-      try {
-        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=1`, { credentials: 'include' });
-        const json = await res.json();
-        let commentsArray = [];
-        if (Array.isArray(json)) commentsArray = json;
-        else if (Array.isArray(json?.data)) commentsArray = json.data;
-        else if (Array.isArray(json?.data?.comments)) commentsArray = json.data.comments;
-        else if (Array.isArray(json?.data?.data)) commentsArray = json.data.data;
-        
-        if (commentsArray.length === 0) {
-            emptyCount++;
-            if (emptyCount >= 3) setIsChatOff(true); 
-        } else {
-            emptyCount = 0; setIsChatOff(false);
-            const realMsgs = commentsArray.reverse().map((c: any) => {
-              const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
-              return { id: String(c._id || c.id || Math.random()), user: userName, text: c.message || c.text || "...", time: "now", badge1: Math.floor(Math.random() * 150), isLocal: false };
-            }).filter((c: any) => c.text); 
+    let cancelled = false;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    let emptyCount = 0;
 
-            if (!isVODRef.current) {
-                // Live Stream - Queue slowly
-                setChatMessages(prev => {
-                  const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
-                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-                  if (newUnique.length > 0) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
-                  return prev;
-                });
-            } else {
-                // Recorded Stream - Bulk Load instantly without queue
-                setChatMessages(prev => {
-                  const existingIds = new Set(prev.map(m => m.id));
-                  const newUnique = realMsgs.filter((m: any) => !existingIds.has(m.id));
-                  return [...prev, ...newUnique].slice(-500); 
-                });
-            }
-        }
-      } catch (e) {}
+    const extractRows = (json: any) => {
+      if (Array.isArray(json)) return json;
+      if (Array.isArray(json?.data)) return json.data;
+      if (Array.isArray(json?.data?.comments)) return json.data.comments;
+      if (Array.isArray(json?.data?.data)) return json.data.data;
+      if (Array.isArray(json?.comments)) return json.comments;
+      return [];
     };
 
-    fetchChat(); 
-    
-    interval = setInterval(() => {
-        if (isVODRef.current) {
-            clearInterval(interval);
-            return;
-        }
-        fetchChat();
-    }, 3000); 
+    const toMessages = (rows: any[]) => rows.slice().reverse().map((c: any) => {
+      const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
+      const badge = Number(c.badge1 ?? c.badge ?? c.likes ?? c.likeCount);
+      return {
+        id: String(c._id || c.id || `${userName}-${c.createdAt || c.time || Math.random()}`),
+        user: userName,
+        text: c.message || c.text || c.comment || "...",
+        time: c.time || c.createdAt || "now",
+        badge1: Number.isFinite(badge) && badge > 0 ? badge : undefined,
+        isLocal: false,
+      } as ChatMessage;
+    }).filter((c: ChatMessage) => c.text);
 
-    return () => clearInterval(interval);
-  }, [params.parentId, params.childId, params.videoId, activePanel]);
+    const mergeRows = (messages: ChatMessage[], liveMode: boolean) => {
+      if (liveMode) {
+        setChatMessages(prev => {
+          const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
+          const newUnique = messages.filter(m => !existingIds.has(m.id));
+          if (newUnique.length) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
+          return prev;
+        });
+      } else {
+        setChatMessages(prev => {
+          const existingIds = new Set(prev.map(m => m.id));
+          const newUnique = messages.filter(m => !existingIds.has(m.id));
+          return [...prev, ...newUnique].slice(-500);
+        });
+      }
+    };
+
+    const fetchChat = async (page = 1, liveMode = false) => {
+      if (!params.parentId || !params.childId) return;
+      try {
+        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=${page}`, { credentials: 'include', cache: 'no-store' });
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        const rows = extractRows(json);
+
+        if (!rows.length) {
+          emptyCount++;
+          if (liveMode && emptyCount >= 3) setIsChatOff(true);
+          if (!liveMode) setHasMoreRecordedComments(false);
+          return;
+        }
+
+        emptyCount = 0;
+        setIsChatOff(false);
+        mergeRows(toMessages(rows), liveMode);
+        if (!liveMode) setHasMoreRecordedComments(true);
+      } catch {}
+    };
+
+    const liveMode = playbackKind === 'live' || isLiveStream;
+    if (liveMode) {
+      void fetchChat(1, true);
+      interval = setInterval(() => void fetchChat(1, true), 5_000);
+    } else if (!recordedChatLoadedRef.current) {
+      recordedChatLoadedRef.current = true;
+      setRecordedChatPage(1);
+      void fetchChat(1, false);
+    }
+
+    return () => {
+      cancelled = true;
+      if (interval) clearInterval(interval);
+    };
+  }, [params.parentId, params.childId, params.videoId, activePanel, playbackKind, isLiveStream]);
+
+  const loadMoreRecordedComments = async () => {
+    if (loadingMoreComments || !hasMoreRecordedComments || !params.parentId || !params.childId) return;
+    const nextPage = recordedChatPage + 1;
+    setLoadingMoreComments(true);
+    try {
+      const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=${nextPage}`, { credentials: 'include', cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      const rows = Array.isArray(json) ? json
+        : Array.isArray(json?.data) ? json.data
+        : Array.isArray(json?.data?.comments) ? json.data.comments
+        : Array.isArray(json?.data?.data) ? json.data.data
+        : Array.isArray(json?.comments) ? json.comments
+        : [];
+
+      if (!rows.length) {
+        setHasMoreRecordedComments(false);
+        return;
+      }
+
+      const messages: ChatMessage[] = rows.slice().reverse().map((c: any) => {
+        const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
+        const badge = Number(c.badge1 ?? c.badge ?? c.likes ?? c.likeCount);
+        return {
+          id: String(c._id || c.id || `${userName}-${c.createdAt || c.time || Math.random()}`),
+          user: userName,
+          text: c.message || c.text || c.comment || "...",
+          time: c.time || c.createdAt || "now",
+          badge1: Number.isFinite(badge) && badge > 0 ? badge : undefined,
+          isLocal: false,
+        };
+      }).filter((c: ChatMessage) => c.text);
+
+      setChatMessages(prev => {
+        const existingIds = new Set(prev.map(m => m.id));
+        const older = messages.filter(m => !existingIds.has(m.id));
+        return [...older, ...prev].slice(-700);
+      });
+      setRecordedChatPage(nextPage);
+    } catch {} finally {
+      setLoadingMoreComments(false);
+    }
+  };
 
   // 🔥 CHAT OPEN HOTE HI SCROLL TO BOTTOM (INSTANT FIX) 🔥
   useEffect(() => {
@@ -453,7 +685,15 @@ function WatchVideoInner() {
             }
         });
 
-        player.addEventListener('buffering', (e: any) => setIsBuffering(e.buffering));
+        player.addEventListener('buffering', (e: any) => {
+          if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
+          if (e.buffering) {
+            // Hide tiny network hiccups; show spinner only if buffering persists.
+            bufferingTimerRef.current = setTimeout(() => setIsBuffering(true), 250);
+          } else {
+            setIsBuffering(false);
+          }
+        });
 
         const clearKeysConfig: Record<string, string> = {};
         if (videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
@@ -463,16 +703,24 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 ZERO BUFFERING & FAST START OPTIMIZATION 🔥
+        // 🔥 RECORDED CONFIG STAYS AS-IS; LIVE GETS ITS OWN FAST LOW-LATENCY PROFILE 🔥
         player.configure({ 
-          abr: { enabled: true, defaultBandwidthEstimate: 400000 }, // Fetch lowest quality first for instant play
-          streaming: { 
-              jumpLargeGaps: true, 
-              bufferingGoal: 15,     // Maintain 15s buffer
-              rebufferingGoal: 0.1,  // INSTANT START (Start playing with just 100ms downloaded)
-              bufferBehind: 30,
-              lowLatencyMode: true
-          },
+          abr: { enabled: true, defaultBandwidthEstimate: playbackKind === 'live' ? 650000 : 400000 },
+          streaming: playbackKind === 'live'
+            ? {
+                jumpLargeGaps: true,
+                bufferingGoal: 4,
+                rebufferingGoal: 0.5,
+                bufferBehind: 180,
+                lowLatencyMode: true,
+              }
+            : {
+                jumpLargeGaps: true,
+                bufferingGoal: 15,
+                rebufferingGoal: 0.1,
+                bufferBehind: 30,
+                lowLatencyMode: true,
+              },
           manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
           drm: { clearKeys: clearKeysConfig } 
         });
@@ -486,7 +734,25 @@ function WatchVideoInner() {
 
         const isLive = player.isLive();
         setIsLiveStream(isLive);
-        isVODRef.current = !isLive; 
+        isVODRef.current = !isLive;
+
+        if (isLive) {
+          player.configure({
+            streaming: {
+              jumpLargeGaps: true,
+              bufferingGoal: 6,
+              rebufferingGoal: 0.5,
+              bufferBehind: 180,
+              lowLatencyMode: true,
+            },
+          });
+          try {
+            const range = player.seekRange();
+            const start = Number(range?.start || 0);
+            const end = Number(range?.end || 0);
+            if (end > start) video.currentTime = Math.max(start, end - 0.75);
+          } catch {}
+        }
         
         syncQualities(player);
         setLoading(false);
@@ -499,7 +765,7 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind]);
 
   // ================= 🕒 TIME ENGINE & LIVE DVR MATH 🕒 =================
   useEffect(() => {
@@ -538,7 +804,7 @@ function WatchVideoInner() {
         if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
         setDisplayBuffered(maxBuf);
 
-        if (isLiveStream) setShowGoLive(c < end - 15);
+        if (isLiveStream) setShowGoLive(c < end - 3);
         else setShowGoLive(false);
       } catch (e) {}
     }, 500);
@@ -554,12 +820,17 @@ function WatchVideoInner() {
     return () => { video.removeEventListener("play", onPlay); video.removeEventListener("pause", onPause); };
   }, []);
 
-  let mouseTimer: any = null;
   const handleMouseMove = () => {
     setShowControls(true);
-    if (mouseTimer) clearTimeout(mouseTimer);
-    mouseTimer = setTimeout(() => setShowControls(false), 3000);
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    controlsTimerRef.current = setTimeout(() => setShowControls(false), 3000);
   };
+
+  useEffect(() => () => {
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
+    if (slidePopupTimerRef.current) clearTimeout(slidePopupTimerRef.current);
+  }, []);
 
   const togglePlay = () => {
       if (videoRef.current) {
@@ -567,30 +838,48 @@ function WatchVideoInner() {
           else videoRef.current.pause();
       }
   };
+
+  const seekWithinAvailableWindow = (target: number, autoPlay = false) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(target)) return;
+
+    let start = 0;
+    let end = Number.isFinite(video.duration) ? video.duration : target;
+    try {
+      const range = playerRef.current?.seekRange?.();
+      if (Number.isFinite(range?.start)) start = Number(range.start);
+      if (Number.isFinite(range?.end)) end = Number(range.end);
+    } catch {}
+
+    if (!Number.isFinite(end) || end < start) end = target;
+    const safeTarget = Math.max(start, Math.min(end, target));
+    try {
+      video.currentTime = safeTarget;
+      setDisplayCurrent(safeTarget);
+      if (isLiveStream) setShowGoLive(safeTarget < end - 3);
+      if (autoPlay) video.play().catch(() => {});
+    } catch {}
+  };
   
-  const seekSliderChange = (e: any) => {
-    if (!videoRef.current) return;
-    const val = Number(e.target.value);
-    setDisplayCurrent(val);
-    videoRef.current.currentTime = val;
-  };
-
-  const seekToSlide = (timeInSec: number) => {
-    if (!videoRef.current) return;
-    videoRef.current.currentTime = timeInSec;
-    videoRef.current.play().catch(()=>{}); 
-  };
-
+  const seekSliderChange = (e: any) => seekWithinAvailableWindow(Number(e.target.value));
+  const seekToSlide = (timeInSec: number) => seekWithinAvailableWindow(timeInSec, true);
   const skip = (sec: number) => {
-    if (!videoRef.current) return;
-    videoRef.current.currentTime += sec;
+    const video = videoRef.current;
+    if (!video) return;
+    seekWithinAvailableWindow(video.currentTime + sec);
   };
   
   const jumpToLive = () => {
-    if (playerRef.current && videoRef.current) {
-      videoRef.current.currentTime = playerRef.current.seekRange().end;
-      setRate(1); videoRef.current.playbackRate = 1;
-    }
+    const player = playerRef.current;
+    const video = videoRef.current;
+    if (!player || !video) return;
+    try {
+      const end = Number(player.seekRange()?.end || video.currentTime);
+      seekWithinAvailableWindow(Math.max(0, end - 0.5), true);
+      setRate(1);
+      video.playbackRate = 1;
+      setShowGoLive(false);
+    } catch {}
   };
   
   const fullscreen = async () => {
@@ -618,6 +907,17 @@ function WatchVideoInner() {
       try { // @ts-ignore
         if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e) {}
     }
+  };
+
+  const zoomOrLandscape = async () => {
+    const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches;
+    const inFullscreen = Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
+    if (mobile && !inFullscreen) {
+      setActivePanel('none');
+      await fullscreen();
+      return;
+    }
+    setIsZoomed(prev => !prev);
   };
 
   const handleBackBtn = () => {
@@ -686,10 +986,18 @@ function WatchVideoInner() {
 
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
-    setChatMessages(prev => [...prev, { id: "l_"+Date.now(), user: "PW Max", text: chatInput, time: "now", badge1: 10, isLocal: true }]);
+    const text = chatInput.trim();
+    if (!text) return;
+    // Optimistic local echo: feels instant in the UI without pretending it was posted upstream.
+    setChatMessages(prev => [...prev, { id: "local_" + Date.now(), user: "You", text, time: "now", isLocal: true }]);
     setChatInput("");
-    scrollToBottom();
+    requestAnimationFrame(scrollToBottom);
+  };
+
+  const sendLocalReaction = () => {
+    const reaction: Reaction = { id: Date.now() + Math.random(), emoji: '❤️', x: Math.floor(Math.random() * 40 - 20) };
+    setReactions(prev => [...prev, reaction].slice(-25));
+    setTimeout(() => setReactions(prev => prev.filter(r => r.id !== reaction.id)), 2000);
   };
 
   const handleDownload = () => {
@@ -721,7 +1029,7 @@ function WatchVideoInner() {
           onPointerCancel={handlePointerUp}
         >
           {/* 🔥 FIXED CENTERED MODAL 🔥 */}
-          {playbackDeviceMode === 'pending' && (
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -739,8 +1047,12 @@ function WatchVideoInner() {
           )}
 
           {/* 🔥 ZOOM FIXED 🔥 */}
-          <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline />
+          <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           
+          {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
+            <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
+          )}
+
           {(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
@@ -753,6 +1065,18 @@ function WatchVideoInner() {
           )}
 
           {showHoldIndicator && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
+
+          {slidePopup && playbackKind === 'recorded' && activePanel !== 'timeline' && (
+            <button
+              className="slide-popup"
+              onClick={(e) => { e.stopPropagation(); setActivePanel('timeline'); }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+            >
+              <img src={slidePopup.url} alt={slidePopup.label} />
+              <span>{slidePopup.label} · {formatTime(slidePopup.time)}</span>
+            </button>
+          )}
 
           {/* 🔥 FLOATING REACTIONS RENDER 🔥 */}
           {isLiveStream && reactions.length > 0 && (
@@ -815,7 +1139,7 @@ function WatchVideoInner() {
                     min={isLiveStream ? seekRangeStart : 0} 
                     max={isLiveStream ? seekRangeEnd : (displayDuration || 0)} 
                     step="0.1" 
-                    value={displayCurrent} 
+                    value={sliderValue} 
                     onChange={seekSliderChange} 
                  />
               </div>
@@ -861,7 +1185,7 @@ function WatchVideoInner() {
                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
                   </button>
 
-                  <button className="ctrl-btn" onClick={() => setIsZoomed(!isZoomed)} title={isZoomed ? "Fit to Screen" : "Zoom to Fill"}>
+                  <button className="ctrl-btn" onClick={zoomOrLandscape} title={isZoomed ? "Fit to Screen" : "Zoom / Landscape"}>
                      {isZoomed ? (
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
                      ) : (
@@ -937,11 +1261,16 @@ function WatchVideoInner() {
                           <div className="avatar">👤</div>
                           <span className="user">{msg.user}</span>
                           {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
-                          <span className="time">• {msg.time}</span>
+                          <span className="time">• {msg.time}{msg.isLocal ? ' · on this device' : ''}</span>
                         </div>
                         <div className="text">{msg.text}</div>
                       </div>
                     ))
+                  )}
+                  {!isLiveStream && playbackKind === 'recorded' && hasMoreRecordedComments && (
+                    <button className="load-more-comments" onClick={loadMoreRecordedComments} disabled={loadingMoreComments}>
+                      {loadingMoreComments ? 'Loading…' : 'Load more comments'}
+                    </button>
                   )}
                   <div ref={chatEndRef} style={{ height: "1px", width: "100%" }} />
                   
@@ -955,10 +1284,10 @@ function WatchVideoInner() {
                 
                 <div className="panel-foot chat-foot">
                   <form onSubmit={handleSendChat} className="chat-input-box">
-                    <input type="text" placeholder="Add a comment" value={chatInput} onChange={e => setChatInput(e.target.value)} />
+                    <input type="text" placeholder={isLiveStream ? 'Message (shows instantly here)' : 'Add a comment'} value={chatInput} onChange={e => setChatInput(e.target.value)} />
                     <button type="submit">➤</button>
                     {/* 🔥 SHOW REACTION BUTTON ONLY ON LIVE 🔥 */}
-                    {isLiveStream && <button type="button" className="reaction-btn" onClick={() => {}}>❤️</button>}
+                    {isLiveStream && <button type="button" className="reaction-btn" onClick={sendLocalReaction}>❤️</button>}
                   </form>
                 </div>
               </>
@@ -1026,6 +1355,9 @@ function WatchVideoInner() {
         .error { pointer-events: auto; background: rgba(0,0,0,0.8); }
         .error button { margin-top: 15px; padding: 8px 24px; border-radius: 4px; border: none; background: white; color: black; font-weight: bold; cursor: pointer; }
         .hold-indicator { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 6px 16px; border-radius: 20px; font-size: 14px; font-weight: bold; z-index: 15; pointer-events: none; }
+        .slide-popup { position:absolute; right:18px; bottom:105px; z-index:19; width:180px; padding:0; overflow:hidden; border-radius:10px; border:1px solid rgba(255,255,255,.2); background:rgba(10,10,10,.92); color:#fff; box-shadow:0 8px 24px rgba(0,0,0,.45); cursor:pointer; text-align:left; }
+        .slide-popup img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; }
+        .slide-popup span { display:block; padding:7px 9px; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .controls-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.3s; background: linear-gradient(rgba(0,0,0,0.6) 0%, transparent 20%, transparent 75%, rgba(0,0,0,0.8) 100%); z-index: 20; }
         .controls-overlay.hidden { opacity: 0; pointer-events: none; }
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
@@ -1126,13 +1458,20 @@ function WatchVideoInner() {
         .device-cancel { background: transparent; border: none; color: #8e8e93; font-size: 14px; cursor: pointer; padding: 10px; margin-top: 5px; transition: color 0.2s; }
         .device-cancel:hover { color: white; }
 
+        :global(#player-wrapper:fullscreen) { width:100vw; height:100vh; background:#000; }
+        :global(#player-wrapper:fullscreen) .video-area { width:100vw; height:100vh; }
+        :global(#player-wrapper:-webkit-full-screen) { width:100vw; height:100vh; background:#000; }
+        @media (max-width: 900px) {
+          .slide-popup { width:145px; right:10px; bottom:82px; }
+        }
+
         /* 🔥 MOBILE RESPONSIVENESS 🔥 */
         @media (max-width: 900px) and (orientation: portrait) {
           .player-wrapper { flex-direction: column; }
           .cut-icon-desktop { display: none; }
           .cut-icon-mobile { display: block; }
           /* 🔥 MOBILE VIDEO SIZE FIX: Full Width, No Margins 🔥 */
-          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 250px; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
+          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; } 
