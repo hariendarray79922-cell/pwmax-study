@@ -648,7 +648,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; };
   }, [params.parentId, params.childId, playbackKind]);
 
-  // ================= 🕒 SLIDES: LIVE 20s / RECORDED ON-DEMAND ONCE =================
+  // ================= 🕒 SLIDES: LIVE 30s / RECORDED ON-DEMAND ONCE =================
   useEffect(() => {
     let cancelled = false;
     let interval: ReturnType<typeof setInterval> | null = null;
@@ -695,8 +695,13 @@ function WatchVideoInner() {
 
     const liveMode = playbackKind === 'live' || isLiveStream;
     if (liveMode) {
+      // Load once immediately, then only once every 30s.
+      // Keeping auxiliary API traffic quiet leaves Network tab / bandwidth clearer
+      // for HLS/DASH manifest + old DVR segment requests during rewind tests.
       void fetchTimelineAndSlug();
-      interval = setInterval(() => void fetchTimelineAndSlug(), 20_000);
+      interval = setInterval(() => {
+        if (document.visibilityState === "visible") void fetchTimelineAndSlug();
+      }, LIVE_AUX_POLL_MS);
     } else if (activePanel === 'timeline' && !recordedSlidesLoadedRef.current) {
       recordedSlidesLoadedRef.current = true;
       void fetchTimelineAndSlug();
@@ -892,10 +897,11 @@ function WatchVideoInner() {
       recordedChatLoadedRef.current = false;
       void fetchChatPage(1, true);
 
-      // 3s keeps real live chat fresh without overlapping slow requests.
+      // Network-friendly LIVE polling: one refresh every 30s.
+      // New rows from each response still render quickly through the local queue.
       interval = setInterval(() => {
         if (document.visibilityState === "visible") void fetchChatPage(1, true);
-      }, 3_000);
+      }, LIVE_AUX_POLL_MS);
     } else if (!recordedChatLoadedRef.current) {
       liveChatInitialLoadedRef.current = false;
       chatQueueRef.current = [];
