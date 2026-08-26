@@ -285,14 +285,6 @@ function WatchVideoInner() {
     const current = Number(video?.currentTime || 0);
     const MAX_REASONABLE_LIVE_WINDOW = 12 * 60 * 60;
 
-    const scheduledStartMs = parseFlexibleTimeMs(params.startTime);
-    const scheduledElapsedRaw = Number.isFinite(scheduledStartMs)
-      ? (Date.now() - scheduledStartMs) / 1000
-      : NaN;
-    const scheduledElapsed = Number.isFinite(scheduledElapsedRaw) && scheduledElapsedRaw > 0
-      ? Math.min(MAX_REASONABLE_LIVE_WINDOW, scheduledElapsedRaw)
-      : 0;
-
     let seekableStart = NaN;
     let seekableEnd = NaN;
     try {
@@ -341,46 +333,15 @@ function WatchVideoInner() {
     }
 
     if (isLiveStream) {
-      // Some PW live manifests expose an effectively infinite/sentinel Shaka range,
-      // while the actual media clock still advances normally. In that case build a
-      // FULL class DVR window in the media clock instead of clamping to video.seekable
-      // (which often contains only the currently-buffered few seconds).
-      const rememberedEdge = liveEdgeMediaTimeRef.current > 0
-        ? liveEdgeMediaTimeRef.current + Math.max(0, (Date.now() - liveEdgeWallClockRef.current) / 1000)
-        : 0;
-
-      const observedEdge = Math.max(
-        Number.isFinite(current) ? current : 0,
-        Number.isFinite(seekableEnd) ? seekableEnd : 0,
-        Number.isFinite(bufferedEnd) ? bufferedEnd : 0,
-        rememberedEdge
-      );
-
-      // If the user is at/near LIVE, refresh our anchor. While rewound, the remembered
-      // edge keeps moving with wall clock so Go Live and the slider do not collapse.
-      const atObservedEdge = !liveEdgeMediaTimeRef.current || current >= observedEdge - 4;
-      if (observedEdge > 0 && atObservedEdge) {
-        liveEdgeMediaTimeRef.current = observedEdge;
+      // Never invent a synthetic DVR range. The previous version made the thumb/time
+      // move through the whole class even when those segments were not actually
+      // seekable, so releasing the thumb snapped playback back to LIVE. If Shaka's
+      // range is invalid/sentinel, fall back only to the browser's REAL seekable range.
+      if (Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) && seekableEnd > seekableStart) {
+        liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, seekableEnd);
         liveEdgeWallClockRef.current = Date.now();
+        return { start: seekableStart, end: seekableEnd, source: 'media-live' as const };
       }
-
-      const edge = Math.max(observedEdge, liveEdgeMediaTimeRef.current || 0);
-      const desiredSpan = scheduledElapsed > 0
-        ? scheduledElapsed
-        : Math.min(MAX_REASONABLE_LIVE_WINDOW, Math.max(60, edge));
-
-      // Works for both common time spaces:
-      //   media clock ~= class elapsed -> start becomes ~0
-      //   media clock is a huge absolute timestamp -> start becomes edge - elapsed
-      let start = Math.max(0, edge - desiredSpan);
-      let end = edge;
-
-      // If a finite Shaka start exists, never seek before it. Do NOT use its sentinel end.
-      if (Number.isFinite(shakaStart) && shakaStart > 0 && shakaStart < end) {
-        start = Math.max(start, shakaStart);
-      }
-
-      if (end > start) return { start, end, source: 'synthetic-live' as const };
     }
 
     // Recorded / last-resort media range.
@@ -425,11 +386,12 @@ function WatchVideoInner() {
 
   const activeSlideId = useMemo(() => {
     let id = null;
+    const classTime = isLiveStream ? livePlaybackElapsed : displayCurrent;
     slides.forEach(s => {
-      if (displayCurrent >= s.time) id = s.id;
+      if (classTime >= s.time) id = s.id;
     });
     return id;
-  }, [displayCurrent, slides]);
+  }, [displayCurrent, isLiveStream, livePlaybackElapsed, slides]);
 
   // ================= 🚀 HARDWARE BACK BUTTON (FULLSCREEN FIX) 🚀 =================
   useEffect(() => {
@@ -469,10 +431,15 @@ function WatchVideoInner() {
 
     async function preFetchUrl() {
       try {
-        // Recorded behavior remains DASH-first exactly like before.
-        // LIVE requests the real HLS payload first because its media playlist normally
-        // carries the rolling DVR segment history. If unavailable, fall back to DASH.
-        const order: Array<'DASH' | 'HLS'> = playbackKind === 'live' ? ['HLS', 'DASH'] : ['DASH'];
+        // Recorded stays DASH-first exactly like before.
+        // LIVE: on normal desktop/Android/ChromeOS prefer DASH because Shaka can
+        // expose the manifest's full live availability window for DVR. Apple/Safari
+        // keeps HLS-first for compatibility.
+        const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+        const appleWeb = /iPhone|iPad|iPod|Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|CriOS|Chromium|Edg/i.test(ua);
+        const order: Array<'DASH' | 'HLS'> = playbackKind === 'live'
+          ? (appleWeb ? ['HLS', 'DASH'] : ['DASH', 'HLS'])
+          : ['DASH'];
         let last: any = null;
         for (const container of order) {
           const payload = await requestContainer(container);
@@ -891,17 +858,28 @@ function WatchVideoInner() {
                 lowLatencyMode: true,
               },
           manifest: {
+            // IMPORTANT: availabilityWindowOverride belongs to manifest itself.
+            // Keeping it under manifest.dash is ignored by Shaka. A long real
+            // availability window lets the live DASH timeline retain/fetch older
+            // segments when the upstream server still exposes them.
+            ...(playbackKind === 'live' ? { availabilityWindowOverride: 12 * 60 * 60 } : {}),
             dash: {
               ignoreMinBufferTime: true,
-              ...(playbackKind === 'live' ? { availabilityWindowOverride: 12 * 60 * 60 } : {}),
             },
-            hls: { ignoreTextStreamFailures: true },
+            hls: {
+              ignoreTextStreamFailures: true,
+              liveSegmentsDelay: 3,
+            },
           },
           drm: { clearKeys: clearKeysConfig } 
         });
 
         player.addEventListener("trackschanged", () => syncQualities(player));
         player.addEventListener("adaptation", () => syncQualities(player));
+        player.addEventListener("error", (evt: any) => {
+          const detail = evt?.detail;
+          console.warn('Shaka live/player error', detail?.code || detail || evt);
+        });
 
         if (cancelled) return;
         await player.load(proxyUrl);
@@ -948,7 +926,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind]);
 
-  // ================= 🕒 TIME ENGINE & FULL LIVE DVR MATH 🕒 =================
+  // ================= 🕒 TIME ENGINE & REAL LIVE DVR RANGE 🕒 =================
   useEffect(() => {
     const timer = setInterval(() => {
       const player = playerRef.current;
@@ -1123,11 +1101,13 @@ function WatchVideoInner() {
         doSeek();
         seekCommitTimerRef.current = setTimeout(verify, attempts === 1 ? 280 : 450);
       } else {
-        // Keep the user behind LIVE instead of visually snapping the thumb back.
-        // The next manifest update may make the older segment immediately fetchable.
-        setDisplayCurrent(target);
-        setShowGoLive(true);
-        pendingSeekTargetRef.current = target;
+        // The target is not in the real manifest/media seek window. Do not fake DVR.
+        // Return UI to the actual media clock so slider and video always agree.
+        const actual = Number(v.currentTime || 0);
+        pendingSeekTargetRef.current = null;
+        if (Number.isFinite(actual)) setDisplayCurrent(actual);
+        const realRange = getAvailableSeekWindow();
+        setShowGoLive(isLiveStream && actual < Number(realRange.end || actual) - 3);
         if (shouldResume) v.play().catch(() => {});
       }
     };
