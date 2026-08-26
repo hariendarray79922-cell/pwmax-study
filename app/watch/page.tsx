@@ -4,7 +4,16 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
-type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
+type ChatMessage = {
+  id: string;
+  user: string;
+  text: string;
+  time: string;
+  sortTs?: number;
+  badge1?: number;
+  badge2?: number;
+  isLocal?: boolean;
+};
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 type LiveReactionPop = { id: number; label: string; x: number };
@@ -61,6 +70,57 @@ function formatTime(sec: number) {
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }
 
+function chatTimeMs(value: unknown) {
+  const raw = s(value);
+  if (!raw) return 0;
+  if (/^\d{10,13}$/.test(raw)) {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return raw.length <= 10 ? n * 1000 : n;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatChatTime(value: unknown, liveMode: boolean) {
+  const raw = s(value);
+  if (!raw || raw === "now") return "now";
+  const ms = chatTimeMs(raw);
+  if (!ms) return raw.length > 18 ? "" : raw;
+
+  const d = new Date(ms);
+  if (liveMode) {
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  const today = new Date();
+  const sameDay =
+    d.getFullYear() === today.getFullYear() &&
+    d.getMonth() === today.getMonth() &&
+    d.getDate() === today.getDate();
+
+  return sameDay
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString([], { day: "2-digit", month: "short" });
+}
+
+function chatInitials(name: string) {
+  const parts = s(name).split(/\s+/).filter(Boolean);
+  if (!parts.length) return "S";
+  return (parts[0][0] + (parts[1]?.[0] || "")).toUpperCase().slice(0, 2);
+}
+
+function stableChatFallbackId(user: string, message: string, time: unknown) {
+  // Small deterministic FNV-1a style hash so the same API row does not become a
+  // "new" message every poll when the backend omits _id/id.
+  const raw = `${user}|${s(message)}|${s(time)}`;
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `chat_${(h >>> 0).toString(36)}`;
+}
+
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; // 🔥 Proxy Link
 let shakaLoadPromise: Promise<any> | null = null;
@@ -111,6 +171,9 @@ function WatchVideoInner() {
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatQueueRef = useRef<ChatMessage[]>([]);
+  const chatStickToBottomRef = useRef(true);
+  const liveChatInitialLoadedRef = useRef(false);
+  const liveChatFetchInFlightRef = useRef(false);
   const recordedSlidesLoadedRef = useRef(false);
   const recordedChatLoadedRef = useRef(false);
   const lastSlidePopupIdRef = useRef("");
@@ -164,7 +227,10 @@ function WatchVideoInner() {
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments'>('none');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
-  const [isChatOff, setIsChatOff] = useState(false); 
+  const [isChatOff, setIsChatOff] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [showScrollDown, setShowScrollDown] = useState(false); 
   const [slides, setSlides] = useState<Slide[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -193,9 +259,18 @@ function WatchVideoInner() {
     };
   }, [search]);
 
+  // Use the player's ACTUAL live state once Shaka exists. This automatically turns
+  // Live Chat into recorded Comments after a class ends, even if the route still says live.
+  const chatLiveMode =
+    isLiveStream ||
+    (playbackKind === 'live' && (loading || !playerRef.current));
+
   useEffect(() => {
     recordedSlidesLoadedRef.current = false;
     recordedChatLoadedRef.current = false;
+    liveChatInitialLoadedRef.current = false;
+    liveChatFetchInFlightRef.current = false;
+    chatStickToBottomRef.current = true;
     lastSlidePopupIdRef.current = "";
     chatQueueRef.current = [];
     setSlides([]);
@@ -204,6 +279,10 @@ function WatchVideoInner() {
     setRecordedChatPage(1);
     setHasMoreRecordedComments(true);
     setIsChatOff(false);
+    setChatLoading(false);
+    setChatError("");
+    setUnreadChatCount(0);
+    setShowScrollDown(false);
     setLiveReactionCounts({});
     setReactionPops([]);
     setIsLiveStream(false);
@@ -624,180 +703,296 @@ function WatchVideoInner() {
 
   // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
-    const speed = isLiveStream ? 140 : 500; // PW-style staggered live chat
+    const speed = chatLiveMode ? 110 : 350;
     const chatInterval = setInterval(() => {
-      if (chatQueueRef.current.length > 0) {
-        const nextMsg = chatQueueRef.current.shift(); 
-        if (nextMsg) setChatMessages(prev => [...prev, nextMsg].slice(-300)); 
+      if (!chatQueueRef.current.length) return;
+      const nextMsg = chatQueueRef.current.shift();
+      if (!nextMsg) return;
+
+      setChatMessages(prev => {
+        if (prev.some(m => m.id === nextMsg.id)) return prev;
+        return [...prev, nextMsg].slice(-500);
+      });
+
+      if (activePanel === 'chat') {
+        if (chatStickToBottomRef.current) {
+          requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth" }));
+        } else {
+          setUnreadChatCount(n => Math.min(99, n + 1));
+          setShowScrollDown(true);
+        }
       }
     }, speed);
-    return () => clearInterval(chatInterval);
-  }, [isLiveStream]);
 
-  // ================= 💬 CHAT: LIVE 5s / RECORDED ONCE + LOAD MORE =================
+    return () => clearInterval(chatInterval);
+  }, [chatLiveMode, activePanel]);
+
+  // ================= 💬 CHAT NORMALIZATION =================
+  const extractChatRows = useCallback((json: any) => {
+    if (Array.isArray(json)) return json;
+    if (Array.isArray(json?.data)) return json.data;
+    if (Array.isArray(json?.data?.comments)) return json.data.comments;
+    if (Array.isArray(json?.data?.data)) return json.data.data;
+    if (Array.isArray(json?.comments)) return json.comments;
+    return [];
+  }, []);
+
+  const normalizeChatRows = useCallback((rows: any[]): ChatMessage[] => {
+    const mapped = rows.map((c: any, index: number) => {
+      const userName =
+        c?.createdBy?.name ||
+        c?.user?.name ||
+        (c?.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : "") ||
+        c?.name ||
+        "Student";
+
+      const message = s(c?.message || c?.text || c?.comment);
+      const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
+      const badge = Number(c?.badge1 ?? c?.badge ?? c?.likes ?? c?.likeCount);
+      const explicitId = s(c?._id || c?.id || c?.commentId || c?.messageId);
+
+      return {
+        id: explicitId || stableChatFallbackId(userName, message, rawTime || index),
+        user: userName,
+        text: message,
+        time: s(rawTime) || "now",
+        sortTs: chatTimeMs(rawTime),
+        badge1: Number.isFinite(badge) && badge > 0 ? badge : undefined,
+        isLocal: false,
+      } as ChatMessage;
+    }).filter((m: ChatMessage) => Boolean(m.text));
+
+    // Most comment APIs return newest-first, but do not assume it. If timestamps
+    // exist, sort oldest -> newest so the bottom is always the newest message.
+    return mapped.sort((a, b) => {
+      if (a.sortTs && b.sortTs) return a.sortTs - b.sortTs;
+      return 0;
+    });
+  }, []);
+
+  // ================= 💬 LIVE CHAT POLL / RECORDED COMMENTS =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let cancelled = false;
     let interval: ReturnType<typeof setInterval> | null = null;
-    let emptyCount = 0;
 
-    const extractRows = (json: any) => {
-      if (Array.isArray(json)) return json;
-      if (Array.isArray(json?.data)) return json.data;
-      if (Array.isArray(json?.data?.comments)) return json.data.comments;
-      if (Array.isArray(json?.data?.data)) return json.data.data;
-      if (Array.isArray(json?.comments)) return json.comments;
-      return [];
-    };
+    const fetchChatPage = async (page = 1, liveMode = false) => {
+      if (!params.parentId || !params.childId) return;
+      if (liveMode && liveChatFetchInFlightRef.current) return;
 
-    const toMessages = (rows: any[]) => rows.slice().reverse().map((c: any) => {
-      const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
-      const badge = Number(c.badge1 ?? c.badge ?? c.likes ?? c.likeCount);
-      return {
-        id: String(c._id || c.id || `${userName}-${c.createdAt || c.time || Math.random()}`),
-        user: userName,
-        text: c.message || c.text || c.comment || "...",
-        time: c.time || c.createdAt || "now",
-        badge1: Number.isFinite(badge) && badge > 0 ? badge : undefined,
-        isLocal: false,
-      } as ChatMessage;
-    }).filter((c: ChatMessage) => c.text);
+      if (liveMode) liveChatFetchInFlightRef.current = true;
+      if (!liveChatInitialLoadedRef.current && !recordedChatLoadedRef.current) {
+        setChatLoading(true);
+      }
 
-    const mergeRows = (messages: ChatMessage[], liveMode: boolean) => {
-      if (liveMode) {
-        setChatMessages(prev => {
-          const existingIds = new Set([...prev, ...chatQueueRef.current].map(m => m.id));
-          const newUnique = messages.filter(m => !existingIds.has(m.id));
-          if (newUnique.length) chatQueueRef.current = [...chatQueueRef.current, ...newUnique];
-          return prev;
+      try {
+        const qs = new URLSearchParams({
+          parentId: params.parentId,
+          childId: params.childId,
+          videoId: params.videoId,
+          page: String(page),
         });
-      } else {
-        setChatMessages(prev => {
-          const existingIds = new Set(prev.map(m => m.id));
-          const newUnique = messages.filter(m => !existingIds.has(m.id));
-          return [...prev, ...newUnique].slice(-500);
+
+        const res = await fetch(`/api/get-chat?${qs.toString()}`, {
+          credentials: 'include',
+          cache: 'no-store',
         });
+
+        if (!res.ok) throw new Error(`Chat HTTP ${res.status}`);
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
+        const explicitOff =
+          json?.chatEnabled === false ||
+          json?.data?.chatEnabled === false ||
+          json?.isChatEnabled === false ||
+          json?.data?.isChatEnabled === false;
+
+        setIsChatOff(Boolean(explicitOff));
+        setChatError("");
+
+        const rows = extractChatRows(json);
+        const messages = normalizeChatRows(rows);
+
+        if (liveMode) {
+          if (!liveChatInitialLoadedRef.current) {
+            // First open should feel instant: show recent history immediately instead
+            // of animating dozens of old rows through the live queue.
+            liveChatInitialLoadedRef.current = true;
+            setChatMessages(prev => {
+              const locals = prev.filter(m => m.isLocal);
+              const existing = new Set(locals.map(m => m.id));
+              const fresh = messages.filter(m => !existing.has(m.id)).slice(-120);
+              return [...fresh, ...locals].slice(-500);
+            });
+            requestAnimationFrame(() => {
+              chatStickToBottomRef.current = true;
+              chatEndRef.current?.scrollIntoView({ behavior: "auto" });
+            });
+          } else {
+            const existingIds = new Set([
+              ...chatMessages,
+              ...chatQueueRef.current,
+            ].map(m => m.id));
+            const incoming = messages.filter(m => !existingIds.has(m.id));
+            if (incoming.length) {
+              chatQueueRef.current = [...chatQueueRef.current, ...incoming].slice(-200);
+            }
+          }
+        } else {
+          recordedChatLoadedRef.current = true;
+          setRecordedChatPage(1);
+          setHasMoreRecordedComments(messages.length > 0);
+          setChatMessages(prev => {
+            const locals = prev.filter(m => m.isLocal);
+            const localIds = new Set(locals.map(m => m.id));
+            return [...messages.filter(m => !localIds.has(m.id)), ...locals].slice(-700);
+          });
+          requestAnimationFrame(() => {
+            chatStickToBottomRef.current = true;
+            chatEndRef.current?.scrollIntoView({ behavior: "auto" });
+          });
+        }
+      } catch (err: any) {
+        if (!cancelled) setChatError(err?.message || "Could not refresh chat");
+      } finally {
+        if (!cancelled) setChatLoading(false);
+        if (liveMode) liveChatFetchInFlightRef.current = false;
       }
     };
 
-    const fetchChat = async (page = 1, liveMode = false) => {
-      if (!params.parentId || !params.childId) return;
-      try {
-        const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=${page}`, { credentials: 'include', cache: 'no-store' });
-        const json = await res.json().catch(() => ({}));
-        if (cancelled) return;
-        const rows = extractRows(json);
+    if (chatLiveMode) {
+      recordedChatLoadedRef.current = false;
+      void fetchChatPage(1, true);
 
-        if (!rows.length) {
-          emptyCount++;
-          if (liveMode && emptyCount >= 3) setIsChatOff(true);
-          if (!liveMode) setHasMoreRecordedComments(false);
-          return;
-        }
-
-        emptyCount = 0;
-        setIsChatOff(false);
-        mergeRows(toMessages(rows), liveMode);
-        if (!liveMode) setHasMoreRecordedComments(true);
-      } catch {}
-    };
-
-    const liveMode = playbackKind === 'live' || isLiveStream;
-    if (liveMode) {
-      void fetchChat(1, true);
-      interval = setInterval(() => void fetchChat(1, true), 5_000);
+      // 4s keeps chat fresh without overlapping slow requests.
+      interval = setInterval(() => {
+        if (document.visibilityState === "visible") void fetchChatPage(1, true);
+      }, 4_000);
     } else if (!recordedChatLoadedRef.current) {
-      recordedChatLoadedRef.current = true;
-      setRecordedChatPage(1);
-      void fetchChat(1, false);
+      liveChatInitialLoadedRef.current = false;
+      chatQueueRef.current = [];
+      void fetchChatPage(1, false);
     }
 
     return () => {
       cancelled = true;
       if (interval) clearInterval(interval);
     };
-  }, [params.parentId, params.childId, params.videoId, activePanel, playbackKind, isLiveStream]);
+  // chatMessages is intentionally excluded: using it as a dependency would recreate
+  // the polling interval on every incoming message. Dedup below also checks state again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    params.parentId,
+    params.childId,
+    params.videoId,
+    activePanel,
+    chatLiveMode,
+    extractChatRows,
+    normalizeChatRows,
+  ]);
 
   const loadMoreRecordedComments = async () => {
-    if (loadingMoreComments || !hasMoreRecordedComments || !params.parentId || !params.childId) return;
+    if (
+      chatLiveMode ||
+      loadingMoreComments ||
+      !hasMoreRecordedComments ||
+      !params.parentId ||
+      !params.childId
+    ) return;
+
     const nextPage = recordedChatPage + 1;
+    const body = chatBodyRef.current;
+    const oldHeight = body?.scrollHeight || 0;
+    const oldTop = body?.scrollTop || 0;
+
     setLoadingMoreComments(true);
     try {
-      const res = await fetch(`/api/get-chat?parentId=${params.parentId}&childId=${params.childId}&videoId=${params.videoId}&page=${nextPage}`, { credentials: 'include', cache: 'no-store' });
-      const json = await res.json().catch(() => ({}));
-      const rows = Array.isArray(json) ? json
-        : Array.isArray(json?.data) ? json.data
-        : Array.isArray(json?.data?.comments) ? json.data.comments
-        : Array.isArray(json?.data?.data) ? json.data.data
-        : Array.isArray(json?.comments) ? json.comments
-        : [];
+      const qs = new URLSearchParams({
+        parentId: params.parentId,
+        childId: params.childId,
+        videoId: params.videoId,
+        page: String(nextPage),
+      });
 
-      if (!rows.length) {
+      const res = await fetch(`/api/get-chat?${qs.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+
+      if (!res.ok) throw new Error(`Comments HTTP ${res.status}`);
+      const json = await res.json().catch(() => ({}));
+      const rows = extractChatRows(json);
+      const messages = normalizeChatRows(rows);
+
+      if (!messages.length) {
         setHasMoreRecordedComments(false);
         return;
       }
 
-      const messages: ChatMessage[] = rows.slice().reverse().map((c: any) => {
-        const userName = c.createdBy?.name || (c.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : null) || c.name || "Student";
-        const badge = Number(c.badge1 ?? c.badge ?? c.likes ?? c.likeCount);
-        return {
-          id: String(c._id || c.id || `${userName}-${c.createdAt || c.time || Math.random()}`),
-          user: userName,
-          text: c.message || c.text || c.comment || "...",
-          time: c.time || c.createdAt || "now",
-          badge1: Number.isFinite(badge) && badge > 0 ? badge : undefined,
-          isLocal: false,
-        };
-      }).filter((c: ChatMessage) => c.text);
-
       setChatMessages(prev => {
         const existingIds = new Set(prev.map(m => m.id));
         const older = messages.filter(m => !existingIds.has(m.id));
-        return [...older, ...prev].slice(-700);
+        if (!older.length) setHasMoreRecordedComments(false);
+        return [...older, ...prev].slice(-900);
       });
       setRecordedChatPage(nextPage);
-    } catch {} finally {
+
+      // Preserve the user's visual position after older comments are prepended.
+      requestAnimationFrame(() => {
+        const el = chatBodyRef.current;
+        if (!el) return;
+        const delta = el.scrollHeight - oldHeight;
+        el.scrollTop = oldTop + Math.max(0, delta);
+      });
+    } catch (err: any) {
+      setChatError(err?.message || "Could not load older comments");
+    } finally {
       setLoadingMoreComments(false);
     }
   };
 
-  // 🔥 CHAT OPEN HOTE HI SCROLL TO BOTTOM (INSTANT FIX) 🔥
+  // ================= 💬 SCROLL / UNREAD =================
   useEffect(() => {
-    if (activePanel === 'chat') {
-        const checkScroll = setInterval(() => {
-            if (chatEndRef.current) {
-                chatEndRef.current.scrollIntoView({ behavior: 'auto' });
-                clearInterval(checkScroll);
-            }
-        }, 100);
-        setTimeout(() => clearInterval(checkScroll), 1000); // Stop checking after 1s
-    }
+    if (activePanel !== 'chat') return;
+    requestAnimationFrame(() => {
+      chatStickToBottomRef.current = true;
+      setUnreadChatCount(0);
+      setShowScrollDown(false);
+      chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    });
   }, [activePanel]);
 
-  // Scroll to bottom logic with UI Button
   const handleChatScroll = () => {
-    if (!chatBodyRef.current) return;
-    const { scrollTop, scrollHeight, clientHeight } = chatBodyRef.current;
-    if (scrollHeight - scrollTop - clientHeight > 150) {
-      setShowScrollDown(true);
-    } else {
-      setShowScrollDown(false);
+    const el = chatBodyRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < 110;
+    chatStickToBottomRef.current = nearBottom;
+    setShowScrollDown(!nearBottom);
+
+    if (nearBottom) {
+      setUnreadChatCount(0);
     }
   };
 
   const scrollToBottom = () => {
-    if (chatEndRef.current) {
-        chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
+    chatStickToBottomRef.current = true;
+    setUnreadChatCount(0);
     setShowScrollDown(false);
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // Naya message aane par auto-scroll
-  useEffect(() => { 
-    if(activePanel === 'chat' && !showScrollDown && chatEndRef.current) {
-        chatEndRef.current.scrollIntoView({ behavior: "smooth" });
+  useEffect(() => {
+    if (
+      activePanel === 'chat' &&
+      chatStickToBottomRef.current &&
+      chatEndRef.current
+    ) {
+      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
   }, [chatMessages, activePanel]);
+
 
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
@@ -1420,11 +1615,25 @@ function WatchVideoInner() {
 
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
-    const text = chatInput.trim();
-    if (!text) return;
-    // Optimistic local echo: feels instant in the UI without pretending it was posted upstream.
-    setChatMessages(prev => [...prev, { id: "local_" + Date.now(), user: "You", text, time: "now", isLocal: true }]);
+    const clean = chatInput.replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!clean) return;
+
+    const now = new Date();
+    const local: ChatMessage = {
+      id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      user: "You",
+      text: clean,
+      time: now.toISOString(),
+      sortTs: now.getTime(),
+      isLocal: true,
+    };
+
+    // Optimistic local echo only; do not claim an upstream publish without a real send API.
+    setChatMessages(prev => [...prev, local].slice(-900));
     setChatInput("");
+    chatStickToBottomRef.current = true;
+    setUnreadChatCount(0);
+    setShowScrollDown(false);
     requestAnimationFrame(scrollToBottom);
   };
 
@@ -1683,7 +1892,7 @@ function WatchVideoInner() {
             <div className="panel-head">
                {/* 🔥 RECORDED VS LIVE LABEL 🔥 */}
                <span>
-                 {activePanel === 'chat' ? (isLiveStream ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'chat' ? (chatLiveMode ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}>
                   <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
@@ -1702,37 +1911,70 @@ function WatchVideoInner() {
             {activePanel === 'chat' && (
               <>
                 <div className="panel-body chat-body" ref={chatBodyRef} onScroll={handleChatScroll}>
-                  {isChatOff && chatMessages.length === 0 ? (
-                     <div className="chat-off-msg">Chat is currently off 🔕</div>
+                  {chatLoading && chatMessages.length === 0 ? (
+                    <div className="chat-loading-wrap">
+                      <div className="chat-skeleton" />
+                      <div className="chat-skeleton short" />
+                      <div className="chat-skeleton" />
+                    </div>
+                  ) : isChatOff && chatMessages.length === 0 ? (
+                    <div className="chat-empty-state">
+                      <div className="chat-empty-icon">🔕</div>
+                      <b>Chat is off</b>
+                      <span>Messages are not available for this class.</span>
+                    </div>
+                  ) : chatMessages.length === 0 ? (
+                    <div className="chat-empty-state">
+                      <div className="chat-empty-icon">{chatLiveMode ? '💬' : '📝'}</div>
+                      <b>{chatLiveMode ? 'No live messages yet' : 'No comments yet'}</b>
+                      <span>{chatLiveMode ? 'New messages will appear here automatically.' : 'Be the first to add a comment.'}</span>
+                    </div>
                   ) : (
                     chatMessages.map(msg => (
-                      <div key={msg.id} className="chat-msg">
-                        <div className="chat-meta">
-                          <div className="avatar">👤</div>
-                          <span className="user">{msg.user}</span>
-                          {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
-                          <span className="time">• {msg.isLocal ? 'You · shown instantly' : msg.time}</span>
+                      <div key={msg.id} className={`chat-msg ${msg.isLocal ? 'chat-msg-local' : ''}`}>
+                        <div className="chat-avatar">{chatInitials(msg.user)}</div>
+                        <div className="chat-message-main">
+                          <div className="chat-meta">
+                            <span className="user">{msg.user}</span>
+                            {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
+                            <span className="time">• {formatChatTime(msg.time, chatLiveMode)}</span>
+                            {msg.isLocal && <span className="local-preview">on this device</span>}
+                          </div>
+                          <div className="text">{msg.text}</div>
                         </div>
-                        <div className="text">{msg.text}</div>
                       </div>
                     ))
                   )}
-                  {!isLiveStream && playbackKind === 'recorded' && hasMoreRecordedComments && (
-                    <button className="load-more-comments" onClick={loadMoreRecordedComments} disabled={loadingMoreComments}>
-                      {loadingMoreComments ? 'Loading…' : 'Load more comments'}
+
+                  {!chatLiveMode && hasMoreRecordedComments && chatMessages.length > 0 && (
+                    <button
+                      className="load-more-comments"
+                      onClick={loadMoreRecordedComments}
+                      disabled={loadingMoreComments}
+                    >
+                      {loadingMoreComments ? 'Loading older comments…' : 'Load older comments'}
                     </button>
                   )}
+
+                  {chatError && (
+                    <div className="chat-refresh-note">
+                      Couldn’t refresh right now. {chatLiveMode ? 'Retrying automatically…' : 'Try again in a moment.'}
+                    </div>
+                  )}
+
                   <div ref={chatEndRef} style={{ height: "1px", width: "100%" }} />
-                  
-                  {/* 🔥 SCROLL DOWN BUTTON 🔥 */}
+
                   {showScrollDown && (
-                    <button className="scroll-bottom-btn" onClick={scrollToBottom}>
-                       <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
+                    <button className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Jump to newest messages">
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                        <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
+                      </svg>
+                      {unreadChatCount > 0 && <span>{unreadChatCount}</span>}
                     </button>
                   )}
                 </div>
-                
-                {isLiveStream && reactionPops.length > 0 && (
+
+                {chatLiveMode && reactionPops.length > 0 && (
                   <div className="live-reaction-float-layer" aria-hidden="true">
                     {reactionPops.map(pop => (
                       <div key={pop.id} className="live-reaction-float" style={{ right: `${pop.x}px` }}>
@@ -1742,26 +1984,23 @@ function WatchVideoInner() {
                     ))}
                   </div>
                 )}
-                <div className={`panel-foot chat-foot ${isLiveStream ? 'live-chat-foot' : ''}`}>
-                  {isLiveStream && (
-                    <div className="live-reaction-summary">
-                      {[
-                        ['laugh','🤣'],
-                        ['yes','Yes'],
-                        ['no','No'],
-                      ].map(([key,label]) => (
-                        <button key={key} type="button" onClick={() => sendLocalReaction(key)} className="reaction-summary-chip">
-                          <span>{label}</span>
-                          <b>{Number(liveReactionCounts[key] || 0)}</b>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+
+                <div className={`panel-foot chat-foot ${chatLiveMode ? 'live-chat-foot' : ''}`}>
                   <form onSubmit={handleSendChat} className="chat-input-box">
-                    <input ref={chatInputRef} type="text" placeholder={isLiveStream ? 'Type a message' : 'Add a comment'} value={chatInput} onChange={e => setChatInput(e.target.value)} />
-                    <button type="submit" title="Show message">➤</button>
+                    <input
+                      ref={chatInputRef}
+                      type="text"
+                      maxLength={300}
+                      autoComplete="off"
+                      placeholder={chatLiveMode ? 'Type a message…' : 'Add a comment…'}
+                      value={chatInput}
+                      onChange={e => setChatInput(e.target.value)}
+                    />
+                    <span className="chat-char-count">{chatInput.length > 240 ? `${chatInput.length}/300` : ''}</span>
+                    <button type="submit" disabled={!chatInput.trim()} title="Show message">➤</button>
                   </form>
-                  {isLiveStream && (
+
+                  {chatLiveMode && (
                     <div className="live-chat-actions">
                       <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
                       <button type="button" onClick={() => sendLocalReaction('100')}>💯</button>
@@ -1892,41 +2131,244 @@ function WatchVideoInner() {
         .pinned-chat a { color: #7a63ff; text-decoration: none; font-weight: bold; }
         .pin-icon { font-size: 18px; }
 
-        /* 🔥 SCROLL BOTTOM BUTTON CSS 🔥 */
-        .scroll-bottom-btn { position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%); background: #7a63ff; color: white; border: none; border-radius: 50%; width: 40px; height: 40px; display: flex; justify-content: center; align-items: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); cursor: pointer; z-index: 50; transition: transform 0.2s; }
-        .scroll-bottom-btn:hover { transform: translateX(-50%) scale(1.1); }
+        /* CHAT / COMMENTS */
+        .chat-body {
+          padding: 8px 8px 12px;
+          display: flex;
+          flex-direction: column;
+          scroll-behavior: smooth;
+          overscroll-behavior: contain;
+        }
 
-        .chat-body { padding: 0 10px; display: flex; flex-direction: column; }
-        .chat-off-msg { text-align: center; color: #888; font-weight: bold; padding: 20px; margin-top: 50%; font-size: 14px; background: #f4f5f8; border-radius: 8px; }
-        .chat-msg { display: flex; flex-direction: column; padding: 12px 10px; border-bottom: 1px solid #f5f5f5;}
-        .chat-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-        .chat-meta .avatar { width: 24px; height: 24px; background: #eee; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:12px;}
-        .chat-meta .user { font-weight: 600; color: #333; }
-        .chat-meta .time { color: #999; }
-        .chat-meta .badge { padding: 2px 6px; border-radius: 12px; color: white; font-size: 10px; font-weight: bold;}
-        .badge-purple { background: #7a63ff; }
-        .chat-msg .text { font-size: 14px; color: #222; margin-top: 6px; padding-left: 32px; word-break: break-word;}
-        .chat-foot { padding: 15px 20px; background: #fff; border-top: 1px solid #eee; flex-shrink: 0;}
-        .chat-input-box { display: flex; align-items: center; background: #f4f5f8; border-radius: 24px; padding: 4px 16px; gap: 8px;}
-        .chat-input-box input { flex: 1; border: none; background: transparent; padding: 10px 0; outline: none; font-size: 14px; color: #333;}
-        .chat-input-box button { background: none; border: none; color: #7a63ff; font-weight: bold; cursor: pointer; font-size: 18px;}
-        .reaction-btn { font-size: 20px !important; margin-left: 5px; transition: transform 0.2s; background: transparent; border: none; cursor: pointer;}
-        .reaction-btn:hover { transform: scale(1.2); }
-        .live-chat-foot { padding:0; background:#fff; }
-        .live-reaction-summary { display:flex; align-items:center; gap:8px; padding:9px 12px; border-bottom:1px solid #eee; overflow-x:auto; }
-        .reaction-summary-chip { display:inline-flex; align-items:center; gap:6px; border:1px solid #e4e4e4; background:#fff; color:#333; border-radius:18px; padding:6px 10px; font-size:12px; white-space:nowrap; cursor:pointer; }
-        .reaction-summary-chip b { font-size:11px; font-weight:700; }
-        .live-reaction-float-layer { position:absolute; right:6px; top:78px; bottom:82px; width:76px; z-index:20; pointer-events:none; overflow:hidden; }
-        .live-reaction-float { position:absolute; right:0; bottom:4px; display:flex; flex-direction:column; align-items:center; gap:2px; animation:pwReactionFloat 1.9s ease-out forwards; }
+        .chat-loading-wrap { padding: 18px 10px; display:flex; flex-direction:column; gap:14px; }
+        .chat-skeleton {
+          height: 58px;
+          border-radius: 10px;
+          background: linear-gradient(90deg,#f2f2f4 25%,#fafafa 37%,#f2f2f4 63%);
+          background-size: 400% 100%;
+          animation: chatShimmer 1.2s ease infinite;
+        }
+        .chat-skeleton.short { width: 78%; }
+        @keyframes chatShimmer { 0%{background-position:100% 0} 100%{background-position:0 0} }
+
+        .chat-empty-state {
+          margin: auto;
+          min-height: 230px;
+          padding: 28px 22px;
+          display:flex;
+          flex-direction:column;
+          align-items:center;
+          justify-content:center;
+          text-align:center;
+          color:#777;
+          gap:7px;
+        }
+        .chat-empty-state b { color:#333; font-size:14px; }
+        .chat-empty-state span { font-size:12px; line-height:1.45; max-width:240px; }
+        .chat-empty-icon { font-size:30px; margin-bottom:4px; }
+
+        .chat-msg {
+          display:flex;
+          align-items:flex-start;
+          gap:10px;
+          padding:10px 9px;
+          border-bottom:1px solid #f2f2f4;
+          transition:background .15s ease;
+        }
+        .chat-msg:hover { background:#fafafe; }
+        .chat-msg-local { background:#faf8ff; }
+
+        .chat-avatar {
+          width:30px;
+          height:30px;
+          flex:0 0 30px;
+          border-radius:50%;
+          display:flex;
+          align-items:center;
+          justify-content:center;
+          background:#eeeafd;
+          color:#654bd8;
+          font-size:10px;
+          font-weight:800;
+          letter-spacing:.2px;
+        }
+        .chat-message-main { min-width:0; flex:1; }
+        .chat-meta {
+          min-width:0;
+          display:flex;
+          align-items:center;
+          gap:5px;
+          flex-wrap:wrap;
+          font-size:12px;
+          line-height:1.2;
+        }
+        .chat-meta .user { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; color:#2e2e33; }
+        .chat-meta .time { color:#aaa; font-size:10px; }
+        .chat-meta .badge { padding:2px 6px; border-radius:10px; color:#fff; font-size:9px; font-weight:800; }
+        .badge-purple { background:#7a63ff; }
+        .local-preview {
+          font-size:9px;
+          font-weight:700;
+          color:#745ce1;
+          background:#f0ebff;
+          padding:2px 6px;
+          border-radius:9px;
+        }
+        .chat-msg .text {
+          margin-top:4px;
+          padding:0;
+          color:#25252a;
+          font-size:13.5px;
+          line-height:1.42;
+          white-space:pre-wrap;
+          word-break:break-word;
+        }
+
+        .chat-refresh-note {
+          margin:8px 10px;
+          padding:7px 10px;
+          border-radius:8px;
+          color:#81752e;
+          background:#fffbea;
+          font-size:11px;
+          text-align:center;
+        }
+
+        .load-more-comments {
+          align-self:center;
+          margin:10px auto 4px;
+          border:1px solid #ded9f7;
+          background:#fff;
+          color:#6750d9;
+          border-radius:18px;
+          padding:8px 14px;
+          font-size:12px;
+          font-weight:700;
+          cursor:pointer;
+        }
+        .load-more-comments:disabled { opacity:.55; cursor:default; }
+
+        .scroll-bottom-btn {
+          position:sticky;
+          bottom:8px;
+          align-self:center;
+          margin-top:-42px;
+          z-index:50;
+          min-width:38px;
+          height:38px;
+          padding:0 10px;
+          border:0;
+          border-radius:19px;
+          background:#6e54e8;
+          color:#fff;
+          display:flex;
+          align-items:center;
+          justify-content:center;
+          gap:4px;
+          box-shadow:0 4px 12px rgba(64,45,148,.28);
+          cursor:pointer;
+        }
+        .scroll-bottom-btn span { font-size:10px; font-weight:800; }
+
+        .chat-foot {
+          padding:10px 12px;
+          background:#fff;
+          border-top:1px solid #eee;
+          flex-shrink:0;
+        }
+        .chat-input-box {
+          display:flex;
+          align-items:center;
+          min-height:42px;
+          background:#f4f5f8;
+          border:1px solid transparent;
+          border-radius:23px;
+          padding:3px 8px 3px 14px;
+          gap:6px;
+          transition:border-color .15s, background .15s;
+        }
+        .chat-input-box:focus-within { border-color:#cfc5ff; background:#fff; }
+        .chat-input-box input {
+          min-width:0;
+          flex:1;
+          border:0;
+          outline:0;
+          background:transparent;
+          padding:8px 0;
+          color:#27272c;
+          font-size:13px;
+        }
+        .chat-char-count { min-width:0; color:#aaa; font-size:9px; white-space:nowrap; }
+        .chat-input-box button {
+          width:34px;
+          height:34px;
+          border:0;
+          border-radius:50%;
+          background:#6e54e8;
+          color:#fff;
+          display:flex;
+          align-items:center;
+          justify-content:center;
+          font-size:15px;
+          cursor:pointer;
+        }
+        .chat-input-box button:disabled { background:#d8d6df; cursor:default; }
+
+        .live-chat-foot { padding:8px 10px 9px; }
+        .live-chat-actions {
+          display:flex;
+          align-items:center;
+          gap:4px;
+          padding:7px 2px 0;
+          overflow-x:auto;
+          scrollbar-width:none;
+        }
+        .live-chat-actions::-webkit-scrollbar { display:none; }
+        .live-chat-actions button {
+          flex:0 0 auto;
+          min-width:39px;
+          height:34px;
+          padding:0 8px;
+          border:1px solid #eceaf4;
+          border-radius:17px;
+          background:#fff;
+          color:#555;
+          font-size:13px;
+          font-weight:700;
+          cursor:pointer;
+        }
+        .live-chat-actions button:hover { background:#f5f2ff; color:#664cd7; border-color:#ddd6ff; }
+        .live-chat-actions .type-action {
+          min-width:62px;
+          border-color:#6e54e8;
+          background:#6e54e8;
+          color:#fff;
+        }
+
+        .live-reaction-float-layer {
+          position:absolute;
+          right:6px;
+          top:78px;
+          bottom:82px;
+          width:76px;
+          z-index:20;
+          pointer-events:none;
+          overflow:hidden;
+        }
+        .live-reaction-float {
+          position:absolute;
+          right:0;
+          bottom:4px;
+          display:flex;
+          flex-direction:column;
+          align-items:center;
+          gap:2px;
+          animation:pwReactionFloat 1.9s ease-out forwards;
+        }
         .reaction-float-emoji { font-size:30px; line-height:1; filter:drop-shadow(0 2px 2px rgba(0,0,0,.16)); }
         .reaction-float-you { background:#efe9ff; color:#6b52df; border-radius:10px; padding:2px 7px; font-size:10px; font-weight:700; box-shadow:0 1px 4px rgba(0,0,0,.08); }
         @keyframes pwReactionFloat { 0%{opacity:0;transform:translateY(18px) scale(.75)} 12%{opacity:1;transform:translateY(0) scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-185px) scale(1.08)} }
-        .live-chat-foot .chat-input-box { margin:8px 12px 6px; }
-        .live-chat-actions { display:flex; align-items:center; gap:3px; padding:0 10px 10px; overflow-x:auto; }
-        .live-chat-actions button { border:0; background:transparent; color:#555; min-width:42px; height:38px; padding:0 8px; font-weight:600; font-size:14px; cursor:pointer; border-radius:6px; }
-        .live-chat-actions button:hover { background:#f4f2ff; color:#6b53e8; }
-        .live-chat-actions .type-action { min-width:72px; background:#6e54e8; color:#fff; }
-        .live-chat-actions .type-action:hover { background:#5d45d4; color:#fff; }
+
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
