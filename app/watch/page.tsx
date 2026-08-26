@@ -73,6 +73,11 @@ function WatchVideoInner() {
   const progressDraggingRef = useRef(false);
   const pendingSeekTargetRef = useRef<number | null>(null);
   const wasPlayingBeforeSeekRef = useRef(false);
+  // Keep a stable media-time live edge while the user is watching DVR behind LIVE.
+  // Without this, the synthetic seek window can collapse around the rewound point
+  // and the thumb appears to jump back to LIVE.
+  const liveEdgeMediaTimeRef = useRef(0);
+  const liveEdgeWallClockRef = useRef(0);
   const seekCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,6 +176,8 @@ function WatchVideoInner() {
     setReactionPops([]);
     setIsLiveStream(false);
     isVODRef.current = false;
+    liveEdgeMediaTimeRef.current = 0;
+    liveEdgeWallClockRef.current = 0;
   }, [params.childId]);
 
   // ================= 🔴 LIVE DIRECT / RECORDED DEVICE CHOOSER =================
@@ -274,56 +281,125 @@ function WatchVideoInner() {
 
   function getAvailableSeekWindow() {
     const video = videoRef.current;
+    const player = playerRef.current;
     const current = Number(video?.currentTime || 0);
     const MAX_REASONABLE_LIVE_WINDOW = 12 * 60 * 60;
-    const mediaRanges: Array<{ start: number; end: number; span: number }> = [];
 
-    // Browser seekable ranges are the final truth for MediaSource seeking.
-    // PW live streams can expose a bogus Shaka range close to 2^32 seconds;
-    // using that sentinel makes the slider move while the video stays at LIVE.
+    const scheduledStartMs = parseFlexibleTimeMs(params.startTime);
+    const scheduledElapsedRaw = Number.isFinite(scheduledStartMs)
+      ? (Date.now() - scheduledStartMs) / 1000
+      : NaN;
+    const scheduledElapsed = Number.isFinite(scheduledElapsedRaw) && scheduledElapsedRaw > 0
+      ? Math.min(MAX_REASONABLE_LIVE_WINDOW, scheduledElapsedRaw)
+      : 0;
+
+    let seekableStart = NaN;
+    let seekableEnd = NaN;
     try {
       if (video?.seekable?.length) {
         for (let i = 0; i < video.seekable.length; i++) {
-          const start = Number(video.seekable.start(i));
-          const end = Number(video.seekable.end(i));
-          const span = end - start;
-          if (Number.isFinite(start) && Number.isFinite(end) && end > start && span <= MAX_REASONABLE_LIVE_WINDOW) {
-            mediaRanges.push({ start, end, span });
-          }
+          const a = Number(video.seekable.start(i));
+          const b = Number(video.seekable.end(i));
+          if (!Number.isFinite(a) || !Number.isFinite(b) || !(b > a)) continue;
+          if (!Number.isFinite(seekableStart) || a < seekableStart) seekableStart = a;
+          if (!Number.isFinite(seekableEnd) || b > seekableEnd) seekableEnd = b;
         }
       }
     } catch {}
 
-    if (mediaRanges.length) {
-      const containing = mediaRanges.filter(r => current >= r.start - 1 && current <= r.end + 1);
-      const pool = containing.length ? containing : mediaRanges;
-      pool.sort((a, b) => b.span - a.span);
-      return { start: pool[0].start, end: pool[0].end };
+    let bufferedEnd = NaN;
+    try {
+      if (video?.buffered?.length) {
+        for (let i = 0; i < video.buffered.length; i++) {
+          const b = Number(video.buffered.end(i));
+          if (Number.isFinite(b) && (!Number.isFinite(bufferedEnd) || b > bufferedEnd)) bufferedEnd = b;
+        }
+      }
+    } catch {}
+
+    let shakaStart = NaN;
+    let shakaEnd = NaN;
+    let shakaSpan = NaN;
+    try {
+      const range = player?.seekRange?.();
+      shakaStart = Number(range?.start);
+      shakaEnd = Number(range?.end);
+      shakaSpan = shakaEnd - shakaStart;
+    } catch {}
+
+    // A sane Shaka seekRange is the real manifest DVR window and is preferred.
+    // The earlier bug came from treating a 2^32-like sentinel as a real duration.
+    const saneShaka = Number.isFinite(shakaStart) && Number.isFinite(shakaEnd) && shakaEnd > shakaStart &&
+      Number.isFinite(shakaSpan) && shakaSpan >= 1 && shakaSpan <= MAX_REASONABLE_LIVE_WINDOW;
+
+    if (saneShaka) {
+      if (isLiveStream) {
+        liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, shakaEnd);
+        liveEdgeWallClockRef.current = Date.now();
+      }
+      return { start: shakaStart, end: shakaEnd, source: 'shaka' as const };
     }
 
-    // Fallback to Shaka only when the range is sane and in the same time-space.
-    try {
-      const range = playerRef.current?.seekRange?.();
-      const start = Number(range?.start);
-      const end = Number(range?.end);
-      const span = end - start;
-      const sane = Number.isFinite(start) && Number.isFinite(end) && end > start && span <= MAX_REASONABLE_LIVE_WINDOW;
-      const sameTimeline = !Number.isFinite(current) || current === 0 || (current >= start - 30 && current <= end + 30);
-      if (sane && sameTimeline) return { start, end };
-    } catch {}
+    if (isLiveStream) {
+      // Some PW live manifests expose an effectively infinite/sentinel Shaka range,
+      // while the actual media clock still advances normally. In that case build a
+      // FULL class DVR window in the media clock instead of clamping to video.seekable
+      // (which often contains only the currently-buffered few seconds).
+      const rememberedEdge = liveEdgeMediaTimeRef.current > 0
+        ? liveEdgeMediaTimeRef.current + Math.max(0, (Date.now() - liveEdgeWallClockRef.current) / 1000)
+        : 0;
+
+      const observedEdge = Math.max(
+        Number.isFinite(current) ? current : 0,
+        Number.isFinite(seekableEnd) ? seekableEnd : 0,
+        Number.isFinite(bufferedEnd) ? bufferedEnd : 0,
+        rememberedEdge
+      );
+
+      // If the user is at/near LIVE, refresh our anchor. While rewound, the remembered
+      // edge keeps moving with wall clock so Go Live and the slider do not collapse.
+      const atObservedEdge = !liveEdgeMediaTimeRef.current || current >= observedEdge - 4;
+      if (observedEdge > 0 && atObservedEdge) {
+        liveEdgeMediaTimeRef.current = observedEdge;
+        liveEdgeWallClockRef.current = Date.now();
+      }
+
+      const edge = Math.max(observedEdge, liveEdgeMediaTimeRef.current || 0);
+      const desiredSpan = scheduledElapsed > 0
+        ? scheduledElapsed
+        : Math.min(MAX_REASONABLE_LIVE_WINDOW, Math.max(60, edge));
+
+      // Works for both common time spaces:
+      //   media clock ~= class elapsed -> start becomes ~0
+      //   media clock is a huge absolute timestamp -> start becomes edge - elapsed
+      let start = Math.max(0, edge - desiredSpan);
+      let end = edge;
+
+      // If a finite Shaka start exists, never seek before it. Do NOT use its sentinel end.
+      if (Number.isFinite(shakaStart) && shakaStart > 0 && shakaStart < end) {
+        start = Math.max(start, shakaStart);
+      }
+
+      if (end > start) return { start, end, source: 'synthetic-live' as const };
+    }
+
+    // Recorded / last-resort media range.
+    if (Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) && seekableEnd > seekableStart) {
+      return { start: seekableStart, end: seekableEnd, source: 'media' as const };
+    }
 
     const duration = Number(video?.duration);
     if (Number.isFinite(duration) && duration > 0 && duration <= MAX_REASONABLE_LIVE_WINDOW) {
-      return { start: 0, end: duration };
+      return { start: 0, end: duration, source: 'duration' as const };
     }
-    return { start: Math.max(0, current - 1), end: Math.max(0, current) };
+    return { start: Math.max(0, current - 1), end: Math.max(0, current), source: 'fallback' as const };
   }
 
   // Live uses the manifest format returned by get-video-url and skips the chooser.
   useEffect(() => {
     if (playbackKind !== 'live' || !videoPayload?.data?.url) return;
     const url = lowerUrl(videoPayload.data.url);
-    const declared = lowerUrl(videoPayload?.data?.format || videoPayload?.data?.videoContainerType || videoPayload?.data?.containerType);
+    const declared = lowerUrl(videoPayload?.data?.requestedContainerType || videoPayload?.data?.format || videoPayload?.data?.videoContainerType || videoPayload?.data?.containerType);
     setPlaybackDeviceMode(url.includes('.m3u8') || declared.includes('hls') ? 'HLS' : 'DASH');
   }, [playbackKind, videoPayload]);
 
@@ -375,19 +451,50 @@ function WatchVideoInner() {
 
   // ================= 🚀 PRE-FETCH API 🚀 =================
   useEffect(() => {
-    if (!params.parentId || !params.childId) return;
+    if (!params.parentId || !params.childId || playbackKind === 'checking') return;
+    let cancelled = false;
+
+    async function requestContainer(container: 'DASH' | 'HLS') {
+      const qs = new URLSearchParams({
+        type: "BATCHES",
+        videoContainerType: container,
+        childId: params.childId,
+        parentId: params.parentId,
+        reqTime: Date.now().toString(),
+      });
+      const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
+      const payload = await apiRes.json().catch(() => ({}));
+      return payload;
+    }
+
     async function preFetchUrl() {
       try {
-        const qs = new URLSearchParams({ type: "BATCHES", videoContainerType: "DASH", childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
-        const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include' });
-        const payload = await apiRes.json().catch(() => ({}));
-        setVideoPayload(payload);
+        // Recorded behavior remains DASH-first exactly like before.
+        // LIVE requests the real HLS payload first because its media playlist normally
+        // carries the rolling DVR segment history. If unavailable, fall back to DASH.
+        const order: Array<'DASH' | 'HLS'> = playbackKind === 'live' ? ['HLS', 'DASH'] : ['DASH'];
+        let last: any = null;
+        for (const container of order) {
+          const payload = await requestContainer(container);
+          last = payload;
+          if (payload?.success && payload?.data?.url) {
+            if (!cancelled) setVideoPayload({
+              ...payload,
+              data: { ...payload.data, requestedContainerType: container },
+            });
+            return;
+          }
+        }
+        if (!cancelled) setVideoPayload(last || {});
       } catch (e) {
         console.error("Pre-fetch failed", e);
       }
     }
-    preFetchUrl();
-  }, [params.parentId, params.childId]);
+
+    setVideoPayload(null);
+    void preFetchUrl();
+    return () => { cancelled = true; };
+  }, [params.parentId, params.childId, playbackKind]);
 
   // ================= 🕒 SLIDES: LIVE 20s / RECORDED ON-DEMAND ONCE =================
   useEffect(() => {
@@ -708,7 +815,9 @@ function WatchVideoInner() {
             } catch(e) {}
         }
 
-        if (playbackDeviceMode === 'HLS') {
+        if (playbackDeviceMode === 'HLS' && playbackKind !== 'live') {
+            // Preserve the previously-working recorded fallback. LIVE already requested
+            // a genuine HLS payload above, so never manufacture an HLS URL by extension.
             proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
         }
 
@@ -771,6 +880,7 @@ function WatchVideoInner() {
                 rebufferingGoal: 1,
                 bufferBehind: 900,
                 lowLatencyMode: true,
+                autoLowLatencyMode: false,
                 liveSync: false,
               }
             : {
@@ -780,7 +890,13 @@ function WatchVideoInner() {
                 bufferBehind: 30,
                 lowLatencyMode: true,
               },
-          manifest: { dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true } },
+          manifest: {
+            dash: {
+              ignoreMinBufferTime: true,
+              ...(playbackKind === 'live' ? { availabilityWindowOverride: 12 * 60 * 60 } : {}),
+            },
+            hls: { ignoreTextStreamFailures: true },
+          },
           drm: { clearKeys: clearKeysConfig } 
         });
 
@@ -803,18 +919,18 @@ function WatchVideoInner() {
               rebufferingGoal: 1,
               bufferBehind: 900,
               lowLatencyMode: true,
+              autoLowLatencyMode: false,
               liveSync: false,
             },
           });
           try {
-            // Do not trust raw Shaka live sentinels here. The browser seekable
-            // window is the safest time-space for the attached MediaSource.
-            const range = getAvailableSeekWindow();
-            const start = Number(range?.start || 0);
-            const end = Number(range?.end || 0);
-            if (end > start && end - start <= 12 * 60 * 60) {
-              const target = Math.max(start, end - 0.75);
-              if (Math.abs(Number(video.currentTime || 0) - target) > 5) video.currentTime = target;
+            // Remember the real media clock at LIVE. Do not force a seek during boot;
+            // Shaka already starts at the live edge and forcing a synthetic target can
+            // destroy DVR state on dynamic manifests.
+            const nowMedia = Number(video.currentTime || 0);
+            if (Number.isFinite(nowMedia) && nowMedia > 0) {
+              liveEdgeMediaTimeRef.current = nowMedia;
+              liveEdgeWallClockRef.current = Date.now();
             }
           } catch {}
         }
@@ -832,7 +948,7 @@ function WatchVideoInner() {
     return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind]);
 
-  // ================= 🕒 TIME ENGINE & LIVE DVR MATH 🕒 =================
+  // ================= 🕒 TIME ENGINE & FULL LIVE DVR MATH 🕒 =================
   useEffect(() => {
     const timer = setInterval(() => {
       const player = playerRef.current;
@@ -852,7 +968,11 @@ function WatchVideoInner() {
         setSeekRangeStart(start);
         setSeekRangeEnd(end);
         
-        if (!isDragging) setDisplayCurrent(c);
+        if (!isDragging) {
+          const pending = pendingSeekTargetRef.current;
+          if (isLiveStream && pending != null && Math.abs(c - pending) > 2.5) setDisplayCurrent(pending);
+          else setDisplayCurrent(c);
+        }
 
         if (isLiveStream) {
            setDisplayDuration(end - start);
@@ -868,8 +988,14 @@ function WatchVideoInner() {
         if (maxBuf === 0 && b.length > 0) maxBuf = b.end(b.length - 1);
         setDisplayBuffered(maxBuf);
 
-        if (isLiveStream) setShowGoLive(c < end - 3);
-        else setShowGoLive(false);
+        if (isLiveStream) {
+          const behind = c < end - 3;
+          setShowGoLive(behind);
+          if (!behind && end > 0) {
+            liveEdgeMediaTimeRef.current = end;
+            liveEdgeWallClockRef.current = Date.now();
+          }
+        } else setShowGoLive(false);
       } catch (e) {}
     }, 500);
     return () => clearInterval(timer);
@@ -916,6 +1042,7 @@ function WatchVideoInner() {
               rebufferingGoal: 2,
               bufferBehind: 1800,
               lowLatencyMode: false,
+              autoLowLatencyMode: false,
               liveSync: false,
             }
           : {
@@ -924,6 +1051,7 @@ function WatchVideoInner() {
               rebufferingGoal: 1,
               bufferBehind: 900,
               lowLatencyMode: true,
+              autoLowLatencyMode: false,
               liveSync: false,
             },
       });
@@ -948,16 +1076,26 @@ function WatchVideoInner() {
     const { end, target } = clampSeekTarget(rawTarget);
     const behindLive = isLiveStream && target < end - 3;
     pendingSeekTargetRef.current = target;
+
+    if (isLiveStream && end > 0) {
+      liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, end);
+      liveEdgeWallClockRef.current = Date.now();
+    }
     liveDvrConfig(behindLive);
 
-    // A live MSE seek is much more reliable when it is committed once after
-    // dragging, instead of changing currentTime dozens of times per second.
     const shouldResume = autoPlay || wasPlayingBeforeSeekRef.current || !video.paused;
     try { video.pause(); } catch {}
     video.playbackRate = 1;
     setRate(1);
     setDisplayCurrent(target);
     if (isLiveStream) setShowGoLive(behindLive);
+
+    const land = () => {
+      const v = videoRef.current;
+      if (!v) return false;
+      const now = Number(v.currentTime || 0);
+      return Number.isFinite(now) && Math.abs(now - target) <= 2.5;
+    };
 
     const doSeek = () => {
       const v = videoRef.current;
@@ -967,15 +1105,33 @@ function WatchVideoInner() {
 
     doSeek();
     if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
-    seekCommitTimerRef.current = setTimeout(() => {
+
+    // Dynamic live streams sometimes ignore the first MSE seek while the old live
+    // segment is still active. Retry a few times and only resume after the media clock
+    // actually lands on the requested DVR timestamp.
+    let attempts = 0;
+    const verify = () => {
       const v = videoRef.current;
       if (!v) return;
-      const now = Number(v.currentTime || 0);
-      // Retry only if the browser clearly ignored the committed DVR seek.
-      if (Math.abs(now - target) > 2 && behindLive) doSeek();
-      if (shouldResume) v.play().catch(() => {});
-      pendingSeekTargetRef.current = null;
-    }, 220);
+      if (land() || !behindLive) {
+        pendingSeekTargetRef.current = null;
+        if (shouldResume) v.play().catch(() => {});
+        return;
+      }
+      attempts += 1;
+      if (attempts <= 4) {
+        doSeek();
+        seekCommitTimerRef.current = setTimeout(verify, attempts === 1 ? 280 : 450);
+      } else {
+        // Keep the user behind LIVE instead of visually snapping the thumb back.
+        // The next manifest update may make the older segment immediately fetchable.
+        setDisplayCurrent(target);
+        setShowGoLive(true);
+        pendingSeekTargetRef.current = target;
+        if (shouldResume) v.play().catch(() => {});
+      }
+    };
+    seekCommitTimerRef.current = setTimeout(verify, 260);
   };
 
   const previewSeekFromPointer = (clientX: number) => {
@@ -1043,6 +1199,7 @@ function WatchVideoInner() {
     if (!video) return;
     try {
       const { end } = getAvailableSeekWindow();
+      pendingSeekTargetRef.current = null;
       liveDvrConfig(false);
       commitSeek(Math.max(0, Number(end || video.currentTime) - 0.75), true);
       setRate(1);
