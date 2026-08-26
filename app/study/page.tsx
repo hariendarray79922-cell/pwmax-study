@@ -743,9 +743,46 @@ function apiUrl(path: string) {
   return `${API_BASE.replace(/\/+$/, "")}${cleanPath}`;
 }
 
-const PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v2-10m";
-const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000;
+const PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v3-smart-30m-90d";
+const PRESENT_CACHE_TTL_MS = 30 * 60 * 1000;
+const PAST_ENDED_CACHE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const CLIENT_CACHE_SAVED_AT_HEADER = "x-pwmax-client-cache-saved-at";
+const CLIENT_CACHE_TTL_HEADER = "x-pwmax-client-cache-ttl";
+
+function cacheTtlForDate(dateValue?: string) {
+  const target = safeString(dateValue).slice(0, 10);
+  if (target && /^\d{4}-\d{2}-\d{2}$/.test(target) && target < localToday()) {
+    return PAST_ENDED_CACHE_TTL_MS;
+  }
+  return PRESENT_CACHE_TTL_MS;
+}
+
+function cacheTtlForUrl(url: string) {
+  try {
+    const absolute =
+      typeof window !== "undefined"
+        ? new URL(url, window.location.origin)
+        : new URL(url, "https://pwmax.local");
+
+    const path = absolute.pathname;
+
+    if (
+      path.endsWith("/api/weekly-schedules") ||
+      path.endsWith("/api/schedule-details")
+    ) {
+      const requestDate =
+        absolute.searchParams.get("date") ||
+        absolute.searchParams.get("endDate") ||
+        absolute.searchParams.get("startDate") ||
+        "";
+
+      return cacheTtlForDate(requestDate);
+    }
+  } catch {}
+
+  // Profile/current metadata stays fresh enough without hammering the API.
+  return PRESENT_CACHE_TTL_MS;
+}
 
 function clientCacheKey(url: string) {
   try {
@@ -769,7 +806,7 @@ function clientCacheKey(url: string) {
   }
 }
 
-async function readFreshRuntimeCache(cacheKey: string) {
+async function readFreshRuntimeCache(cacheKey: string, ttlMs: number) {
   if (typeof window === "undefined" || !("caches" in window)) return null;
 
   try {
@@ -781,7 +818,7 @@ async function readFreshRuntimeCache(cacheKey: string) {
     const fresh =
       Number.isFinite(savedAt) &&
       savedAt > 0 &&
-      Date.now() - savedAt < CLIENT_CACHE_TTL_MS;
+      Date.now() - savedAt < ttlMs;
 
     if (!fresh) {
       await cache.delete(cacheKey).catch(() => false);
@@ -795,7 +832,7 @@ async function readFreshRuntimeCache(cacheKey: string) {
   }
 }
 
-async function writeRuntimeCache(cacheKey: string, res: Response) {
+async function writeRuntimeCache(cacheKey: string, res: Response, ttlMs: number) {
   if (
     !res.ok ||
     typeof window === "undefined" ||
@@ -808,7 +845,7 @@ async function writeRuntimeCache(cacheKey: string, res: Response) {
     const body = await res.clone().arrayBuffer();
     const headers = new Headers(res.headers);
     headers.set(CLIENT_CACHE_SAVED_AT_HEADER, String(Date.now()));
-    headers.set("x-pwmax-client-cache-ttl", String(CLIENT_CACHE_TTL_MS));
+    headers.set(CLIENT_CACHE_TTL_HEADER, String(ttlMs));
 
     const stored = new Response(body, {
       status: res.status,
@@ -824,10 +861,12 @@ async function writeRuntimeCache(cacheKey: string, res: Response) {
 async function fastJson(path: string, signal?: AbortSignal) {
   const url = apiUrl(path);
   const cacheKey = clientCacheKey(url);
+  const ttlMs = cacheTtlForUrl(url);
 
-  // CACHE FIRST:
-  // during these 10 minutes this returns locally and does not touch Cloudflare.
-  const cached = await readFreshRuntimeCache(cacheKey);
+  // SMART CACHE FIRST:
+  // today/current requests = 30 min
+  // past schedule dates = 90 days
+  const cached = await readFreshRuntimeCache(cacheKey, ttlMs);
   if (cached) return cached;
 
   const request = new Request(url, {
@@ -837,7 +876,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-one-file-cache-10m",
+      "x-pwmax-client": "study-one-file-cache-smart-30m-90d",
     },
   });
 
@@ -846,7 +885,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     const data = await res.clone().json().catch(() => null);
 
     if (res.ok) {
-      await writeRuntimeCache(cacheKey, res);
+      await writeRuntimeCache(cacheKey, res, ttlMs);
     }
 
     return { res, data, fromClientCache: false };
@@ -8160,9 +8199,9 @@ function Shell({ children }: { children: React.ReactNode }) {
       Boolean(cachedName) &&
       Number.isFinite(cachedAt) &&
       cachedAt > 0 &&
-      Date.now() - cachedAt < CLIENT_CACHE_TTL_MS;
+      Date.now() - cachedAt < PRESENT_CACHE_TTL_MS;
 
-    // Fresh profile = zero /api/profile request for 10 minutes.
+    // Fresh profile = zero /api/profile request for 30 minutes.
     if (profileCacheFresh) return;
 
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -8585,11 +8624,14 @@ export default function StudyPage() {
 
         const requestDate = String(date || localToday()).slice(0, 10);
 
-        // TRUE 10-minute client cache. If fresh, stop here: no Worker/API request.
+        // SMART DATE CACHE:
+        // today/current = 30 minutes
+        // any past date (for example yesterday) = 90 days
+        const scheduleCacheTtlMs = cacheTtlForDate(requestDate);
         const freshCachedItems = readOfflineSchedule(
           resolvedBatchId,
           requestDate,
-          CLIENT_CACHE_TTL_MS
+          scheduleCacheTtlMs
         );
 
         if (freshCachedItems.length) {
