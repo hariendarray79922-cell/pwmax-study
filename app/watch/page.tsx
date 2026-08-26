@@ -166,6 +166,9 @@ function WatchVideoInner() {
   // and the thumb appears to jump back to LIVE.
   const liveEdgeMediaTimeRef = useRef(0);
   const liveEdgeWallClockRef = useRef(0);
+  const liveUserRewoundRef = useRef(false);
+  const liveStartupSyncUntilRef = useRef(0);
+  const liveStartupSyncAttemptsRef = useRef(0);
   const seekCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -290,6 +293,9 @@ function WatchVideoInner() {
     isVODRef.current = false;
     liveEdgeMediaTimeRef.current = 0;
     liveEdgeWallClockRef.current = 0;
+    liveUserRewoundRef.current = false;
+    liveStartupSyncUntilRef.current = 0;
+    liveStartupSyncAttemptsRef.current = 0;
   }, [params.childId]);
 
   // ================= 🔴 LIVE DIRECT / RECORDED DEVICE CHOOSER =================
@@ -522,23 +528,44 @@ function WatchVideoInner() {
             )
       );
 
-  // 🔥 CLAMPED PROGRESS MATH FOR LIVE & VOD 🔥
+  // 🔥 NORMALIZED LIVE PROGRESS 🔥
+  // Shaka/HLS media clocks can start at a large absolute presentation timestamp.
+  // The UI must still look like a normal class timeline: 00:00 -> current LIVE edge.
   const liveDuration = Math.max(0, seekRangeEnd - seekRangeStart);
-  const timelineStart = isLiveStream ? seekRangeStart : 0;
-  const timelineEnd = isLiveStream ? seekRangeEnd : displayDuration;
+  const livePosition = Math.max(
+    0,
+    Math.min(liveDuration, displayCurrent - seekRangeStart)
+  );
+  const liveBufferedPosition = Math.max(
+    0,
+    Math.min(liveDuration, displayBuffered - seekRangeStart)
+  );
+
+  const timelineStart = isLiveStream ? 0 : 0;
+  const timelineEnd = isLiveStream ? liveDuration : displayDuration;
   const timelineSpan = Math.max(0.001, timelineEnd - timelineStart);
-  const progressPercent = Math.max(0, Math.min(100, ((displayCurrent - timelineStart) / timelineSpan) * 100));
-  const bufferPercent = Math.max(0, Math.min(100, ((displayBuffered - timelineStart) / timelineSpan) * 100));
-  const sliderValue = Math.max(timelineStart, Math.min(timelineEnd || displayCurrent, displayCurrent));
+
+  const progressPosition = isLiveStream ? livePosition : displayCurrent;
+  const bufferPosition = isLiveStream ? liveBufferedPosition : displayBuffered;
+
+  const progressPercent = Math.max(
+    0,
+    Math.min(100, ((progressPosition - timelineStart) / timelineSpan) * 100)
+  );
+  const bufferPercent = Math.max(
+    0,
+    Math.min(100, ((bufferPosition - timelineStart) / timelineSpan) * 100)
+  );
+  const sliderValue = Math.max(
+    timelineStart,
+    Math.min(timelineEnd || progressPosition, progressPosition)
+  );
 
   // PW-style clock from the REAL HLS EVENT manifest timeline.
   // At LIVE: total real seekable event duration.
   // Rewound: current real position from the first seekable EVENT segment.
   const liveTotalElapsed = Math.max(0, liveDuration);
-  const livePlaybackElapsed = Math.max(
-    0,
-    Math.min(liveTotalElapsed, displayCurrent - seekRangeStart)
-  );
+  const livePlaybackElapsed = livePosition;
 
 
   const activeSlideId = useMemo(() => {
@@ -703,7 +730,7 @@ function WatchVideoInner() {
 
   // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
-    const speed = chatLiveMode ? 110 : 350;
+    const speed = chatLiveMode ? 75 : 350;
     const chatInterval = setInterval(() => {
       if (!chatQueueRef.current.length) return;
       const nextMsg = chatQueueRef.current.shift();
@@ -865,10 +892,10 @@ function WatchVideoInner() {
       recordedChatLoadedRef.current = false;
       void fetchChatPage(1, true);
 
-      // 4s keeps chat fresh without overlapping slow requests.
+      // 3s keeps real live chat fresh without overlapping slow requests.
       interval = setInterval(() => {
         if (document.visibilityState === "visible") void fetchChatPage(1, true);
-      }, 4_000);
+      }, 3_000);
     } else if (!recordedChatLoadedRef.current) {
       liveChatInitialLoadedRef.current = false;
       chatQueueRef.current = [];
@@ -1229,15 +1256,28 @@ function WatchVideoInner() {
             },
           });
           try {
-            // Full EVENT playlists may expose the whole class. Start the viewer at the
-            // true live edge while keeping the complete DVR range available.
+            // Full EVENT playlists expose the whole class. The viewer should OPEN at
+            // the live edge (thumb on the far right), not at the first EVENT segment.
             const r = player.seekRange?.();
             const start = Number(r?.start || 0);
             const end = Number(r?.end || 0);
             if (Number.isFinite(end) && end > start) {
-              const liveTarget = Math.max(start, end - 1.5);
+              const liveTarget = Math.max(start, end - 1.0);
               pendingSeekTargetRef.current = null;
-              video.currentTime = liveTarget;
+              liveUserRewoundRef.current = false;
+              liveStartupSyncUntilRef.current = Date.now() + 4500;
+              liveStartupSyncAttemptsRef.current = 0;
+
+              try {
+                if (typeof (player as any).goToLive === "function") {
+                  (player as any).goToLive();
+                } else {
+                  video.currentTime = liveTarget;
+                }
+              } catch {
+                video.currentTime = liveTarget;
+              }
+
               setDisplayCurrent(liveTarget);
               setSeekRangeStart(start);
               setSeekRangeEnd(end);
@@ -1302,7 +1342,28 @@ function WatchVideoInner() {
         setDisplayBuffered(maxBuf);
 
         if (isLiveStream) {
-          const behind = c < end - 3;
+          let behind = c < end - 3;
+
+          // Some HLS EVENT implementations initially attach MediaSource at the first
+          // segment even after player.load(). During ONLY the first few seconds, nudge
+          // to live edge. Once the user manually rewinds we never auto-snap them back.
+          if (
+            behind &&
+            !liveUserRewoundRef.current &&
+            Date.now() < liveStartupSyncUntilRef.current &&
+            liveStartupSyncAttemptsRef.current < 3
+          ) {
+            liveStartupSyncAttemptsRef.current += 1;
+            const liveTarget = Math.max(start, end - 1.0);
+            try {
+              if (typeof (player as any).goToLive === "function") (player as any).goToLive();
+              else video.currentTime = liveTarget;
+              c = liveTarget;
+              setDisplayCurrent(liveTarget);
+              behind = false;
+            } catch {}
+          }
+
           setShowGoLive(behind);
           if (!behind && end > 0) {
             liveEdgeMediaTimeRef.current = end;
@@ -1390,6 +1451,11 @@ function WatchVideoInner() {
     const behindLive = isLiveStream && target < end - 3;
     pendingSeekTargetRef.current = target;
 
+    if (isLiveStream) {
+      liveUserRewoundRef.current = behindLive;
+      liveStartupSyncUntilRef.current = 0;
+    }
+
     if (isLiveStream && end > 0) {
       liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, end);
       liveEdgeWallClockRef.current = Date.now();
@@ -1400,6 +1466,11 @@ function WatchVideoInner() {
     if (isLiveStream) setShowGoLive(behindLive);
 
     const shouldPlay = autoPlay || !video.paused;
+    if (behindLive && shouldPlay) {
+      // Pause only for the committed DVR jump. This prevents the moving live timeline
+      // from advancing while MSE is switching to older segments.
+      try { video.pause(); } catch {}
+    }
     if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
 
     let settled = false;
@@ -1486,7 +1557,8 @@ function WatchVideoInner() {
   };
 
   const seekSliderChange = (e: any) => {
-    const target = Number(e.target.value);
+    const uiValue = Number(e.target.value);
+    const target = isLiveStream ? seekRangeStart + uiValue : uiValue;
     setDisplayCurrent(target);
     pendingSeekTargetRef.current = target;
   };
@@ -1499,12 +1571,27 @@ function WatchVideoInner() {
   
   const jumpToLive = () => {
     const video = videoRef.current;
+    const player = playerRef.current;
     if (!video) return;
+
     try {
-      const { end } = getAvailableSeekWindow();
+      const { start, end } = getAvailableSeekWindow();
       pendingSeekTargetRef.current = null;
+      liveUserRewoundRef.current = false;
+      liveStartupSyncUntilRef.current = 0;
       liveDvrConfig(false);
-      commitSeek(Math.max(0, Number(end || video.currentTime) - 0.75), true);
+
+      const target = Math.max(Number(start || 0), Number(end || video.currentTime) - 0.75);
+
+      if (player && typeof (player as any).goToLive === "function") {
+        (player as any).goToLive();
+        setDisplayCurrent(target);
+        setShowGoLive(false);
+        video.play().catch(() => {});
+      } else {
+        commitSeek(target, true);
+      }
+
       setRate(1);
       video.playbackRate = 1;
       setShowGoLive(false);
@@ -1798,8 +1885,8 @@ function WatchVideoInner() {
                     aria-label={isLiveStream ? 'Live DVR seek' : 'Video seek'}
                     className="progress-slider"
                     type="range"
-                    min={isLiveStream ? seekRangeStart : 0}
-                    max={isLiveStream ? seekRangeEnd : (displayDuration || 0)}
+                    min={0}
+                    max={isLiveStream ? liveDuration : (displayDuration || 0)}
                     step="0.1"
                     value={sliderValue}
                     onChange={seekSliderChange}
@@ -1892,7 +1979,7 @@ function WatchVideoInner() {
             <div className="panel-head">
                {/* 🔥 RECORDED VS LIVE LABEL 🔥 */}
                <span>
-                 {activePanel === 'chat' ? (chatLiveMode ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}>
                   <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
