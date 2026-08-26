@@ -71,6 +71,9 @@ function WatchVideoInner() {
   const chatInputRef = useRef<HTMLInputElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const progressDraggingRef = useRef(false);
+  const pendingSeekTargetRef = useRef<number | null>(null);
+  const wasPlayingBeforeSeekRef = useRef(false);
+  const seekCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -804,10 +807,15 @@ function WatchVideoInner() {
             },
           });
           try {
-            const range = player.seekRange();
+            // Do not trust raw Shaka live sentinels here. The browser seekable
+            // window is the safest time-space for the attached MediaSource.
+            const range = getAvailableSeekWindow();
             const start = Number(range?.start || 0);
             const end = Number(range?.end || 0);
-            if (end > start) video.currentTime = Math.max(start, end - 0.75);
+            if (end > start && end - start <= 12 * 60 * 60) {
+              const target = Math.max(start, end - 0.75);
+              if (Math.abs(Number(video.currentTime || 0) - target) > 5) video.currentTime = target;
+            }
           } catch {}
         }
         
@@ -886,6 +894,7 @@ function WatchVideoInner() {
     if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
     if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
     if (slidePopupTimerRef.current) clearTimeout(slidePopupTimerRef.current);
+    if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
   }, []);
 
   const togglePlay = () => {
@@ -895,92 +904,138 @@ function WatchVideoInner() {
       }
   };
 
-  const seekWithinAvailableWindow = (target: number, autoPlay = false) => {
-    const video = videoRef.current;
-    if (!video || !Number.isFinite(target)) return;
+  const liveDvrConfig = (behindLive: boolean) => {
+    const player = playerRef.current;
+    if (!player || !isLiveStream) return;
+    try {
+      player.configure({
+        streaming: behindLive
+          ? {
+              jumpLargeGaps: true,
+              bufferingGoal: 15,
+              rebufferingGoal: 2,
+              bufferBehind: 1800,
+              lowLatencyMode: false,
+              liveSync: false,
+            }
+          : {
+              jumpLargeGaps: true,
+              bufferingGoal: 8,
+              rebufferingGoal: 1,
+              bufferBehind: 900,
+              lowLatencyMode: true,
+              liveSync: false,
+            },
+      });
+    } catch {}
+  };
 
+  const clampSeekTarget = (target: number) => {
     const range = getAvailableSeekWindow();
     let start = Number(range.start || 0);
     let end = Number(range.end || target);
     if (!Number.isFinite(start)) start = 0;
     if (!Number.isFinite(end) || end < start) end = target;
-
-    // Keep a tiny distance from the exact live edge; browsers are more stable there.
-    const edge = isLiveStream ? Math.max(start, end - 0.15) : end;
-    const safeTarget = Math.max(start, Math.min(edge, target));
-    try {
-      // Use currentTime first. Chrome's fastSeek can snap a live MSE stream back to
-      // the newest keyframe and make a DVR drag look successful while staying LIVE.
-      video.currentTime = safeTarget;
-      if (isLiveStream) {
-        try { playerRef.current?.configure?.({ streaming: { liveSync: false } }); } catch {}
-        video.playbackRate = 1;
-        setRate(1);
-      }
-      setDisplayCurrent(safeTarget);
-      if (isLiveStream) setShowGoLive(safeTarget < end - 2);
-      if (autoPlay) video.play().catch(() => {});
-
-      // If a browser ignores the first MSE seek, retry once after the seekable map settles.
-      window.setTimeout(() => {
-        try {
-          if (!videoRef.current) return;
-          const now = Number(videoRef.current.currentTime || 0);
-          if (Math.abs(now - safeTarget) > 3 && safeTarget < end - 3) {
-            videoRef.current.currentTime = safeTarget;
-          }
-        } catch {}
-      }, 180);
-    } catch {
-      try { video.currentTime = safeTarget; } catch {}
-    }
+    // Stay away from the exact moving live edge while doing a DVR seek.
+    const edge = isLiveStream ? Math.max(start, end - 0.75) : end;
+    return { start, end, target: Math.max(start, Math.min(edge, target)) };
   };
 
-  const seekFromPointer = (clientX: number, autoPlay = false) => {
+  const commitSeek = (rawTarget: number, autoPlay = false) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(rawTarget)) return;
+
+    const { end, target } = clampSeekTarget(rawTarget);
+    const behindLive = isLiveStream && target < end - 3;
+    pendingSeekTargetRef.current = target;
+    liveDvrConfig(behindLive);
+
+    // A live MSE seek is much more reliable when it is committed once after
+    // dragging, instead of changing currentTime dozens of times per second.
+    const shouldResume = autoPlay || wasPlayingBeforeSeekRef.current || !video.paused;
+    try { video.pause(); } catch {}
+    video.playbackRate = 1;
+    setRate(1);
+    setDisplayCurrent(target);
+    if (isLiveStream) setShowGoLive(behindLive);
+
+    const doSeek = () => {
+      const v = videoRef.current;
+      if (!v) return;
+      try { v.currentTime = target; } catch {}
+    };
+
+    doSeek();
+    if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
+    seekCommitTimerRef.current = setTimeout(() => {
+      const v = videoRef.current;
+      if (!v) return;
+      const now = Number(v.currentTime || 0);
+      // Retry only if the browser clearly ignored the committed DVR seek.
+      if (Math.abs(now - target) > 2 && behindLive) doSeek();
+      if (shouldResume) v.play().catch(() => {});
+      pendingSeekTargetRef.current = null;
+    }, 220);
+  };
+
+  const previewSeekFromPointer = (clientX: number) => {
     const el = progressRef.current;
-    if (!el) return;
+    if (!el) return null;
     const rect = el.getBoundingClientRect();
-    if (!rect.width) return;
+    if (!rect.width) return null;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const range = getAvailableSeekWindow();
     const start = isLiveStream ? Number(range.start || 0) : 0;
     const end = isLiveStream ? Number(range.end || start) : Number(displayDuration || 0);
-    if (!(end > start)) return;
-    seekWithinAvailableWindow(start + ratio * (end - start), autoPlay);
+    if (!(end > start)) return null;
+    const target = start + ratio * (end - start);
+    const clamped = clampSeekTarget(target);
+    pendingSeekTargetRef.current = clamped.target;
+    setDisplayCurrent(clamped.target);
+    if (isLiveStream) setShowGoLive(clamped.target < clamped.end - 3);
+    return clamped.target;
   };
 
   const handleProgressPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    const video = videoRef.current;
+    wasPlayingBeforeSeekRef.current = Boolean(video && !video.paused);
     progressDraggingRef.current = true;
     setIsDragging(true);
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
-    seekFromPointer(e.clientX);
+    previewSeekFromPointer(e.clientX);
   };
 
   const handleProgressPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!progressDraggingRef.current) return;
     e.preventDefault();
     e.stopPropagation();
-    seekFromPointer(e.clientX);
+    // Preview only. Do not touch video.currentTime while the thumb is moving.
+    previewSeekFromPointer(e.clientX);
   };
 
   const handleProgressPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!progressDraggingRef.current) return;
     e.preventDefault();
     e.stopPropagation();
-    seekFromPointer(e.clientX, true);
+    const target = previewSeekFromPointer(e.clientX) ?? pendingSeekTargetRef.current;
     progressDraggingRef.current = false;
     setIsDragging(false);
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+    if (target != null) commitSeek(target, wasPlayingBeforeSeekRef.current);
   };
 
-  const seekSliderChange = (e: any) => seekWithinAvailableWindow(Number(e.target.value));
-  const seekToSlide = (timeInSec: number) => seekWithinAvailableWindow(timeInSec, true);
+  const seekSliderChange = (e: any) => {
+    const target = Number(e.target.value);
+    setDisplayCurrent(target);
+    pendingSeekTargetRef.current = target;
+  };
+  const seekToSlide = (timeInSec: number) => commitSeek(timeInSec, true);
   const skip = (sec: number) => {
     const video = videoRef.current;
     if (!video) return;
-    seekWithinAvailableWindow(video.currentTime + sec);
+    commitSeek(video.currentTime + sec, !video.paused);
   };
   
   const jumpToLive = () => {
@@ -988,7 +1043,8 @@ function WatchVideoInner() {
     if (!video) return;
     try {
       const { end } = getAvailableSeekWindow();
-      seekWithinAvailableWindow(Math.max(0, Number(end || video.currentTime) - 0.35), true);
+      liveDvrConfig(false);
+      commitSeek(Math.max(0, Number(end || video.currentTime) - 0.75), true);
       setRate(1);
       video.playbackRate = 1;
       setShowGoLive(false);
@@ -1274,6 +1330,7 @@ function WatchVideoInner() {
                     value={sliderValue}
                     onChange={seekSliderChange}
                     tabIndex={-1}
+                    style={{ pointerEvents: 'none' }}
                  />
               </div>
               
