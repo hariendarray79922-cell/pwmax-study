@@ -125,6 +125,10 @@ function WatchVideoInner() {
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
+  // Exact schedule/class start discovered from weekly-schedules.
+  // This is critical for PW-style start-over HLS: without this epoch the same
+  // HLS URL plays LIVE fine, but only exposes a tiny sliding window.
+  const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
 
   // Core State
   const [loading, setLoading] = useState(false);
@@ -203,6 +207,7 @@ function WatchVideoInner() {
     setLiveReactionCounts({});
     setReactionPops([]);
     setIsLiveStream(false);
+    setDetectedLiveStartMs(NaN);
     isVODRef.current = false;
     liveEdgeMediaTimeRef.current = 0;
     liveEdgeWallClockRef.current = 0;
@@ -265,6 +270,10 @@ function WatchVideoInner() {
 
       const explicitStatus = lower(params.routeStatus);
       if (/(^|\s)(live|ongoing|started|in-progress|in_progress)(\s|$)/.test(explicitStatus)) {
+        const routeStart = firstFiniteTimeMs(params.startTime);
+        if (!cancelled && Number.isFinite(routeStart) && routeStart > 0) {
+          setDetectedLiveStartMs(routeStart);
+        }
         if (!cancelled) setPlaybackKind('live');
         return;
       }
@@ -294,6 +303,30 @@ function WatchVideoInner() {
           : Array.isArray(json?.data?.data) ? json.data.data
           : [];
         const match = rows.find((row: any) => idOf(row) === params.childId);
+
+        if (!cancelled && match) {
+          const raw = match?.raw || match || {};
+          const details =
+            raw?.bulkScheduleDetails || raw?.scheduleDetails || raw?.videoDetails ||
+            raw?.lectureDetails || raw?.liveDetails || raw;
+
+          const exactStartMs = firstFiniteTimeMs(
+            details?.classActiveTime,
+            raw?.classActiveTime,
+            match?.classActiveTime,
+            details?.startTime,
+            raw?.startTime,
+            match?.startTime,
+            details?.scheduleStartTime,
+            raw?.scheduleStartTime,
+            match?.scheduleStartTime
+          );
+
+          if (Number.isFinite(exactStartMs) && exactStartMs > 0) {
+            setDetectedLiveStartMs(exactStartMs);
+            console.info('[PWMax detected class start]', new Date(exactStartMs).toISOString(), Math.floor(exactStartMs / 1000));
+          }
+        }
 
         if (!cancelled) setPlaybackKind(match ? (isLiveRow(match) ? 'live' : 'recorded') : (fallbackLikelyLive() ? 'live' : 'recorded'));
       } catch {
@@ -397,13 +430,17 @@ function WatchVideoInner() {
   const eventStartFromUrl = Number(getRawQueryValue(s(videoPayload?.data?.url), "start"));
   const effectiveLiveStartMs = Number.isFinite(eventStartFromUrl) && eventStartFromUrl > 0
     ? eventStartFromUrl * 1000
-    : firstFiniteTimeMs(
-        params.startTime,
-        videoPayload?.data?.classActiveTime,
-        videoPayload?.data?.liveStartTime,
-        videoPayload?.data?.startTime,
-        videoPayload?.data?.scheduleStartTime,
-        videoPayload?.data?.scheduledStartTime
+    : (
+        Number.isFinite(detectedLiveStartMs) && detectedLiveStartMs > 0
+          ? detectedLiveStartMs
+          : firstFiniteTimeMs(
+              params.startTime,
+              videoPayload?.data?.classActiveTime,
+              videoPayload?.data?.liveStartTime,
+              videoPayload?.data?.startTime,
+              videoPayload?.data?.scheduleStartTime,
+              videoPayload?.data?.scheduledStartTime
+            )
       );
 
   // 🔥 CLAMPED PROGRESS MATH FOR LIVE & VOD 🔥
@@ -818,7 +855,14 @@ function WatchVideoInner() {
         // start instead of exposing only a tiny sliding window. Preserve an existing
         // `start=` exactly, otherwise append the best known schedule start.
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
+          const beforeEventUrl = proxyUrl;
           proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
+
+          console.info('[PWMax EVENT-HLS source]', {
+            hasStartBefore: /[?&]start=\d+/i.test(String(beforeEventUrl)),
+            hasStartAfter: /[?&]start=\d+/i.test(String(proxyUrl)),
+            startEpoch: Number.isFinite(effectiveLiveStartMs) ? Math.floor(effectiveLiveStartMs / 1000) : null,
+          });
         }
 
         const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
@@ -856,12 +900,17 @@ function WatchVideoInner() {
                   type === shaka.net.NetworkingEngine.RequestType.MANIFEST &&
                   Array.isArray(request.uris)
                 ) {
-                  request.uris = request.uris.map((u: string) =>
-                    ensureLiveEventStart(u, effectiveLiveStartMs)
-                  );
-                  if (request.uris[0] && /\.m3u8(?:$|\?)/i.test(request.uris[0])) {
-                    console.info('[PWMax HLS manifest]', request.uris[0]);
-                  }
+                  request.uris = request.uris.map((u: string) => {
+                    // Direct CloudFront child manifests need start= appended here.
+                    // For our /stream/<encoded-base>/... proxy, the upstream base query
+                    // was already encoded from proxyUrl AFTER start= was added, so adding
+                    // start= to the outer proxy URL would not change the upstream request.
+                    if (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL)) {
+                      return ensureLiveEventStart(u, effectiveLiveStartMs);
+                    }
+                    return u;
+                  });
+                  if (request.uris[0]) console.info('[PWMax HLS manifest]', request.uris[0]);
                 }
 
                 const uri = request.uris[0] || "";
@@ -1015,7 +1064,7 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs]);
 
   // ================= 🕒 TIME ENGINE & REAL LIVE DVR RANGE 🕒 =================
   useEffect(() => {
