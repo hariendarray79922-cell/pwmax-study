@@ -57,6 +57,8 @@ function WatchVideoInner() {
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const progressDraggingRef = useRef(false);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -121,6 +123,7 @@ function WatchVideoInner() {
   const [recordedChatPage, setRecordedChatPage] = useState(1);
   const [hasMoreRecordedComments, setHasMoreRecordedComments] = useState(true);
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
+  const [reactionFlash, setReactionFlash] = useState("");
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -252,6 +255,41 @@ function WatchVideoInner() {
     void detectPlaybackKind();
     return () => { cancelled = true; };
   }, [params.parentId, params.childId, params.startTime, params.routeStatus, params.routeLectureType, params.title]);
+
+  function getAvailableSeekWindow() {
+    const video = videoRef.current;
+    const candidates: Array<{ start: number; end: number; span: number }> = [];
+
+    try {
+      const range = playerRef.current?.seekRange?.();
+      const start = Number(range?.start);
+      const end = Number(range?.end);
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        candidates.push({ start, end, span: end - start });
+      }
+    } catch {}
+
+    try {
+      if (video?.seekable?.length) {
+        const start = Number(video.seekable.start(0));
+        const end = Number(video.seekable.end(video.seekable.length - 1));
+        if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+          candidates.push({ start, end, span: end - start });
+        }
+      }
+    } catch {}
+
+    if (!candidates.length) {
+      const current = Number(video?.currentTime || 0);
+      const duration = Number(video?.duration);
+      return { start: 0, end: Number.isFinite(duration) && duration > 0 ? duration : current };
+    }
+
+    // Use the widest real seekable window. On some live MSE streams the HTMLMediaElement
+    // exposes a larger DVR window than Shaka's instantaneous seekRange snapshot.
+    candidates.sort((a, b) => b.span - a.span);
+    return { start: candidates[0].start, end: candidates[0].end };
+  }
 
   // Live uses the manifest format returned by get-video-url and skips the chooser.
   useEffect(() => {
@@ -704,8 +742,9 @@ function WatchVideoInner() {
                 jumpLargeGaps: true,
                 bufferingGoal: 8,
                 rebufferingGoal: 1,
-                bufferBehind: 300,
+                bufferBehind: 900,
                 lowLatencyMode: true,
+                liveSync: false,
               }
             : {
                 jumpLargeGaps: true,
@@ -735,8 +774,9 @@ function WatchVideoInner() {
               jumpLargeGaps: true,
               bufferingGoal: 8,
               rebufferingGoal: 1,
-              bufferBehind: 300,
+              bufferBehind: 900,
               lowLatencyMode: true,
+              liveSync: false,
             },
           });
           try {
@@ -768,11 +808,10 @@ function WatchVideoInner() {
       if (!player || !video) return;
 
       try {
-        const range = player.seekRange();
-        if (!range) return;
-
-        const start = range.start;
-        const end = range.end;
+        const range = getAvailableSeekWindow();
+        const start = Number(range.start || 0);
+        const end = Number(range.end || 0);
+        if (!(end > start)) return;
         let c = video.currentTime;
 
         if (isNaN(c) || c < 0) c = 0;
@@ -836,24 +875,64 @@ function WatchVideoInner() {
     const video = videoRef.current;
     if (!video || !Number.isFinite(target)) return;
 
-    let start = 0;
-    let end = Number.isFinite(video.duration) ? video.duration : target;
-    try {
-      const range = playerRef.current?.seekRange?.();
-      if (Number.isFinite(range?.start)) start = Number(range.start);
-      if (Number.isFinite(range?.end)) end = Number(range.end);
-    } catch {}
-
+    const range = getAvailableSeekWindow();
+    let start = Number(range.start || 0);
+    let end = Number(range.end || target);
+    if (!Number.isFinite(start)) start = 0;
     if (!Number.isFinite(end) || end < start) end = target;
+
     const safeTarget = Math.max(start, Math.min(end, target));
     try {
-      video.currentTime = safeTarget;
+      // fastSeek is more reliable for live MediaSource timelines on browsers that support it.
+      if (typeof (video as any).fastSeek === 'function') (video as any).fastSeek(safeTarget);
+      else video.currentTime = safeTarget;
       setDisplayCurrent(safeTarget);
-      if (isLiveStream) setShowGoLive(safeTarget < end - 3);
+      if (isLiveStream) setShowGoLive(safeTarget < end - 2);
       if (autoPlay) video.play().catch(() => {});
-    } catch {}
+    } catch {
+      try { video.currentTime = safeTarget; } catch {}
+    }
   };
-  
+
+  const seekFromPointer = (clientX: number, autoPlay = false) => {
+    const el = progressRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const range = getAvailableSeekWindow();
+    const start = isLiveStream ? Number(range.start || 0) : 0;
+    const end = isLiveStream ? Number(range.end || start) : Number(displayDuration || 0);
+    if (!(end > start)) return;
+    seekWithinAvailableWindow(start + ratio * (end - start), autoPlay);
+  };
+
+  const handleProgressPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    progressDraggingRef.current = true;
+    setIsDragging(true);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    seekFromPointer(e.clientX);
+  };
+
+  const handleProgressPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!progressDraggingRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    seekFromPointer(e.clientX);
+  };
+
+  const handleProgressPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!progressDraggingRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    seekFromPointer(e.clientX, true);
+    progressDraggingRef.current = false;
+    setIsDragging(false);
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+  };
+
   const seekSliderChange = (e: any) => seekWithinAvailableWindow(Number(e.target.value));
   const seekToSlide = (timeInSec: number) => seekWithinAvailableWindow(timeInSec, true);
   const skip = (sec: number) => {
@@ -863,12 +942,11 @@ function WatchVideoInner() {
   };
   
   const jumpToLive = () => {
-    const player = playerRef.current;
     const video = videoRef.current;
-    if (!player || !video) return;
+    if (!video) return;
     try {
-      const end = Number(player.seekRange()?.end || video.currentTime);
-      seekWithinAvailableWindow(Math.max(0, end - 0.5), true);
+      const { end } = getAvailableSeekWindow();
+      seekWithinAvailableWindow(Math.max(0, Number(end || video.currentTime) - 0.35), true);
       setRate(1);
       video.playbackRate = 1;
       setShowGoLive(false);
@@ -988,7 +1066,22 @@ function WatchVideoInner() {
   };
 
   const sendLocalReaction = (key: string) => {
+    const labelMap: Record<string, string> = {
+      '100': '💯',
+      laugh: '🤣',
+      heart: '🧡',
+      yes: 'Yes',
+      no: 'No',
+    };
+    const label = labelMap[key] || key;
     setLiveReactionCounts(prev => ({ ...prev, [key]: Number(prev[key] || 0) + 1 }));
+    setChatMessages(prev => [
+      ...prev,
+      { id: `reaction_${Date.now()}_${Math.random()}`, user: 'You', text: label, time: 'now', isLocal: true },
+    ].slice(-500));
+    setReactionFlash(label);
+    setTimeout(() => setReactionFlash(''), 900);
+    requestAnimationFrame(scrollToBottom);
   };
 
   const handleDownload = () => {
@@ -1116,19 +1209,28 @@ function WatchVideoInner() {
                 <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
               </div>
 
-              <div className="progress-container" onMouseDown={()=>setIsDragging(true)} onMouseUp={()=>setIsDragging(false)} onTouchStart={()=>setIsDragging(true)} onTouchEnd={()=>setIsDragging(false)}>
+              <div
+                ref={progressRef}
+                className="progress-container"
+                onPointerDown={handleProgressPointerDown}
+                onPointerMove={handleProgressPointerMove}
+                onPointerUp={handleProgressPointerUp}
+                onPointerCancel={handleProgressPointerUp}
+              >
                  <div className="progress-bg"></div>
                  <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 {/* 🔥 LIVE DVR SLIDER LIMITS FIX 🔥 */}
-                 <input 
-                    className="progress-slider" 
-                    type="range" 
-                    min={isLiveStream ? seekRangeStart : 0} 
-                    max={isLiveStream ? seekRangeEnd : (displayDuration || 0)} 
-                    step="0.1" 
-                    value={sliderValue} 
-                    onChange={seekSliderChange} 
+                 <div className="progress-thumb" style={{ left: `${progressPercent}%` }} />
+                 <input
+                    aria-label={isLiveStream ? 'Live DVR seek' : 'Video seek'}
+                    className="progress-slider"
+                    type="range"
+                    min={isLiveStream ? seekRangeStart : 0}
+                    max={isLiveStream ? seekRangeEnd : (displayDuration || 0)}
+                    step="0.1"
+                    value={sliderValue}
+                    onChange={seekSliderChange}
+                    tabIndex={-1}
                  />
               </div>
               
@@ -1235,7 +1337,7 @@ function WatchVideoInner() {
             {activePanel === 'chat' && (
               <>
                 <div className="panel-body chat-body" ref={chatBodyRef} onScroll={handleChatScroll}>
-                  {isChatOff ? (
+                  {isChatOff && chatMessages.length === 0 ? (
                      <div className="chat-off-msg">Chat is currently off 🔕</div>
                   ) : (
                     chatMessages.map(msg => (
@@ -1266,6 +1368,7 @@ function WatchVideoInner() {
                 </div>
                 
                 <div className={`panel-foot chat-foot ${isLiveStream ? 'live-chat-foot' : ''}`}>
+                  {isLiveStream && reactionFlash && <div className="reaction-send-flash">{reactionFlash} sent</div>}
                   {isLiveStream && (
                     <div className="live-reaction-summary">
                       {[
@@ -1376,11 +1479,12 @@ function WatchVideoInner() {
         .time-display { font-size: 13px; font-weight: 500; font-family: monospace; }
         .speed-pill { background: rgba(255,255,255,0.2); border: none; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
         .speed-pill:hover { background: rgba(255,255,255,0.3); }
-        .progress-container { position: relative; width: 100%; height: 16px; display: flex; align-items: center; cursor: pointer; }
+        .progress-container { position: relative; width: 100%; height: 22px; display: flex; align-items: center; cursor: pointer; touch-action: none; user-select: none; }
         .progress-bg { position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,0.3); border-radius: 2px; pointer-events: none; }
         .progress-buffer { position: absolute; left: 0; height: 4px; background: rgba(255,255,255,0.6); border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
         .progress-fill { position: absolute; left: 0; height: 4px; background: #7a63ff; border-radius: 2px; pointer-events: none; transition: width 0.1s linear; }
-        .progress-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; -webkit-appearance: none; }
+        .progress-thumb { position:absolute; top:50%; width:14px; height:14px; border-radius:50%; background:#7a63ff; transform:translate(-50%,-50%); box-shadow:0 0 0 3px rgba(122,99,255,.18); pointer-events:none; z-index:3; }
+        .progress-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; -webkit-appearance: none; }
         .progress-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #7a63ff; cursor: pointer; }
         .control-row { display: flex; justify-content: space-between; align-items: center; }
         .left-controls, .right-controls { display: flex; align-items: center; gap: 15px; }
@@ -1438,6 +1542,8 @@ function WatchVideoInner() {
         .live-reaction-summary { display:flex; align-items:center; gap:8px; padding:9px 12px; border-bottom:1px solid #eee; overflow-x:auto; }
         .reaction-summary-chip { display:inline-flex; align-items:center; gap:6px; border:1px solid #e4e4e4; background:#fff; color:#333; border-radius:18px; padding:6px 10px; font-size:12px; white-space:nowrap; cursor:pointer; }
         .reaction-summary-chip b { font-size:11px; font-weight:700; }
+        .reaction-send-flash { position:absolute; right:14px; bottom:110px; background:rgba(20,20,20,.92); color:#fff; border-radius:18px; padding:7px 12px; font-size:13px; font-weight:700; box-shadow:0 5px 18px rgba(0,0,0,.22); z-index:5; pointer-events:none; animation:reactionPop .9s ease both; }
+        @keyframes reactionPop { 0%{opacity:0;transform:translateY(8px) scale(.9)} 20%{opacity:1;transform:translateY(0) scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-8px) scale(1.02)} }
         .live-chat-foot .chat-input-box { margin:8px 12px 6px; }
         .live-chat-actions { display:flex; align-items:center; gap:3px; padding:0 10px 10px; overflow-x:auto; }
         .live-chat-actions button { border:0; background:transparent; color:#555; min-width:42px; height:38px; padding:0 8px; font-weight:600; font-size:14px; cursor:pointer; border-radius:6px; }
