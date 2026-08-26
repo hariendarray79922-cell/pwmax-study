@@ -122,6 +122,7 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 }
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
+const LIVE_AUX_POLL_MS = 30_000; // LIVE get-chat + get-timeline polling
 const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; // 🔥 Proxy Link
 let shakaLoadPromise: Promise<any> | null = null;
 
