@@ -7,9 +7,21 @@ type Quality = { id: number; height: number; bandwidth: number; label: string; a
 type ChatMessage = { id: string; user: string; text: string; time: string; badge1?: number; badge2?: number; isLocal?: boolean };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
+type LiveReactionPop = { id: number; label: string; x: number };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
 function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
+
+function parseFlexibleTimeMs(value: unknown) {
+  const raw = s(value);
+  if (!raw) return NaN;
+  if (/^\d{10,13}$/.test(raw)) {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return raw.length <= 10 ? n * 1000 : n;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
 
 function formatTime(sec: number) {
   if (!Number.isFinite(sec) || sec < 0 || isNaN(sec)) return "00:00";
@@ -123,7 +135,7 @@ function WatchVideoInner() {
   const [recordedChatPage, setRecordedChatPage] = useState(1);
   const [hasMoreRecordedComments, setHasMoreRecordedComments] = useState(true);
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
-  const [reactionFlash, setReactionFlash] = useState("");
+  const [reactionPops, setReactionPops] = useState<LiveReactionPop[]>([]);
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -153,6 +165,7 @@ function WatchVideoInner() {
     setHasMoreRecordedComments(true);
     setIsChatOff(false);
     setLiveReactionCounts({});
+    setReactionPops([]);
     setIsLiveStream(false);
     isVODRef.current = false;
   }, [params.childId]);
@@ -258,37 +271,49 @@ function WatchVideoInner() {
 
   function getAvailableSeekWindow() {
     const video = videoRef.current;
-    const candidates: Array<{ start: number; end: number; span: number }> = [];
+    const current = Number(video?.currentTime || 0);
+    const MAX_REASONABLE_LIVE_WINDOW = 12 * 60 * 60;
+    const mediaRanges: Array<{ start: number; end: number; span: number }> = [];
 
-    try {
-      const range = playerRef.current?.seekRange?.();
-      const start = Number(range?.start);
-      const end = Number(range?.end);
-      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-        candidates.push({ start, end, span: end - start });
-      }
-    } catch {}
-
+    // Browser seekable ranges are the final truth for MediaSource seeking.
+    // PW live streams can expose a bogus Shaka range close to 2^32 seconds;
+    // using that sentinel makes the slider move while the video stays at LIVE.
     try {
       if (video?.seekable?.length) {
-        const start = Number(video.seekable.start(0));
-        const end = Number(video.seekable.end(video.seekable.length - 1));
-        if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-          candidates.push({ start, end, span: end - start });
+        for (let i = 0; i < video.seekable.length; i++) {
+          const start = Number(video.seekable.start(i));
+          const end = Number(video.seekable.end(i));
+          const span = end - start;
+          if (Number.isFinite(start) && Number.isFinite(end) && end > start && span <= MAX_REASONABLE_LIVE_WINDOW) {
+            mediaRanges.push({ start, end, span });
+          }
         }
       }
     } catch {}
 
-    if (!candidates.length) {
-      const current = Number(video?.currentTime || 0);
-      const duration = Number(video?.duration);
-      return { start: 0, end: Number.isFinite(duration) && duration > 0 ? duration : current };
+    if (mediaRanges.length) {
+      const containing = mediaRanges.filter(r => current >= r.start - 1 && current <= r.end + 1);
+      const pool = containing.length ? containing : mediaRanges;
+      pool.sort((a, b) => b.span - a.span);
+      return { start: pool[0].start, end: pool[0].end };
     }
 
-    // Use the widest real seekable window. On some live MSE streams the HTMLMediaElement
-    // exposes a larger DVR window than Shaka's instantaneous seekRange snapshot.
-    candidates.sort((a, b) => b.span - a.span);
-    return { start: candidates[0].start, end: candidates[0].end };
+    // Fallback to Shaka only when the range is sane and in the same time-space.
+    try {
+      const range = playerRef.current?.seekRange?.();
+      const start = Number(range?.start);
+      const end = Number(range?.end);
+      const span = end - start;
+      const sane = Number.isFinite(start) && Number.isFinite(end) && end > start && span <= MAX_REASONABLE_LIVE_WINDOW;
+      const sameTimeline = !Number.isFinite(current) || current === 0 || (current >= start - 30 && current <= end + 30);
+      if (sane && sameTimeline) return { start, end };
+    } catch {}
+
+    const duration = Number(video?.duration);
+    if (Number.isFinite(duration) && duration > 0 && duration <= MAX_REASONABLE_LIVE_WINDOW) {
+      return { start: 0, end: duration };
+    }
+    return { start: Math.max(0, current - 1), end: Math.max(0, current) };
   }
 
   // Live uses the manifest format returned by get-video-url and skips the chooser.
@@ -308,16 +333,15 @@ function WatchVideoInner() {
   const bufferPercent = Math.max(0, Math.min(100, ((displayBuffered - timelineStart) / timelineSpan) * 100));
   const sliderValue = Math.max(timelineStart, Math.min(timelineEnd || displayCurrent, displayCurrent));
 
-  // PW-style live clock: show how long the class has been live, not just the DVR window.
-  // If the manifest starts at ~0, its seekRange end is the most accurate source.
-  // For a sliding DVR window, fall back to the scheduled class start and subtract how far behind live we are.
-  const scheduledStartMs = Date.parse(params.startTime);
-  const scheduledElapsed = Number.isFinite(scheduledStartMs)
-    ? Math.max(0, (Date.now() - scheduledStartMs) / 1000)
+  // PW-style clock: at LIVE show total class elapsed; after rewind show the position
+  // inside that live class (e.g. Go Live 07:18). Never use bogus 2^32 live sentinels.
+  const scheduledStartMs = parseFlexibleTimeMs(params.startTime);
+  const rawScheduledElapsed = Number.isFinite(scheduledStartMs) ? (Date.now() - scheduledStartMs) / 1000 : NaN;
+  const scheduledElapsed = Number.isFinite(rawScheduledElapsed) && rawScheduledElapsed >= 0 && rawScheduledElapsed <= 12 * 60 * 60
+    ? rawScheduledElapsed
     : 0;
-  const manifestElapsed = seekRangeStart <= 2 ? Math.max(0, seekRangeEnd) : 0;
-  const liveTotalElapsed = Math.max(0, manifestElapsed || scheduledElapsed || liveDuration);
-  const liveBehindSeconds = Math.max(0, seekRangeEnd - displayCurrent);
+  const liveTotalElapsed = Math.max(0, scheduledElapsed || liveDuration);
+  const liveBehindSeconds = Math.max(0, Math.min(liveDuration, seekRangeEnd - displayCurrent));
   const livePlaybackElapsed = Math.max(0, liveTotalElapsed - liveBehindSeconds);
 
   const activeSlideId = useMemo(() => {
@@ -881,14 +905,32 @@ function WatchVideoInner() {
     if (!Number.isFinite(start)) start = 0;
     if (!Number.isFinite(end) || end < start) end = target;
 
-    const safeTarget = Math.max(start, Math.min(end, target));
+    // Keep a tiny distance from the exact live edge; browsers are more stable there.
+    const edge = isLiveStream ? Math.max(start, end - 0.15) : end;
+    const safeTarget = Math.max(start, Math.min(edge, target));
     try {
-      // fastSeek is more reliable for live MediaSource timelines on browsers that support it.
-      if (typeof (video as any).fastSeek === 'function') (video as any).fastSeek(safeTarget);
-      else video.currentTime = safeTarget;
+      // Use currentTime first. Chrome's fastSeek can snap a live MSE stream back to
+      // the newest keyframe and make a DVR drag look successful while staying LIVE.
+      video.currentTime = safeTarget;
+      if (isLiveStream) {
+        try { playerRef.current?.configure?.({ streaming: { liveSync: false } }); } catch {}
+        video.playbackRate = 1;
+        setRate(1);
+      }
       setDisplayCurrent(safeTarget);
       if (isLiveStream) setShowGoLive(safeTarget < end - 2);
       if (autoPlay) video.play().catch(() => {});
+
+      // If a browser ignores the first MSE seek, retry once after the seekable map settles.
+      window.setTimeout(() => {
+        try {
+          if (!videoRef.current) return;
+          const now = Number(videoRef.current.currentTime || 0);
+          if (Math.abs(now - safeTarget) > 3 && safeTarget < end - 3) {
+            videoRef.current.currentTime = safeTarget;
+          }
+        } catch {}
+      }, 180);
     } catch {
       try { video.currentTime = safeTarget; } catch {}
     }
@@ -1075,13 +1117,14 @@ function WatchVideoInner() {
     };
     const label = labelMap[key] || key;
     setLiveReactionCounts(prev => ({ ...prev, [key]: Number(prev[key] || 0) + 1 }));
-    setChatMessages(prev => [
-      ...prev,
-      { id: `reaction_${Date.now()}_${Math.random()}`, user: 'You', text: label, time: 'now', isLocal: true },
-    ].slice(-500));
-    setReactionFlash(label);
-    setTimeout(() => setReactionFlash(''), 900);
-    requestAnimationFrame(scrollToBottom);
+
+    // PW-style reaction: float at the right side with a small “You” badge.
+    // It is intentionally separate from chat messages, so reactions do not pollute chat.
+    const pop: LiveReactionPop = { id: Date.now() + Math.floor(Math.random() * 1000), label, x: Math.floor(Math.random() * 18) };
+    setReactionPops(prev => [...prev, pop].slice(-8));
+    window.setTimeout(() => {
+      setReactionPops(prev => prev.filter(item => item.id !== pop.id));
+    }, 1900);
   };
 
   const handleDownload = () => {
@@ -1367,8 +1410,17 @@ function WatchVideoInner() {
                   )}
                 </div>
                 
+                {isLiveStream && reactionPops.length > 0 && (
+                  <div className="live-reaction-float-layer" aria-hidden="true">
+                    {reactionPops.map(pop => (
+                      <div key={pop.id} className="live-reaction-float" style={{ right: `${pop.x}px` }}>
+                        <span className="reaction-float-emoji">{pop.label}</span>
+                        <span className="reaction-float-you">You</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className={`panel-foot chat-foot ${isLiveStream ? 'live-chat-foot' : ''}`}>
-                  {isLiveStream && reactionFlash && <div className="reaction-send-flash">{reactionFlash} sent</div>}
                   {isLiveStream && (
                     <div className="live-reaction-summary">
                       {[
@@ -1378,7 +1430,7 @@ function WatchVideoInner() {
                       ].map(([key,label]) => (
                         <button key={key} type="button" onClick={() => sendLocalReaction(key)} className="reaction-summary-chip">
                           <span>{label}</span>
-                          {Number(liveReactionCounts[key] || 0) > 0 && <b>{liveReactionCounts[key]}</b>}
+                          <b>{Number(liveReactionCounts[key] || 0)}</b>
                         </button>
                       ))}
                     </div>
@@ -1455,7 +1507,7 @@ function WatchVideoInner() {
         .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
-        .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; }
+        .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
@@ -1542,8 +1594,11 @@ function WatchVideoInner() {
         .live-reaction-summary { display:flex; align-items:center; gap:8px; padding:9px 12px; border-bottom:1px solid #eee; overflow-x:auto; }
         .reaction-summary-chip { display:inline-flex; align-items:center; gap:6px; border:1px solid #e4e4e4; background:#fff; color:#333; border-radius:18px; padding:6px 10px; font-size:12px; white-space:nowrap; cursor:pointer; }
         .reaction-summary-chip b { font-size:11px; font-weight:700; }
-        .reaction-send-flash { position:absolute; right:14px; bottom:110px; background:rgba(20,20,20,.92); color:#fff; border-radius:18px; padding:7px 12px; font-size:13px; font-weight:700; box-shadow:0 5px 18px rgba(0,0,0,.22); z-index:5; pointer-events:none; animation:reactionPop .9s ease both; }
-        @keyframes reactionPop { 0%{opacity:0;transform:translateY(8px) scale(.9)} 20%{opacity:1;transform:translateY(0) scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-8px) scale(1.02)} }
+        .live-reaction-float-layer { position:absolute; right:6px; top:78px; bottom:82px; width:76px; z-index:20; pointer-events:none; overflow:hidden; }
+        .live-reaction-float { position:absolute; right:0; bottom:4px; display:flex; flex-direction:column; align-items:center; gap:2px; animation:pwReactionFloat 1.9s ease-out forwards; }
+        .reaction-float-emoji { font-size:30px; line-height:1; filter:drop-shadow(0 2px 2px rgba(0,0,0,.16)); }
+        .reaction-float-you { background:#efe9ff; color:#6b52df; border-radius:10px; padding:2px 7px; font-size:10px; font-weight:700; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+        @keyframes pwReactionFloat { 0%{opacity:0;transform:translateY(18px) scale(.75)} 12%{opacity:1;transform:translateY(0) scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-185px) scale(1.08)} }
         .live-chat-foot .chat-input-box { margin:8px 12px 6px; }
         .live-chat-actions { display:flex; align-items:center; gap:3px; padding:0 10px 10px; overflow-x:auto; }
         .live-chat-actions button { border:0; background:transparent; color:#555; min-width:42px; height:38px; padding:0 8px; font-weight:600; font-size:14px; cursor:pointer; border-radius:6px; }
