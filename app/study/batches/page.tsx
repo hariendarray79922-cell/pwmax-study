@@ -120,9 +120,10 @@ function getThemeIcon(theme: string) {
 }
 
 
-const BATCH_CLIENT_CACHE_TTL = 5 * 60 * 1000;
-const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v2:";
-const BANNER_CLIENT_CACHE_KEY = "pwmax:banners-cache:v1";
+const BATCH_CACHE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const BATCH_CACHE_REVALIDATE_MS = 24 * 60 * 60 * 1000;
+const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v3-90d:";
+const BANNER_CLIENT_CACHE_KEY = "pwmax:banners-cache:v2-90d";
 const batchMemoryCache = new Map<string, BatchCacheEntry>();
 const batchImageWarmCache = new Set<string>();
 
@@ -134,6 +135,23 @@ type BatchCacheEntry = {
   nextPage: number | null;
 };
 
+type BannerCacheEntry = {
+  at: number;
+  items: BannerItem[];
+};
+
+function cacheAgeMs(at: number) {
+  return Math.max(0, Date.now() - Number(at || 0));
+}
+
+function cacheNeedsRevalidation(at: number) {
+  return cacheAgeMs(at) >= BATCH_CACHE_REVALIDATE_MS;
+}
+
+function cacheWithinRetention(at: number) {
+  return Number(at) > 0 && cacheAgeMs(at) < BATCH_CACHE_RETENTION_MS;
+}
+
 function batchCacheKey(page: number, query: string) {
   return `${page}|${normalizeSearchText(query)}`;
 }
@@ -144,21 +162,23 @@ function readBatchClientCache(page: number, query: string): BatchCacheEntry | nu
   const offline =
     typeof navigator !== "undefined" && navigator.onLine === false;
 
-  if (memory && (Date.now() - memory.at < BATCH_CLIENT_CACHE_TTL || offline)) {
-    return memory;
+  if (memory) {
+    if (cacheWithinRetention(memory.at)) {
+      return memory;
+    }
+    batchMemoryCache.delete(key);
   }
 
   if (typeof window === "undefined") return null;
 
-  // Normal online cache stays intentionally small: page 1 / no query.
-  // When offline, the same saved first page becomes a local searchable fallback.
+  // Persist every normal (non-search) batch page for up to 90 days.
+  // Offline search can still use saved page 1 as a fallback.
   const normalizedQuery = normalizeSearchText(query);
-  const storageKey =
-    page === 1 && !normalizedQuery
+  const storageKey = !normalizedQuery
+    ? `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(page, "")}`
+    : offline
       ? `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(1, "")}`
-      : offline
-        ? `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(1, "")}`
-        : "";
+      : "";
 
   if (!storageKey) return null;
 
@@ -169,8 +189,10 @@ function readBatchClientCache(page: number, query: string): BatchCacheEntry | nu
     const parsed = JSON.parse(raw) as BatchCacheEntry;
     if (!parsed || !Array.isArray(parsed.items)) return null;
 
-    const stale = Date.now() - Number(parsed.at || 0) >= BATCH_CLIENT_CACHE_TTL;
-    if (stale && !offline) return null;
+    if (!cacheWithinRetention(parsed.at)) {
+      window.localStorage.removeItem(storageKey);
+      return null;
+    }
 
     if (offline && normalizedQuery) {
       const items = rankBatchesForSearch(
@@ -197,34 +219,60 @@ function writeBatchClientCache(page: number, query: string, entry: BatchCacheEnt
   const key = batchCacheKey(page, query);
   batchMemoryCache.set(key, entry);
 
-  if (typeof window === "undefined" || page !== 1 || normalizeSearchText(query)) {
+  // Search results stay memory-only to avoid filling localStorage with many queries.
+  // Normal batch pages persist for 90 days.
+  if (typeof window === "undefined" || normalizeSearchText(query)) {
     return;
   }
 
   try {
     window.localStorage.setItem(
-      `${BATCH_CLIENT_CACHE_PREFIX}${key}`,
+      `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(page, "")}`,
       JSON.stringify(entry)
     );
   } catch {}
 }
 
 
-function readBannerClientCache(): BannerItem[] {
-  if (typeof window === "undefined") return [];
+function readBannerClientCache(): BannerCacheEntry | null {
+  if (typeof window === "undefined") return null;
+
   try {
     const raw = window.localStorage.getItem(BANNER_CLIENT_CACHE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+
+    // Legacy array cache: display once as stale fallback, then refresh.
+    if (Array.isArray(parsed)) {
+      return { at: 0, items: parsed };
+    }
+
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+
+    if (!cacheWithinRetention(Number(parsed.at || 0))) {
+      window.localStorage.removeItem(BANNER_CLIENT_CACHE_KEY);
+      return null;
+    }
+
+    return {
+      at: Number(parsed.at || 0),
+      items: parsed.items,
+    };
   } catch {
-    return [];
+    return null;
   }
 }
 
 function writeBannerClientCache(items: BannerItem[]) {
   if (typeof window === "undefined") return;
+
   try {
-    window.localStorage.setItem(BANNER_CLIENT_CACHE_KEY, JSON.stringify(items));
+    const entry: BannerCacheEntry = {
+      at: Date.now(),
+      items,
+    };
+    window.localStorage.setItem(BANNER_CLIENT_CACHE_KEY, JSON.stringify(entry));
   } catch {}
 }
 
@@ -1131,6 +1179,54 @@ const PAGE_CSS = String.raw`
     }
   }
 
+
+  /* ========================================================
+     FINAL: Match Study sidebar geometry exactly
+     ======================================================== */
+  .pwb-sidebar {
+    width: 256px !important;
+    min-width: 256px !important;
+    max-width: 256px !important;
+  }
+
+  .pwb-brand {
+    height: 72px !important;
+    min-height: 72px !important;
+    padding: 16px !important;
+    gap: 12px !important;
+  }
+
+  .pwb-logo-wrap,
+  .pwb-logo {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+  }
+
+  .pwb-nav {
+    padding: 8px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+
+  .pwb-nav-item {
+    min-height: 44px !important;
+    padding: 0 16px !important;
+    margin-bottom: 0 !important;
+    gap: 12px !important;
+    border-radius: 8px !important;
+    font-size: 13px !important;
+  }
+
+  @media (max-width: 900px) {
+    .pwb-sidebar {
+      width: 256px !important;
+      min-width: min(256px, 88vw) !important;
+      max-width: 88vw !important;
+    }
+  }
+
 `;
 
 function SvgIcon({ children, size = 19, className }: IconProps & { children?: ReactNode }) {
@@ -1448,7 +1544,7 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
     { href: "/study", label: "Study", icon: Icons.book },
     { href: "/study/batches", label: "Batches", icon: Icons.batches, active: true },
     { href: "/study/mybatches", label: "My Batches", icon: Icons.cap },
-    { href: "https://t.me/pwmax", label: "Join Telegram", icon: Icons.send, external: true },
+    { href: "https://t.me/pw_max", label: "Official Telegram", icon: Icons.send, external: true },
     { href: "/study/donate-batch", label: "Donate Batch", icon: Icons.heart },
     { href: "/study/tests", label: "Test Series", icon: Icons.clipboard },
     { href: "/contact", label: "Contact Us", icon: Icons.contact },
@@ -1505,7 +1601,7 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
                 <Link
                   key={item.label}
                   href={item.href}
-                  prefetch
+                  prefetch={false}
                   className={`pwb-nav-item ${item.active ? "active" : ""}`}
                   onClick={onClose}
                 >
@@ -1686,7 +1782,7 @@ export default function BatchesPage() {
 
   const [batches, setBatches] = useState<Batch[]>(() => initialCache?.items || []);
   const [banners, setBanners] = useState<BannerItem[]>(() =>
-    typeof window !== "undefined" ? readBannerClientCache() : []
+    typeof window !== "undefined" ? readBannerClientCache()?.items || [] : []
   );
   const logoUrl = LOGO_URL;
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(() => new Set());
@@ -1736,6 +1832,15 @@ export default function BatchesPage() {
       setTotal(cached.total);
       setNextPage(cached.nextPage);
       preloadBatchImages(cached.items);
+
+      // 90-day retained cache + 24-hour revalidation:
+      // if checked within the last 24h, do not hit /api/batches at all.
+      if (!cacheNeedsRevalidation(cached.at)) {
+        setLoading(false);
+        setLoadingMore(false);
+        setError("");
+        return;
+      }
     }
 
     const controller = new AbortController();
@@ -1772,7 +1877,7 @@ export default function BatchesPage() {
       const response = await fetch(`/api/batches?${params.toString()}`, {
         method: "GET",
         credentials: "include",
-        cache: "default",
+        cache: "no-store",
         signal: controller.signal,
         headers: { accept: "application/json" },
       });
@@ -1872,11 +1977,22 @@ export default function BatchesPage() {
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
+      const cachedBannerEntry = readBannerClientCache();
+
+      if (cachedBannerEntry?.items?.length) {
+        setBanners(cachedBannerEntry.items);
+
+        // Same policy as batches: retain 90 days, check for changes once per 24h.
+        if (!cacheNeedsRevalidation(cachedBannerEntry.at)) {
+          return;
+        }
+      }
+
       try {
         const response = await fetch("/api/banners", {
           method: "GET",
           credentials: "include",
-          cache: "default",
+          cache: "no-store",
           signal: controller.signal,
           headers: { accept: "application/json" },
         });
@@ -1900,7 +2016,7 @@ export default function BatchesPage() {
         if (caught instanceof DOMException && caught.name === "AbortError") return;
         // Offline: keep the last successfully saved banner instead of clearing it.
         const cachedBanners = readBannerClientCache();
-        if (cachedBanners.length) setBanners(cachedBanners);
+        if (cachedBanners?.items?.length) setBanners(cachedBanners.items);
       }
     })();
     return () => controller.abort();
