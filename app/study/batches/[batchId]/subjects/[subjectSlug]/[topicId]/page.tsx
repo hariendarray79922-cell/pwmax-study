@@ -21,11 +21,12 @@ type Params = Record<string, string | string[]>;
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
-const TAB_CACHE_TTL = 60 * 60 * 1000;
+const TAB_CACHE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const TAB_CACHE_REVALIDATE_MS = 10 * 60 * 1000;
 const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v2";
+const CACHE_PREFIX = "pwmax_topic_tab_v3_smart_90d_10m";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
-const DPP_META_CACHE_TTL = 60 * 60 * 1000;
+const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "LECTURES", label: "Lectures" },
@@ -91,26 +92,107 @@ function cacheKey(identity: string, tab: TabKey) {
   return `${CACHE_PREFIX}:${identity}:${tab}`;
 }
 
-function readTabCache(key: string): { at: number; data: TabState } | null {
+type TabCacheRow = {
+  at: number;
+  checkedAt: number;
+  data: TabState;
+};
+
+function readTabCache(key: string): TabCacheRow | null {
   if (typeof window === "undefined") return null;
+
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
+
     const parsed = JSON.parse(raw);
     if (!parsed?.data || !Number.isFinite(Number(parsed?.at))) return null;
-    const fresh = Date.now() - Number(parsed.at) < TAB_CACHE_TTL;
-    if (!fresh && navigator.onLine) return null;
-    return parsed;
+
+    const at = Number(parsed.at);
+    const checkedAt = Number(parsed.checkedAt || parsed.at || 0);
+
+    // Old content remains available for 90 days.
+    if (Date.now() - at >= TAB_CACHE_RETENTION_MS) {
+      localStorage.removeItem(key);
+      return null;
+    }
+
+    return {
+      at,
+      checkedAt,
+      data: parsed.data,
+    };
   } catch {
     return null;
   }
 }
 
-function writeTabCache(key: string, data: TabState) {
+function writeTabCache(
+  key: string,
+  data: TabState,
+  options?: { preserveAt?: number; checkedAt?: number }
+) {
   if (typeof window === "undefined") return;
+
   try {
-    localStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
+    const existing = readTabCache(key);
+    const now = Date.now();
+
+    const row: TabCacheRow = {
+      // preserveAt keeps the original old-content retention clock when
+      // a latest-page revalidation merely adds new rows.
+      at:
+        Number(options?.preserveAt || 0) > 0
+          ? Number(options?.preserveAt)
+          : existing?.at || now,
+      checkedAt:
+        Number(options?.checkedAt || 0) > 0
+          ? Number(options?.checkedAt)
+          : now,
+      data,
+    };
+
+    localStorage.setItem(key, JSON.stringify(row));
   } catch {}
+}
+
+function tabCacheNeedsRevalidation(row: TabCacheRow | null) {
+  if (!row) return true;
+  return Date.now() - Number(row.checkedAt || row.at || 0) >= TAB_CACHE_REVALIDATE_MS;
+}
+
+function contentIdentity(item: ContentItem, index = 0) {
+  return firstText(
+    item?.id,
+    item?._id,
+    item?.testId,
+    item?.dppTestId,
+    item?.exerciseId,
+    item?.scheduleId,
+    item?.batchScheduleId,
+    item?.url,
+    item?.pdfUrl,
+    item?.fileUrl,
+    `${item?.title || item?.topic || "item"}|${item?.date || item?.startTime || index}`
+  );
+}
+
+function mergeLatestWithCached(
+  incoming: ContentItem[],
+  cached: ContentItem[]
+) {
+  const seen = new Set<string>();
+  const merged: ContentItem[] = [];
+
+  // Latest API rows first, then keep every old cached row behind them.
+  for (const item of [...incoming, ...cached]) {
+    const key = contentIdentity(item, merged.length);
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    merged.push(item);
+  }
+
+  return merged;
 }
 
 type DppMeta = { questions: number; marks: number };
@@ -122,7 +204,7 @@ function dppMetaKey(testId: string) {
 function readDppMeta(testId: string): DppMeta | null {
   if (typeof window === "undefined" || !testId) return null;
   try {
-    const raw = sessionStorage.getItem(dppMetaKey(testId));
+    const raw = localStorage.getItem(dppMetaKey(testId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || Date.now() - Number(parsed.at || 0) > DPP_META_CACHE_TTL) return null;
@@ -138,7 +220,7 @@ function readDppMeta(testId: string): DppMeta | null {
 function writeDppMeta(testId: string, data: DppMeta) {
   if (typeof window === "undefined" || !testId) return;
   try {
-    sessionStorage.setItem(dppMetaKey(testId), JSON.stringify({ at: Date.now(), data }));
+    localStorage.setItem(dppMetaKey(testId), JSON.stringify({ at: Date.now(), data }));
   } catch {}
 }
 
@@ -208,23 +290,60 @@ function extractDppStats(payload: any): DppMeta {
 
 function readTopicNameFromSubjectCache(topicId: string) {
   if (typeof window === "undefined" || !topicId) return "";
+
+  const stores: Storage[] = [localStorage, sessionStorage];
+
   try {
-    for (let index = 0; index < sessionStorage.length; index += 1) {
-      const key = sessionStorage.key(index) || "";
-      if (!key.startsWith("pwmax_subject_v5:")) continue;
-      const raw = sessionStorage.getItem(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      const data = parsed?.data;
-      const pools = [data?.topics, data?.materials, data];
-      for (const pool of pools) {
-        if (!Array.isArray(pool)) continue;
-        const match = pool.find((item: any) => firstText(item?.id, item?._id, item?.tagId, item?.topicId) === topicId);
-        const title = firstText(match?.title, match?.name, match?.topic, match?.chapterName, match?.tagName);
-        if (title) return title;
+    for (const store of stores) {
+      for (let index = 0; index < store.length; index += 1) {
+        const key = store.key(index) || "";
+
+        if (
+          !key.startsWith("pwmax_subject_") &&
+          !key.startsWith("pwmax:study:")
+        ) {
+          continue;
+        }
+
+        const raw = store.getItem(key);
+        if (!raw) continue;
+
+        const parsed = JSON.parse(raw);
+        const data = parsed?.data;
+        const pools = [
+          data?.topics,
+          data?.materials,
+          data?.items,
+          data,
+        ];
+
+        for (const pool of pools) {
+          if (!Array.isArray(pool)) continue;
+
+          const match = pool.find(
+            (item: any) =>
+              firstText(
+                item?.id,
+                item?._id,
+                item?.tagId,
+                item?.topicId
+              ) === topicId
+          );
+
+          const title = firstText(
+            match?.title,
+            match?.name,
+            match?.topic,
+            match?.chapterName,
+            match?.tagName
+          );
+
+          if (title) return title;
+        }
       }
     }
   } catch {}
+
   return "";
 }
 
@@ -280,7 +399,7 @@ function Sidebar({ open, close }: { open: boolean; close: () => void }) {
     ["/study", "Study", "study"],
     ["/study/batches", "Batches", "batches"],
     ["/study/mybatches", "My Batches", "my"],
-    ["https://t.me/pw_max", "Join Telegram", "telegram"],
+    ["https://t.me/pw_max", "Official Telegram", "telegram"],
     ["/study/donate-batch", "Donate Batch", "heart"],
     ["/study/test-series", "Test Series", "test"],
     ["/contact", "Contact Us", "contact"],
@@ -584,30 +703,64 @@ export default function TopicPage() {
     }
   }, [apiBatchId, identity, querySubjectId]);
 
-  const loadTab = useCallback(async (tab: TabKey, page = 1, append = false, force = false) => {
+  const loadTab = useCallback(async (
+    tab: TabKey,
+    page = 1,
+    append = false,
+    force = false
+  ) => {
     if (!apiBatchId || !topicId) return;
 
-    if (page === 1 && !force) {
-      const cached = readTabCache(cacheKey(identity, tab));
-      if (cached?.data) {
-        patchTab(tab, { ...cached.data, loading: false, loadingMore: false, loaded: true, error: "" });
-        if (tab === "DPP_QUIZ" && cached.data.items?.length) {
-          void enrichDppStats(cached.data.items);
-        }
-        if (!topicName) {
-          const derived = deriveTopicTitle(cached.data.items || []);
-          if (derived) setTopicName(derived);
-        }
+    const key = cacheKey(identity, tab);
+    const cachedRow = page === 1 ? readTabCache(key) : null;
+    const cachedState = cachedRow?.data || null;
+
+    if (page === 1 && !force && cachedState) {
+      // Instant UI from the 90-day retained cache.
+      patchTab(tab, {
+        ...cachedState,
+        loading: false,
+        loadingMore: false,
+        loaded: true,
+        error: "",
+      });
+
+      if (tab === "DPP_QUIZ" && cachedState.items?.length) {
+        void enrichDppStats(cachedState.items);
+      }
+
+      if (!topicName) {
+        const derived = deriveTopicTitle(cachedState.items || []);
+        if (derived) setTopicName(derived);
+      }
+
+      // Freshly checked in the last 10 minutes: zero API request.
+      if (!tabCacheNeedsRevalidation(cachedRow)) {
         return;
       }
+
+      // Cache is still valid for 90 days, but a latest-page refresh is due.
+      // Continue below without showing a loader; new rows will merge in.
     }
 
     controllers.current[tab]?.abort();
     const controller = new AbortController();
     controllers.current[tab] = controller;
 
-    if (append) patchTab(tab, { loadingMore: true, error: "" });
-    else patchTab(tab, { loading: true, loaded: false, error: "" });
+    const silentLatestRefresh =
+      page === 1 &&
+      !force &&
+      Boolean(cachedState);
+
+    if (append) {
+      patchTab(tab, { loadingMore: true, error: "" });
+    } else if (!silentLatestRefresh) {
+      patchTab(tab, {
+        loading: true,
+        loaded: false,
+        error: "",
+      });
+    }
 
     const query = new URLSearchParams({
       batchId: apiBatchId,
@@ -617,19 +770,33 @@ export default function TopicPage() {
       page: String(page),
       limit: String(PAGE_LIMIT),
     });
+
     if (querySubjectId) {
       query.set("subjectId", querySubjectId);
       query.set("batchSubjectId", querySubjectId);
     }
 
     try {
-      const response = await fetch(`/api/topic-contents?${query.toString()}`, {
-        credentials: "include",
-        cache: "no-store",
-        signal: controller.signal,
-      });
+      const response = await fetch(
+        `/api/topic-contents?${query.toString()}`,
+        {
+          credentials: "include",
+          cache: "no-store",
+          signal: controller.signal,
+        }
+      );
+
       const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(firstText(payload?.message, payload?.error, `Request failed (${response.status})`));
+
+      if (!response.ok) {
+        throw new Error(
+          firstText(
+            payload?.message,
+            payload?.error,
+            `Request failed (${response.status})`
+          )
+        );
+      }
 
       const incoming = Array.isArray(payload?.items)
         ? payload.items
@@ -637,26 +804,66 @@ export default function TopicPage() {
           ? payload.data
           : [];
 
+      const now = Date.now();
+
       setStates((current) => {
-        const existing = append ? current[tab].items : [];
-        const seen = new Set<string>();
-        const merged = [...existing, ...incoming].filter((item: ContentItem, index: number) => {
-          const key = firstText(item?.id, item?._id, item?.testId, item?.url, `${item?.title || "item"}-${index}`);
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
+        const currentItems = current[tab].items || [];
+
+        let merged: ContentItem[];
+
+        if (append) {
+          const seen = new Set<string>();
+
+          merged = [...currentItems, ...incoming].filter(
+            (item: ContentItem, index: number) => {
+              const itemKey = contentIdentity(item, index);
+              if (itemKey && seen.has(itemKey)) return false;
+              if (itemKey) seen.add(itemKey);
+              return true;
+            }
+          );
+        } else if (cachedState?.items?.length) {
+          // New page-1 rows go first. Old cached rows remain behind them.
+          merged = mergeLatestWithCached(
+            incoming,
+            cachedState.items
+          );
+        } else {
+          merged = mergeLatestWithCached(incoming, []);
+        }
+
+        const previousPage = Math.max(
+          Number(current[tab]?.page || 0),
+          Number(cachedState?.page || 0)
+        );
+
         const next: TabState = {
           items: merged,
           loading: false,
           loaded: true,
           loadingMore: false,
           error: "",
-          page,
-          hasMore: Boolean(payload?.hasMore ?? incoming.length >= PAGE_LIMIT),
+          page: append
+            ? page
+            : Math.max(1, previousPage),
+          hasMore:
+            Boolean(payload?.hasMore ?? incoming.length >= PAGE_LIMIT) ||
+            Boolean(cachedState?.hasMore),
         };
-        writeTabCache(cacheKey(identity, tab), next);
-        return { ...current, [tab]: next };
+
+        writeTabCache(key, next, {
+          // A successful latest refresh starts/updates the 90-day retention
+          // for the merged list because it now contains the current latest set.
+          preserveAt: append
+            ? cachedRow?.at
+            : now,
+          checkedAt: now,
+        });
+
+        return {
+          ...current,
+          [tab]: next,
+        };
       });
 
       if (tab === "DPP_QUIZ" && incoming.length) {
@@ -669,19 +876,40 @@ export default function TopicPage() {
       }
     } catch (error: any) {
       if (error?.name === "AbortError") return;
-      const cached = readTabCache(cacheKey(identity, tab));
-      if (cached?.data) {
-        patchTab(tab, { ...cached.data, loading: false, loadingMore: false, loaded: true, error: "" });
+
+      const fallback = readTabCache(key);
+
+      if (fallback?.data) {
+        patchTab(tab, {
+          ...fallback.data,
+          loading: false,
+          loadingMore: false,
+          loaded: true,
+          error: "",
+        });
         return;
       }
+
       patchTab(tab, {
         loading: false,
         loaded: true,
         loadingMore: false,
-        error: firstText(error?.message, "Could not load content"),
+        error: firstText(
+          error?.message,
+          "Could not load content"
+        ),
       });
     }
-  }, [apiBatchId, enrichDppStats, identity, patchTab, querySubjectId, subjectSlug, topicId, topicName]);
+  }, [
+    apiBatchId,
+    enrichDppStats,
+    identity,
+    patchTab,
+    querySubjectId,
+    subjectSlug,
+    topicId,
+    topicName,
+  ]);
 
   useEffect(() => {
     (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
@@ -694,6 +922,25 @@ export default function TopicPage() {
     const state = states[activeTab];
     if (!state.loaded && !state.loading) void loadTab(activeTab, 1, false, false);
   }, [activeTab, loadTab, states]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+
+      const cached = readTabCache(
+        cacheKey(identity, activeTab)
+      );
+
+      if (tabCacheNeedsRevalidation(cached)) {
+        void loadTab(activeTab, 1, false, false);
+      }
+    }, TAB_CACHE_REVALIDATE_MS);
+
+    return () => window.clearInterval(interval);
+  }, [activeTab, identity, loadTab]);
+
 
   useEffect(() => () => {
     (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
