@@ -18,8 +18,8 @@ type ChapterItem = {
 
 type CacheRow<T> = { at: number; data: T };
 
-const CACHE_TTL = 60 * 60 * 1000;
-const CACHE_PREFIX = "pwmax:ncert-book:v3-pdf-download";
+const CACHE_VERSION = "lifetime-v1";
+const CACHE_PREFIX = `pwmax:ncert-book:${CACHE_VERSION}:pdf-extract`;
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -179,13 +179,19 @@ function normalizeChapter(raw: any, index: number): ChapterItem {
 function readCache<T>(key: string): CacheRow<T> | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = sessionStorage.getItem(`${CACHE_PREFIX}:${key}`);
+    const storageKey = `${CACHE_PREFIX}:${key}`;
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
+
     const parsed = JSON.parse(raw) as CacheRow<T>;
-    if (!parsed || Date.now() - Number(parsed.at || 0) > CACHE_TTL) {
-      sessionStorage.removeItem(`${CACHE_PREFIX}:${key}`);
+    if (!parsed || !Array.isArray((parsed as any)?.data)) {
+      localStorage.removeItem(storageKey);
       return null;
     }
+
+    // Lifetime cache: no time-based expiry.
+    // It remains until site/browser storage is cleared or a force refresh
+    // explicitly replaces it.
     return parsed;
   } catch {
     return null;
@@ -194,7 +200,57 @@ function readCache<T>(key: string): CacheRow<T> | null {
 
 function writeCache<T>(key: string, data: T) {
   if (typeof window === "undefined") return;
-  try { sessionStorage.setItem(`${CACHE_PREFIX}:${key}`, JSON.stringify({ at: Date.now(), data })); } catch {}
+  try {
+    localStorage.setItem(
+      `${CACHE_PREFIX}:${key}`,
+      JSON.stringify({ at: Date.now(), data })
+    );
+  } catch {}
+}
+
+function chapterStateKey(bookId: string, chapterId: string) {
+  return `pwmax:ncert-chapter:${bookId}:${chapterId}`;
+}
+
+function saveChapterReaderState(bookId: string, chapter: ChapterItem) {
+  if (typeof window === "undefined") return;
+
+  const value = JSON.stringify({
+    id: chapter.id,
+    title: chapter.title,
+    readUrl: chapter.readUrl,
+    downloadUrl: chapter.downloadUrl,
+    zipKey: chapter.zipKey,
+    entryFilePath: chapter.entryFilePath,
+    raw: chapter.raw,
+  });
+
+  const key = chapterStateKey(bookId, chapter.id);
+
+  // localStorage makes the state available to the PDF tab as well.
+  try { localStorage.setItem(key, value); } catch {}
+
+  // Keep sessionStorage too so the current reader implementation remains
+  // backward-compatible if it still reads from sessionStorage.
+  try { sessionStorage.setItem(key, value); } catch {}
+}
+
+function isPdfUrl(value: string) {
+  try {
+    const url = new URL(value, window.location.origin);
+    return /\.pdf$/i.test(url.pathname);
+  } catch {
+    return /\.pdf(?:\?|#|$)/i.test(String(value || ""));
+  }
+}
+
+function isZipUrl(value: string) {
+  try {
+    const url = new URL(value, window.location.origin);
+    return /\.zip$/i.test(url.pathname);
+  } catch {
+    return /\.zip(?:\?|#|$)/i.test(String(value || ""));
+  }
 }
 
 function applyTheme(theme: string) {
@@ -233,7 +289,7 @@ function Sidebar({open, close}:{open:boolean; close:()=>void}) {
     ["/study","Study","study"],
     ["/study/batches","Batches","batches"],
     ["/study/mybatches","My Batches","my"],
-    ["https://t.me/pw_max","Join Telegram","telegram"],
+    ["https://t.me/pw_max","Official Telegram","telegram"],
     ["/study/donate-batch","Donate Batch","heart"],
     ["/study/test-series","Test Series","test"],
     ["/contact","Contact Us","contact"],
@@ -300,7 +356,10 @@ export default function DigitalBookChaptersPage(){
   useEffect(()=>{
     if(typeof window==="undefined")return;
     try{
-      const saved=sessionStorage.getItem(`pwmax:digital-book:${bookId}`);
+      const key=`pwmax:digital-book:${bookId}`;
+      const saved=
+        localStorage.getItem(key) ||
+        sessionStorage.getItem(key);
       if(!saved)return;
       const parsed=JSON.parse(saved);
       setBookName(current=>firstText(searchParams.get("bookName"),parsed?.title,parsed?.name,current,"Digital Book"));
@@ -328,31 +387,58 @@ export default function DigitalBookChaptersPage(){
 
   useEffect(()=>{void loadChapters(false)},[loadChapters]);
 
-  function chapterReaderPath(chapter:ChapterItem){
+  function chapterReaderPath(
+    chapter:ChapterItem,
+    mode:"read"|"pdf"="read"
+  ){
     const q=new URLSearchParams();
     q.set("chapterName",chapter.title);
-    if(chapter.readUrl)q.set("url",chapter.readUrl);
+
+    const directPdf = isPdfUrl(chapter.downloadUrl)
+      ? chapter.downloadUrl
+      : isPdfUrl(chapter.readUrl)
+        ? chapter.readUrl
+        : "";
+
+    if(mode==="read"){
+      if(chapter.readUrl)q.set("url",chapter.readUrl);
+    }else{
+      // PDF button must never send a ZIP URL as the PDF source.
+      if(directPdf) q.set("url",directPdf);
+
+      // If the chapter is ZIP-backed, the reader gets the same extraction
+      // inputs used by Read and is explicitly asked for the extracted PDF.
+      q.set("pdf","1");
+      q.set("extract","1");
+      q.set("format","pdf");
+      q.set("download","1");
+    }
+
     if(chapter.zipKey)q.set("zipKey",chapter.zipKey);
     if(chapter.entryFilePath)q.set("entryFilePath",chapter.entryFilePath);
     if(bookName)q.set("bookName",bookName);
     if(bookImage)q.set("bookImage",bookImage);
+
     return `/study/batches/${encodeURIComponent(batchId)}/subjects/${encodeURIComponent(subjectSlug)}/digital-books/${encodeURIComponent(bookId)}/${encodeURIComponent(chapter.id)}?${q.toString()}`;
   }
 
   function openRead(chapter:ChapterItem){
-    try{sessionStorage.setItem(`pwmax:ncert-chapter:${bookId}:${chapter.id}`,JSON.stringify({id:chapter.id,title:chapter.title,readUrl:chapter.readUrl,downloadUrl:chapter.downloadUrl,zipKey:chapter.zipKey,entryFilePath:chapter.entryFilePath,raw:chapter.raw}))}catch{}
-    router.push(chapterReaderPath(chapter),{scroll:false});
+    saveChapterReaderState(bookId,chapter);
+    router.push(chapterReaderPath(chapter,"read"),{scroll:false});
   }
 
   function openDownload(chapter:ChapterItem){
-    try{sessionStorage.setItem(`pwmax:ncert-chapter:${bookId}:${chapter.id}`,JSON.stringify({id:chapter.id,title:chapter.title,readUrl:chapter.readUrl,downloadUrl:chapter.downloadUrl,zipKey:chapter.zipKey,entryFilePath:chapter.entryFilePath,raw:chapter.raw}))}catch{}
-    const path=chapterReaderPath(chapter);
-    const pdfPath=`${path}${path.includes("?")?"&":"?"}pdf=1`;
+    saveChapterReaderState(bookId,chapter);
+
+    // Direct PDF: reader receives the PDF URL.
+    // ZIP-backed chapter: no ZIP URL is passed as `url`; reader must use
+    // zipKey/entryFilePath and return the extracted chapter as PDF.
+    const pdfPath=chapterReaderPath(chapter,"pdf");
     window.open(pdfPath,"_blank","noopener,noreferrer");
   }
 
   return <Shell onBack={()=>router.back()}>
-    <section className="book-page" data-pw-version="ncert-book-chapters-v3-pdf-download">
+    <section className="book-page" data-pw-version="ncert-book-chapters-v4-lifetime-pdf-extract">
       <div className="book-hero">
         <div className="book-cover-large">{bookImage?<img src={bookImage} alt={bookName}/>:<BookPlaceholder/>}</div>
         <div className="book-info"><span className="eyebrow">Digital Book</span><h1>{bookName||"Digital Book"}</h1><p>{loading?"Loading chapters...":`${chapters.length} Chapters`}</p></div>
