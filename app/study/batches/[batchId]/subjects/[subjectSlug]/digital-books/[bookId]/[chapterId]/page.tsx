@@ -26,6 +26,8 @@ type StoredChapter = {
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
+const CHAPTER_ZIP_CACHE = "pwmax-ncert-chapter-zip-lifetime-v1";
+const CHAPTER_HTML_CACHE_PREFIX = "pwmax:ncert-reader-html:lifetime-v1:";
 
 function param(params: Params, key: string) {
   const value = params?.[key];
@@ -42,6 +44,78 @@ function firstText(...values: any[]) {
     }
   }
   return "";
+}
+
+async function readLifetimeZipCache(cacheKey: string) {
+  if (
+    typeof window === "undefined" ||
+    !("caches" in window) ||
+    !cacheKey
+  ) {
+    return null;
+  }
+
+  try {
+    const cache = await caches.open(CHAPTER_ZIP_CACHE);
+    const cached = await cache.match(cacheKey);
+    return cached ? await cached.arrayBuffer() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeLifetimeZipCache(
+  cacheKey: string,
+  response: Response
+) {
+  if (
+    typeof window === "undefined" ||
+    !("caches" in window) ||
+    !cacheKey
+  ) {
+    return;
+  }
+
+  try {
+    const cache = await caches.open(CHAPTER_ZIP_CACHE);
+    await cache.put(cacheKey, response.clone());
+  } catch {}
+}
+
+function htmlCacheKey(bookId: string, chapterId: string, entryFilePath: string) {
+  return `${CHAPTER_HTML_CACHE_PREFIX}${bookId}:${chapterId}:${normalizeZipPath(entryFilePath || "index")}`;
+}
+
+function readLifetimeHtmlCache(
+  bookId: string,
+  chapterId: string,
+  entryFilePath: string
+) {
+  if (typeof window === "undefined") return "";
+
+  try {
+    return localStorage.getItem(
+      htmlCacheKey(bookId, chapterId, entryFilePath)
+    ) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeLifetimeHtmlCache(
+  bookId: string,
+  chapterId: string,
+  entryFilePath: string,
+  html: string
+) {
+  if (typeof window === "undefined" || !html) return;
+
+  try {
+    localStorage.setItem(
+      htmlCacheKey(bookId, chapterId, entryFilePath),
+      html
+    );
+  } catch {}
 }
 
 function normalizeZipPath(value: string) {
@@ -403,7 +477,7 @@ function Sidebar({open, close}:{open:boolean; close:()=>void}) {
     ["/study","Study","study"],
     ["/study/batches","Batches","batches"],
     ["/study/mybatches","My Batches","my"],
-    ["https://t.me/pw_max","Join Telegram","telegram"],
+    ["https://t.me/pw_max","Official Telegram","telegram"],
     ["/study/donate-batch","Donate Batch","heart"],
     ["/study/test-series","Test Series","test"],
     ["/contact","Contact Us","contact"],
@@ -478,7 +552,10 @@ export default function DigitalBookChapterReaderPage(){
   useEffect(()=>{
     if(typeof window==="undefined")return;
     try{
-      const raw=sessionStorage.getItem(`pwmax:ncert-chapter:${bookId}:${chapterId}`);
+      const stateKey=`pwmax:ncert-chapter:${bookId}:${chapterId}`;
+      const raw=
+        localStorage.getItem(stateKey) ||
+        sessionStorage.getItem(stateKey);
       if(!raw)return;
       const stored=JSON.parse(raw) as StoredChapter;
       setChapterName(current=>firstText(searchParams.get("chapterName"),stored?.title,current,"Chapter"));
@@ -495,45 +572,143 @@ export default function DigitalBookChapterReaderPage(){
     return "";
   },[zipKey,zipUrl]);
 
-  const downloadUrl=useMemo(()=>{
-    if(zipKey)return `/api/ncert-book-zip?key=${encodeURIComponent(zipKey)}&download=1`;
-    if(zipUrl)return `/api/ncert-book-zip?url=${encodeURIComponent(zipUrl)}&download=1`;
-    return "";
-  },[zipKey,zipUrl]);
+  const loadReader=useCallback(async(force=false)=>{
+    if(!proxyUrl){
+      setLoading(false);
+      setError("Chapter ZIP URL missing.");
+      return;
+    }
 
-  const loadReader=useCallback(async()=>{
-    if(!proxyUrl){setLoading(false);setError("Chapter ZIP URL missing.");return}
     cleanupBlobs();
-    setLoading(true);setError("");setHtml("");setStatus("Downloading chapter…");
+    setLoading(true);
+    setError("");
+    setStatus("Opening chapter…");
+
     try{
-      const response=await fetch(proxyUrl,{credentials:"include",cache:"default"});
-      if(!response.ok){let message=`Chapter download failed (${response.status})`;try{const payload=await response.json();message=firstText(payload?.message,payload?.error,message)}catch{}throw new Error(message)}
-      const buffer=await response.arrayBuffer();
+      // Lifetime rendered HTML cache: fastest repeat open, zero API request.
+      if(!force){
+        const cachedHtml=readLifetimeHtmlCache(
+          bookId,
+          chapterId,
+          entryFilePath
+        );
+
+        if(cachedHtml){
+          setHtml(cachedHtml);
+          setStatus("");
+          setLoading(false);
+          return;
+        }
+      }
+
+      let buffer:ArrayBuffer|null=null;
+
+      // Lifetime ZIP cache: if HTML was evicted but ZIP remains, rebuild locally.
+      if(!force){
+        buffer=await readLifetimeZipCache(proxyUrl);
+      }
+
+      if(!buffer){
+        setStatus("Downloading chapter…");
+
+        const response=await fetch(proxyUrl,{
+          credentials:"include",
+          cache:"no-store"
+        });
+
+        if(!response.ok){
+          let message=`Chapter download failed (${response.status})`;
+          try{
+            const payload=await response.json();
+            message=firstText(
+              payload?.message,
+              payload?.error,
+              message
+            );
+          }catch{}
+          throw new Error(message);
+        }
+
+        await writeLifetimeZipCache(
+          proxyUrl,
+          response.clone()
+        );
+
+        buffer=await response.arrayBuffer();
+      }
+
       setStatus("Preparing pages…");
+
       const entries=parseZipEntries(buffer);
-      const htmlText=await buildChapterDocument(buffer,entries,entryFilePath,(url)=>blobUrlsRef.current.push(url));
+      const htmlText=await buildChapterDocument(
+        buffer,
+        entries,
+        entryFilePath,
+        (url)=>blobUrlsRef.current.push(url)
+      );
+
+      writeLifetimeHtmlCache(
+        bookId,
+        chapterId,
+        entryFilePath,
+        htmlText
+      );
+
       setHtml(htmlText);
       setStatus("");
-    }catch(reason:any){setError(firstText(reason?.message,"Could not open this chapter."));setStatus("")}finally{setLoading(false)}
-  },[cleanupBlobs,entryFilePath,proxyUrl]);
+    }catch(reason:any){
+      setError(
+        firstText(
+          reason?.message,
+          "Could not open this chapter."
+        )
+      );
+      setStatus("");
+    }finally{
+      setLoading(false);
+    }
+  },[
+    bookId,
+    chapterId,
+    cleanupBlobs,
+    entryFilePath,
+    proxyUrl
+  ]);
 
-  useEffect(()=>{if(proxyUrl)void loadReader()},[loadReader,proxyUrl]);
+  useEffect(()=>{
+    if(proxyUrl)void loadReader(false)
+  },[loadReader,proxyUrl]);
+
+  function openPdf(){
+    const frame=document.querySelector<HTMLIFrameElement>(".book-frame");
+    const frameWindow=frame?.contentWindow;
+
+    if(!frameWindow){
+      setError("Chapter is not ready for PDF yet.");
+      return;
+    }
+
+    // Uses the already extracted/rendered chapter.
+    // Browser print dialog lets the user Save as PDF; no ZIP is downloaded.
+    frameWindow.focus();
+    frameWindow.print();
+  }
 
   return <Shell onBack={()=>router.back()}>
-    <section className="reader-page" data-pw-version="ncert-chapter-reader-v1-no-dependency">
+    <section className="reader-page" data-pw-version="ncert-chapter-reader-v2-lifetime-cache-pdf">
       <div className="reader-toolbar">
         <div className="reader-title">
           <span>{bookName}</span>
           <h1>{chapterName}</h1>
         </div>
         <div className="reader-actions">
-          <button type="button" onClick={()=>void loadReader()} disabled={loading} title="Reload chapter"><Icon name="reload"/><span>Reload</span></button>
-          {downloadUrl?<a href={downloadUrl} target="_blank" rel="noopener noreferrer" title="Download chapter"><Icon name="download"/><span>Download</span></a>:null}
+          <button type="button" onClick={()=>void loadReader(true)} disabled={loading} title="Reload chapter from source"><Icon name="reload"/><span>Reload</span></button>
+          {html?<button type="button" onClick={openPdf} title="Save chapter as PDF"><Icon name="download"/><span>PDF</span></button>:null}
         </div>
       </div>
 
       <div className="reader-shell">
-        {loading?<div className="reader-state"><div className="spinner"/><strong>{status||"Opening chapter…"}</strong><span>Book files are being prepared for reading.</span></div>:error?<div className="reader-state error"><strong>Could not open chapter.</strong><span>{error}</span><button type="button" onClick={()=>void loadReader()}>Try Again</button></div>:html?<iframe className="book-frame" title={chapterName} srcDoc={html} sandbox="allow-same-origin"/>:<div className="reader-state"><strong>Chapter is empty.</strong></div>}
+        {loading?<div className="reader-state"><div className="spinner"/><strong>{status||"Opening chapter…"}</strong><span>Book files are being prepared for reading.</span></div>:error?<div className="reader-state error"><strong>Could not open chapter.</strong><span>{error}</span><button type="button" onClick={()=>void loadReader(true)}>Try Again</button></div>:html?<iframe className="book-frame" title={chapterName} srcDoc={html} sandbox="allow-same-origin"/>:<div className="reader-state"><strong>Chapter is empty.</strong></div>}
       </div>
     </section>
 
