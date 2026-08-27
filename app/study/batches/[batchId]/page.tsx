@@ -115,12 +115,12 @@ const API_BASE =
 
 const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
 const LOGO_URL = `${ASSET_BASE}/logos/logo.png`;
-const TELEGRAM_URL = "https://t.me/pwmax";
+const TELEGRAM_URL = "https://t.me/pw_max";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 
 const ANNOUNCEMENT_SEEN_PREFIX = "pwmax:announcement-latest:v1:";
-const ANNOUNCEMENT_POLL_MS = 30_000;
+const ANNOUNCEMENT_POLL_MS = 10 * 60 * 1000;
 
 
 const ENROLLED_OBJECT_KEYS = [
@@ -540,29 +540,266 @@ function extractArray(payload: any, keys: string[] = []) {
   return [];
 }
 
-const DETAIL_API_CACHE_TTL = 30 * 60 * 1000;
+const DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v1";
+const DETAIL_CACHE_SAVED_AT_HEADER = "x-pwmax-detail-cache-saved-at";
+
+const CACHE_30_MIN_MS = 30 * 60 * 1000;
+const CACHE_24_HOURS_MS = 24 * 60 * 60 * 1000;
+const CACHE_90_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+
+const SHARED_STUDY_SCHEDULE_PREFIX = "pwmax:study:schedule:v1";
+
+function sharedStudyScheduleKey(batchId: string, date: string) {
+  return `${SHARED_STUDY_SCHEDULE_PREFIX}:${firstText(batchId)}:${firstText(date).slice(0, 10)}`;
+}
+
+function readSharedStudyScheduleRows(
+  batchIds: string[],
+  date: string
+): any[] {
+  if (typeof window === "undefined") return [];
+
+  const targetDate = firstText(date).slice(0, 10);
+  if (!targetDate) return [];
+
+  // Same Study-page rule:
+  // today/current = 30 min, past date = 90 days.
+  const ttlMs =
+    targetDate < localToday()
+      ? CACHE_90_DAYS_MS
+      : CACHE_30_MIN_MS;
+
+  const ids = Array.from(
+    new Set(
+      (batchIds || [])
+        .map((id) => firstText(id))
+        .filter(Boolean)
+    )
+  );
+
+  for (const id of ids) {
+    try {
+      const raw = localStorage.getItem(
+        sharedStudyScheduleKey(id, targetDate)
+      );
+
+      if (!raw) continue;
+
+      const parsed = JSON.parse(raw);
+      const savedAt = Number(parsed?.savedAt || 0);
+
+      if (
+        !Number.isFinite(savedAt) ||
+        savedAt <= 0 ||
+        Date.now() - savedAt >= ttlMs
+      ) {
+        continue;
+      }
+
+      const rows = Array.isArray(parsed?.items)
+        ? parsed.items
+        : Array.isArray(parsed)
+          ? parsed
+          : [];
+
+      if (rows.length) return rows;
+    } catch {}
+  }
+
+  return [];
+}
+
 const detailApiMemoryCache = new Map<string, { at: number; payload: any }>();
 const batchDetailImageWarmCache = new Set<string>();
 
-async function fetchJson(path: string, signal: AbortSignal, force = false) {
-  const cached = detailApiMemoryCache.get(path);
+function detailCanonicalCacheKey(path: string) {
+  try {
+    const absolute = new URL(
+      apiUrl(path),
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "https://pwmax.local"
+    );
 
-  if (!force && cached && Date.now() - cached.at < DETAIL_API_CACHE_TTL) {
-    return cached.payload;
+    absolute.searchParams.delete("_fresh");
+    absolute.searchParams.delete("_ts");
+    absolute.searchParams.delete("refresh");
+    absolute.searchParams.sort();
+
+    return absolute.toString();
+  } catch {
+    return path
+      .replace(/([?&])(?:_fresh|_ts|refresh)=[^&]*/gi, "$1")
+      .replace(/[?&]$/, "");
+  }
+}
+
+function detailScheduleDate(path: string) {
+  try {
+    const absolute = new URL(
+      apiUrl(path),
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "https://pwmax.local"
+    );
+
+    return firstText(
+      absolute.searchParams.get("date"),
+      absolute.searchParams.get("startDate"),
+      absolute.searchParams.get("endDate")
+    ).slice(0, 10);
+  } catch {
+    return "";
+  }
+}
+
+function detailCacheTtl(path: string) {
+  const lower = path.toLowerCase();
+
+  if (lower.includes("/api/batch-announcements")) {
+    return 0;
+  }
+
+  if (
+    lower.includes("/api/batch-details") ||
+    lower.includes("/api/batch-subjects")
+  ) {
+    return CACHE_90_DAYS_MS;
+  }
+
+  if (lower.includes("/api/batch-tests")) {
+    return CACHE_30_MIN_MS;
+  }
+
+  if (lower.includes("/api/infinity-learning")) {
+    return CACHE_24_HOURS_MS;
+  }
+
+  if (
+    lower.includes("/api/study/fast-schedule") ||
+    lower.includes("/api/weekly-schedules") ||
+    lower.includes("/api/schedule-details")
+  ) {
+    const date = detailScheduleDate(path);
+
+    if (
+      date &&
+      /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+      date < localToday()
+    ) {
+      return CACHE_90_DAYS_MS;
+    }
+
+    return CACHE_30_MIN_MS;
+  }
+
+  return CACHE_30_MIN_MS;
+}
+
+async function readDetailRuntimeCache(
+  cacheKey: string,
+  ttlMs: number
+) {
+  if (
+    ttlMs <= 0 ||
+    typeof window === "undefined" ||
+    !("caches" in window)
+  ) {
+    return null;
+  }
+
+  try {
+    const cache = await caches.open(DETAIL_RUNTIME_CACHE);
+    const cached = await cache.match(cacheKey);
+    if (!cached) return null;
+
+    const savedAt = Number(
+      cached.headers.get(DETAIL_CACHE_SAVED_AT_HEADER) || 0
+    );
+
+    if (
+      !Number.isFinite(savedAt) ||
+      savedAt <= 0 ||
+      Date.now() - savedAt >= ttlMs
+    ) {
+      await cache.delete(cacheKey).catch(() => false);
+      return null;
+    }
+
+    return await cached.clone().json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
+async function writeDetailRuntimeCache(
+  cacheKey: string,
+  payload: any,
+  ttlMs: number
+) {
+  if (
+    ttlMs <= 0 ||
+    typeof window === "undefined" ||
+    !("caches" in window)
+  ) {
+    return;
+  }
+
+  try {
+    const headers = new Headers({
+      "content-type": "application/json; charset=utf-8",
+      [DETAIL_CACHE_SAVED_AT_HEADER]: String(Date.now()),
+      "x-pwmax-detail-cache-ttl": String(ttlMs),
+    });
+
+    const cache = await caches.open(DETAIL_RUNTIME_CACHE);
+
+    await cache.put(
+      cacheKey,
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers,
+      })
+    );
+  } catch {}
+}
+
+async function fetchJson(path: string, signal: AbortSignal, force = false) {
+  const cacheKey = detailCanonicalCacheKey(path);
+  const ttlMs = detailCacheTtl(path);
+
+  if (!force && ttlMs > 0) {
+    const memory = detailApiMemoryCache.get(cacheKey);
+
+    if (memory && Date.now() - memory.at < ttlMs) {
+      return memory.payload;
+    }
+
+    const persisted = await readDetailRuntimeCache(cacheKey, ttlMs);
+
+    if (persisted !== null) {
+      detailApiMemoryCache.set(cacheKey, {
+        at: Date.now(),
+        payload: persisted,
+      });
+
+      return persisted;
+    }
   }
 
   const response = await fetch(apiUrl(path), {
     method: "GET",
     credentials: "include",
-    cache: "default",
+    cache: "no-store",
     signal,
     headers: {
       accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "batch-detail-thor-fast-v1",
+      "x-pwmax-client": "batch-detail-smart-cache-v1",
     },
   });
 
   const payload = await response.json().catch(() => null);
+
   if (!response.ok || payload?.success === false) {
     throw new Error(
       firstText(
@@ -574,7 +811,15 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
     );
   }
 
-  detailApiMemoryCache.set(path, { at: Date.now(), payload });
+  if (ttlMs > 0) {
+    detailApiMemoryCache.set(cacheKey, {
+      at: Date.now(),
+      payload,
+    });
+
+    await writeDetailRuntimeCache(cacheKey, payload, ttlMs);
+  }
+
   return payload;
 }
 
@@ -7475,6 +7720,47 @@ html[data-pw-theme="dark"] .test-action.secondary{
   }
 }
 
+
+/* ================= FINAL STUDY SIDEBAR SIZE LOCK ================= */
+.pw-side{
+  width:256px!important;
+  min-width:256px!important;
+  max-width:256px!important;
+}
+
+.pw-brand{
+  height:72px!important;
+  min-height:72px!important;
+  padding:16px!important;
+  gap:12px!important;
+}
+
+.pw-logo{
+  width:40px!important;
+  height:40px!important;
+}
+
+.pw-nav{
+  padding:8px!important;
+  gap:8px!important;
+}
+
+.pw-nav a{
+  min-height:44px!important;
+  padding:0 16px!important;
+  gap:12px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+}
+
+@media(max-width:900px){
+  .pw-side{
+    width:256px!important;
+    min-width:min(256px,88vw)!important;
+    max-width:88vw!important;
+  }
+}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -7482,7 +7768,7 @@ function Sidebar({ open, close }: { open: boolean; close: () => void }) {
     { href: "/study", icon: "study", label: "Study" },
     { href: "/study/batches", icon: "batches", label: "Batches", active: true },
     { href: "/study/mybatches", icon: "cap", label: "My Batches" },
-    { href: TELEGRAM_URL, icon: "send", label: "Join Telegram", external: true },
+    { href: TELEGRAM_URL, icon: "send", label: "Official Telegram", external: true },
     { href: "/study/donate-batch", icon: "heart", label: "Donate Batch" },
     { href: "/study/test-series", icon: "test", label: "Test Series" },
     { href: "/contact", icon: "contact", label: "Contact Us" },
@@ -8500,7 +8786,7 @@ export default function BatchDetailPage() {
     setLoadStates((current) => ({ ...current, [tab]: next }));
   }, []);
 
-  const loadTab = useCallback(async (tab: TabKey, force = false) => {
+  const loadTab = useCallback(async (tab: TabKey, force = false, bypassCache = force) => {
     if (!routeId || !apiBatchId) return;
     const currentState = loadStateRef.current[tab];
     if (!force && (currentState.loading || currentState.loaded)) return;
@@ -8519,7 +8805,7 @@ export default function BatchDetailPage() {
         const payload = await fetchJson(
           `/api/batch-details?batchId=${encoded}`,
           controller.signal,
-          force
+          bypassCache
         );
         const details = normalizeBatch(
           payload?.data || payload?.batch || payload,
@@ -8545,30 +8831,44 @@ export default function BatchDetailPage() {
       if (tab === "classes") {
         const date = localToday();
 
+        // Today's schedule is already cached by the Study page.
+        // Reuse that exact local cache before touching another schedule API.
+        const sharedStudyRows = readSharedStudyScheduleRows(
+          [
+            apiBatchId,
+            ...candidateBatchIds,
+            routeId,
+          ],
+          date
+        );
+
         const [fastResult, subjectsResult] =
           await Promise.allSettled([
-            fetchJson(
-              `/api/study/fast-schedule?batchId=${encoded}` +
-                `&candidateBatchIds=${encodeURIComponent(
-                  candidateBatchIds.join(",")
-                )}` +
-                `&batchSubjectId=&date=${date}` +
-                `&startDate=${date}&endDate=${date}` +
-                `&page=1&limit=200&includeAll=1`,
-              controller.signal,
-              force
-            ),
+            sharedStudyRows.length
+              ? Promise.resolve({ items: sharedStudyRows })
+              : fetchJson(
+                  `/api/study/fast-schedule?batchId=${encoded}` +
+                    `&candidateBatchIds=${encodeURIComponent(
+                      candidateBatchIds.join(",")
+                    )}` +
+                    `&batchSubjectId=&date=${date}` +
+                    `&startDate=${date}&endDate=${date}` +
+                    `&page=1&limit=200&includeAll=1`,
+                  controller.signal,
+                  bypassCache
+                ),
             fetchJson(
               `/api/batch-subjects?batchId=${encoded}`,
               controller.signal,
-              force
+              bypassCache
             ),
           ]);
 
         if (requestSequence.current[tab] !== sequence) return;
 
-        let classRows =
-          fastResult.status === "fulfilled"
+        let classRows = sharedStudyRows.length
+          ? sharedStudyRows
+          : fastResult.status === "fulfilled"
             ? extractArray(fastResult.value, [
                 "classes",
                 "schedules",
@@ -8588,7 +8888,7 @@ export default function BatchDetailPage() {
                 `&batchSubjectId=&startDate=${date}&endDate=${date}` +
                 `&page=1&limit=200&includeAll=1`,
               controller.signal,
-              force
+              bypassCache
             );
 
             if (requestSequence.current[tab] !== sequence) return;
@@ -8650,13 +8950,13 @@ export default function BatchDetailPage() {
       }
 
       if (tab === "tests") {
-        const payload = await fetchJson(`/api/batch-tests?batchId=${encoded}`, controller.signal, force);
+        const payload = await fetchJson(`/api/batch-tests?batchId=${encoded}`, controller.signal, bypassCache);
         if (requestSequence.current[tab] !== sequence) return;
         setTests(extractArray(payload, ["tests"]).map(normalizeTest));
       }
 
       if (tab === "infinity") {
-        const payload = await fetchJson(`/api/infinity-learning?batchId=${encoded}`, controller.signal, force);
+        const payload = await fetchJson(`/api/infinity-learning?batchId=${encoded}`, controller.signal, bypassCache);
         if (requestSequence.current[tab] !== sequence) return;
         setInfinityItems(extractArray(payload, ["courses", "content"]).map(normalizeInfinity));
       }
@@ -8666,7 +8966,7 @@ export default function BatchDetailPage() {
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}&limit=10`,
           controller.signal,
-          force
+          bypassCache
         );
         if (requestSequence.current[tab] !== sequence) return;
 
@@ -8745,30 +9045,15 @@ export default function BatchDetailPage() {
 
     // Start All Classes immediately on client navigation.
     // force=true also replaces a request that may have started with a stale ID.
-    void loadTab("classes", true);
+    void loadTab("classes", true, false);
     // loadTab intentionally excluded from dependencies: it changes when batch
     // metadata/candidate IDs change, while this fetch should key only by route
     // and the effective API batch ID.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeId, apiBatchId]);
 
-  useEffect(() => {
-    if (!routeId || hydratedRoute !== routeId) return;
-
-    // Warm secondary tabs only after metadata is ready.
-    const descriptionWarmTimer = window.setTimeout(() => {
-      void loadTab("description");
-    }, 220);
-
-    const announcementWarmTimer = window.setTimeout(() => {
-      void loadTab("announcements");
-    }, 520);
-
-    return () => {
-      window.clearTimeout(descriptionWarmTimer);
-      window.clearTimeout(announcementWarmTimer);
-    };
-  }, [hydratedRoute, routeId, loadTab]);
+  // Description is long-lived and loaded only when opened.
+  // Announcements keep their separate fresh poll and load on demand.
 
   useEffect(() => {
     return () => {
@@ -8778,30 +9063,7 @@ export default function BatchDetailPage() {
     };
   }, []);
 
-  useEffect(() => {
-    if (
-      !routeId ||
-      !apiBatchId ||
-      !loadStates.classes.loaded ||
-      loadStates.tests.loaded ||
-      loadStates.tests.loading
-    ) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      void loadTab("tests");
-    }, 280);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    apiBatchId,
-    loadStates.classes.loaded,
-    loadStates.tests.loaded,
-    loadStates.tests.loading,
-    loadTab,
-    routeId,
-  ]);
+  // Tests load on demand. Fresh 30-minute cache prevents repeat API hits.
 
   const infinityUnavailable =
     loadStates.infinity.loaded &&
@@ -8894,7 +9156,11 @@ export default function BatchDetailPage() {
   );
 
   useEffect(() => {
-    if (!apiBatchId || typeof window === "undefined") {
+    if (
+      !apiBatchId ||
+      activeTab !== "announcements" ||
+      typeof window === "undefined"
+    ) {
       return;
     }
 
@@ -8964,6 +9230,10 @@ export default function BatchDetailPage() {
           newRows.push(rows[0]);
         }
 
+        setAnnouncements((current) =>
+          mergeAnnouncements(rows, current).merged
+        );
+
         if (!initial) {
           notifyNewAnnouncement(
             newRows[0],
@@ -8972,7 +9242,7 @@ export default function BatchDetailPage() {
         }
 
         // Keep the newest value as the notification baseline so the same
-        // announcement does not notify repeatedly every 30 seconds.
+        // announcement does not notify repeatedly on the next poll.
         localStorage.setItem(storageKey, newestKey);
       } catch (error: any) {
         if (error?.name !== "AbortError") {
@@ -8981,38 +9251,25 @@ export default function BatchDetailPage() {
       }
     };
 
-    void poll(true);
-
-    const interval = window.setInterval(
-      () => void poll(false),
-      ANNOUNCEMENT_POLL_MS
-    );
-
-    const onFocus = () => void poll(false);
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
+    // Opening Announcements already performs one immediate fresh request.
+    // After that: only every 10 minutes, only while this tab is open
+    // and the browser page is visible.
+    const interval = window.setInterval(() => {
+      if (
+        activeTab === "announcements" &&
+        document.visibilityState === "visible"
+      ) {
         void poll(false);
       }
-    };
-
-    window.addEventListener("focus", onFocus);
-    document.addEventListener(
-      "visibilitychange",
-      onVisibility
-    );
+    }, ANNOUNCEMENT_POLL_MS);
 
     return () => {
       disposed = true;
       window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener(
-        "visibilitychange",
-        onVisibility
-      );
       announcementPollController.current?.abort();
     };
   }, [
+    activeTab,
     apiBatchId,
     announcementSeenKey,
     notifyNewAnnouncement,
@@ -9046,6 +9303,17 @@ export default function BatchDetailPage() {
       return;
     }
     setActiveTab(tab);
+
+    if (tab === "classes" || tab === "tests") {
+      void loadTab(tab, true, false);
+      return;
+    }
+
+    if (tab === "announcements") {
+      void loadTab(tab, true, true);
+      return;
+    }
+
     void loadTab(tab);
   }
 
