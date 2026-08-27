@@ -38,34 +38,49 @@ type CapabilityCacheData = {
 
 type CacheRow<T> = { at:number; data:T };
 
-const PAGE_CACHE_TTL = 60 * 60 * 1000;
+const PAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
+const DIGITAL_BOOK_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
+const NOTICE_CACHE_TTL = 10 * 60 * 1000;
 const topicCache = new Map<string, CacheRow<TopicItem[]>>();
 const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 20;
-const SESSION_CACHE_PREFIX = "pwmax_subject_v9_digital_books_bookid_fix";
+const LOCAL_CACHE_PREFIX = "pwmax_subject_v11_1d_books90d";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
 
-function readSessionCache<T>(key:string):CacheRow<T>|null{
+function cacheTtlForKey(key:string){
+  if(key.startsWith("books:")) return DIGITAL_BOOK_CACHE_TTL;
+  if(key.startsWith("notices:") || key.startsWith("capability:")) return NOTICE_CACHE_TTL;
+  return PAGE_CACHE_TTL;
+}
+
+function readPersistentCache<T>(key:string):CacheRow<T>|null{
   if(typeof window==="undefined") return null;
   try{
-    const storageKey=`${SESSION_CACHE_PREFIX}:${key}`;
-    const raw=window.sessionStorage.getItem(storageKey);
+    const storageKey=`${LOCAL_CACHE_PREFIX}:${key}`;
+    const raw=window.localStorage.getItem(storageKey);
     if(!raw) return null;
     const parsed=JSON.parse(raw) as CacheRow<T>;
-    if(!parsed || !Number.isFinite(Number(parsed.at)) || Date.now()-Number(parsed.at)>=PAGE_CACHE_TTL){
-      window.sessionStorage.removeItem(storageKey);
+    const ttl=cacheTtlForKey(key);
+    if(!parsed || !Number.isFinite(Number(parsed.at)) || Date.now()-Number(parsed.at)>=ttl){
+      window.localStorage.removeItem(storageKey);
       return null;
     }
     return parsed;
   }catch{return null}
 }
-function writeSessionCache<T>(key:string,data:T){
+
+function writePersistentCache<T>(key:string,data:T){
   if(typeof window==="undefined") return;
-  try{window.sessionStorage.setItem(`${SESSION_CACHE_PREFIX}:${key}`,JSON.stringify({at:Date.now(),data}))}catch{}
+  try{
+    window.localStorage.setItem(
+      `${LOCAL_CACHE_PREFIX}:${key}`,
+      JSON.stringify({at:Date.now(),data})
+    );
+  }catch{}
 }
 
 function firstText(...values:any[]){
@@ -461,7 +476,7 @@ function Sidebar({open,close}:{open:boolean;close:()=>void}){
     ["/study","Study","study"],
     ["/study/batches","Batches","batches"],
     ["/study/mybatches","My Batches","my"],
-    ["https://t.me/pw_max","Join Telegram","telegram"],
+    ["https://t.me/pw_max","Official Telegram","telegram"],
     ["/study/donate-batch","Donate Batch","heart"],
     ["/study/test-series","Test Series","test"],
     ["/contact","Contact Us","contact"]
@@ -633,11 +648,16 @@ export default function SubjectPage(){
         ? bookCache.get(key)
         : topicCache.get(key);
 
-      const saved=memory && Date.now()-memory.at<PAGE_CACHE_TTL
+      const targetTtl =
+        target==="digital-books"
+          ? DIGITAL_BOOK_CACHE_TTL
+          : PAGE_CACHE_TTL;
+
+      const saved=memory && Date.now()-memory.at<targetTtl
         ? memory
         : target==="digital-books"
-          ? readSessionCache<BookItem[]>(`books:${key}`)
-          : readSessionCache<TopicItem[]>(`topics:${key}`);
+          ? readPersistentCache<BookItem[]>(`books:${key}`)
+          : readPersistentCache<TopicItem[]>(`topics:${key}`);
 
       if(saved){
         if(target==="digital-books"){
@@ -671,7 +691,7 @@ export default function SubjectPage(){
         setBooks(items);
         const row={at:Date.now(),data:items};
         bookCache.set(key,row);
-        writeSessionCache(`books:${key}`,items);
+        writePersistentCache(`books:${key}`,items);
         patch(target,{loading:false,loaded:true,error:""});
         return items;
       }
@@ -690,7 +710,7 @@ export default function SubjectPage(){
 
       const row={at:Date.now(),data:items};
       topicCache.set(key,row);
-      writeSessionCache(`topics:${key}`,items);
+      writePersistentCache(`topics:${key}`,items);
       patch(target,{loading:false,loaded:true,error:""});
       return items;
     }catch(e:any){
@@ -710,9 +730,9 @@ export default function SubjectPage(){
 
     const key=`notices:${apiBatchId}`;
     const memory=noticeCache.get(key);
-    const cached=!force && memory && Date.now()-memory.at<PAGE_CACHE_TTL
+    const cached=!force && memory && Date.now()-memory.at<NOTICE_CACHE_TTL
       ? memory
-      : (!force ? readSessionCache<NoticeCacheData>(key) : null);
+      : (!force ? readPersistentCache<NoticeCacheData>(key) : null);
 
     if(cached){
       noticeCache.set(key,cached);
@@ -747,7 +767,7 @@ export default function SubjectPage(){
       const data:NoticeCacheData={items,page:1,nextPage,hasMore};
 
       noticeCache.set(key,{at:Date.now(),data});
-      writeSessionCache(key,data);
+      writePersistentCache(key,data);
       setNotices(items);
       setNoticePage(1);
       setNoticeNextPage(nextPage);
@@ -865,7 +885,7 @@ export default function SubjectPage(){
         at:Date.now(),
         data
       });
-      writeSessionCache(cacheKey,data);
+      writePersistentCache(cacheKey,data);
     }catch(e:any){
       if(e?.name!=="AbortError"){
         setNoticeError(
@@ -1275,7 +1295,7 @@ export default function SubjectPage(){
             <div className="book-lock-icon">🔒</div>
             <h2>Book Locked</h2>
             <p><strong>{lockedBook.title}</strong> locked hai. Is book ke liye Telegram channel join karo.</p>
-            <a className="book-lock-telegram" href="https://t.me/pw_max" target="_blank" rel="noopener noreferrer">Join Telegram Channel</a>
+            <a className="book-lock-telegram" href="https://t.me/pw_max" target="_blank" rel="noopener noreferrer">Join Official Telegram</a>
             <button type="button" className="book-lock-later" onClick={()=>setLockedBook(null)}>Maybe Later</button>
           </div>
         </div>
