@@ -48,9 +48,6 @@ function getRawQueryValue(url: string, key: string) {
   }
 }
 
-// Preserve the signed URL byte-for-byte and only append the EVENT start parameter
-// when it is genuinely absent. Rebuilding the whole URL through URLSearchParams can
-// alter escaping inside signed query values, so do not do that here.
 function ensureLiveEventStart(url: string, startMs: number) {
   const raw = s(url);
   if (!raw || !/\.m3u8(?:$|\?)/i.test(raw)) return raw;
@@ -110,8 +107,6 @@ function chatInitials(name: string) {
 }
 
 function stableChatFallbackId(user: string, message: string, time: unknown) {
-  // Small deterministic FNV-1a style hash so the same API row does not become a
-  // "new" message every poll when the backend omits _id/id.
   const raw = `${user}|${s(message)}|${s(time)}`;
   let h = 2166136261;
   for (let i = 0; i < raw.length; i++) {
@@ -122,8 +117,8 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 }
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
-const LIVE_AUX_POLL_MS = 30_000; // LIVE get-chat + get-timeline polling
-const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; // 🔥 Proxy Link
+const LIVE_AUX_POLL_MS = 30_000; 
+const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; 
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -162,9 +157,7 @@ function WatchVideoInner() {
   const progressDraggingRef = useRef(false);
   const pendingSeekTargetRef = useRef<number | null>(null);
   const wasPlayingBeforeSeekRef = useRef(false);
-  // Keep a stable media-time live edge while the user is watching DVR behind LIVE.
-  // Without this, the synthetic seek window can collapse around the rewound point
-  // and the thumb appears to jump back to LIVE.
+  
   const liveEdgeMediaTimeRef = useRef(0);
   const liveEdgeWallClockRef = useRef(0);
   const liveUserRewoundRef = useRef(false);
@@ -188,16 +181,11 @@ function WatchVideoInner() {
   const prevRateRef = useRef(1); 
   const [isDragging, setIsDragging] = useState(false);
 
-  // 🔥 DEVICE SELECTION & PAYLOAD STATE 🔥
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
-  // Exact schedule/class start discovered from weekly-schedules.
-  // This is critical for PW-style start-over HLS: without this epoch the same
-  // HLS URL plays LIVE fine, but only exposes a tiny sliding window.
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
 
-  // Core State
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
@@ -205,7 +193,6 @@ function WatchVideoInner() {
   const [isBuffering, setIsBuffering] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
 
-  // Settings State
   const [qualities, setQualities] = useState<Quality[]>([]);
   const [quality, setQuality] = useState("auto");
   const [rate, setRate] = useState(1);
@@ -214,12 +201,10 @@ function WatchVideoInner() {
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
 
-  // Time & DVR State
   const [displayCurrent, setDisplayCurrent] = useState(0);
   const [displayDuration, setDisplayDuration] = useState(0);
   const [displayBuffered, setDisplayBuffered] = useState(0);
   
-  // 🔥 NEW: LIVE DVR WINDOW STATES 🔥
   const [seekRangeStart, setSeekRangeStart] = useState(0);
   const [seekRangeEnd, setSeekRangeEnd] = useState(0);
   
@@ -227,7 +212,6 @@ function WatchVideoInner() {
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  // Multi-Panel & Chat State
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments'>('none');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -263,8 +247,8 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // Use the player's ACTUAL live state once Shaka exists. This automatically turns
-  // Live Chat into recorded Comments after a class ends, even if the route still says live.
+  const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
+
   const chatLiveMode =
     isLiveStream ||
     (playbackKind === 'live' && (loading || !playerRef.current));
@@ -299,7 +283,6 @@ function WatchVideoInner() {
     liveStartupSyncAttemptsRef.current = 0;
   }, [params.childId]);
 
-  // ================= 🔴 LIVE DIRECT / RECORDED DEVICE CHOOSER =================
   useEffect(() => {
     let cancelled = false;
     const lower = (v: unknown) => s(v).toLowerCase();
@@ -410,7 +393,6 @@ function WatchVideoInner() {
 
           if (Number.isFinite(exactStartMs) && exactStartMs > 0) {
             setDetectedLiveStartMs(exactStartMs);
-            console.info('[PWMax detected class start]', new Date(exactStartMs).toISOString(), Math.floor(exactStartMs / 1000));
           }
         }
 
@@ -466,8 +448,6 @@ function WatchVideoInner() {
       shakaSpan = shakaEnd - shakaStart;
     } catch {}
 
-    // A sane Shaka seekRange is the real manifest DVR window and is preferred.
-    // The earlier bug came from treating a 2^32-like sentinel as a real duration.
     const saneShaka = Number.isFinite(shakaStart) && Number.isFinite(shakaEnd) && shakaEnd > shakaStart &&
       Number.isFinite(shakaSpan) && shakaSpan >= 1 && shakaSpan <= MAX_REASONABLE_LIVE_WINDOW;
 
@@ -480,10 +460,6 @@ function WatchVideoInner() {
     }
 
     if (isLiveStream) {
-      // Never invent a synthetic DVR range. The previous version made the thumb/time
-      // move through the whole class even when those segments were not actually
-      // seekable, so releasing the thumb snapped playback back to LIVE. If Shaka's
-      // range is invalid/sentinel, fall back only to the browser's REAL seekable range.
       if (Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) && seekableEnd > seekableStart) {
         liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, seekableEnd);
         liveEdgeWallClockRef.current = Date.now();
@@ -491,7 +467,6 @@ function WatchVideoInner() {
       }
     }
 
-    // Recorded / last-resort media range.
     if (Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) && seekableEnd > seekableStart) {
       return { start: seekableStart, end: seekableEnd, source: 'media' as const };
     }
@@ -503,7 +478,6 @@ function WatchVideoInner() {
     return { start: Math.max(0, current - 1), end: Math.max(0, current), source: 'fallback' as const };
   }
 
-  // Live uses the manifest format returned by get-video-url and skips the chooser.
   useEffect(() => {
     if (playbackKind !== 'live' || !videoPayload?.data?.url) return;
     const url = lowerUrl(videoPayload.data.url);
@@ -511,8 +485,6 @@ function WatchVideoInner() {
     setPlaybackDeviceMode(url.includes('.m3u8') || declared.includes('hls') ? 'HLS' : 'DASH');
   }, [playbackKind, videoPayload]);
 
-  // PW's captured live request is an HLS EVENT playlist with a stable `start=`
-  // epoch. Prefer that exact value when present; otherwise use schedule/payload time.
   const eventStartFromUrl = Number(getRawQueryValue(s(videoPayload?.data?.url), "start"));
   const effectiveLiveStartMs = Number.isFinite(eventStartFromUrl) && eventStartFromUrl > 0
     ? eventStartFromUrl * 1000
@@ -529,9 +501,6 @@ function WatchVideoInner() {
             )
       );
 
-  // 🔥 NORMALIZED LIVE PROGRESS 🔥
-  // Shaka/HLS media clocks can start at a large absolute presentation timestamp.
-  // The UI must still look like a normal class timeline: 00:00 -> current LIVE edge.
   const liveDuration = Math.max(0, seekRangeEnd - seekRangeStart);
   const livePosition = Math.max(
     0,
@@ -562,12 +531,8 @@ function WatchVideoInner() {
     Math.min(timelineEnd || progressPosition, progressPosition)
   );
 
-  // PW-style clock from the REAL HLS EVENT manifest timeline.
-  // At LIVE: total real seekable event duration.
-  // Rewound: current real position from the first seekable EVENT segment.
   const liveTotalElapsed = Math.max(0, liveDuration);
   const livePlaybackElapsed = livePosition;
-
 
   const activeSlideId = useMemo(() => {
     let id = null;
@@ -578,7 +543,6 @@ function WatchVideoInner() {
     return id;
   }, [displayCurrent, isLiveStream, livePlaybackElapsed, slides]);
 
-  // ================= 🚀 HARDWARE BACK BUTTON (FULLSCREEN FIX) 🚀 =================
   useEffect(() => {
     const handlePopState = (e: any) => {
       if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
@@ -596,14 +560,13 @@ function WatchVideoInner() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // ================= 🚀 PRE-FETCH API 🚀 =================
   useEffect(() => {
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
     let cancelled = false;
 
     async function requestContainer(container: 'DASH' | 'HLS') {
       const qs = new URLSearchParams({
-        type: "BATCHES",
+        type: params.routeStatus?.toLowerCase().includes("youtube") ? "youtube" : "BATCHES",
         videoContainerType: container,
         childId: params.childId,
         parentId: params.parentId,
@@ -616,10 +579,6 @@ function WatchVideoInner() {
 
     async function preFetchUrl() {
       try {
-        // Recorded stays DASH-first exactly like before.
-        // LIVE is HLS-first on every browser because the captured PW player on
-        // ChromeOS itself uses an HLS EVENT media playlist with a `start=` epoch and
-        // retains all older 4-second segments for real DVR/start-over playback.
         const order: Array<'DASH' | 'HLS'> = playbackKind === 'live'
           ? ['HLS', 'DASH']
           : ['DASH'];
@@ -630,6 +589,15 @@ function WatchVideoInner() {
           const rawUrl = s(payload?.data?.url);
           const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
+          
+          if (payload?.data?.isYoutube || payload?.data?.urlType === 'youtube') {
+            if (!cancelled) setVideoPayload({
+              ...payload,
+              data: { ...payload.data, requestedContainerType: container },
+            });
+            return;
+          }
+
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
             if (!cancelled) setVideoPayload({
               ...payload,
@@ -647,9 +615,8 @@ function WatchVideoInner() {
     setVideoPayload(null);
     void preFetchUrl();
     return () => { cancelled = true; };
-  }, [params.parentId, params.childId, playbackKind]);
+  }, [params.parentId, params.childId, playbackKind, params.routeStatus]);
 
-  // ================= 🕒 SLIDES: LIVE 30s / RECORDED ON-DEMAND ONCE =================
   useEffect(() => {
     let cancelled = false;
     let interval: ReturnType<typeof setInterval> | null = null;
@@ -696,9 +663,6 @@ function WatchVideoInner() {
 
     const liveMode = playbackKind === 'live' || isLiveStream;
     if (liveMode) {
-      // Load once immediately, then only once every 30s.
-      // Keeping auxiliary API traffic quiet leaves Network tab / bandwidth clearer
-      // for HLS/DASH manifest + old DVR segment requests during rewind tests.
       void fetchTimelineAndSlug();
       interval = setInterval(() => {
         if (document.visibilityState === "visible") void fetchTimelineAndSlug();
@@ -714,14 +678,12 @@ function WatchVideoInner() {
     };
   }, [params.parentId, params.childId, params.subjectId, playbackKind, isLiveStream, activePanel]);
 
-  // Keep the active recorded slide visible in Timeline, just like lecture players.
   useEffect(() => {
     if (activePanel !== 'timeline' || !activeSlideId) return;
     const el = document.getElementById(`slide-${activeSlideId}`);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [activeSlideId, activePanel]);
 
-  // Recorded: brief current-slide popup at its timestamp when Timeline is closed.
   useEffect(() => {
     if (isLiveStream || playbackKind !== 'recorded' || activePanel === 'timeline' || !activeSlideId || displayCurrent < 1) return;
     if (lastSlidePopupIdRef.current === activeSlideId) return;
@@ -734,7 +696,6 @@ function WatchVideoInner() {
     slidePopupTimerRef.current = setTimeout(() => setSlidePopup(null), 3500);
   }, [activeSlideId, activePanel, displayCurrent, isLiveStream, playbackKind, slides]);
 
-  // ================= 💬 CHAT SPEED & QUEUE PROCESSOR 💬 =================
   useEffect(() => {
     const speed = chatLiveMode ? 75 : 350;
     const chatInterval = setInterval(() => {
@@ -760,7 +721,6 @@ function WatchVideoInner() {
     return () => clearInterval(chatInterval);
   }, [chatLiveMode, activePanel]);
 
-  // ================= 💬 CHAT NORMALIZATION =================
   const extractChatRows = useCallback((json: any) => {
     if (Array.isArray(json)) return json;
     if (Array.isArray(json?.data)) return json.data;
@@ -795,15 +755,12 @@ function WatchVideoInner() {
       } as ChatMessage;
     }).filter((m: ChatMessage) => Boolean(m.text));
 
-    // Most comment APIs return newest-first, but do not assume it. If timestamps
-    // exist, sort oldest -> newest so the bottom is always the newest message.
     return mapped.sort((a, b) => {
       if (a.sortTs && b.sortTs) return a.sortTs - b.sortTs;
       return 0;
     });
   }, []);
 
-  // ================= 💬 LIVE CHAT POLL / RECORDED COMMENTS =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     let cancelled = false;
@@ -849,8 +806,6 @@ function WatchVideoInner() {
 
         if (liveMode) {
           if (!liveChatInitialLoadedRef.current) {
-            // First open should feel instant: show recent history immediately instead
-            // of animating dozens of old rows through the live queue.
             liveChatInitialLoadedRef.current = true;
             setChatMessages(prev => {
               const locals = prev.filter(m => m.isLocal);
@@ -897,9 +852,6 @@ function WatchVideoInner() {
     if (chatLiveMode) {
       recordedChatLoadedRef.current = false;
       void fetchChatPage(1, true);
-
-      // Network-friendly LIVE polling: one refresh every 30s.
-      // New rows from each response still render quickly through the local queue.
       interval = setInterval(() => {
         if (document.visibilityState === "visible") void fetchChatPage(1, true);
       }, LIVE_AUX_POLL_MS);
@@ -913,8 +865,6 @@ function WatchVideoInner() {
       cancelled = true;
       if (interval) clearInterval(interval);
     };
-  // chatMessages is intentionally excluded: using it as a dependency would recreate
-  // the polling interval on every incoming message. Dedup below also checks state again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     params.parentId,
@@ -972,7 +922,6 @@ function WatchVideoInner() {
       });
       setRecordedChatPage(nextPage);
 
-      // Preserve the user's visual position after older comments are prepended.
       requestAnimationFrame(() => {
         const el = chatBodyRef.current;
         if (!el) return;
@@ -986,7 +935,6 @@ function WatchVideoInner() {
     }
   };
 
-  // ================= 💬 SCROLL / UNREAD =================
   useEffect(() => {
     if (activePanel !== 'chat') return;
     requestAnimationFrame(() => {
@@ -1027,7 +975,6 @@ function WatchVideoInner() {
     }
   }, [chatMessages, activePanel]);
 
-
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
@@ -1062,7 +1009,6 @@ function WatchVideoInner() {
     } catch { setQualities([]); }
   }, []);
 
-  // ================= 🚀 VIDEO ENGINE INIT (ZERO BUFFERING & DVR) 🚀 =================
   useEffect(() => {
     if (playbackDeviceMode === 'pending' || !videoPayload) return;
 
@@ -1070,6 +1016,12 @@ function WatchVideoInner() {
     async function boot() {
       setLoading(true); setError("");
       if (!params.parentId || !params.childId) { setError("Missing URL parameters."); setLoading(false); return; }
+      
+      if (isYoutubeVideo) {
+        setLoading(false);
+        return; 
+      }
+
       const video = videoRef.current; if (!video) return;
 
       try {
@@ -1079,19 +1031,8 @@ function WatchVideoInner() {
 
         let proxyUrl = videoPayload.data.url;
 
-        // PW live DVR is server-backed HLS EVENT. Their captured media-playlist URL
-        // carries `start=<class-start-epoch>`; that makes the playlist begin at class
-        // start instead of exposing only a tiny sliding window. Preserve an existing
-        // `start=` exactly, otherwise append the best known schedule start.
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
-          const beforeEventUrl = proxyUrl;
           proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
-
-          console.info('[PWMax EVENT-HLS source]', {
-            hasStartBefore: /[?&]start=\d+/i.test(String(beforeEventUrl)),
-            hasStartAfter: /[?&]start=\d+/i.test(String(proxyUrl)),
-            startEpoch: Number.isFinite(effectiveLiveStartMs) ? Math.floor(effectiveLiveStartMs / 1000) : null,
-          });
         }
 
         const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
@@ -1107,8 +1048,6 @@ function WatchVideoInner() {
         }
 
         if (playbackDeviceMode === 'HLS' && playbackKind !== 'live') {
-            // Preserve the previously-working recorded fallback. LIVE already requested
-            // a genuine HLS payload above, so never manufacture an HLS URL by extension.
             proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
         }
 
@@ -1118,10 +1057,6 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
-        // HLS MANIFEST + KEY FILTER
-        // PW's DVR works because the MEDIA playlist itself carries
-        // start=<class-start-epoch>. Relative child playlists do not inherit the
-        // master's query string, so propagate start= to EVERY HLS manifest request.
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
             if (playbackDeviceMode === 'HLS') {
                 if (
@@ -1130,16 +1065,11 @@ function WatchVideoInner() {
                   Array.isArray(request.uris)
                 ) {
                   request.uris = request.uris.map((u: string) => {
-                    // Direct CloudFront child manifests need start= appended here.
-                    // For our /stream/<encoded-base>/... proxy, the upstream base query
-                    // was already encoded from proxyUrl AFTER start= was added, so adding
-                    // start= to the outer proxy URL would not change the upstream request.
                     if (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL)) {
                       return ensureLiveEventStart(u, effectiveLiveStartMs);
                     }
                     return u;
                   });
-                  if (request.uris[0]) console.info('[PWMax HLS manifest]', request.uris[0]);
                 }
 
                 const uri = request.uris[0] || "";
@@ -1167,7 +1097,6 @@ function WatchVideoInner() {
         player.addEventListener('buffering', (e: any) => {
           if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
           if (e.buffering) {
-            // Hide tiny network hiccups; show spinner only if buffering persists.
             bufferingTimerRef.current = setTimeout(() => setIsBuffering(true), 500);
           } else {
             setIsBuffering(false);
@@ -1182,7 +1111,6 @@ function WatchVideoInner() {
             }
         }
         
-        // 🔥 RECORDED CONFIG STAYS AS-IS; LIVE GETS ITS OWN FAST LOW-LATENCY PROFILE 🔥
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: playbackKind === 'live' ? 650000 : 400000 },
           streaming: playbackKind === 'live'
@@ -1191,8 +1119,6 @@ function WatchVideoInner() {
                 bufferingGoal: playbackDeviceMode === 'HLS' ? 6 : 8,
                 rebufferingGoal: playbackDeviceMode === 'HLS' ? 1.25 : 1,
                 bufferBehind: 1800,
-                // EVENT HLS is not LL-HLS. Keeping lowLatencyMode off prevents the
-                // player from aggressively chasing the edge after a DVR seek.
                 lowLatencyMode: playbackDeviceMode === 'DASH',
                 autoLowLatencyMode: false,
                 liveSync: false,
@@ -1205,8 +1131,6 @@ function WatchVideoInner() {
                 lowLatencyMode: true,
               },
           manifest: {
-            // Keep the old DASH fallback generous, but do not override the HLS EVENT
-            // playlist's own real start/end. Its segment list is the DVR authority.
             ...(playbackKind === 'live' && playbackDeviceMode === 'DASH'
               ? { availabilityWindowOverride: 12 * 60 * 60 }
               : {}),
@@ -1215,8 +1139,6 @@ function WatchVideoInner() {
             },
             hls: {
               ignoreTextStreamFailures: true,
-              // PW's EVENT playlist includes EXT-X-PROGRAM-DATE-TIME. Keep those
-              // timestamps enabled so Shaka can align the long event timeline.
               ignoreManifestProgramDateTime: false,
               liveSegmentsDelay: 3,
               sequenceMode: false,
@@ -1241,16 +1163,6 @@ function WatchVideoInner() {
         isVODRef.current = !isLive;
 
         if (isLive) {
-          try {
-            const r = player.seekRange?.();
-            console.info('[PWMax live DVR]', {
-              format: playbackDeviceMode,
-              hasEventStart: /[?&]start=\d+/i.test(String(proxyUrl)),
-              seekStart: Number(r?.start || 0),
-              seekEnd: Number(r?.end || 0),
-              seekWindow: Number(r?.end || 0) - Number(r?.start || 0),
-            });
-          } catch {}
           player.configure({
             streaming: {
               jumpLargeGaps: true,
@@ -1263,8 +1175,6 @@ function WatchVideoInner() {
             },
           });
           try {
-            // Full EVENT playlists expose the whole class. The viewer should OPEN at
-            // the live edge (thumb on the far right), not at the first EVENT segment.
             const r = player.seekRange?.();
             const start = Number(r?.start || 0);
             const end = Number(r?.end || 0);
@@ -1306,10 +1216,10 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo]);
 
-  // ================= 🕒 TIME ENGINE & REAL LIVE DVR RANGE 🕒 =================
   useEffect(() => {
+    if (isYoutubeVideo) return;
     const timer = setInterval(() => {
       const player = playerRef.current;
       const video = videoRef.current;
@@ -1324,7 +1234,6 @@ function WatchVideoInner() {
 
         if (isNaN(c) || c < 0) c = 0;
 
-        // Set Real Seek Ranges
         setSeekRangeStart(start);
         setSeekRangeEnd(end);
         
@@ -1351,9 +1260,6 @@ function WatchVideoInner() {
         if (isLiveStream) {
           let behind = c < end - 3;
 
-          // Some HLS EVENT implementations initially attach MediaSource at the first
-          // segment even after player.load(). During ONLY the first few seconds, nudge
-          // to live edge. Once the user manually rewinds we never auto-snap them back.
           if (
             behind &&
             !liveUserRewoundRef.current &&
@@ -1380,7 +1286,7 @@ function WatchVideoInner() {
       } catch (e) {}
     }, 500);
     return () => clearInterval(timer);
-  }, [isDragging, isLiveStream]);
+  }, [isDragging, isLiveStream, isYoutubeVideo]);
 
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
@@ -1445,7 +1351,6 @@ function WatchVideoInner() {
     let end = Number(range.end || target);
     if (!Number.isFinite(start)) start = 0;
     if (!Number.isFinite(end) || end < start) end = target;
-    // Stay away from the exact moving live edge while doing a DVR seek.
     const edge = isLiveStream ? Math.max(start, end - 0.75) : end;
     return { start, end, target: Math.max(start, Math.min(edge, target)) };
   };
@@ -1474,8 +1379,6 @@ function WatchVideoInner() {
 
     const shouldPlay = autoPlay || !video.paused;
     if (behindLive && shouldPlay) {
-      // Pause only for the committed DVR jump. This prevents the moving live timeline
-      // from advancing while MSE is switching to older segments.
       try { video.pause(); } catch {}
     }
     if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
@@ -1500,15 +1403,12 @@ function WatchVideoInner() {
     video.addEventListener("seeked", onSeeked, { once: true });
 
     try {
-      // One committed MSE seek. Repeated currentTime writes on a dynamic stream can
-      // cancel the same segment request again and again and leave the player spinning.
       video.currentTime = target;
     } catch {
       finish();
       return;
     }
 
-    // Never allow an invalid/unavailable DVR point to leave an endless spinner.
     seekCommitTimerRef.current = setTimeout(() => {
       try { video.removeEventListener("seeked", onSeeked); } catch {}
       finish();
@@ -1548,7 +1448,6 @@ function WatchVideoInner() {
     if (!progressDraggingRef.current) return;
     e.preventDefault();
     e.stopPropagation();
-    // Preview only. Do not touch video.currentTime while the thumb is moving.
     previewSeekFromPointer(e.clientX);
   };
 
@@ -1663,6 +1562,7 @@ function WatchVideoInner() {
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
+    if (isYoutubeVideo) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return; 
     holdTimerRef.current = setTimeout(() => {
       isHoldingRef.current = true;
@@ -1672,6 +1572,7 @@ function WatchVideoInner() {
   };
   
   const handlePointerUp = (e: React.PointerEvent) => {
+    if (isYoutubeVideo) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     if (isHoldingRef.current) {
@@ -1722,7 +1623,6 @@ function WatchVideoInner() {
       isLocal: true,
     };
 
-    // Optimistic local echo only; do not claim an upstream publish without a real send API.
     setChatMessages(prev => [...prev, local].slice(-900));
     setChatInput("");
     chatStickToBottomRef.current = true;
@@ -1742,8 +1642,6 @@ function WatchVideoInner() {
     const label = labelMap[key] || key;
     setLiveReactionCounts(prev => ({ ...prev, [key]: Number(prev[key] || 0) + 1 }));
 
-    // PW-style reaction: float at the right side with a small “You” badge.
-    // It is intentionally separate from chat messages, so reactions do not pollute chat.
     const pop: LiveReactionPop = { id: Date.now() + Math.floor(Math.random() * 1000), label, x: Math.floor(Math.random() * 18) };
     setReactionPops(prev => [...prev, pop].slice(-8));
     window.setTimeout(() => {
@@ -1779,8 +1677,7 @@ function WatchVideoInner() {
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
         >
-          {/* 🔥 FIXED CENTERED MODAL 🔥 */}
-          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && (
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeVideo && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -1797,25 +1694,34 @@ function WatchVideoInner() {
             </div>
           )}
 
-          {/* 🔥 ZOOM FIXED 🔥 */}
-          <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
+          {isYoutubeVideo ? (
+            <iframe
+              src={videoPayload?.data?.url}
+              className={`video-element ${isZoomed ? 'zoomed' : ''}`}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              style={{ border: "none", backgroundColor: "#000" }}
+            />
+          ) : (
+            <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
+          )}
           
-          {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
+          {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
-          {(loading || isBuffering) && playbackDeviceMode !== 'pending' && (
+          {(loading || isBuffering) && playbackDeviceMode !== 'pending' && !isYoutubeVideo && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
-          {error && playbackDeviceMode !== 'pending' && (
+          {error && playbackDeviceMode !== 'pending' && !isYoutubeVideo && (
             <div className="spinner-overlay error">
               <p>⚠️ {error}</p>
               <button onClick={(e) => { e.stopPropagation(); window.location.reload(); }}>Retry</button>
             </div>
           )}
 
-          {showHoldIndicator && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
+          {showHoldIndicator && !isYoutubeVideo && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
 
           {slidePopup && playbackKind === 'recorded' && activePanel !== 'timeline' && (
             <button
@@ -1831,7 +1737,7 @@ function WatchVideoInner() {
 
           {/* Overlay Controls */}
           <div 
-            className={`controls-overlay ${(showControls || !playing) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
+            className={`controls-overlay ${(showControls || !playing || isYoutubeVideo) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
             onPointerDown={e => e.stopPropagation()}
             onPointerUp={e => e.stopPropagation()}
             onClick={e => e.stopPropagation()}
@@ -1845,7 +1751,7 @@ function WatchVideoInner() {
               </button>
               
               <div style={{display:'flex', gap:'10px'}}>
-                {!isLiveStream && !loading && (
+                {!isLiveStream && !loading && !isYoutubeVideo && (
                    <button className="ctrl-btn dot-menu" onClick={handleDownload} title="Download Video">
                       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                    </button>
@@ -1853,107 +1759,115 @@ function WatchVideoInner() {
                 <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
                 </button>
-              </div>
-            </div>
-
-            <div className="bottom-bar">
-              <div className="time-row-above">
-                {isLiveStream ? (
-                  showGoLive ? (
-                    <div className="live-time-state behind-live">
-                      <button className="go-live-inline" onClick={jumpToLive}>Go Live</button>
-                      <span className="time-display">{formatTime(livePlaybackElapsed)}</span>
-                    </div>
-                  ) : (
-                    <div className="live-time-state at-live-edge">
-                      <span className="live-red-dot" />
-                      <span className="time-display">{formatTime(liveTotalElapsed)}</span>
-                    </div>
-                  )
-                ) : (
-                  <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
+                {isYoutubeVideo && (
+                  <button className="ctrl-btn dot-menu" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
+                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
+                  </button>
                 )}
-                <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
-              </div>
-
-              <div
-                ref={progressRef}
-                className="progress-container"
-                onPointerDown={handleProgressPointerDown}
-                onPointerMove={handleProgressPointerMove}
-                onPointerUp={handleProgressPointerUp}
-                onPointerCancel={handleProgressPointerUp}
-              >
-                 <div className="progress-bg"></div>
-                 <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
-                 <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
-                 <div className="progress-thumb" style={{ left: `${progressPercent}%` }} />
-                 <input
-                    aria-label={isLiveStream ? 'Live DVR seek' : 'Video seek'}
-                    className="progress-slider"
-                    type="range"
-                    min={0}
-                    max={isLiveStream ? liveDuration : (displayDuration || 0)}
-                    step="0.1"
-                    value={sliderValue}
-                    onChange={seekSliderChange}
-                    tabIndex={-1}
-                    style={{ pointerEvents: 'none' }}
-                 />
-              </div>
-              
-              <div className="control-row">
-                <div className="left-controls">
-                  <button className="ctrl-btn" onClick={togglePlay}>
-                    {playing ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg> 
-                             : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>}
-                  </button>
-                  <button className="ctrl-btn skip" onClick={() => skip(-10)}>
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 5V1L7 6l5 5V7a6 6 0 0 1 6 6 6 6 0 0 1-6 6 6 6 0 0 1-6-6H4a8 8 0 0 0 8 8 8 8 0 0 0 8-8 8 8 0 0 0-8-8zm-1.1 11h-.85v-3.26l-1.01.31v-.69l1.77-.63h.09V16zm4.28-1.76c0 .32-.03.6-.1.82a1.36 1.36 0 0 1-.34.53c-.15.14-.34.25-.56.31a2.15 2.15 0 0 1-.78.11c-.32 0-.6-.04-.84-.11a1.5 1.5 0 0 1-.61-.34 1.34 1.34 0 0 1-.36-.57c-.08-.25-.12-.55-.12-.9V13.8c0-.33.04-.61.12-.85a1.41 1.41 0 0 1 .36-.56c.15-.14.34-.24.57-.31a2.16 2.16 0 0 1 .82-.1c.32 0 .6.03.82.1.23.07.41.17.56.31.15.14.26.33.34.55.08.23.11.51.11.83v1.46zm-1.01-.13v-1.19c0-.32-.05-.55-.13-.7-.09-.15-.24-.22-.44-.22-.21 0-.35.07-.44.22-.09.15-.13.38-.13.7v1.19c0 .31.04.54.13.7.09.15.24.23.44.23.2 0 .35-.08.44-.23.08-.15.13-.39.13-.7z"/></svg>
-                  </button>
-                  <button className="ctrl-btn skip" onClick={() => skip(10)}>
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 13c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8v1.5c3.58 0 6.5 2.92 6.5 6.5S15.58 18 12 18s-6.5-2.92-6.5-6.5S8.42 5 12 5v3l5-5-5-5v3C6.48 1 2 5.48 2 11h2zm6.9 3h-.85v-3.26l-1.01.31v-.69l1.77-.63h.09V16zm4.28-1.76c0 .32-.03.6-.1.82a1.36 1.36 0 0 1-.34.53c-.15.14-.34.25-.56.31a2.15 2.15 0 0 1-.78.11c-.32 0-.6-.04-.84-.11a1.5 1.5 0 0 1-.61-.34 1.34 1.34 0 0 1-.36-.57c-.08-.25-.12-.55-.12-.9V13.8c0-.33.04-.61.12-.85a1.41 1.41 0 0 1 .36-.56c.15-.14.34-.24.57-.31a2.16 2.16 0 0 1 .82-.1c.32 0 .6.03.82.1.23.07.41.17.56.31.15.14.26.33.34.55.08.23.11.51.11.83v1.46zm-1.01-.13v-1.19c0-.32-.05-.55-.13-.7-.09-.15-.24-.22-.44-.22-.21 0-.35.07-.44.22-.09.15-.13.38-.13.7v1.19c0 .31.04.54.13.7.09.15.24.23.44.23.2 0 .35-.08.44-.23.08-.15.13-.39.13-.7z"/></svg>
-                  </button>
-                  
-                  <div className="volume-group">
-                    <button className="ctrl-btn" onClick={() => changeVolume(volume > 0 ? 0 : 1)}>
-                      {volume > 0 ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
-                                  : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>}
-                    </button>
-                    <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
-                  </div>
-                  
-                </div>
-
-                <div className="right-controls">
-                  <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
-                  </button>
-
-                  <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#7a63ff' : 'white'}}>
-                     <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
-                  </button>
-
-                  <button className="ctrl-btn" onClick={() => setShowSettings(!showSettings)}>
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
-                  </button>
-
-                  <button className="ctrl-btn" onClick={zoomOrLandscape} title={isZoomed ? "Fit to Screen" : "Zoom / Landscape"}>
-                     {isZoomed ? (
-                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
-                     ) : (
-                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 3l2.3 2.3-2.89 2.87 1.42 1.42L18.7 6.7 21 9V3zM3 9l2.3-2.3 2.87 2.89 1.42-1.42L6.7 5.3 9 3H3zm6 12l-2.3-2.3 2.89-2.87-1.42-1.42L5.3 17.3 3 15v6zm12-6l-2.3 2.3-2.87-2.89-1.42 1.42 2.89 2.87L15 21h6z"/></svg>
-                     )}
-                  </button>
-
-                  <button className="ctrl-btn" onClick={fullscreen}>
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
-                  </button>
-                </div>
               </div>
             </div>
 
-            {showSettings && (
+            {/* Custom controls hidden for YouTube videos */}
+            {!isYoutubeVideo && (
+              <div className="bottom-bar">
+                <div className="time-row-above">
+                  {isLiveStream ? (
+                    showGoLive ? (
+                      <div className="live-time-state behind-live">
+                        <button className="go-live-inline" onClick={jumpToLive}>Go Live</button>
+                        <span className="time-display">{formatTime(livePlaybackElapsed)}</span>
+                      </div>
+                    ) : (
+                      <div className="live-time-state at-live-edge">
+                        <span className="live-red-dot" />
+                        <span className="time-display">{formatTime(liveTotalElapsed)}</span>
+                      </div>
+                    )
+                  ) : (
+                    <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
+                  )}
+                  <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
+                </div>
+
+                <div
+                  ref={progressRef}
+                  className="progress-container"
+                  onPointerDown={handleProgressPointerDown}
+                  onPointerMove={handleProgressPointerMove}
+                  onPointerUp={handleProgressPointerUp}
+                  onPointerCancel={handleProgressPointerUp}
+                >
+                  <div className="progress-bg"></div>
+                  <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
+                  <div className="progress-fill" style={{ width: `${progressPercent}%` }}></div>
+                  <div className="progress-thumb" style={{ left: `${progressPercent}%` }} />
+                  <input
+                      aria-label={isLiveStream ? 'Live DVR seek' : 'Video seek'}
+                      className="progress-slider"
+                      type="range"
+                      min={0}
+                      max={isLiveStream ? liveDuration : (displayDuration || 0)}
+                      step="0.1"
+                      value={sliderValue}
+                      onChange={seekSliderChange}
+                      tabIndex={-1}
+                      style={{ pointerEvents: 'none' }}
+                  />
+                </div>
+                
+                <div className="control-row">
+                  <div className="left-controls">
+                    <button className="ctrl-btn" onClick={togglePlay}>
+                      {playing ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg> 
+                              : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>}
+                    </button>
+                    <button className="ctrl-btn skip" onClick={() => skip(-10)}>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 5V1L7 6l5 5V7a6 6 0 0 1 6 6 6 6 0 0 1-6 6 6 6 0 0 1-6-6H4a8 8 0 0 0 8 8 8 8 0 0 0 8-8 8 8 0 0 0-8-8zm-1.1 11h-.85v-3.26l-1.01.31v-.69l1.77-.63h.09V16zm4.28-1.76c0 .32-.03.6-.1.82a1.36 1.36 0 0 1-.34.53c-.15.14-.34.25-.56.31a2.15 2.15 0 0 1-.78.11c-.32 0-.6-.04-.84-.11a1.5 1.5 0 0 1-.61-.34 1.34 1.34 0 0 1-.36-.57c-.08-.25-.12-.55-.12-.9V13.8c0-.33.04-.61.12-.85a1.41 1.41 0 0 1 .36-.56c.15-.14.34-.24.57-.31a2.16 2.16 0 0 1 .82-.1c.32 0 .6.03.82.1.23.07.41.17.56.31.15.14.26.33.34.55.08.23.11.51.11.83v1.46zm-1.01-.13v-1.19c0-.32-.05-.55-.13-.7-.09-.15-.24-.22-.44-.22-.21 0-.35.07-.44.22-.09.15-.13.38-.13.7v1.19c0 .31.04.54.13.7.09.15.24.23.44.23.2 0 .35-.08.44-.23.08-.15.13-.39.13-.7z"/></svg>
+                    </button>
+                    <button className="ctrl-btn skip" onClick={() => skip(10)}>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 13c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8v1.5c3.58 0 6.5 2.92 6.5 6.5S15.58 18 12 18s-6.5-2.92-6.5-6.5S8.42 5 12 5v3l5-5-5-5v3C6.48 1 2 5.48 2 11h2zm6.9 3h-.85v-3.26l-1.01.31v-.69l1.77-.63h.09V16zm4.28-1.76c0 .32-.03.6-.1.82a1.36 1.36 0 0 1-.34.53c-.15.14-.34.25-.56.31a2.15 2.15 0 0 1-.78.11c-.32 0-.6-.04-.84-.11a1.5 1.5 0 0 1-.61-.34 1.34 1.34 0 0 1-.36-.57c-.08-.25-.12-.55-.12-.9V13.8c0-.33.04-.61.12-.85a1.41 1.41 0 0 1 .36-.56c.15-.14.34-.24.57-.31a2.16 2.16 0 0 1 .82-.1c.32 0 .6.03.82.1.23.07.41.17.56.31.15.14.26.33.34.55.08.23.11.51.11.83v1.46zm-1.01-.13v-1.19c0-.32-.05-.55-.13-.7-.09-.15-.24-.22-.44-.22-.21 0-.35.07-.44.22-.09.15-.13.38-.13.7v1.19c0 .31.04.54.13.7.09.15.24.23.44.23.2 0 .35-.08.44-.23.08-.15.13-.39.13-.7z"/></svg>
+                    </button>
+                    
+                    <div className="volume-group">
+                      <button className="ctrl-btn" onClick={() => changeVolume(volume > 0 ? 0 : 1)}>
+                        {volume > 0 ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+                                    : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>}
+                      </button>
+                      <input type="range" className="vol-slider" min={0} max={1} step={0.05} value={volume} onChange={(e) => changeVolume(Number(e.target.value))} />
+                    </div>
+                    
+                  </div>
+
+                  <div className="right-controls">
+                    <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
+                    </button>
+
+                    <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#7a63ff' : 'white'}}>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+                    </button>
+
+                    <button className="ctrl-btn" onClick={() => setShowSettings(!showSettings)}>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
+                    </button>
+
+                    <button className="ctrl-btn" onClick={zoomOrLandscape} title={isZoomed ? "Fit to Screen" : "Zoom / Landscape"}>
+                      {isZoomed ? (
+                          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
+                      ) : (
+                          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 3l2.3 2.3-2.89 2.87 1.42 1.42L18.7 6.7 21 9V3zM3 9l2.3-2.3 2.87 2.89 1.42-1.42L6.7 5.3 9 3H3zm6 12l-2.3-2.3 2.89-2.87-1.42-1.42L5.3 17.3 3 15v6zm12-6l-2.3 2.3-2.87-2.89-1.42 1.42 2.89 2.87L15 21h6z"/></svg>
+                      )}
+                    </button>
+
+                    <button className="ctrl-btn" onClick={fullscreen}>
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {showSettings && !isYoutubeVideo && (
               <div className="settings-menu" onPointerDown={e => e.stopPropagation()}>
                 {!showSpeedMenu && !showQualityMenu ? (
                   <>
@@ -1984,7 +1898,6 @@ function WatchVideoInner() {
         {activePanel !== 'none' && (
           <div className="side-panel">
             <div className="panel-head">
-               {/* 🔥 RECORDED VS LIVE LABEL 🔥 */}
                <span>
                  {activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
@@ -1994,7 +1907,6 @@ function WatchVideoInner() {
                </div>
             </div>
 
-            {/* 🔥 FIXED PINNED COMMENT LOCATION 🔥 */}
             {activePanel === 'chat' && (
               <div className="pinned-chat">
                  <span className="pin-icon">📌</span>
@@ -2158,7 +2070,6 @@ function WatchVideoInner() {
         .player-wrapper { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; transition: all 0.3s ease; background: #000; }
         .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; overflow: hidden; }
         
-        /* 🔥 ZOOM CSS 🔥 */
         .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
@@ -2220,12 +2131,10 @@ function WatchVideoInner() {
         .cut-icon-mobile { display: none; }
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
         
-        /* 🔥 PINNED CHAT FIX (OUTSIDE SCROLL) 🔥 */
         .pinned-chat { background: #eef0f3; color: #333; padding: 12px 15px; font-size: 13px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #ddd; z-index: 5; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
         .pinned-chat a { color: #7a63ff; text-decoration: none; font-weight: bold; }
         .pin-icon { font-size: 18px; }
 
-        /* CHAT / COMMENTS */
         .chat-body {
           padding: 8px 8px 12px;
           display: flex;
@@ -2478,7 +2387,6 @@ function WatchVideoInner() {
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
-        /* 🔥 DEVICE MODAL STYLES (CENTERED FIXED) 🔥 */
         .device-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
         .device-modal { background: #1c1c1e; padding: 25px; border-radius: 16px; width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
         .device-modal h2 { color: white; text-align: center; font-size: 18px; margin: 0 0 10px 0; font-weight: 600; }
@@ -2498,19 +2406,16 @@ function WatchVideoInner() {
           .slide-popup { width:145px; right:10px; bottom:82px; }
         }
 
-        /* 🔥 MOBILE RESPONSIVENESS 🔥 */
         @media (max-width: 900px) and (orientation: portrait) {
           .player-wrapper { flex-direction: column; }
           .cut-icon-desktop { display: none; }
           .cut-icon-mobile { display: block; }
-          /* 🔥 MOBILE VIDEO SIZE FIX: Full Width, No Margins 🔥 */
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; } 
         }
 
-        /* 🔥 FULLSCREEN OVERLAY PANEL (Youtube Style side menu) 🔥 */
         @media (max-width: 900px) and (orientation: landscape) {
           .side-panel {
               position: absolute;
