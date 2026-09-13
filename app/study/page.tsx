@@ -736,11 +736,32 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   "";
 
+// Public schedule GETs use the dedicated CDN hostname so they pass through
+// Cloudflare -> Gcore before reaching the PWMax Worker. Other/private API
+// calls stay on the existing ACTIVE_SITE_URL / same-origin API path.
+const PUBLIC_SCHEDULE_API_BASE = "https://api.pwmax.live";
 
 function apiUrl(path: string) {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
   if (!API_BASE) return cleanPath;
   return `${API_BASE.replace(/\/+$/, "")}${cleanPath}`;
+}
+
+function isPublicSchedulePath(path: string) {
+  const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];
+  return (
+    cleanPath === "/api/weekly-schedules" ||
+    cleanPath === "/api/schedule" ||
+    cleanPath === "/api/study/fast-schedule"
+  );
+}
+
+function fastApiUrl(path: string) {
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  if (isPublicSchedulePath(cleanPath)) {
+    return `${PUBLIC_SCHEDULE_API_BASE}${cleanPath}`;
+  }
+  return apiUrl(cleanPath);
 }
 
 const PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v3-smart-30m-90d";
@@ -859,25 +880,34 @@ async function writeRuntimeCache(cacheKey: string, res: Response, ttlMs: number)
 }
 
 async function fastJson(path: string, signal?: AbortSignal) {
-  const url = apiUrl(path);
+  const publicScheduleRequest = isPublicSchedulePath(path);
+  const url = fastApiUrl(path);
   const cacheKey = clientCacheKey(url);
   const ttlMs = cacheTtlForUrl(url);
 
   // SMART CACHE FIRST:
   // today/current requests = 30 min
   // past schedule dates = 90 days
+  // Existing client cache is intentionally unchanged in this patch.
   const cached = await readFreshRuntimeCache(cacheKey, ttlMs);
   if (cached) return cached;
 
   const request = new Request(url, {
     method: "GET",
-    credentials: "include",
-    cache: "no-store",
+    // Public schedule responses are batchId-scoped and intentionally anonymous:
+    // no cookies means a clean shared-CDN cache key and avoids credentialed CORS.
+    credentials: publicScheduleRequest ? "omit" : "include",
+    // Do not send browser no-cache/no-store semantics to the public CDN path.
+    cache: publicScheduleRequest ? "default" : "no-store",
     signal,
-    headers: {
-      accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-one-file-cache-smart-30m-90d",
-    },
+    headers: publicScheduleRequest
+      ? {
+          accept: "application/json, text/plain, */*",
+        }
+      : {
+          accept: "application/json, text/plain, */*",
+          "x-pwmax-client": "study-one-file-cache-smart-30m-90d",
+        },
   });
 
   try {
