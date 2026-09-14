@@ -1535,36 +1535,31 @@ function getImageUrl(url?: string) {
   const src = String(url || "").trim();
   if (!src || src === "undefined" || src === "null") return "";
 
-  // Keep already-proxied image URLs unchanged.
-  if (src.startsWith("/api/teacher-avatar") || src.startsWith("/api/image")) {
-    return src;
-  }
+  // Zero-Worker image path: never proxy lecture images through /api/image.
+  // Let the browser fetch PW/static image bytes directly so image loads do not
+  // consume Cloudflare Worker invocations.
+  if (src.startsWith("//")) return `https:${src}`;
 
-  // PW/static image hosts were the reliable path on this page through the image
-  // endpoint. Restore that behavior so teacher photos don't disappear.
-  if (src.startsWith("//")) {
-    return `/api/image?url=${encodeURIComponent(`https:${src}`)}`;
-  }
-
-  if (
-    src.startsWith("https://static.pw.live") ||
-    src.startsWith("https://www.pw.live") ||
-    src.startsWith("https://pw.live")
-  ) {
-    return `/api/image?url=${encodeURIComponent(src)}`;
-  }
-
-  // Other absolute image hosts can still load directly.
   if (src.startsWith("http://") || src.startsWith("https://")) {
     return src;
   }
 
-  // PW payloads often contain only a static key/path.
-  const absolute = src.startsWith("/")
+  return src.startsWith("/")
     ? `https://static.pw.live${src}`
     : `https://static.pw.live/${src}`;
+}
 
-  return `/api/image?url=${encodeURIComponent(absolute)}`;
+function teacherPlaceholderDataUrl(name?: string) {
+  const words = String(name || "PW Faculty").trim().split(/\s+/).filter(Boolean);
+  const initials = `${words[0]?.[0] || "P"}${words[1]?.[0] || "W"}`.toUpperCase();
+  const safeInitials = initials.replace(/[^A-Z0-9]/g, "").slice(0, 2) || "PW";
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="220" viewBox="0 0 360 220">` +
+    `<rect width="360" height="220" fill="#e5e7eb"/>` +
+    `<circle cx="180" cy="100" r="58" fill="#111827"/>` +
+    `<text x="180" y="116" text-anchor="middle" font-family="Arial" font-size="46" font-weight="900" fill="#fff">${safeInitials}</text>` +
+    `</svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
 
@@ -1572,20 +1567,16 @@ function teacherImageSrc(lecture: Lecture) {
   const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();
   const normalized = rawSrc ? getImageUrl(rawSrc) : "";
 
-  // Real API teacher image is primary.
   if (normalized) return normalized;
 
-  // Reliable resolver fallback when the schedule row contains only teacher identity.
-  const name = String((lecture as any)?.teacherName || "PW Faculty");
-  const ids = Array.isArray((lecture as any)?.teacherIds)
-    ? (lecture as any).teacherIds
-    : [];
-  const id = String((lecture as any)?.teacherId || ids[0] || "");
-  const batchId = String((lecture as any)?.batchId || "");
+  // No /api/teacher-avatar fallback: that would create one Worker request per
+  // image. Schedule image is still direct; otherwise render an inline SVG.
+  const schedule = scheduleImageSrc(lecture);
+  if (schedule) return schedule;
 
-  return `/api/teacher-avatar?name=${encodeURIComponent(
-    name
-  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
+  return teacherPlaceholderDataUrl(
+    String((lecture as any)?.teacherName || "PW Faculty")
+  );
 }
 
 
@@ -1609,24 +1600,12 @@ function lectureCardFallbackSrc(lecture: Lecture) {
   const primary = lectureCardImageSrc(lecture);
   const schedule = scheduleImageSrc(lecture);
 
-  const name = String((lecture as any)?.teacherName || "PW Faculty");
-  const ids = Array.isArray((lecture as any)?.teacherIds)
-    ? (lecture as any).teacherIds
-    : [];
-  const id = String((lecture as any)?.teacherId || ids[0] || "");
-  const batchId = String((lecture as any)?.batchId || "");
+  if (schedule && primary !== schedule) return schedule;
 
-  const avatar = `/api/teacher-avatar?name=${encodeURIComponent(
-    name
-  )}&id=${encodeURIComponent(id)}&batchId=${encodeURIComponent(batchId)}`;
-
-  // Fallback order:
-  // 1. teacher-avatar resolver
-  // 2. schedule/thumbnail image
-  // 3. hide broken image
-  if (primary !== avatar) return avatar;
-  if (primary !== schedule && schedule) return schedule;
-  return "";
+  // Final fallback is embedded in the page: zero HTTP/API request.
+  return teacherPlaceholderDataUrl(
+    String((lecture as any)?.teacherName || "PW Faculty")
+  );
 }
 
 function lectureStatus(lecture: Lecture) {
@@ -8831,7 +8810,11 @@ export default function StudyPage() {
       return;
     }
 
-    const scheduleFallbackItems = scheduleAttachmentsForLecture(lecture, lectures);
+    // ONE-API mode:
+    // /api/weekly-schedules?all=1 already returns schedule video rows plus
+    // Notes/DPP/PDF/Test rows. Derive lecture attachments from that same payload
+    // instead of calling /api/schedule-details as a second Worker request.
+    const items = scheduleAttachmentsForLecture(lecture, lectures);
 
     setAttachmentPanel({
       key,
@@ -8839,85 +8822,11 @@ export default function StudyPage() {
       batchId,
       scheduleId: scheduleRowId,
       subjectId: safeString(lecture.subjectId),
-      loading: true,
-      items: scheduleFallbackItems,
-      error: "",
+      loading: false,
+      items,
+      error: items.length ? "" : "No attachment is available for this class yet.",
     });
-
-    try {
-      const params = new URLSearchParams({
-        batchId,
-        scheduleId: scheduleRowId,
-        title: lecture.title || "",
-        date: String(date || localToday()).slice(0, 10),
-        subjectId: safeString(lecture.subjectId),
-        childId: safeString(lecture.childId || lecture.id),
-        scheduleSlug: safeString(
-          (lecture as any).subjectPath ||
-            (lecture as any).slug ||
-            (lecture as any)?.raw?.slug ||
-            (lecture as any)?.raw?.data?.slug
-        ),
-        // 10-minute client cache is handled by fastJson().
-      });
-
-      for (const candidate of subjectPathCandidatesForLecture(lecture)) {
-        params.append("subjectPath", candidate);
-      }
-
-      const { res, data } = await fastJson(
-        `/api/schedule-details?${params.toString()}`
-      );
-
-      const apiItems = normalizeAttachmentRows(data);
-      const items = mergeAttachmentItems(apiItems, scheduleFallbackItems);
-
-      if ((!res.ok || !data?.success) && !items.length) {
-        setAttachmentPanel({
-          key,
-          lectureTitle: lecture.title,
-          batchId,
-          scheduleId: scheduleRowId,
-          subjectId: safeString(lecture.subjectId),
-          loading: false,
-          items: [],
-          error: String(
-            data?.message ||
-              data?.detail ||
-              "Attachments could not be loaded."
-          ),
-        });
-        return;
-      }
-
-      setAttachmentPanel({
-        key,
-        lectureTitle: lecture.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        subjectId: safeString(lecture.subjectId),
-        loading: false,
-        items,
-        error: "",
-      });
-    } catch (error: any) {
-      setAttachmentPanel({
-        key,
-        lectureTitle: lecture.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        subjectId: safeString(lecture.subjectId),
-        loading: false,
-        items: scheduleFallbackItems,
-        error: scheduleFallbackItems.length
-          ? ""
-          : error?.name === "AbortError"
-          ? "Attachment request cancelled."
-          : "Attachments could not be loaded.",
-      });
-    }
   }
-
 
 
   function openAllBatchClasses() {

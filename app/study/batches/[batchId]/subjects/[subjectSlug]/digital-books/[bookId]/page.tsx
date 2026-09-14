@@ -18,8 +18,10 @@ type ChapterItem = {
 
 type CacheRow<T> = { at: number; data: T };
 
-const CACHE_VERSION = "lifetime-v1";
+const CACHE_VERSION = "24h-v1";
 const CACHE_PREFIX = `pwmax:ncert-book:${CACHE_VERSION}:pdf-extract`;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const PUBLIC_API_BASE = "https://api.pwmax.live";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -189,9 +191,10 @@ function readCache<T>(key: string): CacheRow<T> | null {
       return null;
     }
 
-    // Lifetime cache: no time-based expiry.
-    // It remains until site/browser storage is cleared or a force refresh
-    // explicitly replaces it.
+    if (!Number.isFinite(Number(parsed.at)) || Date.now() - Number(parsed.at) >= CACHE_TTL_MS) {
+      localStorage.removeItem(storageKey);
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -372,7 +375,7 @@ export default function DigitalBookChaptersPage(){
     if(!force){const cached=readCache<ChapterItem[]>(cacheKey);if(cached){setChapters(cached.data);setLoading(false);setError("");return}}
     setLoading(true);setError("");
     try{
-      const response=await fetch(`/api/ncert-chapters?bookId=${encodeURIComponent(bookId)}`,{credentials:"include",cache:"no-store"});
+      const response=await fetch(`${PUBLIC_API_BASE}/api/ncert-chapters?bookId=${encodeURIComponent(bookId)}`,{credentials:"omit",cache:"no-store"});
       let payload:any=null;try{payload=await response.json()}catch{}
       if(!response.ok)throw new Error(firstText(payload?.message,payload?.error,`Request failed (${response.status})`));
       const items=extractArray(payload).map(normalizeChapter).sort((a,b)=>a.number-b.number);

@@ -113,6 +113,15 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   "";
 
+// Shared/public GETs go through the dedicated CDN hostname so Cloudflare/Gcore
+// can answer before the Worker. Private/user-specific APIs stay same-origin.
+const PUBLIC_API_BASE = "https://api.pwmax.live";
+const PUBLIC_CACHE_PATHS = new Set([
+  "/api/batch-details",
+  "/api/batch-subjects",
+  "/api/weekly-schedules",
+]);
+
 const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
 const LOGO_URL = `${ASSET_BASE}/logos/logo.png`;
 const TELEGRAM_URL = "https://t.me/pw_max";
@@ -151,7 +160,15 @@ const INITIAL_LOAD_STATE: Record<TabKey, LoadState> = {
 
 function apiUrl(path: string) {
   const clean = path.startsWith("/") ? path : `/${path}`;
+  const pathname = clean.split("?", 1)[0];
+  if (PUBLIC_CACHE_PATHS.has(pathname)) {
+    return `${PUBLIC_API_BASE}${clean}`;
+  }
   return API_BASE ? `${API_BASE.replace(/\/+$/, "")}${clean}` : clean;
+}
+
+function isPublicApiUrl(url: string) {
+  return url.startsWith(`${PUBLIC_API_BASE}/`);
 }
 
 function text(value: unknown, fallback = "") {
@@ -545,6 +562,7 @@ const DETAIL_CACHE_SAVED_AT_HEADER = "x-pwmax-detail-cache-saved-at";
 
 const CACHE_30_MIN_MS = 30 * 60 * 1000;
 const CACHE_24_HOURS_MS = 24 * 60 * 60 * 1000;
+const CACHE_3_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const CACHE_90_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
 const SHARED_STUDY_SCHEDULE_PREFIX = "pwmax:study:schedule:v1";
@@ -664,7 +682,7 @@ function detailCacheTtl(path: string) {
     lower.includes("/api/batch-details") ||
     lower.includes("/api/batch-subjects")
   ) {
-    return CACHE_90_DAYS_MS;
+    return CACHE_3_DAYS_MS;
   }
 
   if (lower.includes("/api/batch-tests")) {
@@ -680,17 +698,8 @@ function detailCacheTtl(path: string) {
     lower.includes("/api/weekly-schedules") ||
     lower.includes("/api/schedule-details")
   ) {
-    const date = detailScheduleDate(path);
-
-    if (
-      date &&
-      /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-      date < localToday()
-    ) {
-      return CACHE_90_DAYS_MS;
-    }
-
-    return CACHE_30_MIN_MS;
+    // No custom browser schedule cache. Cloudflare/Gcore + ETag handle it.
+    return 0;
   }
 
   return CACHE_30_MIN_MS;
@@ -787,9 +796,10 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
     }
   }
 
-  const response = await fetch(apiUrl(path), {
+  const targetUrl = apiUrl(path);
+  const response = await fetch(targetUrl, {
     method: "GET",
-    credentials: "include",
+    credentials: isPublicApiUrl(targetUrl) ? "omit" : "include",
     cache: "no-store",
     signal,
     headers: {
@@ -8831,45 +8841,30 @@ export default function BatchDetailPage() {
       if (tab === "classes") {
         const date = localToday();
 
-        // Today's schedule is already cached by the Study page.
-        // Reuse that exact local cache before touching another schedule API.
-        const sharedStudyRows = readSharedStudyScheduleRows(
-          [
-            apiBatchId,
-            ...candidateBatchIds,
-            routeId,
-          ],
-          date
-        );
-
-        const [fastResult, subjectsResult] =
-          await Promise.allSettled([
-            sharedStudyRows.length
-              ? Promise.resolve({ items: sharedStudyRows })
-              : fetchJson(
-                  `/api/study/fast-schedule?batchId=${encoded}` +
-                    `&candidateBatchIds=${encodeURIComponent(
-                      candidateBatchIds.join(",")
-                    )}` +
-                    `&batchSubjectId=&date=${date}` +
-                    `&startDate=${date}&endDate=${date}` +
-                    `&page=1&limit=200&includeAll=1`,
-                  controller.signal,
-                  bypassCache
-                ),
-            fetchJson(
-              `/api/batch-subjects?batchId=${encoded}`,
-              controller.signal,
-              bypassCache
-            ),
-          ]);
+        // ONE-SCHEDULE-API mode: weekly-schedules?all=1 already carries the
+        // lecture rows plus note/DPP/PDF/test attachment metadata and image URLs.
+        // Batch subjects are a separate stable 3-day object and are fetched in
+        // parallel; repeat visits should be served from browser/CDN cache.
+        const [scheduleResult, subjectsResult] = await Promise.allSettled([
+          fetchJson(
+            `/api/weekly-schedules?batchId=${encoded}` +
+              `&batchSubjectId=&startDate=${date}&endDate=${date}` +
+              `&date=${date}&page=1&limit=200&all=1`,
+            controller.signal,
+            bypassCache
+          ),
+          fetchJson(
+            `/api/batch-subjects?batchId=${encoded}`,
+            controller.signal,
+            bypassCache
+          ),
+        ]);
 
         if (requestSequence.current[tab] !== sequence) return;
 
-        let classRows = sharedStudyRows.length
-          ? sharedStudyRows
-          : fastResult.status === "fulfilled"
-            ? extractArray(fastResult.value, [
+        const classRows =
+          scheduleResult.status === "fulfilled"
+            ? extractArray(scheduleResult.value, [
                 "classes",
                 "schedules",
                 "lectures",
@@ -8878,74 +8873,25 @@ export default function BatchDetailPage() {
               ])
             : [];
 
-        // Weekly schedule is only a fallback. Do not merge it with a
-        // successful fast-schedule response, otherwise duplicated/wrong
-        // content can appear.
-        if (classRows.length === 0) {
-          try {
-            const weeklyPayload = await fetchJson(
-              `/api/weekly-schedules?batchId=${encoded}` +
-                `&batchSubjectId=&startDate=${date}&endDate=${date}` +
-                `&page=1&limit=200&includeAll=1`,
-              controller.signal,
-              bypassCache
-            );
-
-            if (requestSequence.current[tab] !== sequence) return;
-
-            classRows = extractArray(weeklyPayload, [
-              "classes",
-              "schedules",
-              "lectures",
-              "items",
-              "content",
-            ]);
-          } catch {}
-        }
-
         const normalizedClasses = classRows.map(normalizeClass);
-
-        // Video rows can already carry noteUrl/noteTitle and
-        // dppTestId/dppTitle from the worker. Keep those as attachments
-        // on the lecture card and remove only the exact duplicate row.
-        const displayClasses =
-          removeScheduleAttachmentDuplicates(normalizedClasses);
+        const displayClasses = removeScheduleAttachmentDuplicates(normalizedClasses);
 
         setClasses(displayClasses);
-
         preloadBatchDetailImages(
-          displayClasses.filter(
-            (item) => scheduleVisual(item).isVideo
-          )
+          displayClasses.filter((item) => scheduleVisual(item).isVideo)
         );
 
         if (subjectsResult.status === "fulfilled") {
-          const rows = extractArray(
-            subjectsResult.value,
-            ["subjects"]
-          );
+          const rows = extractArray(subjectsResult.value, ["subjects"]);
           setSubjects(rows.map(normalizeSubject));
         } else {
           setSubjects([]);
         }
 
-        if (
-          fastResult.status === "rejected" &&
-          subjectsResult.status === "rejected" &&
-          classRows.length === 0
-        ) {
-          const reason =
-            fastResult.status === "rejected"
-              ? fastResult.reason
-              : subjectsResult.status === "rejected"
-                ? subjectsResult.reason
-                : null;
-
-          throw reason instanceof Error
-            ? reason
-            : new Error(
-                "Schedule and subjects could not be loaded"
-              );
+        if (scheduleResult.status === "rejected" && classRows.length === 0) {
+          throw scheduleResult.reason instanceof Error
+            ? scheduleResult.reason
+            : new Error("Schedule could not be loaded");
         }
       }
 
@@ -9564,7 +9510,7 @@ export default function BatchDetailPage() {
       return;
     }
 
-    const fallbackItems = classKnownAttachments(item);
+    const items = classKnownAttachments(item);
 
     setAttachmentPanel({
       key,
@@ -9572,120 +9518,10 @@ export default function BatchDetailPage() {
       batchId,
       scheduleId: scheduleRowId,
       subjectId: firstText(item.subjectId),
-      loading: true,
-      items: fallbackItems,
-      error: "",
+      loading: false,
+      items,
+      error: items.length ? "" : "No attachment is available for this class yet.",
     });
-
-    try {
-      const query = new URLSearchParams({
-        batchId,
-        scheduleId: scheduleRowId,
-        title: item.title || "",
-        date: firstText(
-          item.startTime
-            ? String(item.startTime).slice(0, 10)
-            : "",
-          localToday()
-        ),
-        subjectId: firstText(item.subjectId),
-        childId: firstText(
-          item.childId,
-          item.id
-        ),
-        scheduleSlug: firstText(
-          raw?.subjectPath,
-          raw?.subjectSlug,
-          raw?.slug,
-          raw?.data?.slug
-        ),
-        refresh: "1",
-        _ts: String(Date.now()),
-      });
-
-      for (const candidate of classSubjectPathCandidates(item)) {
-        query.append("subjectPath", candidate);
-      }
-
-      const response = await fetch(
-        apiUrl(
-          `/api/schedule-details?${query.toString()}`
-        ),
-        {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
-          headers: {
-            accept:
-              "application/json, text/plain, */*",
-            "x-pwmax-client":
-              "batch-detail-study-attachments-v40",
-          },
-        }
-      );
-
-      const payload = await response
-        .json()
-        .catch(() => null);
-
-      const apiItems =
-        normalizeScheduleDetailAttachments(payload);
-
-      const items =
-        mergeScheduleDetailAttachments(
-          apiItems,
-          fallbackItems
-        );
-
-      if (
-        (!response.ok ||
-          payload?.success === false) &&
-        !items.length
-      ) {
-        setAttachmentPanel({
-          key,
-          lectureTitle: item.title,
-          batchId,
-          scheduleId: scheduleRowId,
-          subjectId: firstText(item.subjectId),
-          loading: false,
-          items: [],
-          error: firstText(
-            payload?.message,
-            payload?.detail,
-            payload?.error,
-            "Attachments could not be loaded."
-          ),
-        });
-        return;
-      }
-
-      setAttachmentPanel({
-        key,
-        lectureTitle: item.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        subjectId: firstText(item.subjectId),
-        loading: false,
-        items,
-        error: "",
-      });
-    } catch (error: any) {
-      setAttachmentPanel({
-        key,
-        lectureTitle: item.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        subjectId: firstText(item.subjectId),
-        loading: false,
-        items: fallbackItems,
-        error: fallbackItems.length
-          ? ""
-          : error?.name === "AbortError"
-          ? "Attachment request cancelled."
-          : "Attachments could not be loaded.",
-      });
-    }
   }
 
   function openClass(item: ClassItem) {

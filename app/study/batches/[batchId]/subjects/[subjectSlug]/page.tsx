@@ -38,18 +38,28 @@ type CapabilityCacheData = {
 
 type CacheRow<T> = { at:number; data:T };
 
-const PAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
-const DIGITAL_BOOK_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
+const PAGE_CACHE_TTL = 6 * 60 * 60 * 1000;
+const DIGITAL_BOOK_CACHE_TTL = 24 * 60 * 60 * 1000;
 const NOTICE_CACHE_TTL = 10 * 60 * 1000;
 const topicCache = new Map<string, CacheRow<TopicItem[]>>();
 const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 20;
-const LOCAL_CACHE_PREFIX = "pwmax_subject_v11_1d_books90d";
+const LOCAL_CACHE_PREFIX = "pwmax_subject_v12_topics6h_books24h";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
+const PUBLIC_API_BASE = "https://api.pwmax.live";
+
+function apiRequestUrl(path:string){
+  const clean=path.startsWith("/")?path:`/${path}`;
+  const pathname=clean.split("?",1)[0];
+  if(pathname==="/api/subject-topics" || pathname==="/api/digital-books"){
+    return `${PUBLIC_API_BASE}${clean}`;
+  }
+  return clean;
+}
 
 function cacheTtlForKey(key:string){
   if(key.startsWith("books:")) return DIGITAL_BOOK_CACHE_TTL;
@@ -445,7 +455,8 @@ function NoticeIcon(){
 }
 
 async function fetchJson(url:string,signal?:AbortSignal){
-  const r=await fetch(url,{credentials:"include",cache:"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
+  const target=apiRequestUrl(url);
+  const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
   if(!r.ok) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`)); return p;
 }
 

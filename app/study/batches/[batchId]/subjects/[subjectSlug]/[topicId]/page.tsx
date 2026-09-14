@@ -21,10 +21,11 @@ type Params = Record<string, string | string[]>;
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
-const TAB_CACHE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-const TAB_CACHE_REVALIDATE_MS = 10 * 60 * 1000;
+const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
+const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v3_smart_90d_10m";
+const CACHE_PREFIX = "pwmax_topic_tab_v4_6h";
+const PUBLIC_API_BASE = "https://api.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
 
@@ -111,7 +112,7 @@ function readTabCache(key: string): TabCacheRow | null {
     const at = Number(parsed.at);
     const checkedAt = Number(parsed.checkedAt || parsed.at || 0);
 
-    // Old content remains available for 90 days.
+    // Topic content remains available for 6 hours.
     if (Date.now() - at >= TAB_CACHE_RETENTION_MS) {
       localStorage.removeItem(key);
       return null;
@@ -739,7 +740,7 @@ export default function TopicPage() {
         return;
       }
 
-      // Cache is still valid for 90 days, but a latest-page refresh is due.
+      // Cache is still valid for 6 hours, but a latest-page refresh is due.
       // Continue below without showing a loader; new rows will merge in.
     }
 
@@ -778,9 +779,9 @@ export default function TopicPage() {
 
     try {
       const response = await fetch(
-        `/api/topic-contents?${query.toString()}`,
+        `${PUBLIC_API_BASE}/api/topic-contents?${query.toString()}`,
         {
-          credentials: "include",
+          credentials: "omit",
           cache: "no-store",
           signal: controller.signal,
         }
@@ -852,7 +853,7 @@ export default function TopicPage() {
         };
 
         writeTabCache(key, next, {
-          // A successful latest refresh starts/updates the 90-day retention
+          // A successful latest refresh starts/updates the 6-hour retention
           // for the merged list because it now contains the current latest set.
           preserveAt: append
             ? cachedRow?.at
