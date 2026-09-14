@@ -1,0 +1,27 @@
+name: Apply frontend test syllabus fix
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/fix_test_syllabus_frontend.py
+      - .github/workflows/apply-test-syllabus-frontend.yml
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: python scripts/fix_test_syllabus_frontend.py
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - run: |
+          rm scripts/fix_test_syllabus_frontend.py .github/workflows/apply-test-syllabus-frontend.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/study/batches/'[batchId]'/page.tsx scripts/fix_test_syllabus_frontend.py .github/workflows/apply-test-syllabus-frontend.yml
+          git commit -m "Fix test syllabus fallback"
+          git push origin HEAD:main
