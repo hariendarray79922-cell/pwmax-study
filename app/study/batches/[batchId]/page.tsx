@@ -797,15 +797,18 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
   }
 
   const targetUrl = apiUrl(path);
+  const publicRequest = isPublicApiUrl(targetUrl);
   const response = await fetch(targetUrl, {
     method: "GET",
-    credentials: isPublicApiUrl(targetUrl) ? "omit" : "include",
-    cache: "no-store",
+    credentials: publicRequest ? "omit" : "include",
+    cache: publicRequest ? "no-cache" : "no-store",
     signal,
-    headers: {
-      accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "batch-detail-smart-cache-v1",
-    },
+    headers: publicRequest
+      ? { accept: "application/json, text/plain, */*" }
+      : {
+          accept: "application/json, text/plain, */*",
+          "x-pwmax-client": "batch-detail-smart-cache-v1",
+        },
   });
 
   const payload = await response.json().catch(() => null);
