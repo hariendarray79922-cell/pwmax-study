@@ -8645,6 +8645,69 @@ export default function BatchDetailPage() {
   const announcementMoreController = useRef<AbortController | null>(null);
   const announcementPollController = useRef<AbortController | null>(null);
   const syllabusCache = useRef<Record<string, string>>({});
+  const syllabusDialogRef = useRef<HTMLElement | null>(null);
+  const syllabusCloseRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!syllabusModal.open) return;
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusFrame = window.requestAnimationFrame(() => {
+      syllabusCloseRef.current?.focus();
+    });
+
+    const handleDialogKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        syllabusController.current?.abort();
+        syllabusController.current = null;
+        setSyllabusModal((current) => ({
+          ...current,
+          open: false,
+          loading: false,
+        }));
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+
+      const dialog = syllabusDialogRef.current;
+      if (!dialog) return;
+
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((element) => element.getAttribute("aria-hidden") !== "true");
+
+      if (!focusable.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleDialogKeyDown);
+
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleDialogKeyDown);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [syllabusModal.open]);
 
   const todayScrollRef = useRef<HTMLDivElement | null>(null);
   const todayScrollDragState = useRef({
@@ -11009,13 +11072,29 @@ export default function BatchDetailPage() {
 
         {syllabusModal.open ? (
           <div className="syllabus-overlay" onClick={closeSyllabus}>
-            <section className="syllabus-modal" onClick={(event) => event.stopPropagation()}>
+            <section
+              ref={syllabusDialogRef}
+              className="syllabus-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="test-syllabus-title"
+              tabIndex={-1}
+              onClick={(event) => event.stopPropagation()}
+            >
               <header className="syllabus-head">
                 <div>
                   <strong>Test Syllabus</strong>
-                  <h3>{syllabusModal.title}</h3>
+                  <h3 id="test-syllabus-title">{syllabusModal.title}</h3>
                 </div>
-                <button className="syllabus-close" type="button" onClick={closeSyllabus}>×</button>
+                <button
+                  ref={syllabusCloseRef}
+                  className="syllabus-close"
+                  type="button"
+                  aria-label="Close test syllabus"
+                  onClick={closeSyllabus}
+                >
+                  ×
+                </button>
               </header>
               <div className="syllabus-body">
                 {syllabusModal.loading ? (
