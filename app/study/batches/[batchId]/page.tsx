@@ -9816,6 +9816,34 @@ export default function BatchDetailPage() {
       return;
     }
 
+    // Fast path: many PW test-list payloads already carry syllabus metadata.
+    // Use it before making another API request.
+    const raw: any = item.raw || {};
+    const nested = raw?.test || raw?.testDetails || raw?.testData || raw?.data || {};
+    const embeddedRaw = firstText(
+      syllabusValue(raw?.syllabusHtml),
+      syllabusValue(raw?.syllabus),
+      syllabusValue(raw?.testSyllabus),
+      syllabusValue(raw?.syllabusData),
+      syllabusValue(nested?.syllabusHtml),
+      syllabusValue(nested?.syllabus),
+      syllabusValue(nested?.testSyllabus),
+      syllabusValue(nested?.syllabusData)
+    );
+    const embeddedHtml = sanitizeDescription(embeddedRaw);
+    if (embeddedHtml) {
+      syllabusCache.current[item.id] = embeddedHtml;
+      setSyllabusModal({
+        open: true,
+        testId: item.id,
+        title: item.title,
+        loading: false,
+        html: embeddedHtml,
+        error: "",
+      });
+      return;
+    }
+
     const controller = new AbortController();
     syllabusController.current = controller;
     setSyllabusModal({
