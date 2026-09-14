@@ -1,0 +1,129 @@
+name: One-shot launch cache polish
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/one-shot-launch-cache-polish.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  patch-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Patch frontend
+        shell: python
+        run: |
+          from pathlib import Path
+          import re
+
+          def once(path, old, new, label):
+              p=Path(path); s=p.read_text()
+              c=s.count(old)
+              if c != 1: raise SystemExit(f'{label}: expected 1 match, got {c}')
+              p.write_text(s.replace(old,new,1))
+
+          # Batch detail: announcements = 30m public cache/poll, no cache-key busting.
+          p=Path('app/study/batches/[batchId]/page.tsx'); s=p.read_text()
+          s=s.replace('const ANNOUNCEMENT_POLL_MS = 10 * 60 * 1000;', 'const ANNOUNCEMENT_POLL_MS = 30 * 60 * 1000;', 1)
+          s=s.replace('  "/api/weekly-schedules",\n]);', '  "/api/weekly-schedules",\n  "/api/batch-announcements",\n]);', 1)
+          s=s.replace('  if (lower.includes("/api/batch-announcements")) {\n    return 0;\n  }', '  if (lower.includes("/api/batch-announcements")) {\n    return CACHE_30_MIN_MS;\n  }', 1)
+          s=s.replace('`&page=1&limit=10&_fresh=${Date.now()}`,\n          controller.signal,\n          true', '`&page=1&limit=10`,\n          controller.signal,\n          false', 1)
+          p.write_text(s)
+
+          # Main Study: public auxiliary APIs + attachment 2h fallback + teacher avatar 1d fallback.
+          p=Path('app/study/page.tsx'); s=p.read_text()
+          s=s.replace(
+          '''function isPublicSchedulePath(path: string) {\n  const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];\n  return (\n    cleanPath === "/api/weekly-schedules" ||\n    cleanPath === "/api/schedule" ||\n    cleanPath === "/api/study/fast-schedule"\n  );\n}\n\nfunction fastApiUrl(path: string) {\n  const cleanPath = path.startsWith("/") ? path : `/${path}`;\n  if (isPublicSchedulePath(cleanPath)) {\n    return `${PUBLIC_SCHEDULE_API_BASE}${cleanPath}`;\n  }\n  return apiUrl(cleanPath);\n}''',
+          '''function isPublicSchedulePath(path: string) {\n  const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];\n  return (\n    cleanPath === "/api/weekly-schedules" ||\n    cleanPath === "/api/schedule" ||\n    cleanPath === "/api/study/fast-schedule"\n  );\n}\n\nfunction isPublicAuxApiPath(path: string) {\n  const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];\n  return cleanPath === "/api/schedule-details";\n}\n\nfunction fastApiUrl(path: string) {\n  const cleanPath = path.startsWith("/") ? path : `/${path}`;\n  if (isPublicSchedulePath(cleanPath) || isPublicAuxApiPath(cleanPath)) {\n    return `${PUBLIC_SCHEDULE_API_BASE}${cleanPath}`;\n  }\n  return apiUrl(cleanPath);\n}''', 1)
+          s=s.replace('const PRESENT_CACHE_TTL_MS = 30 * 60 * 1000;\nconst PAST_ENDED_CACHE_TTL_MS', 'const PRESENT_CACHE_TTL_MS = 30 * 60 * 1000;\nconst ATTACHMENT_CACHE_TTL_MS = 2 * 60 * 60 * 1000;\nconst PAST_ENDED_CACHE_TTL_MS', 1)
+          s=s.replace(
+          '''    if (\n      path.endsWith("/api/weekly-schedules") ||\n      path.endsWith("/api/schedule-details")\n    ) {\n      const requestDate =\n        absolute.searchParams.get("date") ||\n        absolute.searchParams.get("endDate") ||\n        absolute.searchParams.get("startDate") ||\n        "";\n\n      return cacheTtlForDate(requestDate);\n    }''',
+          '''    if (path.endsWith("/api/schedule-details")) {\n      return ATTACHMENT_CACHE_TTL_MS;\n    }\n\n    if (path.endsWith("/api/weekly-schedules")) {\n      const requestDate =\n        absolute.searchParams.get("date") ||\n        absolute.searchParams.get("endDate") ||\n        absolute.searchParams.get("startDate") ||\n        "";\n\n      return cacheTtlForDate(requestDate);\n    }''', 1)
+          s=s.replace('''async function fastJson(path: string, signal?: AbortSignal) {\n  const publicScheduleRequest = isPublicSchedulePath(path);\n  const url = fastApiUrl(path);''', '''async function fastJson(path: string, signal?: AbortSignal) {\n  const publicScheduleRequest = isPublicSchedulePath(path);\n  const publicApiRequest = publicScheduleRequest || isPublicAuxApiPath(path);\n  const url = fastApiUrl(path);''', 1)
+          s=s.replace(
+          '''  const request = new Request(url, {\n    method: "GET",\n    credentials: "include",\n    cache: "no-store",\n    signal,\n    headers: {\n      accept: "application/json, text/plain, */*",\n      "x-pwmax-client": "study-one-file-cache-smart-30m-90d",\n    },\n  });''',
+          '''  const request = new Request(url, {\n    method: "GET",\n    credentials: publicApiRequest ? "omit" : "include",\n    cache: publicApiRequest ? "default" : "no-store",\n    signal,\n    headers: publicApiRequest\n      ? { accept: "application/json, text/plain, */*" }\n      : {\n          accept: "application/json, text/plain, */*",\n          "x-pwmax-client": "study-one-file-cache-smart-30m-90d",\n        },\n  });''', 1)
+
+          old_teacher='''function teacherImageSrc(lecture: Lecture) {\n  const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();\n  const normalized = rawSrc ? getImageUrl(rawSrc) : "";\n\n  if (normalized) return normalized;\n\n  // No /api/teacher-avatar fallback: that would create one Worker request per\n  // image. Schedule image is still direct; otherwise render an inline SVG.\n  const schedule = scheduleImageSrc(lecture);\n  if (schedule) return schedule;\n\n  return teacherPlaceholderDataUrl(\n    String((lecture as any)?.teacherName || "PW Faculty")\n  );\n}'''
+          new_teacher='''function teacherImageSrc(lecture: Lecture) {\n  // Best path: weekly-schedules?all=1 already carries the real teacher image,\n  // so no second API request is made when this is present.\n  const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();\n  const normalized = rawSrc ? getImageUrl(rawSrc) : "";\n  if (normalized) return normalized;\n\n  // Fallback only when the combined schedule payload did not contain an image.\n  // /api/teacher-avatar is cached for 1 day by the backend/CDN policy.\n  const teacherId = safeString(\n    (lecture as any)?.teacherId ||\n      (lecture as any)?.teacherIds?.[0] ||\n      (lecture as any)?.raw?.teacherId ||\n      (lecture as any)?.raw?.facultyId\n  );\n  if (teacherId) {\n    const params = new URLSearchParams({\n      id: teacherId,\n      name: safeString((lecture as any)?.teacherName || "PW Faculty"),\n      batchId: safeString((lecture as any)?.batchId),\n    });\n    return `${PUBLIC_SCHEDULE_API_BASE}/api/teacher-avatar?${params.toString()}`;\n  }\n\n  const schedule = scheduleImageSrc(lecture);\n  if (schedule) return schedule;\n\n  return teacherPlaceholderDataUrl(\n    String((lecture as any)?.teacherName || "PW Faculty")\n  );\n}'''
+          if old_teacher not in s: raise SystemExit('teacherImageSrc block not found')
+          s=s.replace(old_teacher,new_teacher,1)
+
+          old_attach='''    // ONE-API mode:\n    // /api/weekly-schedules?all=1 already returns schedule video rows plus\n    // Notes/DPP/PDF/Test rows. Derive lecture attachments from that same payload\n    // instead of calling /api/schedule-details as a second Worker request.\n    const items = scheduleAttachmentsForLecture(lecture, lectures);\n\n    setAttachmentPanel({\n      key,\n      lectureTitle: lecture.title,\n      batchId,\n      scheduleId: scheduleRowId,\n      subjectId: safeString(lecture.subjectId),\n      loading: false,\n      items,\n      error: items.length ? "" : "No attachment is available for this class yet.",\n    });'''
+          new_attach='''    // Fast path: weekly-schedules?all=1 already returns Notes/DPP/PDF/Test\n    // rows for many lectures, so this stays ONE API request whenever possible.\n    const combinedItems = scheduleAttachmentsForLecture(lecture, lectures);\n\n    if (combinedItems.length) {\n      setAttachmentPanel({\n        key,\n        lectureTitle: lecture.title,\n        batchId,\n        scheduleId: scheduleRowId,\n        subjectId: safeString(lecture.subjectId),\n        loading: false,\n        items: combinedItems,\n        error: "",\n      });\n      return;\n    }\n\n    // Fallback only when the combined schedule has no attachment rows.\n    // This endpoint is cached for 2 hours, so repeat opens do not hammer Worker/PW.\n    setAttachmentPanel({\n      key,\n      lectureTitle: lecture.title,\n      batchId,\n      scheduleId: scheduleRowId,\n      subjectId: safeString(lecture.subjectId),\n      loading: true,\n      items: [],\n      error: "",\n    });\n\n    try {\n      const params = new URLSearchParams({\n        batchId,\n        scheduleId: scheduleRowId,\n        id: scheduleRowId,\n        title: safeString(lecture.title),\n      });\n      if (lecture.subjectId) params.set("subjectId", safeString(lecture.subjectId));\n\n      const { res, data } = await fastJson(\n        `/api/schedule-details?${params.toString()}`\n      );\n      const fallbackItems = res.ok ? normalizeAttachmentRows(data) : [];\n      const items = mergeAttachmentItems(combinedItems, fallbackItems);\n\n      setAttachmentPanel((current) =>\n        current?.key === key\n          ? {\n              ...current,\n              loading: false,\n              items,\n              error: items.length\n                ? ""\n                : safeString(data?.message || data?.detail) ||\n                  "No attachment is available for this class yet.",\n            }\n          : current\n      );\n    } catch {\n      setAttachmentPanel((current) =>\n        current?.key === key\n          ? {\n              ...current,\n              loading: false,\n              error: "No attachment is available for this class yet.",\n            }\n          : current\n      );\n    }'''
+          if old_attach not in s: raise SystemExit('attachment block not found')
+          s=s.replace(old_attach,new_attach,1)
+
+          # Announcement drawer types/helpers.
+          anchor='''type AttachmentPanelState = {\n  key: string;\n  lectureTitle: string;\n  batchId: string;\n  scheduleId: string;\n  subjectId: string;\n  loading: boolean;\n  items: LectureAttachment[];\n  error: string;\n};'''
+          extra=anchor+'''\n\ntype StudyAnnouncement = {\n  id: string;\n  title: string;\n  message: string;\n  createdAt: string;\n};\n\ntype StudyAnnouncementPanel = {\n  open: boolean;\n  loading: boolean;\n  items: StudyAnnouncement[];\n  error: string;\n};'''
+          if anchor not in s: raise SystemExit('attachment state type anchor not found')
+          s=s.replace(anchor,extra,1)
+          helper_anchor='''function safeString(value: any) {\n  return String(value ?? "").trim();\n}\n'''
+          helper=helper_anchor+'''\nfunction normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {\n  const rows = Array.isArray(payload?.items)\n    ? payload.items\n    : Array.isArray(payload?.data?.items)\n    ? payload.data.items\n    : Array.isArray(payload?.data)\n    ? payload.data\n    : Array.isArray(payload?.announcements)\n    ? payload.announcements\n    : [];\n\n  return rows.slice(0, 30).map((row: any, index: number) => ({\n    id: safeString(row?._id || row?.id || row?.announcementId || index),\n    title: safeString(row?.title || row?.name || row?.heading || "Announcement"),\n    message: safeString(row?.message || row?.description || row?.content || row?.body || ""),\n    createdAt: safeString(row?.createdAt || row?.created_at || row?.date || row?.updatedAt || ""),\n  }));\n}\n'''
+          if helper_anchor not in s: raise SystemExit('safeString anchor not found')
+          s=s.replace(helper_anchor,helper,1)
+
+          state_anchor='''  const [attachmentPanel, setAttachmentPanel] =\n    useState<AttachmentPanelState | null>(null);'''
+          state_new=state_anchor+'''\n  const [announcementPanel, setAnnouncementPanel] = useState<StudyAnnouncementPanel>({\n    open: false,\n    loading: false,\n    items: [],\n    error: "",\n  });'''
+          if state_anchor not in s: raise SystemExit('StudyPage state anchor not found')
+          s=s.replace(state_anchor,state_new,1)
+
+          func_anchor='''  function openDatePicker() {'''
+          announce_func='''  async function openStudyAnnouncements() {\n    const batch = selectedBatch || batches[0];\n    const batchId = scheduleId(batch);\n    if (!batchId) {\n      showToast("Select a batch first.");\n      return;\n    }\n\n    setAnnouncementPanel({ open: true, loading: true, items: [], error: "" });\n    try {\n      const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=1&limit=30`;\n      const response = await fetch(url, {\n        method: "GET",\n        credentials: "omit",\n        cache: "default",\n        headers: { accept: "application/json" },\n      });\n      const payload = await response.json().catch(() => null);\n      const items = response.ok ? normalizeStudyAnnouncements(payload) : [];\n      setAnnouncementPanel({\n        open: true,\n        loading: false,\n        items,\n        error: items.length\n          ? ""\n          : safeString(payload?.message || payload?.error) || "No announcements yet.",\n      });\n    } catch {\n      setAnnouncementPanel({\n        open: true,\n        loading: false,\n        items: [],\n        error: "Announcements could not be loaded.",\n      });\n    }\n  }\n\n'''+func_anchor
+          if func_anchor not in s: raise SystemExit('openDatePicker anchor not found')
+          s=s.replace(func_anchor,announce_func,1)
+
+          # Announcement button beside batch/date controls.
+          date_end='''                </div>\n              </div>\n\n              <h3 className="section-title">Weekly Schedule</h3>'''
+          date_new='''                </div>\n\n                <button\n                  type="button"\n                  className="study-announcement-button"\n                  onClick={() => void openStudyAnnouncements()}\n                  aria-label="Open batch announcements"\n                  title="Announcements"\n                >\n                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">\n                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />\n                    <path d="M10 21h4" />\n                  </svg>\n                  <span>Announcements</span>\n                </button>\n              </div>\n\n              <h3 className="section-title">Weekly Schedule</h3>'''
+          if date_end not in s: raise SystemExit('study-top close anchor not found')
+          s=s.replace(date_end,date_new,1)
+
+          # Announcement drawer markup before main.
+          main_anchor='''      <main className="pw-wrap">'''
+          drawer='''      {announcementPanel.open ? (\n        <div className="study-announcement-overlay" onClick={() => setAnnouncementPanel((current) => ({ ...current, open: false }))}>\n          <aside className="study-announcement-drawer" role="dialog" aria-modal="true" aria-label="Batch announcements" onClick={(event) => event.stopPropagation()}>\n            <div className="study-announcement-head">\n              <div><b>Announcements</b><small>{selectedBatch ? batchName(selectedBatch) : "Selected batch"}</small></div>\n              <button type="button" onClick={() => setAnnouncementPanel((current) => ({ ...current, open: false }))} aria-label="Close announcements">×</button>\n            </div>\n            <div className="study-announcement-body">\n              {announcementPanel.loading ? (\n                <div className="study-announcement-empty">Loading announcements…</div>\n              ) : announcementPanel.items.length ? (\n                announcementPanel.items.map((item) => (\n                  <article className="study-announcement-card" key={item.id}>\n                    <b>{item.title}</b>\n                    {item.createdAt ? <small>{new Date(item.createdAt).toLocaleString()}</small> : null}\n                    {item.message ? <div className="study-announcement-message" dangerouslySetInnerHTML={{ __html: sanitizeDescription(item.message) }} /> : null}\n                  </article>\n                ))\n              ) : (\n                <div className="study-announcement-empty">{announcementPanel.error || "No announcements yet."}</div>\n              )}\n            </div>\n          </aside>\n        </div>\n      ) : null}\n\n'''+main_anchor
+          if main_anchor not in s: raise SystemExit('main anchor not found')
+          s=s.replace(main_anchor,drawer,1)
+
+          # CSS before the final template-string close.
+          css='''\n/* Study announcement quick drawer */\n.study-announcement-button{height:44px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid #dbe3ee;border-radius:10px;background:#fff;color:#111827;font-size:11px;font-weight:850;cursor:pointer}\n.study-announcement-button svg{width:17px;height:17px}\n.study-announcement-button:hover{background:#f8fafc}\n.study-announcement-overlay{position:fixed;inset:0;z-index:3500;background:rgba(15,23,42,.28);display:flex;justify-content:flex-end;backdrop-filter:blur(2px)}\n.study-announcement-drawer{width:min(420px,92vw);height:100%;display:flex;flex-direction:column;background:var(--panel);color:var(--text);box-shadow:-18px 0 55px rgba(15,23,42,.22)}\n.study-announcement-head{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border)}\n.study-announcement-head>div{display:grid;gap:3px;min-width:0}.study-announcement-head b{font-size:17px}.study-announcement-head small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.study-announcement-head button{width:34px;height:34px;border:1px solid var(--border);border-radius:9px;background:var(--soft);color:var(--text);font-size:22px;cursor:pointer}\n.study-announcement-body{padding:12px;overflow:auto;display:grid;align-content:start;gap:10px}\n.study-announcement-card{padding:13px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);display:grid;gap:6px}.study-announcement-card>b{font-size:13px}.study-announcement-card>small{font-size:10px;color:var(--muted)}\n.study-announcement-message{font-size:12px;line-height:1.55;overflow-wrap:anywhere}.study-announcement-message p{margin:0 0 7px}.study-announcement-message>:last-child{margin-bottom:0}\n.study-announcement-empty{min-height:110px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:12px}\nhtml[data-pw-theme="dark"] .study-announcement-button{background:#111827;border-color:#334155;color:#f8fafc}\n@media(max-width:900px){.study-announcement-button{width:100%;justify-content:center}}\n'''
+          marker='''\n\n`;\n\nfunction Logo()'''
+          if marker not in s: raise SystemExit('CSS final marker not found')
+          s=s.replace(marker,css+marker,1)
+          p.write_text(s)
+
+          # Batch catalog: one 14-day catalog request, local live search/pagination.
+          p=Path('app/study/batches/page.tsx'); s=p.read_text()
+          s=s.replace('const BATCH_CACHE_REVALIDATE_MS = 24 * 60 * 60 * 1000;', 'const BATCH_CACHE_REVALIDATE_MS = 14 * 24 * 60 * 60 * 1000;', 1)
+          s=s.replace('const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v3-90d:";', 'const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v4-catalog-14d:";', 1)
+          # Add public API base after page size.
+          s=s.replace('const PAGE_SIZE = 20;', 'const PAGE_SIZE = 20;\nconst PUBLIC_API_BASE = "https://api.pwmax.live";', 1)
+          s=s.replace('const [batches, setBatches] = useState<Batch[]>(() => initialCache?.items || []);', 'const [batches, setBatches] = useState<Batch[]>(() => (initialCache?.items || []).slice(0, PAGE_SIZE));', 1)
+          s=s.replace('const [nextPage, setNextPage] = useState<number | null>(() => initialCache?.nextPage ?? null);', 'const [nextPage, setNextPage] = useState<number | null>(() => ((initialCache?.items?.length || 0) > PAGE_SIZE ? 2 : null));', 1)
+          s=s.replace('const [total, setTotal] = useState(() => initialCache?.total || 0);', 'const [total, setTotal] = useState(() => initialCache?.items?.length || initialCache?.total || 0);', 1)
+
+          pattern=re.compile(r'''  const loadBatches = useCallback\(async \(\{\n    targetPage,\n    query,\n    append,\n  \}: \{\n    targetPage: number;\n    query: string;\n    append: boolean;\n  \}\) => \{.*?\n  \}, \[\]\);\n\n  useEffect\(\(\) => \{\n    void loadBatches''', re.S)
+          replacement='''  const loadBatches = useCallback(async ({\n    targetPage,\n    query,\n    append: _append,\n  }: {\n    targetPage: number;\n    query: string;\n    append: boolean;\n  }) => {\n    batchControllerRef.current?.abort();\n\n    const normalizedQuery = query.trim().replace(/\\s+/g, " ");\n    const catalogCached = readBatchClientCache(1, "");\n\n    const renderCatalog = (catalog: Batch[]) => {\n      const ranked = rankBatchesForSearch(uniqueBatches(catalog), normalizedQuery);\n      const visibleEnd = Math.max(PAGE_SIZE, targetPage * PAGE_SIZE);\n      const visible = ranked.slice(0, visibleEnd);\n      setBatches(visible);\n      setPage(targetPage);\n      setTotal(ranked.length);\n      setNextPage(visibleEnd < ranked.length ? targetPage + 1 : null);\n      preloadBatchImages(visible.slice(0, PAGE_SIZE * 2));\n      setError("");\n    };\n\n    if (catalogCached?.items?.length) {\n      renderCatalog(catalogCached.items);\n\n      // Search and load-more are always local. The network is checked only once\n      // every 14 days for the full D1 batch catalog.\n      if (normalizedQuery || targetPage > 1 || !cacheNeedsRevalidation(catalogCached.at)) {\n        setLoading(false);\n        setLoadingMore(false);\n        return;\n      }\n    } else if (normalizedQuery || targetPage > 1) {\n      setBatches([]);\n      setTotal(0);\n      setNextPage(null);\n      setLoading(false);\n      setLoadingMore(false);\n      return;\n    }\n\n    const controller = new AbortController();\n    batchControllerRef.current = controller;\n    const requestId = ++batchRequestIdRef.current;\n    if (!catalogCached?.items?.length) setLoading(true);\n    setLoadingMore(false);\n    setError("");\n\n    if (typeof navigator !== "undefined" && navigator.onLine === false) {\n      if (!catalogCached?.items?.length) {\n        setError("You are offline. Connect once to save the batch catalog.");\n      }\n      setLoading(false);\n      return;\n    }\n\n    try {\n      // ONE request: fetch the complete D1 catalog. Every live search after this\n      // is an in-memory/local-cache filter, not another Worker request.\n      const response = await fetch(`${PUBLIC_API_BASE}/api/batches?all=1&limit=1000`, {\n        method: "GET",\n        credentials: "omit",\n        cache: "default",\n        signal: controller.signal,\n        headers: { accept: "application/json" },\n      });\n      const payload = (await response.json().catch(() => ({}))) as BatchResponse;\n      if (!response.ok || payload.success === false) {\n        throw new Error(payload.message || payload.error || `Unable to load batches (${response.status})`);\n      }\n      if (requestId !== batchRequestIdRef.current) return;\n\n      const incoming = Array.isArray(payload.items)\n        ? payload.items\n        : Array.isArray(payload.data)\n        ? payload.data\n        : [];\n      const catalog = uniqueBatches(incoming);\n      const cacheEntry: BatchCacheEntry = {\n        at: Date.now(),\n        items: catalog,\n        page: 1,\n        total: catalog.length,\n        nextPage: catalog.length > PAGE_SIZE ? 2 : null,\n      };\n      writeBatchClientCache(1, "", cacheEntry);\n      renderCatalog(catalog);\n    } catch (caught) {\n      if (caught instanceof DOMException && caught.name === "AbortError") return;\n      if (requestId !== batchRequestIdRef.current) return;\n      if (!catalogCached?.items?.length) {\n        setError(caught instanceof Error ? caught.message : "Unable to load batches.");\n      }\n    } finally {\n      if (requestId === batchRequestIdRef.current) {\n        setLoading(false);\n        setLoadingMore(false);\n      }\n    }\n  }, []);\n\n  useEffect(() => {\n    void loadBatches'''
+          s2,n=pattern.subn(replacement,s,count=1)
+          if n != 1: raise SystemExit(f'loadBatches replacement count={n}')
+          p.write_text(s2)
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Build
+        run: npm run build
+      - name: Commit verified frontend polish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/one-shot-launch-cache-polish.yml
+          git add app/study/page.tsx app/study/batches/page.tsx app/study/batches/'[batchId]'/page.tsx
+          git commit -m "Optimize launch caches, attachments, teacher images and announcements"
+          git push origin main
