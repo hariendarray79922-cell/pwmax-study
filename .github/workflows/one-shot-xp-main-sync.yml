@@ -1,0 +1,53 @@
+name: One-shot XP main sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/one-shot-xp-main-sync.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Make study XP background sync DB-backed and low-request
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path('app/study/page.tsx')
+          s = p.read_text()
+
+          old_import = 'import { readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";'
+          new_import = 'import { flushXpQueue, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";'
+          if s.count(old_import) != 1:
+              raise SystemExit(f'XP import anchor mismatch: {s.count(old_import)}')
+          s = s.replace(old_import, new_import, 1)
+
+          old_effect = '''  useEffect(() => {\n    if (typeof window === "undefined") return;\n\n    let cachedName = "";\n    let cachedAt = 0;\n\n    try {\n      cachedName = safeString(localStorage.getItem(PROFILE_NAME_CACHE_KEY));\n      cachedAt = Number(localStorage.getItem(PROFILE_NAME_CACHE_AT_KEY) || 0);\n      if (cachedName) setProfileName(cachedName);\n    } catch {}\n\n    const profileCacheFresh =\n      Boolean(cachedName) &&\n      Number.isFinite(cachedAt) &&\n      cachedAt > 0 &&\n      Date.now() - cachedAt < PRESENT_CACHE_TTL_MS;\n\n    // Fresh profile = zero /api/profile request for 30 minutes.\n    if (profileCacheFresh) return;\n\n    if (typeof navigator !== "undefined" && !navigator.onLine) return;\n\n    const controller = new AbortController();\n\n    fetch(apiUrl("/api/profile"), {\n      method: "GET",\n      credentials: "include",\n      cache: "no-store",\n      signal: controller.signal,\n      headers: { accept: "application/json" },\n    })\n      .then((res) => res.json().catch(() => null))\n      .then((data) => {\n        const nextName = safeString(\n          data?.profile?.name || data?.data?.profile?.name || data?.data?.name || data?.name\n        );\n        const nextXp = Number(data?.profile?.xp ?? data?.data?.profile?.xp ?? 0);\n        if (Number.isFinite(nextXp) && nextXp >= 0) {\n          const snap = syncXpSnapshot(nextXp, nextName || cachedName || "PW MAX User");\n          setXpTotal(snap.total);\n        }\n        if (!nextName) return;\n        setProfileName(nextName);\n        try {\n          localStorage.setItem(PROFILE_NAME_CACHE_KEY, nextName);\n          localStorage.setItem(PROFILE_NAME_CACHE_AT_KEY, String(Date.now()));\n        } catch {}\n      })\n      .catch(() => {});\n\n    return () => controller.abort();\n  }, []);\n'''
+
+          new_effect = '''  useEffect(() => {\n    if (typeof window === "undefined") return;\n\n    let cancelled = false;\n    let cachedName = "";\n    let cachedAt = 0;\n\n    try {\n      cachedName = safeString(localStorage.getItem(PROFILE_NAME_CACHE_KEY));\n      cachedAt = Number(localStorage.getItem(PROFILE_NAME_CACHE_AT_KEY) || 0);\n      if (cachedName) setProfileName(cachedName);\n    } catch {}\n\n    const syncXpProfile = async () => {\n      if (typeof navigator !== "undefined" && !navigator.onLine) return;\n\n      // Recorded-video minutes are accumulated locally and flushed as one\n      // low-write XP award. The Worker stores the resulting total on this\n      // logged-in user's profiles row in D1.\n      if (pendingWatchXp() > 0) {\n        await flushXpQueue().catch(() => 0);\n      }\n\n      const snapshot = readXpSnapshot();\n      const profileCacheFresh =\n        Boolean(cachedName) &&\n        Number.isFinite(cachedAt) &&\n        cachedAt > 0 &&\n        Date.now() - cachedAt < PRESENT_CACHE_TTL_MS;\n      const xpCacheFresh =\n        snapshot.at > 0 && Date.now() - snapshot.at < PRESENT_CACHE_TTL_MS;\n\n      // If both pieces are fresh, the XP event emitted by flushXpQueue above\n      // already refreshed the header. No extra Worker request is needed.\n      if (profileCacheFresh && xpCacheFresh) return;\n\n      try {\n        const res = await fetch(apiUrl("/api/xp/profile"), {\n          method: "GET",\n          credentials: "include",\n          cache: "no-store",\n          headers: { accept: "application/json" },\n        });\n        const data = await res.json().catch(() => null);\n        if (!res.ok || data?.success === false || cancelled) return;\n\n        const nextName = safeString(data?.profile?.name || cachedName || "PW MAX User");\n        const rawXp = data?.profile?.xp;\n        const nextXp = Number(rawXp);\n        if (rawXp !== undefined && rawXp !== null && Number.isFinite(nextXp) && nextXp >= 0) {\n          const snap = syncXpSnapshot(nextXp, nextName);\n          setXpTotal(snap.total);\n        }\n        if (nextName) {\n          setProfileName(nextName);\n          cachedName = nextName;\n          cachedAt = Date.now();\n          try {\n            localStorage.setItem(PROFILE_NAME_CACHE_KEY, nextName);\n            localStorage.setItem(PROFILE_NAME_CACHE_AT_KEY, String(cachedAt));\n          } catch {}\n        }\n      } catch {}\n    };\n\n    void syncXpProfile();\n    const onOnlineOrFocus = () => void syncXpProfile();\n    window.addEventListener("online", onOnlineOrFocus);\n    window.addEventListener("focus", onOnlineOrFocus);\n\n    return () => {\n      cancelled = true;\n      window.removeEventListener("online", onOnlineOrFocus);\n      window.removeEventListener("focus", onOnlineOrFocus);\n    };\n  }, []);\n'''
+
+          if s.count(old_effect) != 1:
+              raise SystemExit(f'XP profile effect anchor mismatch: {s.count(old_effect)}')
+          s = s.replace(old_effect, new_effect, 1)
+          p.write_text(s)
+      - name: Install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Build
+        run: npm run build
+      - name: Commit verified XP sync and remove workflow
+        run: |
+          rm .github/workflows/one-shot-xp-main-sync.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/study/page.tsx .github/workflows/one-shot-xp-main-sync.yml
+          git commit -m "Sync XP total from user profile on study"
+          git push origin HEAD:main
