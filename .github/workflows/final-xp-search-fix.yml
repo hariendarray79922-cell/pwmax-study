@@ -1,0 +1,30 @@
+name: Final XP search safety
+on:
+  push:
+    branches:
+      - pwmax-launch-ux-xp-20260914
+    paths:
+      - .github/workflows/final-xp-search-fix.yml
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pwmax-launch-ux-xp-20260914
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python scripts/final_xp_search_fix.py
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - name: Commit final verified frontend
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f .github/workflows/final-xp-search-fix.yml scripts/final_xp_search_fix.py
+          git add app lib .github/workflows scripts || true
+          git commit -m "Avoid XP flush churn and keep batch live search local"
+          git push origin HEAD:pwmax-launch-ux-xp-20260914
