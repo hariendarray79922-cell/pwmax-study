@@ -1,0 +1,41 @@
+name: Apply PWMax free-launch cache optimization
+
+on:
+  push:
+    branches:
+      - free-launch-cache-opt
+    paths:
+      - .github/workflows/apply-free-launch-cache.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: free-launch-cache-opt
+          fetch-depth: 0
+
+      - name: Apply prepared patch
+        run: python scripts/apply_free_launch_cache_opt.py
+
+      - name: Commit optimized files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/study/page.tsx \
+            'app/study/batches/[batchId]/page.tsx' \
+            'app/study/batches/[batchId]/subjects/[subjectSlug]/page.tsx' \
+            'app/study/batches/[batchId]/subjects/[subjectSlug]/[topicId]/page.tsx' \
+            'app/study/batches/[batchId]/subjects/[subjectSlug]/digital-books/[bookId]/page.tsx'
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git commit -m "Optimize free-launch public API caching"
+          git push origin HEAD:free-launch-cache-opt
