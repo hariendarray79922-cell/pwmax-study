@@ -1,0 +1,79 @@
+name: One-shot single study stage 1
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/one-shot-single-study-stage1.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refactor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Keep selected batch detail inside /study
+        shell: python
+        run: |
+          from pathlib import Path
+
+          study = Path('app/study/page.tsx')
+          s = study.read_text()
+
+          old_import = 'import { useRouter } from "next/navigation";\n'
+          new_import = 'import { useRouter } from "next/navigation";\nimport BatchDetailPage from "./batches/[batchId]/page";\n'
+          if old_import not in s or 'BatchDetailPage from "./batches/[batchId]/page"' in s:
+              raise SystemExit('Study import anchor missing or already patched')
+          s = s.replace(old_import, new_import, 1)
+
+          old_state = '  const [selectedId, setSelectedId] = useState("");\n'
+          new_state = old_state + '  const [showBatchDetail, setShowBatchDetail] = useState(false);\n'
+          if s.count(old_state) != 1:
+              raise SystemExit('selectedId state anchor mismatch')
+          s = s.replace(old_state, new_state, 1)
+
+          effect_anchor = '''  useEffect(() => {\n    // Migration cleanup: schedule payloads are no longer persisted client-side.\n'''
+          effect_insert = '''  useEffect(() => {\n    const close = () => setShowBatchDetail(false);\n    window.addEventListener("pwmax_close_batch_detail", close);\n    return () => window.removeEventListener("pwmax_close_batch_detail", close);\n  }, []);\n\n'''
+          if effect_anchor not in s:
+              raise SystemExit('Study effect anchor missing')
+          s = s.replace(effect_anchor, effect_insert + effect_anchor, 1)
+
+          old_open = '''    writeSelected(batch);\n    router.push(`/study/batches/${encodeURIComponent(batchId)}`, { scroll: false });\n  }\n\n  return (\n'''
+          new_open = '''    writeSelected(batch);\n    setShowBatchDetail(true);\n    window.scrollTo({ top: 0, behavior: "auto" });\n  }\n\n  if (showBatchDetail) {\n    return <BatchDetailPage />;\n  }\n\n  return (\n'''
+          if s.count(old_open) != 1:
+              raise SystemExit('openAllBatchClasses anchor mismatch')
+          s = s.replace(old_open, new_open, 1)
+          study.write_text(s)
+
+          batch = Path('app/study/batches/[batchId]/page.tsx')
+          b = batch.read_text()
+          old_route = '''  const routeId = useMemo(\n    () => routeIdFromNavigation(params, pathname),\n    [params, pathname]\n  );\n'''
+          new_route = '''  const routeId = useMemo(() => {\n    // When this full batch experience is embedded by /study, resolve the\n    // already-selected batch instead of treating the literal path segment\n    // "study" as a batch id. Existing nested route behavior stays unchanged.\n    if (pathname === "/study" && typeof window !== "undefined") {\n      const selected = [\n        "pwmax:selected-batch-id",\n        "selected_batch",\n        "pwmax_selected_batch",\n        "pwmax_selected_schedule_batch",\n      ]\n        .map((key) => String(localStorage.getItem(key) || "").trim())\n        .find(Boolean);\n      if (selected) return selected;\n    }\n    return routeIdFromNavigation(params, pathname);\n  }, [params, pathname]);\n'''
+          if b.count(old_route) != 1:
+              raise SystemExit('Batch routeId anchor mismatch')
+          b = b.replace(old_route, new_route, 1)
+
+          old_back = '          onClick={() => router.push("/study/batches", { scroll: false })}\n'
+          new_back = '''          onClick={() => {\n            if (typeof window !== "undefined" && window.location.pathname === "/study") {\n              window.dispatchEvent(new Event("pwmax_close_batch_detail"));\n              return;\n            }\n            router.push("/study/batches", { scroll: false });\n          }}\n'''
+          if b.count(old_back) != 1:
+              raise SystemExit(f'Batch back anchor mismatch: {b.count(old_back)}')
+          b = b.replace(old_back, new_back, 1)
+          batch.write_text(b)
+      - name: Install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Build
+        run: npm run build
+      - name: Commit verified stage and remove workflow
+        run: |
+          rm .github/workflows/one-shot-single-study-stage1.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/study/page.tsx app/study/batches/'[batchId]'/page.tsx .github/workflows/one-shot-single-study-stage1.yml
+          git commit -m "Keep selected batch experience inside study route"
+          git push origin HEAD:main
