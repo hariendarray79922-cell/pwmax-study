@@ -194,6 +194,9 @@ function WatchVideoInner() {
   const [xpPending, setXpPending] = useState(0);
   const xpActiveSecondsRef = useRef(0);
   const xpQueuedSinceFlushRef = useRef(0);
+  const xpPlayingRef = useRef(false);
+  const xpBufferingRef = useRef(false);
+  const xpDurationRef = useRef(0);
   const [showControls, setShowControls] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
@@ -259,6 +262,12 @@ function WatchVideoInner() {
     (playbackKind === 'live' && (loading || !playerRef.current));
 
   useEffect(() => {
+    xpPlayingRef.current = playing;
+    xpBufferingRef.current = isBuffering;
+    xpDurationRef.current = displayDuration;
+  }, [playing, isBuffering, displayDuration]);
+
+  useEffect(() => {
     const contentId = params.videoId || params.childId;
     if (!contentId || isYoutubeVideo) return;
     const cached = readXpSnapshot();
@@ -272,11 +281,12 @@ function WatchVideoInner() {
       const now = performance.now();
       const delta = Math.min(2.5, Math.max(0, (now - last) / 1000));
       last = now;
-      if (!playing || isBuffering || document.visibilityState !== "visible") return;
+      if (!xpPlayingRef.current || xpBufferingRef.current || document.visibilityState !== "visible") return;
       xpActiveSecondsRef.current += delta;
       while (xpActiveSecondsRef.current >= 60) {
         xpActiveSecondsRef.current -= 60;
-        const maxMinutes = displayDuration > 0 ? Math.max(1, Math.ceil(displayDuration / 60)) : 480;
+        const duration = xpDurationRef.current;
+        const maxMinutes = duration > 0 ? Math.max(1, Math.ceil(duration / 60)) : 480;
         queueWatchMinute(contentId, maxMinutes);
         xpQueuedSinceFlushRef.current += 1;
         setXpPending(pendingWatchXp(contentId));
@@ -288,11 +298,7 @@ function WatchVideoInner() {
     }, 1000);
 
     const flushOnLeave = () => {
-      if (xpActiveSecondsRef.current >= 45) {
-        xpActiveSecondsRef.current = 0;
-        const maxMinutes = displayDuration > 0 ? Math.max(1, Math.ceil(displayDuration / 60)) : 480;
-        queueWatchMinute(contentId, maxMinutes);
-      }
+      // Only completed active minutes earn XP. Partial seconds are never rounded up.
       void flushXpQueue({ keepalive: true });
     };
     window.addEventListener("pagehide", flushOnLeave);
@@ -302,7 +308,7 @@ function WatchVideoInner() {
       unsubscribe();
       flushOnLeave();
     };
-  }, [params.videoId, params.childId, isYoutubeVideo, playing, isBuffering, displayDuration]);
+  }, [params.videoId, params.childId, isYoutubeVideo]);
 
 
   useEffect(() => {

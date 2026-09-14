@@ -1940,6 +1940,10 @@ export default function BatchesPage() {
       return;
     }
 
+    // Never turn a keystroke into an API request. The first catalog fetch keeps
+    // running; as soon as it is cached this effect re-runs and filters locally.
+    if (!readBatchClientCache(1, "")?.items?.length) return;
+
     const query = queryInput.trim();
     if (query === appliedQuery) return;
 
@@ -1949,7 +1953,7 @@ export default function BatchesPage() {
     }, 320);
 
     return () => window.clearTimeout(timer);
-  }, [appliedQuery, loadBatches, queryInput]);
+  }, [appliedQuery, loadBatches, queryInput, batches.length]);
 
   const submitSearch = useCallback((event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
