@@ -9824,14 +9824,14 @@ export default function BatchDetailPage() {
     syllabusController.current?.abort();
     const cached = syllabusCache.current[item.id];
 
-    if (cached !== undefined) {
+    if (cached) {
       setSyllabusModal({
         open: true,
         testId: item.id,
         title: item.title,
         loading: false,
         html: cached,
-        error: cached ? "" : "Syllabus is not available for this test.",
+        error: "",
       });
       return;
     }
@@ -9899,7 +9899,10 @@ export default function BatchDetailPage() {
         syllabusValue(typeof payload?.data === "string" ? payload.data : "")
       );
       const html = sanitizeDescription(rawHtml);
-      syllabusCache.current[item.id] = html;
+
+      // Empty/error responses are retryable. Cache only usable syllabus content
+      // so reopening the modal can recover after a transient upstream failure.
+      if (html) syllabusCache.current[item.id] = html;
 
       // Keep the visible loading acknowledgement long enough to be understood.
       const remaining = 420 - (Date.now() - startedAt);
