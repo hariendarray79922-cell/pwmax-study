@@ -11039,7 +11039,19 @@ export default function BatchDetailPage() {
                 ) : syllabusModal.html ? (
                   <SafeHtml className="description-html" html={syllabusModal.html} />
                 ) : (
-                  <div className="empty-box">{syllabusModal.error || "Syllabus is not available for this test."}</div>
+                  <div className="empty-box" role="alert">
+                    <span>{syllabusModal.error || "Syllabus is not available for this test."}</span>
+                    <button
+                      className="retry-btn"
+                      type="button"
+                      onClick={() => {
+                        const test = tests.find((item) => item.id === syllabusModal.testId);
+                        if (test) void openSyllabus(test);
+                      }}
+                    >
+                      Retry syllabus
+                    </button>
+                  </div>
                 )}
               </div>
             </section>
