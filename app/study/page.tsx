@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import BatchDetailPage from "./batches/[batchId]/page";
 import { readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 
 
@@ -8419,6 +8420,7 @@ export default function StudyPage() {
   const [ready] = useState(true);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [showBatchDetail, setShowBatchDetail] = useState(false);
   const [date, setDate] = useState(() => localToday());
   const [lectures, setLectures] = useState<Lecture[]>([]);
   const [scheduleClock, setScheduleClock] = useState(() => Date.now());
@@ -8526,6 +8528,12 @@ export default function StudyPage() {
     () => batches.find((b) => String(b.id) === String(selectedId)),
     [batches, selectedId]
   );
+
+  useEffect(() => {
+    const close = () => setShowBatchDetail(false);
+    window.addEventListener("pwmax_close_batch_detail", close);
+    return () => window.removeEventListener("pwmax_close_batch_detail", close);
+  }, []);
 
   useEffect(() => {
     // Migration cleanup: schedule payloads are no longer persisted client-side.
@@ -9017,7 +9025,12 @@ export default function StudyPage() {
     }
 
     writeSelected(batch);
-    router.push(`/study/batches/${encodeURIComponent(batchId)}`, { scroll: false });
+    setShowBatchDetail(true);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  if (showBatchDetail) {
+    return <BatchDetailPage />;
   }
 
   return (

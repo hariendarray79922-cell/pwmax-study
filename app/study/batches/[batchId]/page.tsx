@@ -7987,7 +7987,13 @@ function Header({ openMenu }: { openMenu: () => void }) {
           className="pw-back"
           onPointerEnter={() => router.prefetch("/study/batches")}
           onFocus={() => router.prefetch("/study/batches")}
-          onClick={() => router.push("/study/batches", { scroll: false })}
+          onClick={() => {
+            if (typeof window !== "undefined" && window.location.pathname === "/study") {
+              window.dispatchEvent(new Event("pwmax_close_batch_detail"));
+              return;
+            }
+            router.push("/study/batches", { scroll: false });
+          }}
         >
           <Icon name="back" /> Back
         </button>
@@ -8566,10 +8572,23 @@ export default function BatchDetailPage() {
   const router = useRouter();
   const params = useParams<Record<string, string | string[]>>();
   const pathname = usePathname();
-  const routeId = useMemo(
-    () => routeIdFromNavigation(params, pathname),
-    [params, pathname]
-  );
+  const routeId = useMemo(() => {
+    // When this full batch experience is embedded by /study, resolve the
+    // already-selected batch instead of treating the literal path segment
+    // "study" as a batch id. Existing nested route behavior stays unchanged.
+    if (pathname === "/study" && typeof window !== "undefined") {
+      const selected = [
+        "pwmax:selected-batch-id",
+        "selected_batch",
+        "pwmax_selected_batch",
+        "pwmax_selected_schedule_batch",
+      ]
+        .map((key) => String(localStorage.getItem(key) || "").trim())
+        .find(Boolean);
+      if (selected) return selected;
+    }
+    return routeIdFromNavigation(params, pathname);
+  }, [params, pathname]);
 
   const [sideOpen, setSideOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("classes");
