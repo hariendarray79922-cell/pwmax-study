@@ -1,0 +1,51 @@
+name: Fix PWMax test syllabus
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/fix-test-syllabus.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Patch syllabus compatibility and test IDs
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path('app/study/batches/[batchId]/page.tsx')
+          s = p.read_text()
+
+          old_id = '''    id: firstText(raw?._id, raw?.id, raw?.testId, nested?._id, nested?.id, String(index)),'''
+          new_id = '''    id: firstText(\n      raw?.testId,\n      raw?.test_id,\n      nested?.testId,\n      nested?.test_id,\n      nested?._id,\n      nested?.id,\n      raw?._id,\n      raw?.id,\n      String(index)\n    ),'''
+          if s.count(old_id) != 1:
+              raise SystemExit(f'normalizeTest id block count={s.count(old_id)}')
+          s = s.replace(old_id, new_id, 1)
+
+          old_html = '''      const rawHtml = firstText(\n        syllabusValue(payload?.syllabusHtml),\n        syllabusValue(payload?.data?.syllabus),\n        syllabusValue(payload?.data?.syllabusHtml),\n        syllabusValue(payload?.instructionsHtml),\n        syllabusValue(payload?.data?.multiGeneralInstructions),\n        syllabusValue(payload?.data?.multiTestInstructions)\n      );'''
+          new_html = '''      const rawHtml = firstText(\n        syllabusValue(payload?.syllabusHtml),\n        syllabusValue(payload?.data?.syllabus),\n        syllabusValue(payload?.data?.syllabusHtml),\n        syllabusValue(payload?.instructionsHtml),\n        syllabusValue(payload?.instructions),\n        syllabusValue(payload?.instruction),\n        syllabusValue(payload?.generalInstructions),\n        syllabusValue(payload?.data?.instructions),\n        syllabusValue(payload?.data?.instruction),\n        syllabusValue(payload?.data?.generalInstructions),\n        syllabusValue(payload?.data?.multiGeneralInstructions),\n        syllabusValue(payload?.data?.multiTestInstructions),\n        syllabusValue(typeof payload?.data === "string" ? payload.data : "")\n      );'''
+          if s.count(old_html) != 1:
+              raise SystemExit(f'syllabus payload block count={s.count(old_html)}')
+          s = s.replace(old_html, new_html, 1)
+
+          p.write_text(s)
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - name: Commit verified syllabus fix and remove one-shot workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/study/batches/'[batchId]'/page.tsx
+          git rm .github/workflows/fix-test-syllabus.yml
+          git commit -m "Fix test syllabus payload and test ID handling"
+          git push origin HEAD:main
