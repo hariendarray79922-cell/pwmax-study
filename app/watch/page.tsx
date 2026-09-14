@@ -1719,7 +1719,7 @@ function WatchVideoInner() {
     e.preventDefault();
     // @ts-ignore
     if (window.AndroidBridge && window.AndroidBridge.openPdf) { window.AndroidBridge.openPdf(att.url, att.title); } 
-    else { window.open(att.url, "_blank"); }
+    else { window.open(att.url, "_blank", "noopener,noreferrer"); }
   };
 
   return (
