@@ -120,6 +120,7 @@ const PUBLIC_CACHE_PATHS = new Set([
   "/api/batch-details",
   "/api/batch-subjects",
   "/api/weekly-schedules",
+  "/api/batch-announcements",
 ]);
 
 const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
@@ -129,7 +130,7 @@ const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 
 const ANNOUNCEMENT_SEEN_PREFIX = "pwmax:announcement-latest:v1:";
-const ANNOUNCEMENT_POLL_MS = 10 * 60 * 1000;
+const ANNOUNCEMENT_POLL_MS = 30 * 60 * 1000;
 
 
 const ENROLLED_OBJECT_KEYS = [
@@ -675,7 +676,7 @@ function detailCacheTtl(path: string) {
   const lower = path.toLowerCase();
 
   if (lower.includes("/api/batch-announcements")) {
-    return 0;
+    return CACHE_30_MIN_MS;
   }
 
   if (
@@ -9136,9 +9137,9 @@ export default function BatchDetailPage() {
 
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encoded}` +
-            `&page=1&limit=10&_fresh=${Date.now()}`,
+            `&page=1&limit=10`,
           controller.signal,
-          true
+          false
         );
 
         if (disposed || controller.signal.aborted) return;

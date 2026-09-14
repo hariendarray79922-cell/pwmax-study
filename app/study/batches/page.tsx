@@ -90,6 +90,7 @@ type BannerResponse = {
 type IconProps = { size?: number; className?: string };
 
 const PAGE_SIZE = 20;
+const PUBLIC_API_BASE = "https://api.pwmax.live";
 const SELECTED_BATCH_SUMMARY_KEY = "pwmax:selected-batch-summary";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
 const ENROLLED_BATCH_IDS_KEY = "pwmax:enrolled-batch-ids";
@@ -121,8 +122,8 @@ function getThemeIcon(theme: string) {
 
 
 const BATCH_CACHE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-const BATCH_CACHE_REVALIDATE_MS = 24 * 60 * 60 * 1000;
-const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v3-90d:";
+const BATCH_CACHE_REVALIDATE_MS = 14 * 24 * 60 * 60 * 1000;
+const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v4-catalog-14d:";
 const BANNER_CLIENT_CACHE_KEY = "pwmax:banners-cache:v2-90d";
 const batchMemoryCache = new Map<string, BatchCacheEntry>();
 const batchImageWarmCache = new Set<string>();
@@ -1780,7 +1781,7 @@ export default function BatchesPage() {
   const initialCache =
     typeof window !== "undefined" ? readBatchClientCache(1, "") : null;
 
-  const [batches, setBatches] = useState<Batch[]>(() => initialCache?.items || []);
+  const [batches, setBatches] = useState<Batch[]>(() => (initialCache?.items || []).slice(0, PAGE_SIZE));
   const [banners, setBanners] = useState<BannerItem[]>(() =>
     typeof window !== "undefined" ? readBannerClientCache()?.items || [] : []
   );
@@ -1788,8 +1789,8 @@ export default function BatchesPage() {
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(() => new Set());
   const [enrollmentBusyIds, setEnrollmentBusyIds] = useState<Set<string>>(() => new Set());
   const [page, setPage] = useState(() => initialCache?.page || 1);
-  const [nextPage, setNextPage] = useState<number | null>(() => initialCache?.nextPage ?? null);
-  const [total, setTotal] = useState(() => initialCache?.total || 0);
+  const [nextPage, setNextPage] = useState<number | null>(() => ((initialCache?.items?.length || 0) > PAGE_SIZE ? 2 : null));
+  const [total, setTotal] = useState(() => initialCache?.items?.length || initialCache?.total || 0);
   const [loading, setLoading] = useState(() => !(initialCache?.items?.length));
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -1804,168 +1805,67 @@ export default function BatchesPage() {
   const loadBatches = useCallback(async ({
     targetPage,
     query,
-    append,
+    append: _append,
   }: {
     targetPage: number;
     query: string;
     append: boolean;
   }) => {
     batchControllerRef.current?.abort();
-
     const normalizedQuery = query.trim().replace(/\s+/g, " ");
-    const cached = readBatchClientCache(targetPage, normalizedQuery);
-    const hasCached = Boolean(cached?.items?.length);
+    const catalogCached = readBatchClientCache(1, "");
 
-    if (cached) {
-      if (append) {
-        setBatches((current) =>
-          rankBatchesForSearch(
-            uniqueBatches([...current, ...cached.items]),
-            normalizedQuery
-          )
-        );
-      } else {
-        setBatches(rankBatchesForSearch(cached.items, normalizedQuery));
+    const renderCatalog = (catalog: Batch[]) => {
+      const ranked = rankBatchesForSearch(uniqueBatches(catalog), normalizedQuery);
+      const visibleEnd = Math.max(PAGE_SIZE, targetPage * PAGE_SIZE);
+      const visible = ranked.slice(0, visibleEnd);
+      setBatches(visible);
+      setPage(targetPage);
+      setTotal(ranked.length);
+      setNextPage(visibleEnd < ranked.length ? targetPage + 1 : null);
+      preloadBatchImages(visible.slice(0, PAGE_SIZE * 2));
+      setError("");
+    };
+
+    if (catalogCached?.items?.length) {
+      renderCatalog(catalogCached.items);
+      if (normalizedQuery || targetPage > 1 || !cacheNeedsRevalidation(catalogCached.at)) {
+        setLoading(false); setLoadingMore(false); return;
       }
-
-      setPage(cached.page);
-      setTotal(cached.total);
-      setNextPage(cached.nextPage);
-      preloadBatchImages(cached.items);
-
-      // 90-day retained cache + 24-hour revalidation:
-      // if checked within the last 24h, do not hit /api/batches at all.
-      if (!cacheNeedsRevalidation(cached.at)) {
-        setLoading(false);
-        setLoadingMore(false);
-        setError("");
-        return;
-      }
+    } else if (normalizedQuery || targetPage > 1) {
+      setBatches([]); setTotal(0); setNextPage(null); setLoading(false); setLoadingMore(false); return;
     }
 
     const controller = new AbortController();
     batchControllerRef.current = controller;
     const requestId = ++batchRequestIdRef.current;
-
-    if (append) {
-      setLoadingMore(true);
-    } else if (!hasCached) {
-      setLoading(true);
-    } else {
-      setLoading(false);
-    }
-
-    setError("");
+    if (!catalogCached?.items?.length) setLoading(true);
+    setLoadingMore(false); setError("");
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      if (!hasCached && !append) {
-        setError("You are offline. Connect once to save this Batches page for offline use.");
-      }
-      setLoading(false);
-      setLoadingMore(false);
-      return;
+      if (!catalogCached?.items?.length) setError("You are offline. Connect once to save the batch catalog.");
+      setLoading(false); return;
     }
 
     try {
-      const params = new URLSearchParams({
-        page: String(targetPage),
-        limit: String(PAGE_SIZE),
-      });
-
-      if (normalizedQuery) params.set("q", normalizedQuery);
-
-      const response = await fetch(`/api/batches?${params.toString()}`, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-        signal: controller.signal,
+      const response = await fetch(`${PUBLIC_API_BASE}/api/batches?all=1&limit=1000`, {
+        method: "GET", credentials: "omit", cache: "default", signal: controller.signal,
         headers: { accept: "application/json" },
       });
-
       const payload = (await response.json().catch(() => ({}))) as BatchResponse;
-
-      if (!response.ok || payload.success === false) {
-        throw new Error(
-          payload.message ||
-            payload.error ||
-            `Unable to load batches (${response.status})`
-        );
-      }
-
+      if (!response.ok || payload.success === false) throw new Error(payload.message || payload.error || `Unable to load batches (${response.status})`);
       if (requestId !== batchRequestIdRef.current) return;
-
-      const incoming = Array.isArray(payload.items)
-        ? payload.items
-        : Array.isArray(payload.data)
-          ? payload.data
-          : [];
-
-      const currentPage = Number(
-        payload.page ?? payload.pagination?.page ?? targetPage
-      );
-
-      const reportedTotal = payload.total ?? payload.pagination?.total;
-      const hasReportedTotal =
-        reportedTotal !== undefined && reportedTotal !== null;
-
-      const currentTotal = Number(
-        hasReportedTotal ? reportedTotal : incoming.length
-      );
-
-      let resolvedNextPage: number | null = null;
-
-      if (typeof payload.nextPage === "number") {
-        resolvedNextPage = payload.nextPage;
-      } else if (payload.nextPage === null) {
-        resolvedNextPage = null;
-      } else if (hasReportedTotal) {
-        resolvedNextPage =
-          currentPage * PAGE_SIZE < currentTotal ? currentPage + 1 : null;
-      } else if (incoming.length >= PAGE_SIZE) {
-        resolvedNextPage = currentPage + 1;
-      }
-
-      const fresh = rankBatchesForSearch(
-        uniqueBatches(incoming),
-        normalizedQuery
-      );
-
-      const cacheEntry: BatchCacheEntry = {
-        at: Date.now(),
-        items: fresh,
-        page: currentPage,
-        total: Number.isFinite(currentTotal) ? currentTotal : fresh.length,
-        nextPage: resolvedNextPage,
-      };
-
-      writeBatchClientCache(targetPage, normalizedQuery, cacheEntry);
-      preloadBatchImages(fresh);
-
-      setBatches((current) =>
-        rankBatchesForSearch(
-          append ? uniqueBatches([...current, ...fresh]) : fresh,
-          normalizedQuery
-        )
-      );
-
-      setPage(currentPage);
-      setTotal(cacheEntry.total);
-      setNextPage(resolvedNextPage);
+      const incoming = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
+      const catalog = uniqueBatches(incoming);
+      const cacheEntry: BatchCacheEntry = { at: Date.now(), items: catalog, page: 1, total: catalog.length, nextPage: catalog.length > PAGE_SIZE ? 2 : null };
+      writeBatchClientCache(1, "", cacheEntry);
+      renderCatalog(catalog);
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === "AbortError") return;
       if (requestId !== batchRequestIdRef.current) return;
-
-      // Cached cards stay visible if refresh/network fails.
-      if (!hasCached && !append) {
-        setError(
-          caught instanceof Error ? caught.message : "Unable to load batches."
-        );
-      }
+      if (!catalogCached?.items?.length) setError(caught instanceof Error ? caught.message : "Unable to load batches.");
     } finally {
-      if (requestId === batchRequestIdRef.current) {
-        setLoading(false);
-        setLoadingMore(false);
-      }
+      if (requestId === batchRequestIdRef.current) { setLoading(false); setLoadingMore(false); }
     }
   }, []);
 

@@ -79,8 +79,24 @@ type AttachmentPanelState = {
   error: string;
 };
 
+type StudyAnnouncement = { id: string; title: string; message: string; createdAt: string };
+type StudyAnnouncementPanel = { open: boolean; loading: boolean; items: StudyAnnouncement[]; error: string };
+
 function safeString(value: any) {
   return String(value ?? "").trim();
+}
+
+function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
+  const rows = Array.isArray(payload?.items) ? payload.items
+    : Array.isArray(payload?.data?.items) ? payload.data.items
+    : Array.isArray(payload?.data) ? payload.data
+    : Array.isArray(payload?.announcements) ? payload.announcements : [];
+  return rows.slice(0, 30).map((row: any, index: number) => ({
+    id: safeString(row?._id || row?.id || row?.announcementId || index),
+    title: safeString(row?.title || row?.name || row?.heading || "Announcement"),
+    message: safeString(row?.message || row?.description || row?.content || row?.body || ""),
+    createdAt: safeString(row?.createdAt || row?.created_at || row?.date || row?.updatedAt || ""),
+  }));
 }
 
 function directResourceUrl(value: any, inheritedBase = "", seen = new Set<any>()): string {
@@ -755,9 +771,14 @@ function isPublicSchedulePath(path: string) {
   );
 }
 
+function isPublicAuxApiPath(path: string) {
+  const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];
+  return cleanPath === "/api/schedule-details";
+}
+
 function fastApiUrl(path: string) {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  if (isPublicSchedulePath(cleanPath)) {
+  if (isPublicSchedulePath(cleanPath) || isPublicAuxApiPath(cleanPath)) {
     return `${PUBLIC_SCHEDULE_API_BASE}${cleanPath}`;
   }
   return apiUrl(cleanPath);
@@ -767,6 +788,7 @@ const PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v4-cdn";
 const LEGACY_PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v3-smart-30m-90d";
 const LEGACY_OFFLINE_SCHEDULE_CACHE_PREFIX = "pwmax:study:schedule:v1";
 const PRESENT_CACHE_TTL_MS = 30 * 60 * 1000;
+const ATTACHMENT_CACHE_TTL_MS = 2 * 60 * 60 * 1000;
 const PAST_ENDED_CACHE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const CLIENT_CACHE_SAVED_AT_HEADER = "x-pwmax-client-cache-saved-at";
 const CLIENT_CACHE_TTL_HEADER = "x-pwmax-client-cache-ttl";
@@ -788,10 +810,11 @@ function cacheTtlForUrl(url: string) {
 
     const path = absolute.pathname;
 
-    if (
-      path.endsWith("/api/weekly-schedules") ||
-      path.endsWith("/api/schedule-details")
-    ) {
+    if (path.endsWith("/api/schedule-details")) {
+      return ATTACHMENT_CACHE_TTL_MS;
+    }
+
+    if (path.endsWith("/api/weekly-schedules")) {
       const requestDate =
         absolute.searchParams.get("date") ||
         absolute.searchParams.get("endDate") ||
@@ -882,6 +905,7 @@ async function writeRuntimeCache(cacheKey: string, res: Response, ttlMs: number)
 
 async function fastJson(path: string, signal?: AbortSignal) {
   const publicScheduleRequest = isPublicSchedulePath(path);
+  const publicApiRequest = publicScheduleRequest || isPublicAuxApiPath(path);
   const url = fastApiUrl(path);
 
   // Public schedule data is intentionally NOT stored in localStorage or the
@@ -910,13 +934,15 @@ async function fastJson(path: string, signal?: AbortSignal) {
 
   const request = new Request(url, {
     method: "GET",
-    credentials: "include",
-    cache: "no-store",
+    credentials: publicApiRequest ? "omit" : "include",
+    cache: publicApiRequest ? "default" : "no-store",
     signal,
-    headers: {
-      accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "study-one-file-cache-smart-30m-90d",
-    },
+    headers: publicApiRequest
+      ? { accept: "application/json, text/plain, */*" }
+      : {
+          accept: "application/json, text/plain, */*",
+          "x-pwmax-client": "study-one-file-cache-smart-30m-90d",
+        },
   });
 
   try {
@@ -1564,19 +1590,30 @@ function teacherPlaceholderDataUrl(name?: string) {
 
 
 function teacherImageSrc(lecture: Lecture) {
+  // Best path: weekly-schedules?all=1 already carries the real teacher image.
   const rawSrc = String((lecture as any)?.teacherImageUrl || "").trim();
   const normalized = rawSrc ? getImageUrl(rawSrc) : "";
-
   if (normalized) return normalized;
 
-  // No /api/teacher-avatar fallback: that would create one Worker request per
-  // image. Schedule image is still direct; otherwise render an inline SVG.
+  // Separate request only when the combined schedule has no image.
+  const teacherId = safeString(
+    (lecture as any)?.teacherId ||
+      (lecture as any)?.teacherIds?.[0] ||
+      (lecture as any)?.raw?.teacherId ||
+      (lecture as any)?.raw?.facultyId
+  );
+  if (teacherId) {
+    const params = new URLSearchParams({
+      id: teacherId,
+      name: safeString((lecture as any)?.teacherName || "PW Faculty"),
+      batchId: safeString((lecture as any)?.batchId),
+    });
+    return `${PUBLIC_SCHEDULE_API_BASE}/api/teacher-avatar?${params.toString()}`;
+  }
+
   const schedule = scheduleImageSrc(lecture);
   if (schedule) return schedule;
-
-  return teacherPlaceholderDataUrl(
-    String((lecture as any)?.teacherName || "PW Faculty")
-  );
+  return teacherPlaceholderDataUrl(String((lecture as any)?.teacherName || "PW Faculty"));
 }
 
 
@@ -7939,6 +7976,13 @@ html[data-pw-theme="dark"] .pw-head{
   }
 }
 
+/* Study announcement quick drawer */
+.study-announcement-button{height:44px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid #dbe3ee;border-radius:10px;background:#fff;color:#111827;font-size:11px;font-weight:850;cursor:pointer}.study-announcement-button svg{width:17px;height:17px}.study-announcement-button:hover{background:#f8fafc}
+.study-announcement-overlay{position:fixed;inset:0;z-index:3500;background:rgba(15,23,42,.28);display:flex;justify-content:flex-end;backdrop-filter:blur(2px)}.study-announcement-drawer{width:min(420px,92vw);height:100%;display:flex;flex-direction:column;background:var(--panel);color:var(--text);box-shadow:-18px 0 55px rgba(15,23,42,.22)}
+.study-announcement-head{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border)}.study-announcement-head>div{display:grid;gap:3px;min-width:0}.study-announcement-head b{font-size:17px}.study-announcement-head small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-head button{width:34px;height:34px;border:1px solid var(--border);border-radius:9px;background:var(--soft);color:var(--text);font-size:22px;cursor:pointer}
+.study-announcement-body{padding:12px;overflow:auto;display:grid;align-content:start;gap:10px}.study-announcement-card{padding:13px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);display:grid;gap:6px}.study-announcement-card>b{font-size:13px}.study-announcement-card>small{font-size:10px;color:var(--muted)}.study-announcement-message{font-size:12px;line-height:1.55;overflow-wrap:anywhere}.study-announcement-message p{margin:0 0 7px}.study-announcement-message>:last-child{margin-bottom:0}.study-announcement-empty{min-height:110px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:12px}
+html[data-pw-theme="dark"] .study-announcement-button{background:#111827;border-color:#334155;color:#f8fafc}@media(max-width:900px){.study-announcement-button{width:100%;justify-content:center}}
+
 
 `;
 
@@ -8324,6 +8368,7 @@ export default function StudyPage() {
   const [scheduleMessage, setScheduleMessage] = useState("");
   const [attachmentPanel, setAttachmentPanel] =
     useState<AttachmentPanelState | null>(null);
+  const [announcementPanel, setAnnouncementPanel] = useState<StudyAnnouncementPanel>({ open: false, loading: false, items: [], error: "" });
   const [toast, setToast] = useState("");
   const [tgPopup, setTgPopup] = useState(false);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
@@ -8651,6 +8696,22 @@ export default function StudyPage() {
 
 
 
+  async function openStudyAnnouncements() {
+    const batch = selectedBatch || batches[0];
+    const batchId = scheduleId(batch);
+    if (!batchId) { showToast("Select a batch first."); return; }
+    setAnnouncementPanel({ open: true, loading: true, items: [], error: "" });
+    try {
+      const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=1&limit=30`;
+      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
+      const payload = await response.json().catch(() => null);
+      const items = response.ok ? normalizeStudyAnnouncements(payload) : [];
+      setAnnouncementPanel({ open: true, loading: false, items, error: items.length ? "" : safeString(payload?.message || payload?.error) || "No announcements yet." });
+    } catch {
+      setAnnouncementPanel({ open: true, loading: false, items: [], error: "Announcements could not be loaded." });
+    }
+  }
+
   function openDatePicker() {
     const el = dateInputRef.current;
     if (!el) return;
@@ -8810,22 +8871,59 @@ export default function StudyPage() {
       return;
     }
 
-    // ONE-API mode:
-    // /api/weekly-schedules?all=1 already returns schedule video rows plus
-    // Notes/DPP/PDF/Test rows. Derive lecture attachments from that same payload
-    // instead of calling /api/schedule-details as a second Worker request.
-    const items = scheduleAttachmentsForLecture(lecture, lectures);
+    // Fast path: derive Notes/DPP/PDF/Test from weekly-schedules?all=1.
+    const combinedItems = scheduleAttachmentsForLecture(lecture, lectures);
 
+    if (combinedItems.length) {
+      setAttachmentPanel({
+        key,
+        lectureTitle: lecture.title,
+        batchId,
+        scheduleId: scheduleRowId,
+        subjectId: safeString(lecture.subjectId),
+        loading: false,
+        items: combinedItems,
+        error: "",
+      });
+      return;
+    }
+
+    // Fallback only when combined schedule has none; cached for 2 hours.
     setAttachmentPanel({
       key,
       lectureTitle: lecture.title,
       batchId,
       scheduleId: scheduleRowId,
       subjectId: safeString(lecture.subjectId),
-      loading: false,
-      items,
-      error: items.length ? "" : "No attachment is available for this class yet.",
+      loading: true,
+      items: [],
+      error: "",
     });
+
+    try {
+      const params = new URLSearchParams({
+        batchId,
+        scheduleId: scheduleRowId,
+        id: scheduleRowId,
+        title: safeString(lecture.title),
+      });
+      if (lecture.subjectId) params.set("subjectId", safeString(lecture.subjectId));
+      const { res, data } = await fastJson(`/api/schedule-details?${params.toString()}`);
+      const fallbackItems = res.ok ? normalizeAttachmentRows(data) : [];
+      const items = mergeAttachmentItems(combinedItems, fallbackItems);
+      setAttachmentPanel((current) => current?.key === key ? {
+        ...current,
+        loading: false,
+        items,
+        error: items.length ? "" : safeString(data?.message || data?.detail) || "No attachment is available for this class yet.",
+      } : current);
+    } catch {
+      setAttachmentPanel((current) => current?.key === key ? {
+        ...current,
+        loading: false,
+        error: "No attachment is available for this class yet.",
+      } : current);
+    }
   }
 
 
@@ -9013,6 +9111,19 @@ export default function StudyPage() {
           </div>
         </div>
       )}
+      {announcementPanel.open ? (
+        <div className="study-announcement-overlay" onClick={() => setAnnouncementPanel((current) => ({ ...current, open: false }))}>
+          <aside className="study-announcement-drawer" role="dialog" aria-modal="true" aria-label="Batch announcements" onClick={(event) => event.stopPropagation()}>
+            <div className="study-announcement-head"><div><b>Announcements</b><small>{selectedBatch ? batchName(selectedBatch) : "Selected batch"}</small></div><button type="button" onClick={() => setAnnouncementPanel((current) => ({ ...current, open: false }))} aria-label="Close announcements">×</button></div>
+            <div className="study-announcement-body">
+              {announcementPanel.loading ? <div className="study-announcement-empty">Loading announcements…</div> : announcementPanel.items.length ? announcementPanel.items.map((item) => (
+                <article className="study-announcement-card" key={item.id}><b>{item.title}</b>{item.createdAt ? <small>{new Date(item.createdAt).toLocaleString()}</small> : null}{item.message ? <div className="study-announcement-message">{item.message}</div> : null}</article>
+              )) : <div className="study-announcement-empty">{announcementPanel.error || "No announcements yet."}</div>}
+            </div>
+          </aside>
+        </div>
+      ) : null}
+
       <main className="pw-wrap">
         <section className="pw-card study-card">
               <div className="study-top">
@@ -9086,6 +9197,11 @@ export default function StudyPage() {
                     }}
                   />
                 </div>
+
+                <button type="button" className="study-announcement-button" onClick={() => void openStudyAnnouncements()} aria-label="Open batch announcements" title="Announcements">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+                  <span>Announcements</span>
+                </button>
               </div>
 
               <h3 className="section-title">Weekly Schedule</h3>
