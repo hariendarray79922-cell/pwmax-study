@@ -5,20 +5,37 @@ import { useEffect, useState } from "react";
 import { fetchXpProfile, logoutAndClearPwmax, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 
 export default function ProfilePage() {
-  const cached = typeof window !== "undefined" ? readXpSnapshot() : { total: 0, name: "PW MAX User", at: 0 };
-  const [name, setName] = useState(cached.name || "PW MAX User");
-  const [xp, setXp] = useState(cached.total || 0);
+  // Keep the server and first browser render identical. Cached profile data is
+  // applied after hydration so React never has to reconcile different text.
+  const [name, setName] = useState("PW MAX User");
+  const [xp, setXp] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
-    const stop = subscribeXp((snapshot) => { setXp(snapshot.total); if (snapshot.name) setName(snapshot.name); });
+    let active = true;
+    const cached = readXpSnapshot();
+
+    setXp(cached.total);
+    if (cached.name) setName(cached.name);
+
+    const stop = subscribeXp((snapshot) => {
+      if (!active) return;
+      setXp(snapshot.total);
+      if (snapshot.name) setName(snapshot.name);
+    });
+
     void fetchXpProfile().then((profile) => {
+      if (!active) return;
       if (profile?.name) setName(String(profile.name));
       if (profile?.snapshot) setXp(profile.snapshot.total);
       setLoading(false);
     });
-    return stop;
+
+    return () => {
+      active = false;
+      stop();
+    };
   }, []);
 
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "PW";
