@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
+import SafeHtml from "../../../../components/SafeHtml";
 
 type LocalizedText = Record<string, string>;
 
@@ -2319,7 +2320,7 @@ function resultSummary(questions: TestQuestion[], answers: Record<string, string
 }
 function HtmlBlock({ html, className = "" }: { html: string; className?: string }) {
   if (!html) return null;
-  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <SafeHtml html={html} className={className} />;
 }
 
 export default function UniversalTestPage() {

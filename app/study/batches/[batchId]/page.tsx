@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
+import SafeHtml from "../../../../components/SafeHtml";
 
 type TabKey = "description" | "classes" | "tests" | "infinity" | "announcements";
 
@@ -10288,9 +10289,9 @@ export default function BatchDetailPage() {
               ))}
             </div>
           ) : descriptionHtml ? (
-            <div
+            <SafeHtml
               className="description-html"
-              dangerouslySetInnerHTML={{ __html: descriptionHtml }}
+              html={descriptionHtml}
             />
           ) : (
             <div className="empty-box">
@@ -10721,9 +10722,9 @@ export default function BatchDetailPage() {
                   ) : null}
 
                   {messageHtml ? (
-                    <div
+                    <SafeHtml
                       className="announcement-message"
-                      dangerouslySetInnerHTML={{ __html: messageHtml }}
+                      html={messageHtml}
                     />
                   ) : null}
 
@@ -11033,7 +11034,7 @@ export default function BatchDetailPage() {
                     ))}
                   </div>
                 ) : syllabusModal.html ? (
-                  <div className="description-html" dangerouslySetInnerHTML={{ __html: syllabusModal.html }} />
+                  <SafeHtml className="description-html" html={syllabusModal.html} />
                 ) : (
                   <div className="empty-box">{syllabusModal.error || "Syllabus is not available for this test."}</div>
                 )}
