@@ -1,0 +1,140 @@
+name: One-shot final launch fallbacks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/one-shot-final-launch-fallbacks.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Patch teacher image and attachment fallbacks
+        shell: python
+        run: |
+          from pathlib import Path
+
+          p = Path('app/study/batches/[batchId]/page.tsx')
+          s = p.read_text()
+
+          def replace_once(old, new, label):
+              global s
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'{label}: expected 1 match, found {n}')
+              s = s.replace(old, new, 1)
+
+          replace_once(
+          '''  "/api/weekly-schedules",\n  "/api/batch-announcements",\n]);''',
+          '''  "/api/weekly-schedules",\n  "/api/batch-announcements",\n  "/api/schedule-details",\n  "/api/teacher-avatar",\n]);''',
+          'public paths')
+
+          replace_once(
+          '''const CACHE_30_MIN_MS = 30 * 60 * 1000;\nconst CACHE_24_HOURS_MS = 24 * 60 * 60 * 1000;''',
+          '''const CACHE_30_MIN_MS = 30 * 60 * 1000;\nconst CACHE_2_HOURS_MS = 2 * 60 * 60 * 1000;\nconst CACHE_24_HOURS_MS = 24 * 60 * 60 * 1000;''',
+          '2h constant')
+
+          replace_once(
+          '''  if (\n    lower.includes("/api/study/fast-schedule") ||\n    lower.includes("/api/weekly-schedules") ||\n    lower.includes("/api/schedule-details")\n  ) {\n    // No custom browser schedule cache. Cloudflare/Gcore + ETag handle it.\n    return 0;\n  }''',
+          '''  if (lower.includes("/api/schedule-details")) {\n    // Attachment fallback is stable enough to avoid repeat Worker calls.\n    return CACHE_2_HOURS_MS;\n  }\n\n  if (\n    lower.includes("/api/study/fast-schedule") ||\n    lower.includes("/api/weekly-schedules")\n  ) {\n    // No custom browser schedule cache. Cloudflare/Gcore + ETag handle it.\n    return 0;\n  }''',
+          'attachment ttl')
+
+          helper = r'''
+function classTeacherId(item: ClassItem) {
+  const raw: any = item.raw || {};
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    raw ||
+    {};
+  const teacher =
+    raw?.teacher ||
+    raw?.faculty ||
+    raw?.teacherDetails ||
+    raw?.faculties?.[0] ||
+    detail?.teacher ||
+    detail?.faculty ||
+    detail?.teacherDetails ||
+    detail?.faculties?.[0] ||
+    {};
+
+  return firstText(
+    raw?.teacherId,
+    raw?.teacher_id,
+    raw?.facultyId,
+    raw?.faculty_id,
+    raw?.teacherIds?.[0],
+    raw?.facultyIds?.[0],
+    detail?.teacherId,
+    detail?.teacher_id,
+    detail?.facultyId,
+    detail?.faculty_id,
+    detail?.teacherIds?.[0],
+    detail?.facultyIds?.[0],
+    teacher?._id,
+    teacher?.id,
+    teacher?.teacherId,
+    teacher?.facultyId
+  );
+}
+
+function classTeacherImageSrc(item: ClassItem, batchId: string) {
+  const direct = firstText(item.teacherImageUrl);
+  if (direct) return direct;
+
+  const teacherId = classTeacherId(item);
+  const teacherName = firstText(item.teacherName, "PW Faculty");
+
+  // Combined weekly-schedules stays first choice. Only when it has no image do
+  // we fall back to the separately cached public avatar endpoint (1 day CDN TTL).
+  if (!teacherId && !teacherName) return "";
+
+  const params = new URLSearchParams();
+  if (teacherId) params.set("id", teacherId);
+  if (teacherName) params.set("name", teacherName);
+  if (batchId) params.set("batchId", batchId);
+  return `${PUBLIC_API_BASE}/api/teacher-avatar?${params.toString()}`;
+}
+
+'''
+          anchor = '\n\ntype ScheduleVisualKind =\n'
+          n = s.count(anchor)
+          if n != 1:
+              raise SystemExit(f'teacher helper anchor: expected 1, found {n}')
+          s = s.replace(anchor, '\n\n' + helper + 'type ScheduleVisualKind =\n', 1)
+
+          old_panel = '''    const items = classKnownAttachments(item);\n\n    setAttachmentPanel({\n      key,\n      lectureTitle: item.title,\n      batchId,\n      scheduleId: scheduleRowId,\n      subjectId: firstText(item.subjectId),\n      loading: false,\n      items,\n      error: items.length ? "" : "No attachment is available for this class yet.",\n    });'''
+          new_panel = '''    const combinedItems = classKnownAttachments(item);\n\n    // One-request path: if weekly-schedules already contains attachments, use it\n    // directly and do not call the fallback endpoint.\n    if (combinedItems.length) {\n      setAttachmentPanel({\n        key,\n        lectureTitle: item.title,\n        batchId,\n        scheduleId: scheduleRowId,\n        subjectId: firstText(item.subjectId),\n        loading: false,\n        items: combinedItems,\n        error: "",\n      });\n      return;\n    }\n\n    // Only missing combined metadata falls back to schedule-details. This\n    // endpoint is cached for 2 hours, so repeat opens do not keep hitting Worker.\n    setAttachmentPanel({\n      key,\n      lectureTitle: item.title,\n      batchId,\n      scheduleId: scheduleRowId,\n      subjectId: firstText(item.subjectId),\n      loading: true,\n      items: [],\n      error: "",\n    });\n\n    const controller = new AbortController();\n    try {\n      const query = new URLSearchParams({\n        batchId,\n        scheduleId: scheduleRowId,\n        batchScheduleId: scheduleRowId,\n        id: scheduleRowId,\n      });\n      if (item.subjectId) query.set("subjectId", firstText(item.subjectId));\n\n      const payload = await fetchJson(\n        `/api/schedule-details?${query.toString()}`,\n        controller.signal\n      );\n      const fallbackItems = normalizeScheduleDetailAttachments(payload);\n\n      setAttachmentPanel((current) =>\n        current?.key === key\n          ? {\n              ...current,\n              loading: false,\n              items: fallbackItems,\n              error: fallbackItems.length\n                ? ""\n                : "No attachment is available for this class yet.",\n            }\n          : current\n      );\n    } catch (error: any) {\n      setAttachmentPanel((current) =>\n        current?.key === key\n          ? {\n              ...current,\n              loading: false,\n              error: firstText(\n                error?.message,\n                "No attachment is available for this class yet."\n              ),\n            }\n          : current\n      );\n    }'''
+          replace_once(old_panel, new_panel, 'attachment fallback')
+
+          replace_once(
+          '''                          {item.teacherImageUrl ? (\n                            <img\n                              src={item.teacherImageUrl}''',
+          '''                          {classTeacherImageSrc(item, apiBatchId) ? (\n                            <img\n                              src={classTeacherImageSrc(item, apiBatchId)}''',
+          'teacher image render')
+
+          p.write_text(s)
+      - name: Install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+      - name: Build
+        run: npm run build
+      - name: Commit verified changes and remove workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/one-shot-final-launch-fallbacks.yml
+          git add app/study/batches/'[batchId]'/page.tsx
+          git commit -m "Fix cached teacher images and schedule attachment fallback"
+          git push origin HEAD:main
