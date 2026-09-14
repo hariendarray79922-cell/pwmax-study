@@ -40,7 +40,7 @@ type CacheRow<T> = { at:number; data:T };
 
 const PAGE_CACHE_TTL = 6 * 60 * 60 * 1000;
 const DIGITAL_BOOK_CACHE_TTL = 24 * 60 * 60 * 1000;
-const NOTICE_CACHE_TTL = 10 * 60 * 1000;
+const NOTICE_CACHE_TTL = 30 * 60 * 1000;
 const topicCache = new Map<string, CacheRow<TopicItem[]>>();
 const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();

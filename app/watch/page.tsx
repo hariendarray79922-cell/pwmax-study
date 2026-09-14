@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { flushXpQueue, pendingWatchXp, queueWatchMinute, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -189,6 +190,10 @@ function WatchVideoInner() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
+  const [xpTotal, setXpTotal] = useState(0);
+  const [xpPending, setXpPending] = useState(0);
+  const xpActiveSecondsRef = useRef(0);
+  const xpQueuedSinceFlushRef = useRef(0);
   const [showControls, setShowControls] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
@@ -252,6 +257,53 @@ function WatchVideoInner() {
   const chatLiveMode =
     isLiveStream ||
     (playbackKind === 'live' && (loading || !playerRef.current));
+
+  useEffect(() => {
+    const contentId = params.videoId || params.childId;
+    if (!contentId || isYoutubeVideo) return;
+    const cached = readXpSnapshot();
+    setXpTotal(cached.total);
+    setXpPending(pendingWatchXp(contentId));
+    const unsubscribe = subscribeXp((snapshot) => setXpTotal(snapshot.total));
+    void flushXpQueue().then(() => setXpPending(pendingWatchXp(contentId)));
+
+    let last = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const delta = Math.min(2.5, Math.max(0, (now - last) / 1000));
+      last = now;
+      if (!playing || isBuffering || document.visibilityState !== "visible") return;
+      xpActiveSecondsRef.current += delta;
+      while (xpActiveSecondsRef.current >= 60) {
+        xpActiveSecondsRef.current -= 60;
+        const maxMinutes = displayDuration > 0 ? Math.max(1, Math.ceil(displayDuration / 60)) : 480;
+        queueWatchMinute(contentId, maxMinutes);
+        xpQueuedSinceFlushRef.current += 1;
+        setXpPending(pendingWatchXp(contentId));
+        if (xpQueuedSinceFlushRef.current >= 30) {
+          xpQueuedSinceFlushRef.current = 0;
+          void flushXpQueue().then(() => setXpPending(pendingWatchXp(contentId)));
+        }
+      }
+    }, 1000);
+
+    const flushOnLeave = () => {
+      if (xpActiveSecondsRef.current >= 45) {
+        xpActiveSecondsRef.current = 0;
+        const maxMinutes = displayDuration > 0 ? Math.max(1, Math.ceil(displayDuration / 60)) : 480;
+        queueWatchMinute(contentId, maxMinutes);
+      }
+      void flushXpQueue({ keepalive: true });
+    };
+    window.addEventListener("pagehide", flushOnLeave);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", flushOnLeave);
+      unsubscribe();
+      flushOnLeave();
+    };
+  }, [params.videoId, params.childId, isYoutubeVideo, playing, isBuffering, displayDuration]);
+
 
   useEffect(() => {
     recordedSlidesLoadedRef.current = false;
@@ -1750,7 +1802,11 @@ function WatchVideoInner() {
                  </svg>
               </button>
               
-              <div style={{display:'flex', gap:'10px'}}>
+              <div style={{display:'flex', gap:'10px', alignItems:'center'}}>
+                <div title="PW MAX XP" style={{height:'34px',padding:'0 10px',borderRadius:'10px',display:'inline-flex',alignItems:'center',gap:'5px',background:'rgba(255,248,220,.96)',border:'1px solid rgba(245,190,70,.75)',color:'#92400e',fontSize:'11px',fontWeight:900,whiteSpace:'nowrap'}}>
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4.5 13H11l-1 9L19.5 11H13V2Z"/></svg>
+                  {(xpTotal + xpPending).toLocaleString()} XP
+                </div>
                 {!isLiveStream && !loading && !isYoutubeVideo && (
                    <button className="ctrl-btn dot-menu" onClick={handleDownload} title="Download Video">
                       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>

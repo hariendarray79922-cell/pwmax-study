@@ -1811,7 +1811,6 @@ export default function BatchesPage() {
     query: string;
     append: boolean;
   }) => {
-    batchControllerRef.current?.abort();
     const normalizedQuery = query.trim().replace(/\s+/g, " ");
     const catalogCached = readBatchClientCache(1, "");
 
@@ -1836,6 +1835,8 @@ export default function BatchesPage() {
       setBatches([]); setTotal(0); setNextPage(null); setLoading(false); setLoadingMore(false); return;
     }
 
+    // Only the catalog refresh uses network. Live search below filters the saved catalog locally.
+    batchControllerRef.current?.abort();
     const controller = new AbortController();
     batchControllerRef.current = controller;
     const requestId = ++batchRequestIdRef.current;
@@ -1945,7 +1946,7 @@ export default function BatchesPage() {
     const timer = window.setTimeout(() => {
       setAppliedQuery(query);
       void loadBatches({ targetPage: 1, query, append: false });
-    }, 180);
+    }, 320);
 
     return () => window.clearTimeout(timer);
   }, [appliedQuery, loadBatches, queryInput]);

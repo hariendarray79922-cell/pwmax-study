@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
 
 type LocalizedText = Record<string, string>;
 
@@ -2805,6 +2806,21 @@ export default function UniversalTestPage() {
     }
 
     const exactResult = resultSummary(mergedQuestions, answers);
+
+    if (verified) {
+      const xpResults = mergedQuestions
+        .filter((question) => Boolean(answers[question.id]) && question.correctOptionIds.length > 0)
+        .map((question) => ({
+          questionId: question.id,
+          correct: question.correctOptionIds.includes(answers[question.id]),
+        }));
+      const xpAward = await awardAssessmentXp({
+        contentType: isDpp ? "dpp" : "test",
+        contentId: testId,
+        results: xpResults,
+      });
+      if (xpAward.awarded > 0) message = `${message} +${xpAward.awarded} XP earned.`;
+    }
 
     setState((old) => ({
       ...old,
