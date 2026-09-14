@@ -2085,7 +2085,17 @@ function testDurationMinutes(raw: any) {
 function normalizeTest(raw: any, index: number): TestItem {
   const nested = raw?.test || raw?.testDetails || raw?.testData || {};
   return {
-    id: firstText(raw?._id, raw?.id, raw?.testId, nested?._id, nested?.id, String(index)),
+    id: firstText(
+      raw?.testId,
+      raw?.test_id,
+      nested?.testId,
+      nested?.test_id,
+      nested?._id,
+      nested?.id,
+      raw?._id,
+      raw?.id,
+      String(index)
+    ),
     title: firstText(raw?.title, raw?.name, raw?.testName, nested?.title, nested?.name, `Test ${index + 1}`),
     totalQuestions: numberValue(
       raw?.totalQuestions,
@@ -9702,8 +9712,15 @@ export default function BatchDetailPage() {
         syllabusValue(payload?.data?.syllabus),
         syllabusValue(payload?.data?.syllabusHtml),
         syllabusValue(payload?.instructionsHtml),
+        syllabusValue(payload?.instructions),
+        syllabusValue(payload?.instruction),
+        syllabusValue(payload?.generalInstructions),
+        syllabusValue(payload?.data?.instructions),
+        syllabusValue(payload?.data?.instruction),
+        syllabusValue(payload?.data?.generalInstructions),
         syllabusValue(payload?.data?.multiGeneralInstructions),
-        syllabusValue(payload?.data?.multiTestInstructions)
+        syllabusValue(payload?.data?.multiTestInstructions),
+        syllabusValue(typeof payload?.data === "string" ? payload.data : "")
       );
       const html = sanitizeDescription(rawHtml);
       syllabusCache.current[item.id] = html;
