@@ -132,7 +132,7 @@ export default function PwmaxRuntime() {
             headers: { accept: "application/json" },
           });
           if (!verify.ok && !cancelled) {
-            window.location.replace(`https://pwmax.live/key?next=${encodeURIComponent(window.location.href)}`);
+            window.location.replace(`https://studyelite.shop/key?next=${encodeURIComponent(window.location.href)}`);
           }
         }
       } catch {
