@@ -117,20 +117,32 @@ async function postXp(body: unknown, keepalive = false) {
 export async function flushXpQueue(options: { keepalive?: boolean } = {}): Promise<number> {
   if (flushPromise) return flushPromise;
   flushPromise = (async () => {
-    const queue = readWatchQueue();
-    const batch = queue[0];
-    if (!batch) return 0;
-    flushingWatchId = batch.id;
-    try {
-      const data = await postXp({ requestId: batch.id, watch: Object.values(batch.watch || {}) }, Boolean(options.keepalive));
-      const latest = readWatchQueue();
-      writeWatchQueue(latest.filter((item) => item.id !== batch.id));
-      return safeNumber(data?.awarded);
-    } catch {
-      return 0;
-    } finally {
-      flushingWatchId = "";
+    let awarded = 0;
+
+    // A new batch is created while another batch is in flight. Drain every
+    // locally retained batch so logout cannot clear valid, unsent watch XP.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const batch = readWatchQueue()[0];
+      if (!batch) break;
+
+      flushingWatchId = batch.id;
+      try {
+        const data = await postXp(
+          { requestId: batch.id, watch: Object.values(batch.watch || {}) },
+          Boolean(options.keepalive)
+        );
+        const latest = readWatchQueue();
+        writeWatchQueue(latest.filter((item) => item.id !== batch.id));
+        awarded += safeNumber(data?.awarded);
+      } catch {
+        // Keep the failed batch and everything after it for the next retry.
+        break;
+      } finally {
+        flushingWatchId = "";
+      }
     }
+
+    return awarded;
   })();
   try { return await flushPromise; }
   finally { flushPromise = null; }
