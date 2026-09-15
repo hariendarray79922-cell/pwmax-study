@@ -63,8 +63,8 @@ export default function ProfilePage() {
             <div className="xp-label">Learn • Practice • Grow</div>
           </div>
           <p className="xp-note">Recorded class watch time earns 2 XP per active minute. First Test/DPP attempt gives 3 XP for each correct question; a later reattempt gives 1 XP per correct question once.</p>
-          <div className="profile-actions"><Link href="/study" className="profile-btn primary">Continue studying</Link><button className="profile-btn danger" disabled={loggingOut} onClick={logout}>{loggingOut ? "Clearing data…" : "Logout & clear my data"}</button></div>
-          <div className="privacy-box">Logout removes this PW MAX profile/XP row, clears this site’s local/session/cache data, expires PW MAX login cookies, and returns you to pwmax.live. It does not clear unrelated browser data from other websites.</div>
+          <div className="profile-actions"><Link href="/study" className="profile-btn primary">Continue studying</Link><button className="profile-btn danger" disabled={loggingOut} onClick={logout}>{loggingOut ? "Logging out…" : "Logout"}</button></div>
+          <div className="privacy-box">Logout clears this device’s PW MAX session, local cache, and login cookies. Your saved profile and earned XP stay preserved on the server.</div>
         </section>
       </div>
     </main>
