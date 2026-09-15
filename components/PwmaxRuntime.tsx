@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { fetchWatchResume, flushXpQueue, queueWatchProgress } from "../lib/pwmax-xp";
 
 const API = "https://api.pwmax.live";
 const AUTH_MARKER = "pwmax:auth-ready:v1";
@@ -140,6 +141,54 @@ export default function PwmaxRuntime() {
     })();
 
     return () => { cancelled = true; };
+  }, [pathname]);
+
+  useEffect(() => {
+    if (pathname !== "/watch") return;
+    const search = new URLSearchParams(window.location.search);
+    const contentId = String(search.get("videoId") || search.get("childId") || search.get("contentId") || "").trim();
+    const batchId = String(search.get("parentId") || search.get("batchId") || "").trim();
+    if (!contentId) return;
+
+    let cancelled = false;
+    let resumeApplied = false;
+    let savedPosition = 0;
+
+    void fetchWatchResume(contentId).then((resume) => {
+      if (cancelled || !resume) return;
+      savedPosition = Math.max(0, Number(resume.positionSeconds) || 0);
+    });
+
+    const persist = () => {
+      const video = document.querySelector("video");
+      if (!video || !Number.isFinite(video.currentTime)) return;
+      queueWatchProgress({
+        contentId,
+        batchId,
+        positionSeconds: video.currentTime,
+        durationSeconds: Number.isFinite(video.duration) ? video.duration : 0,
+        title: document.title,
+      });
+    };
+
+    const timer = window.setInterval(() => {
+      const video = document.querySelector("video");
+      if (!video) return;
+      if (!resumeApplied && savedPosition >= 5 && Number.isFinite(video.duration) && savedPosition < video.duration - 10) {
+        video.currentTime = savedPosition;
+        resumeApplied = true;
+      }
+      persist();
+    }, 15000);
+
+    const leave = () => { persist(); void flushXpQueue({ keepalive: true }); };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
   }, [pathname]);
 
   if (!ads.enabled || !ads.scriptUrl) return null;
