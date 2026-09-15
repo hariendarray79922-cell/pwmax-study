@@ -10,6 +10,7 @@ import React, {
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import SafeHtml from "../../../../components/SafeHtml";
+import { logoutAndClearPwmax, readXpSnapshot } from "../../../../lib/pwmax-xp";
 
 type TabKey = "description" | "classes" | "tests" | "infinity" | "announcements";
 
@@ -7852,6 +7853,8 @@ html[data-pw-theme="dark"] .test-action.secondary{
   }
 }
 
+.pw-profile-menu-wrap{position:relative;display:flex;align-items:center}.pw-profile-trigger{border:0;background:transparent;color:var(--text);padding:0;display:flex;align-items:center;gap:10px;cursor:pointer;font:inherit}.pw-profile-trigger .pw-avatar{pointer-events:auto!important}.pw-profile-dropdown{position:absolute;right:0;top:44px;z-index:190;width:180px;padding:6px;border:1px solid var(--border);border-radius:11px;background:var(--panel);box-shadow:0 18px 42px rgba(15,23,42,.18)}.pw-profile-dropdown a,.pw-profile-dropdown button{width:100%;min-height:40px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:var(--text);display:flex;align-items:center;text-decoration:none;text-align:left;font-size:12px;font-weight:750;cursor:pointer}.pw-profile-dropdown a:hover,.pw-profile-dropdown button:hover{background:var(--soft)}.pw-profile-dropdown .logout{color:#dc2626}.pw-profile-dropdown button:disabled{opacity:.6;cursor:wait}.batch-focus-pill{display:inline-flex;align-items:center;min-height:42px;padding:0 4px;border-bottom:3px solid #6d5dfc;color:var(--text);font-size:12px;font-weight:800}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -7902,8 +7905,12 @@ function Header({ openMenu }: { openMenu: () => void }) {
   const router = useRouter();
   const [theme, setTheme] = useState("system");
   const [themeOpen, setThemeOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [profileName, setProfileName] = useState("PW MAX");
   const [isOnline, setIsOnline] = useState(true);
   const themeRef = useRef<HTMLDivElement | null>(null);
+  const profileRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const saved =
@@ -7946,16 +7953,25 @@ function Header({ openMenu }: { openMenu: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (!themeOpen) return;
+    const snapshot = readXpSnapshot();
+    if (snapshot.name) setProfileName(snapshot.name);
+  }, []);
+
+  useEffect(() => {
+    if (!themeOpen && !profileOpen) return;
 
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (target && themeRef.current?.contains(target)) return;
+      if (target && (themeRef.current?.contains(target) || profileRef.current?.contains(target))) return;
       setThemeOpen(false);
+      setProfileOpen(false);
     };
 
     const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setThemeOpen(false);
+      if (event.key === "Escape") {
+        setThemeOpen(false);
+        setProfileOpen(false);
+      }
     };
 
     document.addEventListener("pointerdown", closeOutside, true);
@@ -7965,12 +7981,18 @@ function Header({ openMenu }: { openMenu: () => void }) {
       document.removeEventListener("pointerdown", closeOutside, true);
       document.removeEventListener("keydown", closeEscape);
     };
-  }, [themeOpen]);
+  }, [profileOpen, themeOpen]);
 
   function chooseTheme(next: string) {
     setTheme(next);
     applyTheme(next);
     setThemeOpen(false);
+  }
+
+  async function logout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    await logoutAndClearPwmax();
   }
 
   return (
@@ -8005,7 +8027,7 @@ function Header({ openMenu }: { openMenu: () => void }) {
           <button
             className="pw-icon-btn pw-theme-btn"
             type="button"
-            onClick={() => setThemeOpen((current) => !current)}
+            onClick={() => { setProfileOpen(false); setThemeOpen((current) => !current); }}
             aria-label="Choose theme"
             title={`Theme: ${theme}`}
           >
@@ -8046,8 +8068,29 @@ function Header({ openMenu }: { openMenu: () => void }) {
           {isOnline ? "Online" : "Offline"}
         </span>
 
-        <span className="pw-user-name">PW MAX</span>
-        <span className="pw-avatar" aria-label="PW MAX profile">PM</span>
+        <div className="pw-profile-menu-wrap" ref={profileRef}>
+          <button
+            type="button"
+            className="pw-profile-trigger"
+            aria-label="Open PW MAX profile menu"
+            aria-haspopup="menu"
+            aria-expanded={profileOpen}
+            onClick={() => { setThemeOpen(false); setProfileOpen((open) => !open); }}
+          >
+            <span className="pw-user-name">{profileName}</span>
+            <span className="pw-avatar" aria-hidden="true">
+              {profileName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "PM"}
+            </span>
+          </button>
+          {profileOpen ? (
+            <div className="pw-profile-dropdown" role="menu">
+              <Link href="/profile" role="menuitem">View Profile</Link>
+              <button type="button" className="logout" role="menuitem" disabled={loggingOut} onClick={() => void logout()}>
+                {loggingOut ? "Logging out…" : "Logout"}
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
     </header>
   );
@@ -8591,8 +8634,19 @@ export default function BatchDetailPage() {
     return routeIdFromNavigation(params, pathname);
   }, [params, pathname]);
 
+  const embeddedFocus = useMemo<"" | "subjects" | "tests">(() => {
+    if (pathname !== "/study" || typeof window === "undefined") return "";
+    try {
+      const focus = sessionStorage.getItem("pwmax:batch-detail-focus");
+      return focus === "tests" ? "tests" : focus === "subjects" ? "subjects" : "";
+    } catch {
+      return "";
+    }
+  }, [pathname]);
+  const focusedTab: TabKey = embeddedFocus === "tests" ? "tests" : "classes";
+
   const [sideOpen, setSideOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabKey>("classes");
+  const [activeTab, setActiveTab] = useState<TabKey>(focusedTab);
 
   useEffect(() => {
     if (!sideOpen) return;
@@ -9146,20 +9200,20 @@ export default function BatchDetailPage() {
     syllabusController.current = null;
     syllabusCache.current = {};
     setSyllabusModal({ open: false, testId: "", title: "", loading: false, html: "", error: "" });
-    setActiveTab("classes");
-  }, [routeId]);
+    setActiveTab(focusedTab);
+  }, [focusedTab, routeId]);
 
   useEffect(() => {
     if (!routeId || !apiBatchId) return;
 
-    // Start All Classes immediately on client navigation.
-    // force=true also replaces a request that may have started with a stale ID.
-    void loadTab("classes", true, false);
+    // Embedded Study shortcuts fetch only the requested content. Normal batch
+    // routes keep All Classes as their default.
+    void loadTab(focusedTab, true, false);
     // loadTab intentionally excluded from dependencies: it changes when batch
     // metadata/candidate IDs change, while this fetch should key only by route
     // and the effective API batch ID.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeId, apiBatchId]);
+  }, [routeId, apiBatchId, focusedTab]);
 
   // Description is long-lived and loaded only when opened.
   // Announcements keep their separate fresh poll and load on demand.
@@ -10065,6 +10119,7 @@ export default function BatchDetailPage() {
     const state = loadStates.classes;
     return (
       <div className="content-grid">
+        {embeddedFocus !== "subjects" ? (
         <section className="content-card">
           <h3 className="section-heading">Today&apos;s Class</h3>
           {state.loading || !state.loaded ? (
@@ -10257,6 +10312,7 @@ export default function BatchDetailPage() {
             </div>
           )}
         </section>
+        ) : null}
 
         <section className="content-card">
           <h2 className="big-heading">Subjects</h2>
@@ -11179,18 +11235,24 @@ export default function BatchDetailPage() {
 
                 <div className="batch-tabs-row">
                   <div className="batch-tabs">
-                    <button className={activeTab === "description" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("description")}>📘 Description</button>
-                    <button className={activeTab === "classes" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("classes")}>🎁 All Classes</button>
-                    <button className={activeTab === "tests" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("tests")}>📝 Tests</button>
-                    <button
-                      className={`${activeTab === "infinity" ? "batch-tab active" : "batch-tab"}${infinityUnavailable ? " infinity-blocked" : ""}`}
-                      onClick={() => openTab("infinity")}
-                      disabled={infinityUnavailable}
-                      title={infinityUnavailable ? "Infinity Learning is not available for this batch" : "Open Infinity Learning"}
-                    >
-                      {infinityUnavailable ? "🚫" : "♾️"} Infinity Learning
-                      {infinityUnavailable ? <small style={{ marginLeft: 5 }}>(Not Available)</small> : null}
-                    </button>
+                    {embeddedFocus ? (
+                      <span className="batch-focus-pill">{embeddedFocus === "tests" ? "📝 All Tests" : "📚 Subjects"}</span>
+                    ) : (
+                      <>
+                        <button className={activeTab === "description" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("description")}>📘 Description</button>
+                        <button className={activeTab === "classes" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("classes")}>🎁 All Classes</button>
+                        <button className={activeTab === "tests" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("tests")}>📝 Tests</button>
+                        <button
+                          className={`${activeTab === "infinity" ? "batch-tab active" : "batch-tab"}${infinityUnavailable ? " infinity-blocked" : ""}`}
+                          onClick={() => openTab("infinity")}
+                          disabled={infinityUnavailable}
+                          title={infinityUnavailable ? "Infinity Learning is not available for this batch" : "Open Infinity Learning"}
+                        >
+                          {infinityUnavailable ? "🚫" : "♾️"} Infinity Learning
+                          {infinityUnavailable ? <small style={{ marginLeft: 5 }}>(Not Available)</small> : null}
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   <div className="batch-actions">
