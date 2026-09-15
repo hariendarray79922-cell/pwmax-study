@@ -181,7 +181,8 @@ export async function fetchXpProfile() {
 
 export async function logoutAndClearPwmax() {
   try { await flushXpQueue(); } catch {}
-  try { await fetch("/api/xp/logout", { method: "POST", credentials: "include", cache: "no-store", keepalive: true }); } catch {}
+  // Sign out the session without deleting the durable D1 profile. XP, streak,
+  // and resume data remain available for the same identity.
   try { await fetch("/api/auth/logout?next=/", { method: "POST", credentials: "include", cache: "no-store", redirect: "manual", keepalive: true }); } catch {}
 
   if (typeof window !== "undefined") {
