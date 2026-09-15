@@ -2,9 +2,19 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import BatchDetailPage from "./batches/[batchId]/page";
-import { flushXpQueue, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
+import { flushXpQueue, logoutAndClearPwmax, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
+
+const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
+const BatchDetailPage = dynamic(() => import("./batches/[batchId]/page"), {
+  ssr: false,
+  loading: () => (
+    <div role="status" aria-live="polite" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", background: "var(--bg, #f8fafc)", color: "var(--text, #0f172a)", fontWeight: 800 }}>
+      Loading your batch…
+    </div>
+  ),
+});
 
 
 type Batch = {
@@ -8153,7 +8163,7 @@ function NavItem({
 
 const LAUNCH_UI_CSS = `
 .pw-xp-pill{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:11px;border:1px solid #fde68a;background:linear-gradient(135deg,#fff9df,#fff1b8);color:#92400e;text-decoration:none;font-size:11px;font-weight:900;white-space:nowrap;box-shadow:0 3px 10px rgba(146,64,14,.08)}
-.pw-xp-pill svg{width:16px;height:16px;color:#d97706}.pw-xp-pill b{font-size:13px;color:#78350f}.pw-profile-static{text-decoration:none!important;color:inherit}
+.pw-xp-pill svg{width:16px;height:16px;color:#d97706}.pw-xp-pill b{font-size:13px;color:#78350f}.pw-profile-static{text-decoration:none!important;color:inherit;pointer-events:auto!important;cursor:pointer!important;border:0;background:transparent;padding:0;display:flex;align-items:center;gap:8px;font:inherit}.pw-profile-menu-wrap{position:relative;display:flex;align-items:center}.pw-profile-dropdown{position:absolute;right:0;top:44px;z-index:190;width:180px;padding:6px;border:1px solid var(--border);border-radius:11px;background:var(--panel);box-shadow:0 18px 42px rgba(15,23,42,.18)}.pw-profile-dropdown a,.pw-profile-dropdown button{width:100%;min-height:40px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:var(--text);display:flex;align-items:center;text-decoration:none;text-align:left;font-size:12px;font-weight:750;cursor:pointer}.pw-profile-dropdown a:hover,.pw-profile-dropdown button:hover{background:var(--soft)}.pw-profile-dropdown .logout{color:#dc2626}.pw-profile-dropdown button:disabled{opacity:.6;cursor:wait}
 .study-offerings{margin:18px 0 22px}.study-offerings-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px}.study-offerings-head h3{margin:0;font-size:16px;font-weight:900}.study-offerings-head span{font-size:11px;color:var(--muted)}
 .study-offerings-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.study-offer{min-height:76px;border:1px solid var(--border);border-radius:13px;background:var(--panel);color:var(--text);display:flex;align-items:center;gap:12px;padding:12px;text-decoration:none;text-align:left;cursor:pointer;box-shadow:0 4px 16px rgba(15,23,42,.04);transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}.study-offer:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(15,23,42,.08);border-color:#c7d2fe}.study-offer-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto}.study-offer-icon svg{width:23px;height:23px}.study-offer-copy{min-width:0;display:grid;gap:3px}.study-offer-copy b{font-size:12.5px;font-weight:900}.study-offer-copy small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.offer-purple{background:#ede9fe;color:#6d28d9}.offer-blue{background:#dbeafe;color:#2563eb}.offer-cyan{background:#cffafe;color:#0891b2}.offer-green{background:#dcfce7;color:#15803d}.offer-amber{background:#fef3c7;color:#d97706}.offer-rose{background:#ffe4e6;color:#e11d48}
 .study-announcement-overlay{justify-content:flex-end!important;padding:0!important}.study-announcement-drawer{height:100dvh!important;max-height:none!important;width:min(430px,94vw)!important;border-radius:20px 0 0 20px!important;box-shadow:-24px 0 60px rgba(15,23,42,.22)!important}.study-announcement-head{padding:18px 18px 15px!important;background:linear-gradient(135deg,#f8fafc,#eef2ff)!important}.study-announcement-card{border-radius:13px!important;box-shadow:0 4px 14px rgba(15,23,42,.05)!important}.study-announcement-button{border-radius:11px!important}
@@ -8180,6 +8190,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const networkToastTimerRef = useRef<number | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
+  const [profileMenu, setProfileMenu] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [theme, setTheme] = useState("system");
   const [profileName, setProfileName] = useState("PW MAX User");
   const [xpTotal, setXpTotal] = useState(0);
@@ -8325,6 +8337,12 @@ function Shell({ children }: { children: React.ReactNode }) {
     setThemeMenu(false);
   }
 
+  async function logout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    await logoutAndClearPwmax();
+  }
+
   return (
     <div className="pw-page" data-pw-version="study-v33-batch-date-download">
       <style>{CSS}</style>
@@ -8361,7 +8379,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         </nav>
       </aside>
 
-      <div className="pw-main" onClick={() => setThemeMenu(false)}>
+      <div className="pw-main" onClick={() => { setThemeMenu(false); setProfileMenu(false); }}>
         <header className="pw-head">
           <div className="pw-head-left">
             <button className="pw-mobile-menu" onClick={() => setSideOpen(true)} aria-label="Open navigation menu" title="Menu">
@@ -8375,7 +8393,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="pw-right" onClick={(e) => e.stopPropagation()}>
-            <button className="pw-theme" onClick={() => setThemeMenu((v) => !v)}>
+            <button className="pw-theme" onClick={() => { setProfileMenu(false); setThemeMenu((v) => !v); }}>
               {getThemeIcon(theme)}
             </button>
 
@@ -8400,20 +8418,37 @@ function Shell({ children }: { children: React.ReactNode }) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 2 4.5 13H11l-1 9L19.5 11H13V2Z"/></svg>
               <b>{xpTotal.toLocaleString()}</b><span>XP</span>
             </Link>
-            <Link href="/profile" className="pw-profile-static" aria-label="Open PW MAX profile">
-              <span className="pw-greeting">
-                <span className="pw-greeting-prefix">Welcome back, </span>
-                {profileName}
-              </span>
-              <span className="pw-avatar-static" aria-hidden="true">
-                {profileName
-                  .split(/\s+/)
-                  .filter(Boolean)
-                  .slice(0, 2)
-                  .map((part) => part[0]?.toUpperCase())
-                  .join("") || "PW"}
-              </span>
-            </Link>
+            <div className="pw-profile-menu-wrap">
+              <button
+                type="button"
+                className="pw-profile-static"
+                aria-label="Open PW MAX profile menu"
+                aria-haspopup="menu"
+                aria-expanded={profileMenu}
+                onClick={() => { setThemeMenu(false); setProfileMenu((open) => !open); }}
+              >
+                <span className="pw-greeting">
+                  <span className="pw-greeting-prefix">Welcome back, </span>
+                  {profileName}
+                </span>
+                <span className="pw-avatar-static" aria-hidden="true">
+                  {profileName
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((part) => part[0]?.toUpperCase())
+                    .join("") || "PW"}
+                </span>
+              </button>
+              {profileMenu ? (
+                <div className="pw-profile-dropdown" role="menu">
+                  <Link href="/profile" role="menuitem">View Profile</Link>
+                  <button type="button" className="logout" role="menuitem" disabled={loggingOut} onClick={() => void logout()}>
+                    {loggingOut ? "Logging out…" : "Logout"}
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
         </header>
 
@@ -8444,6 +8479,7 @@ export default function StudyPage() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [showBatchDetail, setShowBatchDetail] = useState(false);
+  const [batchFocus, setBatchFocus] = useState<"subjects" | "tests">("subjects");
   const [date, setDate] = useState(() => localToday());
   const [lectures, setLectures] = useState<Lecture[]>([]);
   const [scheduleClock, setScheduleClock] = useState(() => Date.now());
@@ -8553,7 +8589,10 @@ export default function StudyPage() {
   );
 
   useEffect(() => {
-    const close = () => setShowBatchDetail(false);
+    const close = () => {
+      setShowBatchDetail(false);
+      try { sessionStorage.removeItem(BATCH_FOCUS_KEY); } catch {}
+    };
     window.addEventListener("pwmax_close_batch_detail", close);
     return () => window.removeEventListener("pwmax_close_batch_detail", close);
   }, []);
@@ -9022,7 +9061,7 @@ export default function StudyPage() {
   }
 
 
-  function openAllBatchClasses() {
+  function openBatchFocus(focus: "subjects" | "tests") {
     const batch = selectedBatch || batches[0];
 
     if (!batch) {
@@ -9048,12 +9087,22 @@ export default function StudyPage() {
     }
 
     writeSelected(batch);
+    setBatchFocus(focus);
+    try { sessionStorage.setItem(BATCH_FOCUS_KEY, focus); } catch {}
     setShowBatchDetail(true);
     window.scrollTo({ top: 0, behavior: "auto" });
   }
 
+  function openAllBatchClasses() {
+    openBatchFocus("subjects");
+  }
+
+  function openAllBatchTests() {
+    openBatchFocus("tests");
+  }
+
   if (showBatchDetail) {
-    return <BatchDetailPage />;
+    return <BatchDetailPage key={batchFocus} />;
   }
 
   return (
@@ -9307,8 +9356,8 @@ export default function StudyPage() {
               <section className="study-offerings" aria-label="Batch offerings">
                 <div className="study-offerings-head"><h3>Batch Offerings</h3><span>Quick access</span></div>
                 <div className="study-offerings-grid">
-                  <button type="button" className="study-offer" onClick={openAllBatchClasses}><span className="study-offer-icon offer-purple"><StudyOfferingIcon type="classes" /></span><span className="study-offer-copy"><b>All Classes</b><small>Lectures & schedule</small></span></button>
-                  <button type="button" className="study-offer" onClick={() => { const batch=selectedBatch||batches[0]; const id=scheduleId(batch); if(id) router.push(`/study/batches/${encodeURIComponent(id)}?tab=tests`,{scroll:false}); else showToast("Select a batch first."); }}><span className="study-offer-icon offer-blue"><StudyOfferingIcon type="tests" /></span><span className="study-offer-copy"><b>All Tests</b><small>Tests & DPP practice</small></span></button>
+                  <button type="button" className="study-offer" onPointerEnter={() => void import("./batches/[batchId]/page")} onFocus={() => void import("./batches/[batchId]/page")} onClick={openAllBatchClasses}><span className="study-offer-icon offer-purple"><StudyOfferingIcon type="classes" /></span><span className="study-offer-copy"><b>Subjects</b><small>Open batch subjects</small></span></button>
+                  <button type="button" className="study-offer" onPointerEnter={() => void import("./batches/[batchId]/page")} onFocus={() => void import("./batches/[batchId]/page")} onClick={openAllBatchTests}><span className="study-offer-icon offer-blue"><StudyOfferingIcon type="tests" /></span><span className="study-offer-copy"><b>All Tests</b><small>Only batch tests</small></span></button>
                   <Link className="study-offer" href="/study/batches"><span className="study-offer-icon offer-cyan"><StudyOfferingIcon type="batches" /></span><span className="study-offer-copy"><b>Batches</b><small>Find your batch</small></span></Link>
                   <Link className="study-offer" href="/study/mybatches"><span className="study-offer-icon offer-green"><StudyOfferingIcon type="my" /></span><span className="study-offer-copy"><b>My Batches</b><small>Saved enrollments</small></span></Link>
                   <button type="button" className="study-offer" onClick={() => void openStudyAnnouncements()}><span className="study-offer-icon offer-amber"><StudyOfferingIcon type="bell" /></span><span className="study-offer-copy"><b>Announcements</b><small>30 min smart cache</small></span></button>
@@ -9495,7 +9544,7 @@ export default function StudyPage() {
                   className="dark-btn view-all-classes-button"
                   onClick={openAllBatchClasses}
                 >
-                  View All Batches/Classes <span>⌄</span>
+                  View All Subjects <span>⌄</span>
                 </button>
               </div>
             </section>
