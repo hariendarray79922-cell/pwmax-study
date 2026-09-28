@@ -110,29 +110,76 @@ function safeString(value: any) {
 
 function studyAnnouncementMediaUrl(value: any): string {
   if (!value) return "";
+
   if (typeof value === "string") {
     const clean = value.trim();
-    if (/^https?:\/\//i.test(clean)) return clean;
+    if (!clean) return "";
     if (clean.startsWith("//")) return `https:${clean}`;
+    if (/^https?:\/\//i.test(clean) || clean.startsWith("/")) return clean;
     if (/^static\.pw\.live\//i.test(clean)) return `https://${clean}`;
+
+    // PW announcements often return only an ADMIN/static asset key instead
+    // of a complete URL. This is the same resolution used by batch detail.
+    if (/\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(clean)) {
+      const key = clean.replace(/^\/+/, "");
+      if (key.startsWith("ADMIN/")) {
+        return `https://static.pw.live/5eb393ee95fab7468a79d189/${key}`;
+      }
+      return `https://static.pw.live/5eb393ee95fab7468a79d189/ADMIN/${key}`;
+    }
     return "";
   }
-  if (typeof value !== "object") return "";
-  for (const candidate of [
-    value.url,
-    value.imageUrl,
-    value.image_url,
-    value.secureUrl,
-    value.fileUrl,
-    value.file_url,
-    value.downloadUrl,
-    value.download_url,
-    value.src,
-  ]) {
-    const found = studyAnnouncementMediaUrl(candidate);
-    if (found) return found;
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = studyAnnouncementMediaUrl(item);
+      if (found) return found;
+    }
+    return "";
   }
-  return directResourceUrl(value);
+
+  if (typeof value !== "object") return "";
+
+  const direct = safeString(
+    value.url ||
+    value.imageUrl ||
+    value.image_url ||
+    value.secureUrl ||
+    value.fileUrl ||
+    value.file_url ||
+    value.downloadUrl ||
+    value.download_url ||
+    value.src
+  );
+  const directUrl = studyAnnouncementMediaUrl(direct);
+  if (directUrl) return directUrl;
+
+  const base = safeString(
+    value.baseUrl ||
+    value.base_url ||
+    value.fileBaseUrl ||
+    value.file_base_url ||
+    value.host
+  );
+  const key = safeString(
+    value.key ||
+    value.path ||
+    value.fileKey ||
+    value.file_key ||
+    value.filePath ||
+    value.file_path ||
+    value.name
+  );
+  if (base && key && /^https?:\/\//i.test(base)) {
+    return `${base.replace(/\/+$/, "")}/${key.replace(/^\/+/, "")}`;
+  }
+
+  return studyAnnouncementMediaUrl(
+    value.image ||
+    value.file ||
+    value.media ||
+    value.attachment
+  ) || directResourceUrl(value);
 }
 
 function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
@@ -180,9 +227,24 @@ function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
       merged?.thumbnailUrl,
       merged?.noticeImage,
       merged?.notificationImage,
+      merged?.attachment,
+      merged?.attachments,
+      merged?.attachmentIds,
+      merged?.files,
+      merged?.fileIds,
       merged?.media,
+      merged?.data?.images,
+      merged?.data?.attachments,
       nested?.imageUrl,
+      nested?.image_url,
+      nested?.image,
       nested?.images,
+      nested?.attachment,
+      nested?.attachments,
+      nested?.attachmentIds,
+      nested?.files,
+      nested?.fileIds,
+      nested?.media,
     ].forEach(addImage);
 
     const resources: StudyAnnouncementResource[] = [];
@@ -891,7 +953,7 @@ const PROFILE_NAME_CACHE_KEY = "pwmax:study:profile-name:v1";
 const PROFILE_NAME_CACHE_AT_KEY = "pwmax:study:profile-name-saved-at:v1";
 
 const STUDY_ANNOUNCEMENT_CACHE_TTL_MS = 30 * 60 * 1000;
-function studyAnnouncementCacheKey(batchId: string) { return `pwmax:study:announcements:v2:${batchId}`; }
+function studyAnnouncementCacheKey(batchId: string) { return `pwmax:study:announcements:v3:${batchId}`; }
 function readStudyAnnouncementCache(batchId: string): any[] | null {
   if (typeof window === "undefined") return null;
   try {
@@ -9435,7 +9497,7 @@ export default function StudyPage() {
                   </div>
                   {item.imageUrls.length ? (
                     <div className={item.imageUrls.length > 1 ? "study-announcement-images multi" : "study-announcement-images"}>
-                      {item.imageUrls.slice(0, 4).map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={`${item.title} image ${index + 1}`} loading="lazy" /></a>)}
+                      {item.imageUrls.slice(0, 4).map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={`${item.title} image ${index + 1}`} loading="lazy" decoding="async" onError={(event) => { event.currentTarget.parentElement?.remove(); }} /></a>)}
                     </div>
                   ) : null}
                   <b className="study-announcement-title">{item.title}</b>
