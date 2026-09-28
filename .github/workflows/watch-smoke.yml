@@ -1,0 +1,113 @@
+name: Temporary watch playback smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/watch-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Test real watch playback
+        shell: node {0}
+        run: |
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+
+          const watchBase='https://study.pwmax.live/watch';
+          const watchParams=new URLSearchParams({
+            batchId:'6779346f920e596fe7f0e247',
+            SubjectId:'681caf83d7b24e7a2f797d53',
+            subjectId:'681caf83d7b24e7a2f797d53',
+            ChildId:'6aaec8f38c8ec1bc4930b0e7',
+            childId:'6aaec8f38c8ec1bc4930b0e7',
+            title:'Playback Smoke Test'
+          });
+
+          const browser=await chromium.launch({
+            headless:true,
+            args:['--autoplay-policy=no-user-gesture-required']
+          });
+
+          async function runMode(label, buttonText) {
+            const context=await browser.newContext({ignoreHTTPSErrors:true});
+            const page=await context.newPage();
+            const net=[];
+            page.on('response', async response => {
+              try {
+                const u=new URL(response.url());
+                if (
+                  u.pathname.includes('/api/get-video-url') ||
+                  /master\.(mpd|m3u8)$/i.test(u.pathname) ||
+                  /\.(m4s|ts)(?:$|\?)/i.test(response.url())
+                ) {
+                  net.push({host:u.hostname,path:u.pathname,status:response.status()});
+                }
+              } catch {}
+            });
+
+            const login=await context.request.post('https://pwmax.live/api/go',{
+              form:{next:'/study',name:'PW MAX Smoke',mobile:'9876543210',randomID:'watch-playback-smoke'},
+              maxRedirects:0
+            });
+            assert.equal(login.status(),303,label+' guest login must redirect');
+
+            await page.goto(watchBase+'?'+watchParams.toString(),{waitUntil:'domcontentloaded',timeout:45000});
+            await page.waitForTimeout(2500);
+
+            const button=page.getByRole('button',{name:new RegExp(buttonText,'i')});
+            if(await button.count()) await button.first().click();
+
+            await page.waitForTimeout(8000);
+
+            const state=await page.evaluate(async () => {
+              const video=document.querySelector('video');
+              const text=(document.body?.innerText||'').slice(0,5000);
+              if (!video) return {hasVideo:false,text};
+              try { await video.play(); } catch {}
+              const before=video.currentTime;
+              await new Promise(r=>setTimeout(r,5000));
+              return {
+                hasVideo:true,
+                before,
+                after:video.currentTime,
+                paused:video.paused,
+                readyState:video.readyState,
+                networkState:video.networkState,
+                error:video.error ? {code:video.error.code,message:video.error.message} : null,
+                text
+              };
+            });
+
+            const interesting=net.slice(-30);
+            console.log('PLAYBACK_RESULT',JSON.stringify({label,state,network:interesting}));
+            const api=interesting.find(x=>x.path.includes('/api/get-video-url'));
+            assert(api && api.status===200,label+' get-video-url must be 200');
+            const manifest=interesting.find(x=>/master\.(mpd|m3u8)$/i.test(x.path));
+            assert(manifest,label+' manifest request missing');
+            assert.equal(manifest.status,200,label+' manifest must be 200');
+            assert(state.hasVideo,label+' video element missing');
+            assert(!/Shaka Error|Signed video url not found/i.test(state.text||''),label+' player shows error');
+            assert(Number(state.after||0) > Number(state.before||0) + 0.5,label+' playback time did not advance');
+            await context.close();
+          }
+
+          await runMode('DASH','Android / Windows');
+          await runMode('HLS','iPhone / Mac');
+          await browser.close();
+          console.log('WATCH_PLAYBACK_SMOKE_PASS');
