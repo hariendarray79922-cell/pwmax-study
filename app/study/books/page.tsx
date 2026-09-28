@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const BOOKS_URL = "https://books.streamfiles.eu.org/";
 const TELEGRAM = "https://t.me/pw_max";
 
 export default function BooksPortalPage() {
-  const params = useSearchParams();
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const title = String(params.get("bookName") || "").trim();
+  const [title, setTitle] = useState("");
+
+  useEffect(() => {
+    try {
+      setTitle(new URLSearchParams(window.location.search).get("bookName")?.trim() || "");
+    } catch {}
+  }, []);
 
   return (
     <div className="books-app">
