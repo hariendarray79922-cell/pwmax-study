@@ -48,6 +48,7 @@ jobs:
           async function runMode(label, buttonText) {
             const context=await browser.newContext({ignoreHTTPSErrors:true});
             const page=await context.newPage();
+            page.setDefaultTimeout(15000);
             const net=[];
             page.on('response', async response => {
               try {
@@ -80,7 +81,7 @@ jobs:
               const video=document.querySelector('video');
               const text=(document.body?.innerText||'').slice(0,5000);
               if (!video) return {hasVideo:false,text};
-              try { await video.play(); } catch {}
+              try { void video.play().catch(()=>{}); } catch {}
               const before=video.currentTime;
               await new Promise(r=>setTimeout(r,5000));
               return {
