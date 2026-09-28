@@ -8162,6 +8162,7 @@ type StudyNavIcon =
   | "mybatches"
   | "telegram"
   | "donate"
+  | "books"
   | "tests"
   | "contact";
 
@@ -8238,6 +8239,16 @@ function StudyNavSvg({
     return (
       <svg {...common}>
         <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21.3l7.8-7.8 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />
+      </svg>
+    );
+  }
+
+  if (type === "books") {
+    return (
+      <svg {...common}>
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5z" />
+        <path d="M4 6v13.5" />
+        <path d="M8 8h8M8 12h6" />
       </svg>
     );
   }
@@ -8319,7 +8330,7 @@ html[data-pw-theme="dark"] .pw-xp-pill{background:#2b2412;border-color:#5b4611;c
 @media(max-width:430px){.study-offer{min-height:70px;padding:10px;gap:9px}.study-offer-icon{width:38px;height:38px}.study-offer-copy b{font-size:11.5px}.study-offer-copy small{font-size:9px}}
 `;
 
-function StudyOfferingIcon({ type }: { type: "classes" | "tests" | "batches" | "my" | "bell" | "series" | "tracker" }) {
+function StudyOfferingIcon({ type }: { type: "classes" | "tests" | "batches" | "my" | "bell" | "series" | "tracker" | "books" }) {
   const common = { viewBox:"0 0 24 24", fill:"none", stroke:"currentColor", strokeWidth:1.9, strokeLinecap:"round" as const, strokeLinejoin:"round" as const, "aria-hidden":true };
   if(type==="classes") return <svg {...common}><rect x="3" y="4" width="18" height="13" rx="2"/><path d="m10 9 5 3-5 3z"/><path d="M8 21h8M12 17v4"/></svg>;
   if(type==="tests") return <svg {...common}><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3.5h6M8 9l1.5 1.5L12 8M14 9h2M8 15l1.5 1.5L12 14M14 15h2"/></svg>;
@@ -8327,6 +8338,7 @@ function StudyOfferingIcon({ type }: { type: "classes" | "tests" | "batches" | "
   if(type==="my") return <svg {...common}><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="m8 15 2 2 5-5"/></svg>;
   if(type==="bell") return <svg {...common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>;
   if(type==="tracker") return <svg {...common}><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/><path d="m4 6 4-3 4 3 4-3 4 3"/></svg>;
+  if(type==="books") return <svg {...common}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5z"/><path d="M4 6v13.5M8 8h8M8 12h6"/></svg>;
   return <svg {...common}><path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="M2 19h20"/></svg>;
 }
 
@@ -8523,6 +8535,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <NavItem href="/study/mybatches" icon="mybatches" label="My Batches" />
           <NavItem href={TELEGRAM_LINK} icon="telegram" label="Join Telegram" external />
           <NavItem href="/study/donate-batch" icon="donate" label="Donate Batch" />
+          <NavItem href="/study/books" icon="books" label="Digital Books" />
           <NavItem href="/study/test-series" icon="tests" label="Test Series" />
           <NavItem href="/contact" icon="contact" label="Contact Us" />
         </nav>
@@ -9525,6 +9538,7 @@ export default function StudyPage() {
                   <Link className="study-offer" href="/tracker"><span className="study-offer-icon offer-tracker"><StudyOfferingIcon type="tracker" /></span><span className="study-offer-copy"><b>PWMAX Tracker</b><small>Plan · timer · backlog</small></span></Link>
                   <button type="button" className="study-offer" onClick={() => void openStudyAnnouncements()}><span className="study-offer-icon offer-amber"><StudyOfferingIcon type="bell" /></span><span className="study-offer-copy"><b>Announcements</b><small>30 min smart cache</small></span></button>
                   <Link className="study-offer" href="/study/test-series"><span className="study-offer-icon offer-rose"><StudyOfferingIcon type="series" /></span><span className="study-offer-copy"><b>Test Series</b><small>Practice & earn XP</small></span></Link>
+                  <Link className="study-offer" href="/study/books"><span className="study-offer-icon offer-blue"><StudyOfferingIcon type="books" /></span><span className="study-offer-copy"><b>Digital Books</b><small>Open book library</small></span></Link>
                 </div>
               </section>
 
