@@ -184,6 +184,7 @@ export default function TrackerPage() {
       setSnapshot(savedSnapshot);
       setPlan(savedPlan);
       if (savedPlan && savedSnapshot) {
+        applyPlanDefaults(savedPlan);
         setStep("dashboard");
       } else if (savedSnapshot) {
         applySnapshotDefaults(savedSnapshot);
@@ -193,6 +194,16 @@ export default function TrackerPage() {
     setReady(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function applyPlanDefaults(value: TrackerPlan) {
+    setSelectedSubjects(value.selectedSubjects);
+    setTeacherBySubject(value.teacherBySubject || {});
+    setChaptersBySubject(value.chaptersBySubject || {});
+    setPlanDays(value.planDays);
+    setStyle(value.style);
+    setSpeed(value.playbackSpeed);
+    setDailyCeiling(value.dailyCeilingMinutes);
+  }
 
   function applySnapshotDefaults(value: TrackerSnapshot) {
     const subjectIds = value.subjects.map((subject) => subject.id);
@@ -221,6 +232,7 @@ export default function TrackerPage() {
       setSnapshot(cached);
       setPlan(existingPlan);
       if (existingPlan) {
+        applyPlanDefaults(existingPlan);
         setStep("dashboard");
       } else {
         applySnapshotDefaults(cached);
@@ -611,7 +623,7 @@ function Stats({ snapshot, summary }: { snapshot: TrackerSnapshot; summary: Retu
     chapters: snapshot.totalChapters,
     unknownDurationLectures: 0,
   } as any;
-  return <section className="scan-stats"><div><span>▶</span><b>{value.lectures}</b><small>Lectures</small></div><div><span>◷</span><b>{prettyMinutes(value.adjustedDetectedMinutes ?? value.detectedLectureMinutes)}</b><small>Lecture hours</small></div><div><span>▣</span><b>{value.dpp}</b><small>DPP / practice</small></div><div><span>✓</span><b>{value.testsLoaded ? value.tests : "—"}</b><small>Batch tests</small></div><div><span>▤</span><b>{value.chapters}</b><small>Chapters</small></div></section>;
+  return <section className="scan-stats"><div><span>▶</span><b>{value.lectures}</b><small>Lectures</small></div><div><span>◷</span><b>{prettyMinutes(value.detectedLectureMinutes)}</b><small>Raw lecture time</small></div><div><span>▣</span><b>{value.dpp}</b><small>DPP / practice</small></div><div><span>✓</span><b>{value.testsLoaded ? value.tests : "—"}</b><small>Batch tests</small></div><div><span>▤</span><b>{value.chapters}</b><small>Chapters</small></div></section>;
 }
 
 const CSS = String.raw`
