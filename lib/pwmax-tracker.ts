@@ -527,13 +527,21 @@ export async function syncTrackerSnapshot(
   });
 
   const tests = testsResult.ok ? extractArray(testsResult.payload, ["tests"]) : [];
+  const explicitTestTotal = Number(
+    testsResult.ok
+      ? testsResult.payload?.total ??
+        testsResult.payload?.pagination?.total ??
+        testsResult.payload?.data?.total ??
+        tests.length
+      : 0
+  );
   const snapshot: TrackerSnapshot = {
     v: 3,
     batchId,
     batchName: trackerBatchName(batch),
     syncedAt: Date.now(),
     subjects,
-    testsTotal: tests.length,
+    testsTotal: Number.isFinite(explicitTestTotal) && explicitTestTotal >= 0 ? Math.floor(explicitTestTotal) : tests.length,
     testsLoaded: testsResult.ok,
     totalLectures: subjects.reduce((sum, subject) => sum + subject.chapters.reduce((value, chapter) => value + chapter.lectureTotal, 0), 0),
     totalLectureMinutes: subjects.reduce((sum, subject) => sum + subject.chapters.reduce((value, chapter) => value + chapter.lectureMinutes, 0), 0),
@@ -702,17 +710,34 @@ export function trackerDayItems(snapshot: TrackerSnapshot, plan: TrackerPlan, da
   const all = trackerSelectedItems(snapshot, plan);
   const dayIndex = Math.max(0, Math.floor((new Date(`${day}T12:00:00`).getTime() - new Date(`${plan.startedAt}T12:00:00`).getTime()) / 86400000));
   if (dayIndex >= plan.planDays) return [];
-  const previousBudget = dayIndex * plan.dailyCeilingMinutes;
-  const todayBudget = (dayIndex + 1) * plan.dailyCeilingMinutes;
-  let used = 0;
+
+  const budget = Math.max(30, Number(plan.dailyCeilingMinutes) || 360);
+  let currentDay = 0;
+  let usedToday = 0;
   const selected: DerivedTrackerItem[] = [];
+
   for (const item of all) {
-    const start = used;
-    used += item.minutes;
-    if (used <= previousBudget) continue;
-    if (start >= todayBudget && selected.length) break;
-    selected.push(item);
+    if (currentDay > dayIndex) break;
+
+    // A goal always belongs to exactly one day. If the next goal would exceed
+    // the daily ceiling and the day already has work, move it to tomorrow.
+    if (usedToday > 0 && usedToday + item.minutes > budget) {
+      currentDay += 1;
+      usedToday = 0;
+      if (currentDay > dayIndex) break;
+    }
+
+    if (currentDay === dayIndex) selected.push(item);
+    usedToday += item.minutes;
+
+    // A single long lecture may itself cross the ceiling; keep it intact and
+    // start the next goal on the following day instead of duplicating it.
+    if (usedToday >= budget) {
+      currentDay += 1;
+      usedToday = 0;
+    }
   }
+
   return selected;
 }
 
