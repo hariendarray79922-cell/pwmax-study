@@ -620,6 +620,7 @@ function WatchVideoInner() {
 
   useEffect(() => {
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
+    if (playbackKind === 'recorded' && playbackDeviceMode === 'pending') return;
     let cancelled = false;
 
     async function requestContainer(container: 'DASH' | 'HLS') {
@@ -639,7 +640,7 @@ function WatchVideoInner() {
       try {
         const order: Array<'DASH' | 'HLS'> = playbackKind === 'live'
           ? ['HLS', 'DASH']
-          : ['DASH'];
+          : [playbackDeviceMode === 'HLS' ? 'HLS' : 'DASH'];
         let last: any = null;
         for (const container of order) {
           const payload = await requestContainer(container);
@@ -673,7 +674,7 @@ function WatchVideoInner() {
     setVideoPayload(null);
     void preFetchUrl();
     return () => { cancelled = true; };
-  }, [params.parentId, params.childId, playbackKind, params.routeStatus]);
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus]);
 
   useEffect(() => {
     let cancelled = false;
