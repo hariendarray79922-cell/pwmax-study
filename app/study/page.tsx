@@ -91,11 +91,48 @@ type AttachmentPanelState = {
   error: string;
 };
 
-type StudyAnnouncement = { id: string; title: string; message: string; createdAt: string };
+type StudyAnnouncementResource = { url: string; label: string };
+type StudyAnnouncement = {
+  id: string;
+  title: string;
+  message: string;
+  createdAt: string;
+  authorName: string;
+  authorImageUrl: string;
+  imageUrls: string[];
+  resources: StudyAnnouncementResource[];
+};
 type StudyAnnouncementPanel = { open: boolean; loading: boolean; items: StudyAnnouncement[]; error: string };
 
 function safeString(value: any) {
   return String(value ?? "").trim();
+}
+
+function studyAnnouncementMediaUrl(value: any): string {
+  if (!value) return "";
+  if (typeof value === "string") {
+    const clean = value.trim();
+    if (/^https?:\/\//i.test(clean)) return clean;
+    if (clean.startsWith("//")) return `https:${clean}`;
+    if (/^static\.pw\.live\//i.test(clean)) return `https://${clean}`;
+    return "";
+  }
+  if (typeof value !== "object") return "";
+  for (const candidate of [
+    value.url,
+    value.imageUrl,
+    value.image_url,
+    value.secureUrl,
+    value.fileUrl,
+    value.file_url,
+    value.downloadUrl,
+    value.download_url,
+    value.src,
+  ]) {
+    const found = studyAnnouncementMediaUrl(candidate);
+    if (found) return found;
+  }
+  return directResourceUrl(value);
 }
 
 function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
@@ -103,12 +140,109 @@ function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
     : Array.isArray(payload?.data?.items) ? payload.data.items
     : Array.isArray(payload?.data) ? payload.data
     : Array.isArray(payload?.announcements) ? payload.announcements : [];
-  return rows.slice(0, 30).map((row: any, index: number) => ({
-    id: safeString(row?._id || row?.id || row?.announcementId || index),
-    title: safeString(row?.title || row?.name || row?.heading || "Announcement"),
-    message: safeString(row?.message || row?.description || row?.content || row?.body || ""),
-    createdAt: safeString(row?.createdAt || row?.created_at || row?.date || row?.updatedAt || ""),
-  }));
+
+  return rows.slice(0, 30).map((row: any, index: number) => {
+    const nested = row?.announcement || row?.notification || row?.data || row || {};
+    const merged = { ...nested, ...row };
+    const author = merged?.createdBy || merged?.author || merged?.user || merged?.sender || merged?.created_by || {};
+    const authorName = safeString(
+      author?.name ||
+      author?.displayName ||
+      [author?.firstName, author?.lastName].filter(Boolean).join(" ") ||
+      merged?.authorName ||
+      "PW Team"
+    );
+    const authorImageUrl = studyAnnouncementMediaUrl(
+      author?.imageUrl ||
+      author?.image ||
+      author?.profilePic ||
+      author?.profileImage ||
+      merged?.authorImageUrl
+    );
+
+    const imageUrls: string[] = [];
+    const addImage = (value: any) => {
+      if (Array.isArray(value)) {
+        value.forEach(addImage);
+        return;
+      }
+      const url = studyAnnouncementMediaUrl(value);
+      if (url && !imageUrls.includes(url)) imageUrls.push(url);
+    };
+    [
+      merged?.imageUrl,
+      merged?.image_url,
+      merged?.image,
+      merged?.images,
+      merged?.banner,
+      merged?.bannerUrl,
+      merged?.thumbnail,
+      merged?.thumbnailUrl,
+      merged?.noticeImage,
+      merged?.notificationImage,
+      merged?.media,
+      nested?.imageUrl,
+      nested?.images,
+    ].forEach(addImage);
+
+    const resources: StudyAnnouncementResource[] = [];
+    const addResource = (value: any, label = "Attachment") => {
+      if (Array.isArray(value)) {
+        value.forEach((item, itemIndex) => addResource(item, `${label} ${itemIndex + 1}`));
+        return;
+      }
+      const url = directResourceUrl(value) || studyAnnouncementMediaUrl(value);
+      if (!url || imageUrls.includes(url) || resources.some((item) => item.url === url)) return;
+      resources.push({
+        url,
+        label: safeString(value?.title || value?.name || value?.label || label),
+      });
+    };
+    [
+      merged?.attachment,
+      merged?.attachments,
+      merged?.files,
+      merged?.fileIds,
+      merged?.pdfs,
+      merged?.documents,
+      nested?.attachment,
+      nested?.attachments,
+      nested?.files,
+    ].forEach((value) => addResource(value));
+
+    return {
+      id: safeString(row?._id || row?.id || row?.announcementId || nested?._id || nested?.id || index),
+      title: safeString(row?.title || row?.name || row?.heading || nested?.title || nested?.name || "Announcement"),
+      message: safeString(
+        row?.message ||
+        row?.description ||
+        row?.content ||
+        row?.body ||
+        row?.text ||
+        nested?.message ||
+        nested?.description ||
+        nested?.content ||
+        nested?.body ||
+        nested?.text ||
+        ""
+      ),
+      createdAt: safeString(
+        row?.createdAt ||
+        row?.created_at ||
+        row?.publishedAt ||
+        row?.sentAt ||
+        row?.date ||
+        nested?.createdAt ||
+        nested?.publishedAt ||
+        row?.updatedAt ||
+        ""
+      ),
+      authorName,
+      authorImageUrl,
+      imageUrls,
+      resources,
+    };
+  });
 }
 
 function directResourceUrl(value: any, inheritedBase = "", seen = new Set<any>()): string {
@@ -757,7 +891,7 @@ const PROFILE_NAME_CACHE_KEY = "pwmax:study:profile-name:v1";
 const PROFILE_NAME_CACHE_AT_KEY = "pwmax:study:profile-name-saved-at:v1";
 
 const STUDY_ANNOUNCEMENT_CACHE_TTL_MS = 30 * 60 * 1000;
-function studyAnnouncementCacheKey(batchId: string) { return `pwmax:study:announcements:v1:${batchId}`; }
+function studyAnnouncementCacheKey(batchId: string) { return `pwmax:study:announcements:v2:${batchId}`; }
 function readStudyAnnouncementCache(batchId: string): any[] | null {
   if (typeof window === "undefined") return null;
   try {
@@ -8010,7 +8144,7 @@ html[data-pw-theme="dark"] .pw-head{
 .study-announcement-button{height:44px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid #dbe3ee;border-radius:10px;background:#fff;color:#111827;font-size:11px;font-weight:850;cursor:pointer}.study-announcement-button svg{width:17px;height:17px}.study-announcement-button:hover{background:#f8fafc}
 .study-announcement-overlay{position:fixed;inset:0;z-index:3500;background:rgba(15,23,42,.28);display:flex;justify-content:flex-end;backdrop-filter:blur(2px)}.study-announcement-drawer{width:min(420px,92vw);height:100%;display:flex;flex-direction:column;background:var(--panel);color:var(--text);box-shadow:-18px 0 55px rgba(15,23,42,.22)}
 .study-announcement-head{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border)}.study-announcement-head>div{display:grid;gap:3px;min-width:0}.study-announcement-head b{font-size:17px}.study-announcement-head small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-head button{width:34px;height:34px;border:1px solid var(--border);border-radius:9px;background:var(--soft);color:var(--text);font-size:22px;cursor:pointer}
-.study-announcement-body{padding:12px;overflow:auto;display:grid;align-content:start;gap:10px}.study-announcement-card{padding:13px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);display:grid;gap:6px}.study-announcement-card>b{font-size:13px}.study-announcement-card>small{font-size:10px;color:var(--muted)}.study-announcement-message{font-size:12px;line-height:1.55;overflow-wrap:anywhere}.study-announcement-message p{margin:0 0 7px}.study-announcement-message>:last-child{margin-bottom:0}.study-announcement-empty{min-height:110px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:12px}
+.study-announcement-body{padding:12px;overflow:auto;display:grid;align-content:start;gap:12px}.study-announcement-card{padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--panel2);display:grid;gap:9px;overflow:hidden}.study-announcement-author{display:flex;align-items:center;gap:9px}.study-announcement-author>img{width:34px;height:34px;border-radius:10px;object-fit:cover;background:var(--soft)}.study-announcement-author>div{min-width:0;display:grid;gap:2px}.study-announcement-author b{font-size:11px}.study-announcement-author small{font-size:8px;color:var(--muted)}.study-announcement-images{display:grid;grid-template-columns:1fr;gap:5px;margin:1px -2px}.study-announcement-images.multi{grid-template-columns:1fr 1fr}.study-announcement-images a{display:block;min-width:0;border-radius:10px;overflow:hidden;background:var(--soft)}.study-announcement-images img{display:block;width:100%;max-height:250px;object-fit:cover}.study-announcement-title{font-size:13px;line-height:1.4}.study-announcement-message{font-size:11px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}.study-announcement-resources{display:flex;flex-wrap:wrap;gap:6px}.study-announcement-resources a{padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--purple) 10%,var(--panel));color:var(--purple);text-decoration:none;font-size:8px;font-weight:800}.study-announcement-empty{min-height:110px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:12px}
 html[data-pw-theme="dark"] .study-announcement-button{background:#111827;border-color:#334155;color:#f8fafc}@media(max-width:900px){.study-announcement-button{width:100%;justify-content:center}}
 
 
@@ -9281,7 +9415,20 @@ export default function StudyPage() {
             <div className="study-announcement-head"><div><b>Announcements</b><small>{selectedBatch ? batchName(selectedBatch) : "Selected batch"}</small></div><button type="button" onClick={() => setAnnouncementPanel((current) => ({ ...current, open: false }))} aria-label="Close announcements">×</button></div>
             <div className="study-announcement-body">
               {announcementPanel.loading ? <div className="study-announcement-empty">Loading announcements…</div> : announcementPanel.items.length ? announcementPanel.items.map((item) => (
-                <article className="study-announcement-card" key={item.id}><b>{item.title}</b>{item.createdAt ? <small>{new Date(item.createdAt).toLocaleString()}</small> : null}{item.message ? <div className="study-announcement-message">{item.message}</div> : null}</article>
+                <article className="study-announcement-card" key={item.id}>
+                  <div className="study-announcement-author">
+                    <img src={item.authorImageUrl || r2("logos/logo.png")} alt="" onError={(event) => { event.currentTarget.src = r2("logos/logo.png"); }} />
+                    <div><b>{item.authorName || "PW Team"}</b>{item.createdAt ? <small>{new Date(item.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</small> : null}</div>
+                  </div>
+                  {item.imageUrls.length ? (
+                    <div className={item.imageUrls.length > 1 ? "study-announcement-images multi" : "study-announcement-images"}>
+                      {item.imageUrls.slice(0, 4).map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={`${item.title} image ${index + 1}`} loading="lazy" /></a>)}
+                    </div>
+                  ) : null}
+                  <b className="study-announcement-title">{item.title}</b>
+                  {item.message ? <div className="study-announcement-message">{item.message}</div> : null}
+                  {item.resources.length ? <div className="study-announcement-resources">{item.resources.map((resource) => <a key={resource.url} href={resource.url} target="_blank" rel="noopener noreferrer">↗ {resource.label}</a>)}</div> : null}
+                </article>
               )) : <div className="study-announcement-empty">{announcementPanel.error || "No announcements yet."}</div>}
             </div>
           </aside>
