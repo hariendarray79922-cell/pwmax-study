@@ -15,128 +15,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke:
+  proxy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install Playwright Chromium
+      - name: Diagnose media proxy response
+        shell: node {0}
         run: |
-          npm install --no-save --no-audit --no-fund playwright@1.55.0
-          npx playwright install --with-deps chromium
-      - name: Test real watch playback
-        shell: bash
-        run: |
-          cat > watch-smoke.mjs <<'NODE'
-          import { chromium } from 'playwright';
-          import assert from 'node:assert/strict';
-
-          const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']});
-          const context=await browser.newContext({ignoreHTTPSErrors:true});
-          const page=await context.newPage();
-          page.setDefaultTimeout(15000);
-
-          const events=[];
-          let apiMediaUrl='';
-
-          function safeUrl(raw){
-            try{
-              const u=new URL(raw);
-              return {host:u.hostname,path:u.pathname};
-            }catch{return {host:'',path:String(raw||'').slice(0,120)}}
-          }
-
-          page.on('console', msg => {
-            const t=msg.text();
-            if(/shaka|error|failed/i.test(t)) console.log('BROWSER_CONSOLE',msg.type(),t.slice(0,500));
-          });
-
-          page.on('requestfailed', req => {
-            const u=safeUrl(req.url());
-            if(/cloudfront|web\.val\.run|master\.(mpd|m3u8)|get-video-url/i.test(req.url())){
-              events.push({kind:'failed',...u,reason:req.failure()?.errorText||''});
-            }
-          });
-
-          page.on('response', async response => {
-            const u=safeUrl(response.url());
-            if (
-              u.path.includes('/api/get-video-url') ||
-              /master\.(mpd|m3u8)$/i.test(u.path) ||
-              /cloudfront|web\.val\.run/i.test(u.host)
-            ) {
-              events.push({kind:'response',...u,status:response.status()});
-            }
-            if(u.path.includes('/api/get-video-url')){
-              try{
-                const j=await response.json();
-                apiMediaUrl=String(j?.data?.url||'');
-                const media=safeUrl(apiMediaUrl);
-                console.log('API_MEDIA',JSON.stringify({status:response.status(),success:!!j?.success,host:media.host,path:media.path}));
-              }catch{}
-            }
-          });
-
-          const login=await context.request.post('https://pwmax.live/api/go',{
-            form:{next:'/study',name:'PW MAX Smoke',mobile:'9876543210',randomID:'watch-playback-smoke'},
-            maxRedirects:0
-          });
-          assert.equal(login.status(),303);
-
           const qs=new URLSearchParams({
-            batchId:'6779346f920e596fe7f0e247',
-            SubjectId:'681caf83d7b24e7a2f797d53',
-            subjectId:'681caf83d7b24e7a2f797d53',
-            ChildId:'6aaec8f38c8ec1bc4930b0e7',
+            type:'BATCHES',
+            videoContainerType:'DASH',
+            parentId:'6779346f920e596fe7f0e247',
             childId:'6aaec8f38c8ec1bc4930b0e7',
-            title:'Playback Smoke Test'
+            reqTime:Date.now().toString()
           });
+          const api=await fetch('https://pwmax.live/api/get-video-url?'+qs,{
+            headers:{
+              origin:'https://study.pwmax.live',
+              referer:'https://study.pwmax.live/',
+              'user-agent':'Mozilla/5.0 Chrome/152 Safari/537.36'
+            },
+            signal:AbortSignal.timeout(30000)
+          });
+          const j=await api.json();
+          const raw=String(j?.data?.url||'');
+          if(!raw) throw new Error('No media URL');
 
-          await page.goto('https://study.pwmax.live/watch?'+qs,{waitUntil:'domcontentloaded',timeout:45000});
-          await page.waitForTimeout(2500);
-          const dash=page.getByRole('button',{name:/Android \/ Windows/i});
-          if(await dash.count()) await dash.first().click();
-          await page.waitForTimeout(7000);
+          const u=new URL(raw);
+          const basePath=u.origin+u.pathname.substring(0,u.pathname.lastIndexOf('/')+1);
+          const payload=`${basePath}${u.search}||unknown||${Date.now()+6*3600000}`;
+          const enc=Buffer.from(payload).toString('base64url');
+          const proxy=`https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/stream/${enc}/${u.pathname.split('/').pop()}`;
 
-          let directFetch={attempted:false};
-          if(apiMediaUrl){
-            directFetch=await page.evaluate(async raw=>{
-              try{
-                const r=await fetch(raw,{method:'GET',credentials:'omit',cache:'no-store'});
-                return {
-                  attempted:true,
-                  ok:r.ok,
-                  status:r.status,
-                  type:r.type,
-                  contentType:r.headers.get('content-type'),
-                  acao:r.headers.get('access-control-allow-origin')
-                };
-              }catch(e){
-                return {attempted:true,error:String(e?.message||e)};
-              }
-            },apiMediaUrl);
+          const pr=await fetch(proxy,{
+            headers:{'user-agent':'Mozilla/5.0 Chrome/152 Safari/537.36',referer:'https://study.pwmax.live/'},
+            redirect:'manual',
+            signal:AbortSignal.timeout(30000)
+          }).catch(e=>null);
+
+          if(!pr){
+            console.log('PROXY_DIAG',JSON.stringify({apiStatus:api.status,proxyNetwork:'failed'}));
+            process.exit(0);
           }
 
-          const state=await page.evaluate(async()=>{
-            const v=document.querySelector('video');
-            const text=(document.body?.innerText||'').slice(0,3000);
-            if(!v) return {hasVideo:false,text};
-            try{void v.play().catch(()=>{});}catch{}
-            const before=v.currentTime;
-            await new Promise(r=>setTimeout(r,4000));
-            return {
-              hasVideo:true,before,after:v.currentTime,paused:v.paused,
-              readyState:v.readyState,networkState:v.networkState,
-              mediaError:v.error?{code:v.error.code,message:v.error.message}:null,
-              text
-            };
-          });
-
-          console.log('DIRECT_BROWSER_FETCH',JSON.stringify(directFetch));
-          console.log('PLAYBACK_DIAG',JSON.stringify({state,events:events.slice(-40)}));
-          await browser.close();
-          NODE
-          node watch-smoke.mjs
+          const body=(await pr.text().catch(()=>'' )).slice(0,180).replace(/\s+/g,' ');
+          console.log('PROXY_DIAG',JSON.stringify({
+            apiStatus:api.status,
+            mediaHost:u.hostname,
+            mediaPath:u.pathname,
+            proxyStatus:pr.status,
+            proxyType:pr.headers.get('content-type'),
+            proxyAcao:pr.headers.get('access-control-allow-origin'),
+            proxyServer:pr.headers.get('server'),
+            body
+          }));
