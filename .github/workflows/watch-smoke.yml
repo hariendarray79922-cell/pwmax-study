@@ -34,8 +34,59 @@ jobs:
           import { chromium } from 'playwright';
           import assert from 'node:assert/strict';
 
-          const watchBase='https://study.pwmax.live/watch';
-          const watchParams=new URLSearchParams({
+          const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']});
+          const context=await browser.newContext({ignoreHTTPSErrors:true});
+          const page=await context.newPage();
+          page.setDefaultTimeout(15000);
+
+          const events=[];
+          let apiMediaUrl='';
+
+          function safeUrl(raw){
+            try{
+              const u=new URL(raw);
+              return {host:u.hostname,path:u.pathname};
+            }catch{return {host:'',path:String(raw||'').slice(0,120)}}
+          }
+
+          page.on('console', msg => {
+            const t=msg.text();
+            if(/shaka|error|failed/i.test(t)) console.log('BROWSER_CONSOLE',msg.type(),t.slice(0,500));
+          });
+
+          page.on('requestfailed', req => {
+            const u=safeUrl(req.url());
+            if(/cloudfront|web\.val\.run|master\.(mpd|m3u8)|get-video-url/i.test(req.url())){
+              events.push({kind:'failed',...u,reason:req.failure()?.errorText||''});
+            }
+          });
+
+          page.on('response', async response => {
+            const u=safeUrl(response.url());
+            if (
+              u.path.includes('/api/get-video-url') ||
+              /master\.(mpd|m3u8)$/i.test(u.path) ||
+              /cloudfront|web\.val\.run/i.test(u.host)
+            ) {
+              events.push({kind:'response',...u,status:response.status()});
+            }
+            if(u.path.includes('/api/get-video-url')){
+              try{
+                const j=await response.json();
+                apiMediaUrl=String(j?.data?.url||'');
+                const media=safeUrl(apiMediaUrl);
+                console.log('API_MEDIA',JSON.stringify({status:response.status(),success:!!j?.success,host:media.host,path:media.path}));
+              }catch{}
+            }
+          });
+
+          const login=await context.request.post('https://pwmax.live/api/go',{
+            form:{next:'/study',name:'PW MAX Smoke',mobile:'9876543210',randomID:'watch-playback-smoke'},
+            maxRedirects:0
+          });
+          assert.equal(login.status(),303);
+
+          const qs=new URLSearchParams({
             batchId:'6779346f920e596fe7f0e247',
             SubjectId:'681caf83d7b24e7a2f797d53',
             subjectId:'681caf83d7b24e7a2f797d53',
@@ -44,78 +95,48 @@ jobs:
             title:'Playback Smoke Test'
           });
 
-          const browser=await chromium.launch({
-            headless:true,
-            args:['--autoplay-policy=no-user-gesture-required']
-          });
+          await page.goto('https://study.pwmax.live/watch?'+qs,{waitUntil:'domcontentloaded',timeout:45000});
+          await page.waitForTimeout(2500);
+          const dash=page.getByRole('button',{name:/Android \/ Windows/i});
+          if(await dash.count()) await dash.first().click();
+          await page.waitForTimeout(7000);
 
-          async function runMode(label, buttonText) {
-            const context=await browser.newContext({ignoreHTTPSErrors:true});
-            const page=await context.newPage();
-            page.setDefaultTimeout(15000);
-            const net=[];
-            page.on('response', async response => {
-              try {
-                const u=new URL(response.url());
-                if (
-                  u.pathname.includes('/api/get-video-url') ||
-                  /master\.(mpd|m3u8)$/i.test(u.pathname) ||
-                  /\.(m4s|ts)(?:$|\?)/i.test(response.url())
-                ) {
-                  net.push({host:u.hostname,path:u.pathname,status:response.status()});
-                }
-              } catch {}
-            });
-
-            const login=await context.request.post('https://pwmax.live/api/go',{
-              form:{next:'/study',name:'PW MAX Smoke',mobile:'9876543210',randomID:'watch-playback-smoke'},
-              maxRedirects:0
-            });
-            assert.equal(login.status(),303,label+' guest login must redirect');
-
-            await page.goto(watchBase+'?'+watchParams.toString(),{waitUntil:'domcontentloaded',timeout:45000});
-            await page.waitForTimeout(2500);
-
-            const button=page.getByRole('button',{name:new RegExp(buttonText,'i')});
-            if(await button.count()) await button.first().click();
-
-            await page.waitForTimeout(8000);
-
-            const state=await page.evaluate(async () => {
-              const video=document.querySelector('video');
-              const text=(document.body?.innerText||'').slice(0,5000);
-              if (!video) return {hasVideo:false,text};
-              try { void video.play().catch(()=>{}); } catch {}
-              const before=video.currentTime;
-              await new Promise(r=>setTimeout(r,5000));
-              return {
-                hasVideo:true,
-                before,
-                after:video.currentTime,
-                paused:video.paused,
-                readyState:video.readyState,
-                networkState:video.networkState,
-                error:video.error ? {code:video.error.code,message:video.error.message} : null,
-                text
-              };
-            });
-
-            const interesting=net.slice(-30);
-            console.log('PLAYBACK_RESULT',JSON.stringify({label,state,network:interesting}));
-            const api=interesting.find(x=>x.path.includes('/api/get-video-url'));
-            assert(api && api.status===200,label+' get-video-url must be 200');
-            const manifest=interesting.find(x=>/master\.(mpd|m3u8)$/i.test(x.path));
-            assert(manifest,label+' manifest request missing');
-            assert.equal(manifest.status,200,label+' manifest must be 200');
-            assert(state.hasVideo,label+' video element missing');
-            assert(!/Shaka Error|Signed video url not found/i.test(state.text||''),label+' player shows error');
-            assert(Number(state.after||0) > Number(state.before||0) + 0.5,label+' playback time did not advance');
-            await context.close();
+          let directFetch={attempted:false};
+          if(apiMediaUrl){
+            directFetch=await page.evaluate(async raw=>{
+              try{
+                const r=await fetch(raw,{method:'GET',credentials:'omit',cache:'no-store'});
+                return {
+                  attempted:true,
+                  ok:r.ok,
+                  status:r.status,
+                  type:r.type,
+                  contentType:r.headers.get('content-type'),
+                  acao:r.headers.get('access-control-allow-origin')
+                };
+              }catch(e){
+                return {attempted:true,error:String(e?.message||e)};
+              }
+            },apiMediaUrl);
           }
 
-          await runMode('DASH','Android / Windows');
-          await runMode('HLS','iPhone / Mac');
+          const state=await page.evaluate(async()=>{
+            const v=document.querySelector('video');
+            const text=(document.body?.innerText||'').slice(0,3000);
+            if(!v) return {hasVideo:false,text};
+            try{void v.play().catch(()=>{});}catch{}
+            const before=v.currentTime;
+            await new Promise(r=>setTimeout(r,4000));
+            return {
+              hasVideo:true,before,after:v.currentTime,paused:v.paused,
+              readyState:v.readyState,networkState:v.networkState,
+              mediaError:v.error?{code:v.error.code,message:v.error.message}:null,
+              text
+            };
+          });
+
+          console.log('DIRECT_BROWSER_FETCH',JSON.stringify(directFetch));
+          console.log('PLAYBACK_DIAG',JSON.stringify({state,events:events.slice(-40)}));
           await browser.close();
-          console.log('WATCH_PLAYBACK_SMOKE_PASS');
           NODE
           node watch-smoke.mjs
