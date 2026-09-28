@@ -1106,10 +1106,6 @@ function WatchVideoInner() {
             } catch(e) {}
         }
 
-        if (playbackDeviceMode === 'HLS' && playbackKind !== 'live') {
-            proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
-        }
-
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
         const player = new shaka.Player();
