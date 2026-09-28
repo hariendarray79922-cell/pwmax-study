@@ -587,7 +587,6 @@ export default function SubjectPage(){
   const [topics,setTopics]=useState<TopicItem[]>([]);
   const [materials,setMaterials]=useState<TopicItem[]>([]);
   const [books,setBooks]=useState<BookItem[]>([]);
-  const [lockedBook,setLockedBook]=useState<BookItem|null>(null);
 
   const [loading,setLoading]=useState<Record<TabKey,boolean>>({
     chapters:false,
@@ -968,7 +967,16 @@ export default function SubjectPage(){
   };
 
   const openDigitalBook=(book:BookItem)=>{
-    if(book.locked){ setLockedBook(book); return; }
+    if(book.locked){
+      const portal=new URLSearchParams();
+      portal.set("source","locked-digital-book");
+      portal.set("bookName",book.title||"Digital Book");
+      if(book.imageUrl) portal.set("bookImage",book.imageUrl);
+      if(apiBatchId) portal.set("batchId",apiBatchId);
+      if(subjectName) portal.set("subjectName",subjectName);
+      router.push(`/study/books?${portal.toString()}`,{scroll:false});
+      return;
+    }
     const actualBookId=firstText(book.bookId,book.raw?.bookId,book.raw?.book_id,book.id);
     if(!actualBookId) return;
 
@@ -1299,18 +1307,6 @@ export default function SubjectPage(){
         )}
       </section>
 
-      {lockedBook ? (
-        <div className="book-lock-overlay" role="presentation" onClick={()=>setLockedBook(null)}>
-          <div className="book-lock-modal" role="dialog" aria-modal="true" aria-label="Locked digital book" onClick={(event)=>event.stopPropagation()}>
-            <button type="button" className="book-lock-close" onClick={()=>setLockedBook(null)} aria-label="Close">×</button>
-            <div className="book-lock-icon">🔒</div>
-            <h2>Book Locked</h2>
-            <p><strong>{lockedBook.title}</strong> locked hai. Is book ke liye Telegram channel join karo.</p>
-            <a className="book-lock-telegram" href="https://t.me/pw_max" target="_blank" rel="noopener noreferrer">Join Official Telegram</a>
-            <button type="button" className="book-lock-later" onClick={()=>setLockedBook(null)}>Maybe Later</button>
-          </div>
-        </div>
-      ) : null}
 
 <style jsx global>{`
 :root{--bg:#f6f8fc;--panel:#fff;--panel2:#f8fbff;--text:#0f172a;--muted:#64748b;--border:#d9e5f4;--soft:#f1f5f9;--active:#252a31;--activeText:#fff;--brand:#5b50f6}
