@@ -769,8 +769,8 @@ function compactPlanForProfile(plan: TrackerPlan) {
     selectedSubjects: plan.selectedSubjects.slice(0, 12),
     teacherBySubject: Object.fromEntries(Object.entries(plan.teacherBySubject).slice(0, 12).map(([key, value]) => [key.slice(0, 80), String(value).slice(0, 100)])),
     chaptersBySubject: Object.fromEntries(Object.entries(plan.chaptersBySubject).slice(0, 12).map(([key, value]) => [key.slice(0, 80), (value || []).slice(0, 160).map(String)])),
-    completedIds: plan.completedIds.slice(-1800),
-    completedAt: Object.fromEntries(Object.entries(plan.completedAt || {}).slice(-1800)),
+    completedIds: plan.completedIds.slice(-700),
+    completedAt: Object.fromEntries(Object.entries(plan.completedAt || {}).slice(-700)),
   };
 }
 
