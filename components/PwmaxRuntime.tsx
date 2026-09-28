@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { maybeSyncTrackerProfile, trackerIndiaHour } from "../lib/pwmax-tracker";
 
 const API = "https://api.pwmax.live";
 const AUTH_MARKER = "pwmax:auth-ready:v1";
@@ -86,6 +87,43 @@ export default function PwmaxRuntime() {
     })();
 
     return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let timeout: number | null = null;
+    let dailyTimer: number | null = null;
+
+    const run = () => { void maybeSyncTrackerProfile(false); };
+    const scheduleSixPm = () => {
+      if (dailyTimer !== null) window.clearTimeout(dailyTimer);
+      const now = new Date();
+      const shifted = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+      let target = Date.UTC(
+        shifted.getUTCFullYear(),
+        shifted.getUTCMonth(),
+        shifted.getUTCDate(),
+        12,
+        30,
+        5
+      );
+      if (target <= Date.now()) target += 24 * 60 * 60 * 1000;
+      dailyTimer = window.setTimeout(() => {
+        run();
+        scheduleSixPm();
+      }, Math.max(1000, target - Date.now()));
+    };
+
+    timeout = window.setTimeout(run, trackerIndiaHour() >= 18 ? 4000 : 8000);
+    scheduleSixPm();
+    window.addEventListener("online", run);
+    window.addEventListener("focus", run);
+
+    return () => {
+      if (timeout !== null) window.clearTimeout(timeout);
+      if (dailyTimer !== null) window.clearTimeout(dailyTimer);
+      window.removeEventListener("online", run);
+      window.removeEventListener("focus", run);
+    };
   }, []);
 
   useEffect(() => {
