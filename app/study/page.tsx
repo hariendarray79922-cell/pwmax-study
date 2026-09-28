@@ -8023,6 +8023,7 @@ function Logo() {
 
 type StudyNavIcon =
   | "study"
+  | "tracker"
   | "batches"
   | "mybatches"
   | "telegram"
@@ -8054,6 +8055,18 @@ function StudyNavSvg({
       <svg {...common}>
         <path d="M12 7v14" />
         <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+      </svg>
+    );
+  }
+
+  if (type === "tracker") {
+    return (
+      <svg {...common}>
+        <path d="M4 19V9" />
+        <path d="M10 19V5" />
+        <path d="M16 19v-7" />
+        <path d="M22 19H2" />
+        <path d="m4 6 4-3 4 3 4-3 4 3" />
       </svg>
     );
   }
@@ -8165,20 +8178,21 @@ const LAUNCH_UI_CSS = `
 .pw-xp-pill{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:11px;border:1px solid #fde68a;background:linear-gradient(135deg,#fff9df,#fff1b8);color:#92400e;text-decoration:none;font-size:11px;font-weight:900;white-space:nowrap;box-shadow:0 3px 10px rgba(146,64,14,.08)}
 .pw-xp-pill svg{width:16px;height:16px;color:#d97706}.pw-xp-pill b{font-size:13px;color:#78350f}.pw-profile-static{text-decoration:none!important;color:inherit;pointer-events:auto!important;cursor:pointer!important;border:0;background:transparent;padding:0;display:flex;align-items:center;gap:8px;font:inherit}.pw-profile-menu-wrap{position:relative;display:flex;align-items:center}.pw-profile-dropdown{position:absolute;right:0;top:44px;z-index:190;width:180px;padding:6px;border:1px solid var(--border);border-radius:11px;background:var(--panel);box-shadow:0 18px 42px rgba(15,23,42,.18)}.pw-profile-dropdown a,.pw-profile-dropdown button{width:100%;min-height:40px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:var(--text);display:flex;align-items:center;text-decoration:none;text-align:left;font-size:12px;font-weight:750;cursor:pointer}.pw-profile-dropdown a:hover,.pw-profile-dropdown button:hover{background:var(--soft)}.pw-profile-dropdown .logout{color:#dc2626}.pw-profile-dropdown button:disabled{opacity:.6;cursor:wait}
 .study-offerings{margin:18px 0 22px}.study-offerings-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px}.study-offerings-head h3{margin:0;font-size:16px;font-weight:900}.study-offerings-head span{font-size:11px;color:var(--muted)}
-.study-offerings-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.study-offer{min-height:76px;border:1px solid var(--border);border-radius:13px;background:var(--panel);color:var(--text);display:flex;align-items:center;gap:12px;padding:12px;text-decoration:none;text-align:left;cursor:pointer;box-shadow:0 4px 16px rgba(15,23,42,.04);transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}.study-offer:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(15,23,42,.08);border-color:#c7d2fe}.study-offer-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto}.study-offer-icon svg{width:23px;height:23px}.study-offer-copy{min-width:0;display:grid;gap:3px}.study-offer-copy b{font-size:12.5px;font-weight:900}.study-offer-copy small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.offer-purple{background:#ede9fe;color:#6d28d9}.offer-blue{background:#dbeafe;color:#2563eb}.offer-cyan{background:#cffafe;color:#0891b2}.offer-green{background:#dcfce7;color:#15803d}.offer-amber{background:#fef3c7;color:#d97706}.offer-rose{background:#ffe4e6;color:#e11d48}
+.study-offerings-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.study-offer{min-height:76px;border:1px solid var(--border);border-radius:13px;background:var(--panel);color:var(--text);display:flex;align-items:center;gap:12px;padding:12px;text-decoration:none;text-align:left;cursor:pointer;box-shadow:0 4px 16px rgba(15,23,42,.04);transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}.study-offer:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(15,23,42,.08);border-color:#c7d2fe}.study-offer-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto}.study-offer-icon svg{width:23px;height:23px}.study-offer-copy{min-width:0;display:grid;gap:3px}.study-offer-copy b{font-size:12.5px;font-weight:900}.study-offer-copy small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.offer-purple{background:#ede9fe;color:#6d28d9}.offer-blue{background:#dbeafe;color:#2563eb}.offer-cyan{background:#cffafe;color:#0891b2}.offer-green{background:#dcfce7;color:#15803d}.offer-amber{background:#fef3c7;color:#d97706}.offer-rose{background:#ffe4e6;color:#e11d48}.offer-tracker{background:#ecfccb;color:#4d7c0f}
 .study-announcement-overlay{justify-content:flex-end!important;padding:0!important}.study-announcement-drawer{height:100dvh!important;max-height:none!important;width:min(430px,94vw)!important;border-radius:20px 0 0 20px!important;box-shadow:-24px 0 60px rgba(15,23,42,.22)!important}.study-announcement-head{padding:18px 18px 15px!important;background:linear-gradient(135deg,#f8fafc,#eef2ff)!important}.study-announcement-card{border-radius:13px!important;box-shadow:0 4px 14px rgba(15,23,42,.05)!important}.study-announcement-button{border-radius:11px!important}
 html[data-pw-theme="dark"] .pw-xp-pill{background:#2b2412;border-color:#5b4611;color:#fde68a}html[data-pw-theme="dark"] .pw-xp-pill b{color:#fef3c7}
 @media(max-width:760px){.study-offerings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pw-xp-pill span{display:none}.pw-xp-pill{padding:0 8px}}
 @media(max-width:430px){.study-offer{min-height:70px;padding:10px;gap:9px}.study-offer-icon{width:38px;height:38px}.study-offer-copy b{font-size:11.5px}.study-offer-copy small{font-size:9px}}
 `;
 
-function StudyOfferingIcon({ type }: { type: "classes" | "tests" | "batches" | "my" | "bell" | "series" }) {
+function StudyOfferingIcon({ type }: { type: "classes" | "tests" | "batches" | "my" | "bell" | "series" | "tracker" }) {
   const common = { viewBox:"0 0 24 24", fill:"none", stroke:"currentColor", strokeWidth:1.9, strokeLinecap:"round" as const, strokeLinejoin:"round" as const, "aria-hidden":true };
   if(type==="classes") return <svg {...common}><rect x="3" y="4" width="18" height="13" rx="2"/><path d="m10 9 5 3-5 3z"/><path d="M8 21h8M12 17v4"/></svg>;
   if(type==="tests") return <svg {...common}><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3.5h6M8 9l1.5 1.5L12 8M14 9h2M8 15l1.5 1.5L12 14M14 15h2"/></svg>;
   if(type==="batches") return <svg {...common}><path d="m3 8 9-5 9 5-9 5z"/><path d="M7 11v5c3 2 7 2 10 0v-5"/></svg>;
   if(type==="my") return <svg {...common}><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/><path d="m8 15 2 2 5-5"/></svg>;
   if(type==="bell") return <svg {...common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>;
+  if(type==="tracker") return <svg {...common}><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/><path d="m4 6 4-3 4 3 4-3 4 3"/></svg>;
   return <svg {...common}><path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="M2 19h20"/></svg>;
 }
 
@@ -8370,6 +8384,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
         <nav className="pw-nav" onClick={() => setSideOpen(false)}>
           <NavItem href="/study" icon="study" label="Study" active />
+          <NavItem href="/tracker" icon="tracker" label="Tracker" />
           <NavItem href="/study/batches" icon="batches" label="Batches" />
           <NavItem href="/study/mybatches" icon="mybatches" label="My Batches" />
           <NavItem href={TELEGRAM_LINK} icon="telegram" label="Join Telegram" external />
@@ -9360,6 +9375,7 @@ export default function StudyPage() {
                   <button type="button" className="study-offer" onPointerEnter={() => void import("./batches/[batchId]/page")} onFocus={() => void import("./batches/[batchId]/page")} onClick={openAllBatchTests}><span className="study-offer-icon offer-blue"><StudyOfferingIcon type="tests" /></span><span className="study-offer-copy"><b>All Tests</b><small>Only batch tests</small></span></button>
                   <Link className="study-offer" href="/study/batches"><span className="study-offer-icon offer-cyan"><StudyOfferingIcon type="batches" /></span><span className="study-offer-copy"><b>Batches</b><small>Find your batch</small></span></Link>
                   <Link className="study-offer" href="/study/mybatches"><span className="study-offer-icon offer-green"><StudyOfferingIcon type="my" /></span><span className="study-offer-copy"><b>My Batches</b><small>Saved enrollments</small></span></Link>
+                  <Link className="study-offer" href="/tracker"><span className="study-offer-icon offer-tracker"><StudyOfferingIcon type="tracker" /></span><span className="study-offer-copy"><b>PWMAX Tracker</b><small>Plan · timer · backlog</small></span></Link>
                   <button type="button" className="study-offer" onClick={() => void openStudyAnnouncements()}><span className="study-offer-icon offer-amber"><StudyOfferingIcon type="bell" /></span><span className="study-offer-copy"><b>Announcements</b><small>30 min smart cache</small></span></button>
                   <Link className="study-offer" href="/study/test-series"><span className="study-offer-icon offer-rose"><StudyOfferingIcon type="series" /></span><span className="study-offer-copy"><b>Test Series</b><small>Practice & earn XP</small></span></Link>
                 </div>
