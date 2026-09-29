@@ -290,6 +290,7 @@ function Sidebar({open, close}:{open:boolean; close:()=>void}) {
   const path = usePathname();
   const items = [
     ["/study","Study","study"],
+    ["/tracker","Tracker","test"],
     ["/study/batches","Batches","batches"],
     ["/study/mybatches","My Batches","my"],
     ["https://t.me/pw_max","Official Telegram","telegram"],
