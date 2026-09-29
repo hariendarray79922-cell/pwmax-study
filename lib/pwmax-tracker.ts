@@ -2,6 +2,7 @@ export const TRACKER_API = "https://api.pwmax.live";
 export const TRACKER_SNAPSHOT_PREFIX = "pwmax:tracker360:snapshot:v3:";
 export const TRACKER_PLAN_PREFIX = "pwmax:tracker360:plan:v3:";
 export const TRACKER_PROFILE_SYNC_KEY = "pwmax:tracker360:profile-sync:v3";
+export const TRACKER_WORKSPACE_KEY = "pwmax:tracker360:workspace:v4";
 
 export type TrackerBatch = {
   id?: string;
@@ -636,6 +637,8 @@ export function trackerSelectedSummary(snapshot: TrackerSnapshot, plan: TrackerP
 export type DerivedTrackerItem = {
   id: string;
   kind: "lecture" | "dpp";
+  batchId: string;
+  childId: string;
   subjectId: string;
   subjectName: string;
   chapterId: string;
@@ -659,8 +662,10 @@ export function trackerSelectedItems(snapshot: TrackerSnapshot, plan: TrackerPla
         : chapter.lectures;
       for (const lecture of lectures) {
         items.push({
-          id: `lec:${subject.id}:${chapter.id}:${lecture.id}`,
+          id: `lec:${snapshot.batchId}:${subject.id}:${chapter.id}:${lecture.id}`,
           kind: "lecture",
+          batchId: snapshot.batchId,
+          childId: lecture.id,
           subjectId: subject.id,
           subjectName: subject.name,
           chapterId: chapter.id,
@@ -672,8 +677,10 @@ export function trackerSelectedItems(snapshot: TrackerSnapshot, plan: TrackerPla
       }
       for (let index = 0; index < chapter.dppTotal; index += 1) {
         items.push({
-          id: `dpp:${subject.id}:${chapter.id}:${index + 1}`,
+          id: `dpp:${snapshot.batchId}:${subject.id}:${chapter.id}:${index + 1}`,
           kind: "dpp",
+          batchId: snapshot.batchId,
+          childId: "",
           subjectId: subject.id,
           subjectName: subject.name,
           chapterId: chapter.id,
@@ -787,7 +794,33 @@ export function collectCompactTrackerProfile() {
       if (Object.keys(batches).length >= 6) break;
     } catch {}
   }
-  return { v: 3, batches };
+
+  let workspace: unknown = null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(TRACKER_WORKSPACE_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      workspace = {
+        v: 4,
+        selectedBatchIds: Array.isArray(raw.selectedBatchIds)
+          ? raw.selectedBatchIds.map(String).filter(Boolean).slice(0, 6)
+          : [],
+        planDays: Number(raw.planDays) === 120 ? 120 : 90,
+        style: raw.style === "focus" ? "focus" : "rotation",
+        playbackSpeed: Math.max(0.5, Math.min(3, Number(raw.playbackSpeed) || 1.25)),
+        dailyCeilingMinutes: Math.max(30, Math.min(900, Number(raw.dailyCeilingMinutes) || 360)),
+        extraMinutes: {
+          notes: Math.max(0, Math.min(300, Number(raw.extraMinutes?.notes) || 0)),
+          revision: Math.max(0, Math.min(300, Number(raw.extraMinutes?.revision) || 0)),
+          module: Math.max(0, Math.min(300, Number(raw.extraMinutes?.module) || 0)),
+        },
+        customCompletedIds: Array.isArray(raw.customCompletedIds)
+          ? raw.customCompletedIds.map(String).filter(Boolean).slice(-700)
+          : [],
+      };
+    }
+  } catch {}
+
+  return { v: 4, batches, workspace };
 }
 
 export async function maybeSyncTrackerProfile(force = false) {
