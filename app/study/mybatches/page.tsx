@@ -2019,6 +2019,18 @@ export default function MyBatchesPage() {
               className="pwm-nav-item"
               onClick={() => {
                 setMenuOpen(false);
+                router.push("/tracker");
+              }}
+            >
+              {Icons.clipboard({ size: 18 })}
+              <span>Tracker</span>
+            </button>
+
+            <button
+              type="button"
+              className="pwm-nav-item"
+              onClick={() => {
+                setMenuOpen(false);
                 router.push("/study/batches");
               }}
             >
