@@ -197,8 +197,13 @@ function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
     : Array.isArray(payload?.announcements) ? payload.announcements : [];
 
   return rows.slice(0, 30).map((row: any, index: number) => {
-    const nested = row?.announcement || row?.notification || row?.data || row || {};
-    const merged = { ...nested, ...row };
+    const nested =
+      (row?.announcement && typeof row.announcement === "object" ? row.announcement : null) ||
+      row?.notification ||
+      row?.data ||
+      row ||
+      {};
+    const merged = { ...(nested && typeof nested === "object" ? nested : {}), ...row };
     const author = merged?.createdBy || merged?.author || merged?.user || merged?.sender || merged?.created_by || {};
     const authorName = safeString(
       author?.name ||
@@ -284,6 +289,7 @@ function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
       id: safeString(row?._id || row?.id || row?.announcementId || nested?._id || nested?.id || index),
       title: safeString(row?.title || row?.name || row?.heading || nested?.title || nested?.name || "Announcement"),
       message: safeString(
+        row?.announcement ||
         row?.message ||
         row?.description ||
         row?.content ||
@@ -297,6 +303,7 @@ function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
         ""
       ),
       createdAt: safeString(
+        row?.scheduleTime ||
         row?.createdAt ||
         row?.created_at ||
         row?.publishedAt ||
@@ -9553,15 +9560,15 @@ export default function StudyPage() {
             }}>
               {announcementPanel.loading ? <div className="study-announcement-empty">Loading announcements…</div> : announcementPanel.items.length ? announcementPanel.items.map((item) => (
                 <article className="study-announcement-card" key={item.id}>
-                  <div className="study-announcement-author">
-                    <img src={item.authorImageUrl || r2("logos/logo.png")} alt="" onError={(event) => { event.currentTarget.src = r2("logos/logo.png"); }} />
-                    <div><b>{item.authorName || "PW Team"}</b>{item.createdAt ? <small>{new Date(item.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</small> : null}</div>
-                  </div>
                   {item.imageUrls.length ? (
                     <div className={item.imageUrls.length > 1 ? "study-announcement-images multi" : "study-announcement-images"}>
                       {item.imageUrls.slice(0, 4).map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={`${item.title} image ${index + 1}`} loading="lazy" decoding="async" onError={(event) => { event.currentTarget.parentElement?.remove(); }} /></a>)}
                     </div>
                   ) : null}
+                  <div className="study-announcement-author">
+                    <img src={item.authorImageUrl || r2("logos/logo.png")} alt="" onError={(event) => { event.currentTarget.src = r2("logos/logo.png"); }} />
+                    <div><b>{item.authorName || "PW Team"}</b>{item.createdAt ? <small>{new Date(item.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</small> : null}</div>
+                  </div>
                   <b className="study-announcement-title">{item.title}</b>
                   {item.message ? <div className="study-announcement-message">{item.message}</div> : null}
                   {item.resources.length ? <div className="study-announcement-resources">{item.resources.map((resource) => <a key={resource.url} href={resource.url} target="_blank" rel="noopener noreferrer">↗ {resource.label}</a>)}</div> : null}
