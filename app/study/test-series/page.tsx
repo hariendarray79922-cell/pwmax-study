@@ -124,6 +124,7 @@ function Sidebar({
 
   const items = [
     ["/study", "Study", "study"],
+    ["/tracker", "Tracker", "test"],
     ["/study/batches", "Batches", "batches"],
     ["/study/mybatches", "My Batches", "my"],
     [TELEGRAM_URL, "Official Telegram", "telegram"],
