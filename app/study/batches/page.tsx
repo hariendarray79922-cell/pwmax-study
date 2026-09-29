@@ -1477,6 +1477,7 @@ function clearSelectedBatchIfNeeded(batchId: string) {
 function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => void; logoUrl: string }) {
   const items = [
     { href: "/study", label: "Study", icon: Icons.book },
+    { href: "/tracker", label: "Tracker", icon: Icons.clipboard },
     { href: "/study/batches", label: "Batches", icon: Icons.batches, active: true },
     { href: "/study/mybatches", label: "My Batches", icon: Icons.cap },
     { href: "https://t.me/pw_max", label: "Official Telegram", icon: Icons.send, external: true },
