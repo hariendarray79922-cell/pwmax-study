@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
+  TRACKER_WORKSPACE_KEY,
+  type DerivedTrackerItem,
   type TrackerBatch,
   type TrackerPlan,
   type TrackerSnapshot,
@@ -23,25 +26,97 @@ import {
   writeTrackerPlan,
 } from "../../lib/pwmax-tracker";
 
+type Step = "batch" | "scan" | "configure" | "plan" | "dashboard";
+type ExtraKind = "notes" | "revision" | "module";
+type ExtraMinutes = Record<ExtraKind, number>;
+type BatchConfig = {
+  selectedSubjects: string[];
+  teacherBySubject: Record<string, string>;
+  chaptersBySubject: Record<string, string[]>;
+};
+type Workspace = {
+  v: 4;
+  selectedBatchIds: string[];
+  planDays: 90 | 120;
+  style: "rotation" | "focus";
+  playbackSpeed: number;
+  dailyCeilingMinutes: number;
+  extraMinutes: ExtraMinutes;
+  customCompletedIds: string[];
+};
+
+type CombinedItem =
+  | (DerivedTrackerItem & { batchName: string })
+  | {
+      id: string;
+      kind: ExtraKind;
+      batchId: "";
+      childId: "";
+      subjectId: "";
+      subjectName: string;
+      chapterId: "";
+      chapterName: string;
+      title: string;
+      teacher: "";
+      minutes: number;
+      batchName: "Personal";
+    };
+
+const DEFAULT_WORKSPACE: Workspace = {
+  v: 4,
+  selectedBatchIds: [],
+  planDays: 90,
+  style: "rotation",
+  playbackSpeed: 1.25,
+  dailyCeilingMinutes: 360,
+  extraMinutes: { notes: 30, revision: 30, module: 30 },
+  customCompletedIds: [],
+};
+
 const TELEGRAM = "https://t.me/pw_max";
 
-type SetupStep = "batch" | "content" | "chapters" | "plan" | "dashboard";
-
-function prettyMinutes(minutes: number) {
+function minutesLabel(minutes: number) {
   const safe = Math.max(0, Math.round(minutes));
   if (safe < 60) return `${safe}m`;
-  const hours = Math.floor(safe / 60);
-  const rest = safe % 60;
-  return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-function prettyDate(day: string) {
+function prettyDay(day: string) {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
     weekday: "short",
     day: "numeric",
     month: "short",
   }).format(new Date(`${day}T06:30:00.000Z`));
+}
+
+function readWorkspace(): Workspace {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TRACKER_WORKSPACE_KEY) || "null");
+    if (!raw || typeof raw !== "object") return DEFAULT_WORKSPACE;
+    return {
+      v: 4,
+      selectedBatchIds: Array.isArray(raw.selectedBatchIds) ? raw.selectedBatchIds.map(String).filter(Boolean).slice(0, 6) : [],
+      planDays: Number(raw.planDays) === 120 ? 120 : 90,
+      style: raw.style === "focus" ? "focus" : "rotation",
+      playbackSpeed: Math.max(0.5, Math.min(3, Number(raw.playbackSpeed) || 1.25)),
+      dailyCeilingMinutes: Math.max(60, Math.min(900, Number(raw.dailyCeilingMinutes) || 360)),
+      extraMinutes: {
+        notes: Math.max(0, Math.min(300, Number(raw.extraMinutes?.notes) || 0)),
+        revision: Math.max(0, Math.min(300, Number(raw.extraMinutes?.revision) || 0)),
+        module: Math.max(0, Math.min(300, Number(raw.extraMinutes?.module) || 0)),
+      },
+      customCompletedIds: Array.isArray(raw.customCompletedIds) ? raw.customCompletedIds.map(String).filter(Boolean).slice(-700) : [],
+    };
+  } catch {
+    return DEFAULT_WORKSPACE;
+  }
+}
+
+function saveWorkspace(workspace: Workspace) {
+  try { localStorage.setItem(TRACKER_WORKSPACE_KEY, JSON.stringify(workspace)); } catch {}
 }
 
 function dominantTeacher(snapshot: TrackerSnapshot, subjectId: string) {
@@ -54,582 +129,531 @@ function dominantTeacher(snapshot: TrackerSnapshot, subjectId: string) {
       counts.set(lecture.teacher, (counts.get(lecture.teacher) || 0) + 1);
     }
   }
-  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  return ranked[0]?.[0] || subject.teachers[0] || "";
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || subject.teachers[0] || "";
 }
 
-function Shell({
-  children,
-  title = "Tracker",
-}: {
-  children: React.ReactNode;
-  title?: string;
-}) {
+function defaultConfig(snapshot: TrackerSnapshot, saved?: TrackerPlan | null): BatchConfig {
+  if (saved) {
+    return {
+      selectedSubjects: saved.selectedSubjects,
+      teacherBySubject: saved.teacherBySubject || {},
+      chaptersBySubject: saved.chaptersBySubject || {},
+    };
+  }
+  return {
+    selectedSubjects: snapshot.subjects.map((subject) => subject.id),
+    teacherBySubject: Object.fromEntries(snapshot.subjects.map((subject) => [subject.id, dominantTeacher(snapshot, subject.id)])),
+    chaptersBySubject: Object.fromEntries(snapshot.subjects.map((subject) => [subject.id, subject.chapters.map((chapter) => chapter.id)])),
+  };
+}
+
+function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="tracker-app">
+    <div className="app">
       <style>{CSS}</style>
-      <button className={open ? "nav-mask show" : "nav-mask"} onClick={() => setOpen(false)} aria-label="Close menu" />
-      <aside className={open ? "sidebar open" : "sidebar"}>
-        <div className="brand">
-          <span className="brand-mark">PW</span>
-          <div><b>PW MAX</b><small>Study</small></div>
-        </div>
+      <button className={open ? "mask show" : "mask"} onClick={() => setOpen(false)} aria-label="Close menu" />
+      <aside className={open ? "side open" : "side"}>
+        <div className="brand"><span>PW</span><div><b>PW MAX</b><small>Study</small></div></div>
         <nav onClick={() => setOpen(false)}>
-          <Nav href="/study" icon="⌂" label="Study" />
-          <Nav href="/tracker" icon="◫" label="Tracker" active />
-          <Nav href="/study/batches" icon="▦" label="Batches" />
-          <Nav href="/study/mybatches" icon="◈" label="My Batches" />
-          <Nav href={TELEGRAM} icon="➤" label="Join Telegram" external />
-          <Nav href="/study/donate-batch" icon="♡" label="Donate Batch" />
-          <Nav href="/study/test-series" icon="✓" label="Test Series" />
-          <Nav href="/study/books" icon="▤" label="Digital Books" />
-          <Nav href="/contact" icon="@" label="Contact Us" />
+          <Nav href="/study" icon="⌂">Study</Nav>
+          <Nav href="/tracker" icon="◫" active>Tracker</Nav>
+          <Nav href="/study/batches" icon="▦">Batches</Nav>
+          <Nav href="/study/mybatches" icon="◈">My Batches</Nav>
+          <Nav href={TELEGRAM} icon="➤" external>Official Telegram</Nav>
+          <Nav href="/study/donate-batch" icon="♡">Donate Batch</Nav>
+          <Nav href="/study/test-series" icon="✓">Test Series</Nav>
+          <Nav href="/study/books" icon="▤">Digital Books</Nav>
+          <Nav href="/contact" icon="@">Contact Us</Nav>
         </nav>
-        <div className="side-note"><span>TRACKER 360</span><b>Batch-aware planner</b><small>Local-first · daily profile backup</small></div>
+        <div className="side-foot"><small>TRACKER 360 V4</small><b>Multi-batch planner</b><span>Local-first · 6 PM profile backup</span></div>
       </aside>
       <div className="main">
-        <header className="topbar">
-          <div className="top-left">
-            <button className="hamb" onClick={() => setOpen(true)} aria-label="Open menu">☰</button>
-            <Link href="/study" className="back">‹ Back</Link>
-            <span className="crumb">{title}</span>
-          </div>
-          <Link href="/profile" className="profile-pill">PW</Link>
-        </header>
+        <header className="top"><div><button className="hamb" onClick={() => setOpen(true)}>☰</button><Link href="/study">‹ Back</Link><span>Tracker 360</span></div><Link href="/profile" className="avatar">PW</Link></header>
         {children}
       </div>
     </div>
   );
 }
 
-function Nav({
-  href,
-  icon,
-  label,
-  active,
-  external,
-}: {
-  href: string;
-  icon: string;
-  label: string;
-  active?: boolean;
-  external?: boolean;
-}) {
-  const body = <><span className="nav-icon">{icon}</span><span>{label}</span></>;
-  if (external) return <a href={href} target="_blank" rel="noopener noreferrer" className={active ? "active" : ""}>{body}</a>;
-  return <Link href={href} className={active ? "active" : ""}>{body}</Link>;
-}
-
-function BatchCard({
-  batch,
-  onClick,
-}: {
-  batch: TrackerBatch;
-  onClick: () => void;
-}) {
-  const image = trackerBatchImage(batch);
-  return (
-    <button className="batch-card" onClick={onClick}>
-      <div className="batch-image">
-        {image ? <img src={image} alt="" loading="lazy" /> : <span>PW</span>}
-        <i>✓ Enrolled</i>
-      </div>
-      <div className="batch-copy">
-        <small>TRACK THIS BATCH</small>
-        <h3>{trackerBatchName(batch)}</h3>
-        <p>{trackerBatchSubtitle(batch)}</p>
-        <b>Set up tracker <span>→</span></b>
-      </div>
-    </button>
-  );
+function Nav({ href, icon, active, external, children }: { href: string; icon: string; active?: boolean; external?: boolean; children: ReactNode }) {
+  const body = <><span>{icon}</span><b>{children}</b></>;
+  return external
+    ? <a href={href} target="_blank" rel="noopener noreferrer" className={active ? "active" : ""}>{body}</a>
+    : <Link href={href} className={active ? "active" : ""}>{body}</Link>;
 }
 
 export default function TrackerPage() {
+  const router = useRouter();
   const [ready, setReady] = useState(false);
+  const [step, setStep] = useState<Step>("batch");
   const [batches, setBatches] = useState<TrackerBatch[]>([]);
-  const [selectedBatchId, setSelectedBatchId] = useState("");
-  const [snapshot, setSnapshot] = useState<TrackerSnapshot | null>(null);
-  const [plan, setPlan] = useState<TrackerPlan | null>(null);
-  const [step, setStep] = useState<SetupStep>("batch");
-  const [syncing, setSyncing] = useState(false);
-  const [syncLabel, setSyncLabel] = useState("");
-  const [syncDone, setSyncDone] = useState(0);
-  const [syncTotal, setSyncTotal] = useState(1);
-  const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
-  const [teacherBySubject, setTeacherBySubject] = useState<Record<string, string>>({});
-  const [chaptersBySubject, setChaptersBySubject] = useState<Record<string, string[]>>({});
-  const [planDays, setPlanDays] = useState<90 | 120>(90);
-  const [style, setStyle] = useState<"rotation" | "focus">("rotation");
-  const [speed, setSpeed] = useState(1.25);
-  const [dailyCeiling, setDailyCeiling] = useState(360);
-  const [day, setDay] = useState(() => trackerToday());
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [snapshots, setSnapshots] = useState<Record<string, TrackerSnapshot>>({});
+  const [configs, setConfigs] = useState<Record<string, BatchConfig>>({});
+  const [plans, setPlans] = useState<Record<string, TrackerPlan>>({});
+  const [workspace, setWorkspace] = useState<Workspace>(DEFAULT_WORKSPACE);
+  const [scanLabel, setScanLabel] = useState("");
+  const [scanIndex, setScanIndex] = useState(0);
+  const [scanTotal, setScanTotal] = useState(1);
   const [error, setError] = useState("");
-
-  const selectedBatch = useMemo(
-    () => batches.find((batch) => trackerBatchId(batch) === selectedBatchId) || null,
-    [batches, selectedBatchId],
-  );
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [day, setDay] = useState(() => trackerToday());
 
   useEffect(() => {
     const enrolled = readTrackerEnrolledBatches();
-    setBatches(enrolled);
-    const remembered = localStorage.getItem("pwmax:tracker360:selected-batch:v3") || "";
-    const batch = enrolled.find((item) => trackerBatchId(item) === remembered);
-    if (batch) {
-      const id = trackerBatchId(batch);
-      const savedSnapshot = readTrackerSnapshot(id);
-      const savedPlan = readTrackerPlan(id);
-      setSelectedBatchId(id);
-      setSnapshot(savedSnapshot);
-      setPlan(savedPlan);
-      if (savedPlan && savedSnapshot) {
-        applyPlanDefaults(savedPlan);
-        setStep("dashboard");
-      } else if (savedSnapshot) {
-        applySnapshotDefaults(savedSnapshot);
-        setStep("content");
+    const savedWorkspace = readWorkspace();
+    const validIds = savedWorkspace.selectedBatchIds.filter((id) => enrolled.some((batch) => trackerBatchId(batch) === id));
+    const loadedSnapshots: Record<string, TrackerSnapshot> = {};
+    const loadedPlans: Record<string, TrackerPlan> = {};
+    const loadedConfigs: Record<string, BatchConfig> = {};
+
+    for (const id of validIds) {
+      const snapshot = readTrackerSnapshot(id);
+      const plan = readTrackerPlan(id);
+      if (snapshot) {
+        loadedSnapshots[id] = snapshot;
+        loadedConfigs[id] = defaultConfig(snapshot, plan);
       }
+      if (plan) loadedPlans[id] = plan;
     }
+
+    setBatches(enrolled);
+    setWorkspace({ ...savedWorkspace, selectedBatchIds: validIds });
+    setSelectedIds(validIds);
+    setSnapshots(loadedSnapshots);
+    setPlans(loadedPlans);
+    setConfigs(loadedConfigs);
+
+    if (
+      validIds.length &&
+      validIds.every((id) => loadedSnapshots[id] && loadedPlans[id])
+    ) setStep("dashboard");
+
     setReady(true);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function applyPlanDefaults(value: TrackerPlan) {
-    setSelectedSubjects(value.selectedSubjects);
-    setTeacherBySubject(value.teacherBySubject || {});
-    setChaptersBySubject(value.chaptersBySubject || {});
-    setPlanDays(value.planDays);
-    setStyle(value.style);
-    setSpeed(value.playbackSpeed);
-    setDailyCeiling(value.dailyCeilingMinutes);
-  }
+  useEffect(() => {
+    if (!ready) return;
+    const next = { ...workspace, selectedBatchIds: selectedIds };
+    saveWorkspace(next);
+  }, [ready, selectedIds, workspace]);
 
-  function applySnapshotDefaults(value: TrackerSnapshot) {
-    const subjectIds = value.subjects.map((subject) => subject.id);
-    const teachers: Record<string, string> = {};
-    const chapters: Record<string, string[]> = {};
-    for (const subject of value.subjects) {
-      teachers[subject.id] = dominantTeacher(value, subject.id);
-      chapters[subject.id] = subject.chapters.map((chapter) => chapter.id);
-    }
-    setSelectedSubjects(subjectIds);
-    setTeacherBySubject(teachers);
-    setChaptersBySubject(chapters);
-    setPlanDays(90);
-    setStyle("rotation");
-    setSpeed(1.25);
-  }
-
-  async function chooseBatch(batch: TrackerBatch, force = false) {
-    const id = trackerBatchId(batch);
-    if (!id) return;
-    setSelectedBatchId(id);
-    localStorage.setItem("pwmax:tracker360:selected-batch:v3", id);
-    const existingPlan = readTrackerPlan(id);
-    const cached = !force ? readTrackerSnapshot(id) : null;
-    if (cached) {
-      setSnapshot(cached);
-      setPlan(existingPlan);
-      if (existingPlan) {
-        applyPlanDefaults(existingPlan);
-        setStep("dashboard");
-      } else {
-        applySnapshotDefaults(cached);
-        const initial: TrackerPlan = {
-          v: 3,
-          batchId: id,
-          batchName: trackerBatchName(batch),
-          startedAt: trackerToday(),
-          planDays: 90,
-          style: "rotation",
-          playbackSpeed: 1.25,
-          dailyCeilingMinutes: 360,
-          selectedSubjects: cached.subjects.map((subject) => subject.id),
-          teacherBySubject: Object.fromEntries(cached.subjects.map((subject) => [subject.id, dominantTeacher(cached, subject.id)])),
-          chaptersBySubject: Object.fromEntries(cached.subjects.map((subject) => [subject.id, subject.chapters.map((chapter) => chapter.id)])),
-          completedIds: [],
-          completedAt: {},
-        };
-        const summary = trackerSelectedSummary(cached, initial);
-        setDailyCeiling(Math.max(120, summary.recommendedPerDay));
-        setStep("content");
-      }
-      return;
-    }
-
-    setStep("content");
-    setSyncing(true);
-    setError("");
-    setSyncLabel("Preparing batch tracker…");
-    try {
-      const value = await syncTrackerSnapshot(batch, (progress) => {
-        setSyncDone(progress.done);
-        setSyncTotal(Math.max(1, progress.total));
-        setSyncLabel(progress.label);
-      });
-      setSnapshot(value);
-      setPlan(existingPlan);
-      applySnapshotDefaults(value);
-      const initial: TrackerPlan = {
-        v: 3,
-        batchId: id,
-        batchName: trackerBatchName(batch),
-        startedAt: trackerToday(),
-        planDays: 90,
-        style: "rotation",
-        playbackSpeed: 1.25,
-        dailyCeilingMinutes: 360,
-        selectedSubjects: value.subjects.map((subject) => subject.id),
-        teacherBySubject: Object.fromEntries(value.subjects.map((subject) => [subject.id, dominantTeacher(value, subject.id)])),
-        chaptersBySubject: Object.fromEntries(value.subjects.map((subject) => [subject.id, subject.chapters.map((chapter) => chapter.id)])),
-        completedIds: [],
-        completedAt: {},
-      };
-      const summary = trackerSelectedSummary(value, initial);
-      setDailyCeiling(Math.max(120, summary.recommendedPerDay));
-    } catch (reason: any) {
-      setError(firstTrackerText(reason?.message, "Tracker content could not be loaded."));
-    } finally {
-      setSyncing(false);
-    }
-  }
-
-  function changeBatch() {
-    setSelectedBatchId("");
-    setSnapshot(null);
-    setPlan(null);
-    setStep("batch");
-    setError("");
-    localStorage.removeItem("pwmax:tracker360:selected-batch:v3");
-  }
-
-  function toggleSubject(id: string) {
-    setSelectedSubjects((current) => {
-      if (current.includes(id)) return current.filter((value) => value !== id);
-      const next = [...current, id];
-      if (snapshot && !(chaptersBySubject[id]?.length)) {
-        const subject = snapshot.subjects.find((row) => row.id === id);
-        if (subject) setChaptersBySubject((old) => ({ ...old, [id]: subject.chapters.map((chapter) => chapter.id) }));
-      }
-      return next;
-    });
-  }
-
-  const draftPlan = useMemo<TrackerPlan | null>(() => {
-    if (!snapshot || !selectedBatchId) return null;
-    return {
-      v: 3,
-      batchId: selectedBatchId,
-      batchName: snapshot.batchName,
-      startedAt: trackerToday(),
-      planDays,
-      style,
-      playbackSpeed: speed,
-      dailyCeilingMinutes: dailyCeiling,
-      selectedSubjects,
-      teacherBySubject,
-      chaptersBySubject,
-      completedIds: plan?.completedIds || [],
-      completedAt: plan?.completedAt || {},
-    };
-  }, [snapshot, selectedBatchId, planDays, style, speed, dailyCeiling, selectedSubjects, teacherBySubject, chaptersBySubject, plan]);
-
-  const summary = useMemo(
-    () => snapshot && draftPlan ? trackerSelectedSummary(snapshot, draftPlan) : null,
-    [snapshot, draftPlan],
+  const selectedBatches = useMemo(
+    () => selectedIds.map((id) => batches.find((batch) => trackerBatchId(batch) === id)).filter(Boolean) as TrackerBatch[],
+    [batches, selectedIds],
   );
 
-  function createPlan() {
-    if (!draftPlan || !summary || !selectedSubjects.length) return;
-    const next = {
-      ...draftPlan,
-      dailyCeilingMinutes: Math.max(30, dailyCeiling || summary.recommendedPerDay),
-      startedAt: plan?.startedAt || trackerToday(),
-    };
-    writeTrackerPlan(next);
-    setPlan(next);
+  function toggleBatch(id: string) {
+    setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id].slice(0, 6));
+  }
+
+  async function prepareSelected(force = false) {
+    if (!selectedIds.length) return;
+    setStep("scan");
+    setError("");
+    const nextSnapshots = { ...snapshots };
+    const nextPlans = { ...plans };
+    const nextConfigs = { ...configs };
+    setScanTotal(selectedIds.length);
+
+    try {
+      for (let index = 0; index < selectedIds.length; index += 1) {
+        const id = selectedIds[index];
+        const batch = batches.find((row) => trackerBatchId(row) === id);
+        if (!batch) continue;
+        setScanIndex(index + 1);
+        setScanLabel(`${trackerBatchName(batch)} · loading batch structure…`);
+
+        let snapshot = !force ? readTrackerSnapshot(id) : null;
+        if (!snapshot) {
+          snapshot = await syncTrackerSnapshot(batch, (progress) => {
+            setScanLabel(`${trackerBatchName(batch)} · ${progress.label}`);
+          });
+        }
+        const savedPlan = readTrackerPlan(id);
+        nextSnapshots[id] = snapshot;
+        if (savedPlan) nextPlans[id] = savedPlan;
+        nextConfigs[id] = defaultConfig(snapshot, savedPlan);
+      }
+
+      setSnapshots(nextSnapshots);
+      setPlans(nextPlans);
+      setConfigs(nextConfigs);
+      setStep("configure");
+    } catch (reason: any) {
+      setError(firstTrackerText(reason?.message, "Could not prepare selected batches."));
+    }
+  }
+
+  function patchConfig(batchId: string, patch: Partial<BatchConfig>) {
+    setConfigs((current) => ({
+      ...current,
+      [batchId]: { ...(current[batchId] || { selectedSubjects: [], teacherBySubject: {}, chaptersBySubject: {} }), ...patch },
+    }));
+  }
+
+  function toggleSubject(batchId: string, subjectId: string) {
+    const config = configs[batchId];
+    const snapshot = snapshots[batchId];
+    if (!config || !snapshot) return;
+    const selected = config.selectedSubjects.includes(subjectId)
+      ? config.selectedSubjects.filter((id) => id !== subjectId)
+      : [...config.selectedSubjects, subjectId];
+
+    const chaptersBySubject = { ...config.chaptersBySubject };
+    if (selected.includes(subjectId) && !(chaptersBySubject[subjectId]?.length)) {
+      const subject = snapshot.subjects.find((row) => row.id === subjectId);
+      chaptersBySubject[subjectId] = subject?.chapters.map((chapter) => chapter.id) || [];
+    }
+    patchConfig(batchId, { selectedSubjects: selected, chaptersBySubject });
+  }
+
+  function toggleChapter(batchId: string, subjectId: string, chapterId: string) {
+    const config = configs[batchId];
+    if (!config) return;
+    const set = new Set(config.chaptersBySubject[subjectId] || []);
+    if (set.has(chapterId)) set.delete(chapterId); else set.add(chapterId);
+    patchConfig(batchId, { chaptersBySubject: { ...config.chaptersBySubject, [subjectId]: [...set] } });
+  }
+
+  const planning = useMemo(() => {
+    const extras = workspace.extraMinutes.notes + workspace.extraMinutes.revision + workspace.extraMinutes.module;
+    const contentBudget = Math.max(30, workspace.dailyCeilingMinutes - extras);
+    const preliminary: Array<{ id: string; plan: TrackerPlan; summary: ReturnType<typeof trackerSelectedSummary> }> = [];
+
+    for (const id of selectedIds) {
+      const snapshot = snapshots[id];
+      const config = configs[id];
+      if (!snapshot || !config) continue;
+      const existing = plans[id];
+      const plan: TrackerPlan = {
+        v: 3,
+        batchId: id,
+        batchName: snapshot.batchName,
+        startedAt: existing?.startedAt || trackerToday(),
+        planDays: workspace.planDays,
+        style: workspace.style,
+        playbackSpeed: workspace.playbackSpeed,
+        dailyCeilingMinutes: contentBudget,
+        selectedSubjects: config.selectedSubjects,
+        teacherBySubject: config.teacherBySubject,
+        chaptersBySubject: config.chaptersBySubject,
+        completedIds: existing?.completedIds || [],
+        completedAt: existing?.completedAt || {},
+      };
+      preliminary.push({ id, plan, summary: trackerSelectedSummary(snapshot, plan) });
+    }
+
+    const totalWork = preliminary.reduce((sum, row) => sum + row.summary.totalPlanningMinutes, 0);
+    const allocated: Record<string, TrackerPlan> = {};
+    for (const row of preliminary) {
+      const share = totalWork > 0 ? row.summary.totalPlanningMinutes / totalWork : 1 / Math.max(1, preliminary.length);
+      const budget = Math.max(30, Math.round(contentBudget * share / 30) * 30);
+      allocated[row.id] = { ...row.plan, dailyCeilingMinutes: budget };
+    }
+
+    const summaries = Object.fromEntries(
+      preliminary.map((row) => [row.id, trackerSelectedSummary(snapshots[row.id], allocated[row.id] || row.plan)])
+    ) as Record<string, ReturnType<typeof trackerSelectedSummary>>;
+
+    const totals = Object.values(summaries).reduce((acc, summary) => ({
+      lectures: acc.lectures + summary.lectures,
+      rawMinutes: acc.rawMinutes + summary.detectedLectureMinutes,
+      adjustedMinutes: acc.adjustedMinutes + summary.adjustedDetectedMinutes,
+      dpp: acc.dpp + summary.dpp,
+      tests: acc.tests + (summary.testsLoaded ? summary.tests : 0),
+      testsLoaded: acc.testsLoaded && summary.testsLoaded,
+      chapters: acc.chapters + summary.chapters,
+      planningMinutes: acc.planningMinutes + summary.totalPlanningMinutes,
+    }), { lectures: 0, rawMinutes: 0, adjustedMinutes: 0, dpp: 0, tests: 0, testsLoaded: true, chapters: 0, planningMinutes: 0 });
+
+    const recommended = Math.max(
+      30,
+      Math.ceil((totals.planningMinutes / Math.max(1, workspace.planDays) + extras) / 30) * 30
+    );
+
+    return { plans: allocated, summaries, totals, recommended, extras };
+  }, [configs, plans, selectedIds, snapshots, workspace]);
+
+  function createTracker() {
+    if (!selectedIds.length) return;
+    const nextPlans: Record<string, TrackerPlan> = { ...plans };
+    for (const id of selectedIds) {
+      const plan = planning.plans[id];
+      if (!plan) continue;
+      writeTrackerPlan(plan);
+      nextPlans[id] = plan;
+    }
+    const nextWorkspace = { ...workspace, selectedBatchIds: selectedIds };
+    saveWorkspace(nextWorkspace);
+    setWorkspace(nextWorkspace);
+    setPlans(nextPlans);
     setDay(trackerToday());
     setStep("dashboard");
   }
 
-  function updatePlan(next: TrackerPlan) {
+  function updatePlan(batchId: string, next: TrackerPlan) {
     writeTrackerPlan(next);
-    setPlan(next);
+    setPlans((current) => ({ ...current, [batchId]: next }));
   }
 
-  if (!ready) return <Shell><div className="center-state">Loading tracker…</div></Shell>;
+  function updateWorkspace(next: Workspace) {
+    saveWorkspace(next);
+    setWorkspace(next);
+  }
 
-  if (step === "batch" || !selectedBatch) {
+  function customItemsFor(dayValue: string): CombinedItem[] {
+    const labels: Record<ExtraKind, string> = {
+      notes: "Notes / short notes",
+      revision: "Revision block",
+      module: "Module / extra practice",
+    };
+    return (Object.keys(workspace.extraMinutes) as ExtraKind[])
+      .filter((kind) => workspace.extraMinutes[kind] > 0)
+      .map((kind) => ({
+        id: `custom:${dayValue}:${kind}`,
+        kind,
+        batchId: "",
+        childId: "",
+        subjectId: "",
+        subjectName: "Personal study",
+        chapterId: "",
+        chapterName: "",
+        title: labels[kind],
+        teacher: "",
+        minutes: workspace.extraMinutes[kind],
+        batchName: "Personal",
+      }));
+  }
+
+  function combinedItems(dayValue: string) {
+    const groups = selectedIds.map((id) => {
+      const snapshot = snapshots[id];
+      const plan = plans[id];
+      if (!snapshot || !plan) return [] as CombinedItem[];
+      return trackerDayItems(snapshot, plan, dayValue).map((item) => ({
+        ...item,
+        batchName: snapshot.batchName,
+      })) as CombinedItem[];
+    });
+
+    const mixed: CombinedItem[] = [];
+    let cursor = 0;
+    while (groups.some((group) => cursor < group.length)) {
+      for (const group of groups) if (group[cursor]) mixed.push(group[cursor]);
+      cursor += 1;
+    }
+    return [...mixed, ...customItemsFor(dayValue)];
+  }
+
+  function isDone(item: CombinedItem) {
+    if (item.kind === "notes" || item.kind === "revision" || item.kind === "module") {
+      return workspace.customCompletedIds.includes(item.id);
+    }
+    return Boolean(plans[item.batchId]?.completedIds.includes(item.id));
+  }
+
+  function toggleDone(item: CombinedItem) {
+    if (item.kind === "notes" || item.kind === "revision" || item.kind === "module") {
+      const current = new Set(workspace.customCompletedIds);
+      if (current.has(item.id)) current.delete(item.id); else current.add(item.id);
+      updateWorkspace({ ...workspace, customCompletedIds: [...current].slice(-700) });
+      return;
+    }
+    const plan = plans[item.batchId];
+    if (!plan) return;
+    const ids = new Set(plan.completedIds);
+    const completedAt = { ...plan.completedAt };
+    if (ids.has(item.id)) {
+      ids.delete(item.id);
+      delete completedAt[item.id];
+    } else {
+      ids.add(item.id);
+      completedAt[item.id] = Date.now();
+    }
+    updatePlan(item.batchId, { ...plan, completedIds: [...ids], completedAt });
+  }
+
+  function openTask(item: CombinedItem) {
+    if (item.kind !== "lecture" || !item.childId || !item.batchId) {
+      toggleDone(item);
+      return;
+    }
+    const query = new URLSearchParams({
+      type: "BATCHES",
+      batchId: item.batchId,
+      parentId: item.batchId,
+      SubjectId: item.subjectId,
+      subjectId: item.subjectId,
+      ChildId: item.childId,
+      childId: item.childId,
+      scheduleId: item.childId,
+      title: item.title,
+    });
+    router.push(`/watch?${query.toString()}`, { scroll: false });
+  }
+
+  const totalSelectedSubjects = Object.values(configs).reduce((sum, config) => sum + config.selectedSubjects.length, 0);
+
+  if (!ready) return <Shell><div className="center">Loading Tracker 360…</div></Shell>;
+
+  if (step === "batch") {
     return (
-      <Shell title="Tracker 360">
+      <Shell>
         <main className="content">
-          <section className="intro">
-            <span className="kicker">PERSONALISED STUDY TRACKER</span>
-            <h1>Select an enrolled batch.</h1>
-            <p>PWMAX scans that batch’s real subjects, chapters, faculty, lecture durations, DPP counts and tests before creating your plan.</p>
-            <WizardRail active={1} />
+          <section className="hero">
+            <span>MULTI-BATCH TRACKER</span>
+            <h1>Choose the batches you actually want to track.</h1>
+            <p>If 5 batches are enrolled, select any 1, 2, 3 or more. PWMAX combines the selected workload into one daily plan.</p>
+            <Wizard active={1} />
           </section>
-          {batches.length ? (
-            <div className="batch-grid">{batches.map((batch) => <BatchCard key={trackerBatchId(batch)} batch={batch} onClick={() => void chooseBatch(batch)} />)}</div>
-          ) : (
-            <div className="empty-card"><b>No enrolled batch yet</b><p>Enroll from Batches first, then return here.</p><Link href="/study/batches">Browse batches →</Link></div>
-          )}
+          <section className="batch-grid">
+            {batches.map((batch) => {
+              const id = trackerBatchId(batch);
+              const selected = selectedIds.includes(id);
+              return (
+                <button key={id} className={selected ? "batch-card selected" : "batch-card"} onClick={() => toggleBatch(id)}>
+                  <div className="batch-art">{trackerBatchImage(batch) ? <img src={trackerBatchImage(batch)} alt="" /> : <b>PW</b>}<i>{selected ? "✓ Selected" : "Enrolled"}</i></div>
+                  <div><small>BATCH</small><h3>{trackerBatchName(batch)}</h3><p>{trackerBatchSubtitle(batch)}</p><span>{selected ? "Included in tracker" : "Tap to include"} →</span></div>
+                </button>
+              );
+            })}
+          </section>
+          {!batches.length ? <div className="empty"><b>No enrolled batches found.</b><Link href="/study/batches">Browse batches →</Link></div> : null}
+          <div className="sticky-action"><span><b>{selectedIds.length}</b> batch{selectedIds.length === 1 ? "" : "es"} selected</span><button disabled={!selectedIds.length} onClick={() => void prepareSelected(false)}>Continue <b>→</b></button></div>
         </main>
       </Shell>
     );
   }
 
-  if (step === "content") {
+  if (step === "scan") {
     return (
-      <Shell title="Personalise Tracker">
+      <Shell><main className="content"><Wizard active={2} /><div className="scan"><i /><h2>Reading selected batches…</h2><p>{scanLabel}</p><b>{scanIndex}/{scanTotal} batches</b>{error ? <><strong>{error}</strong><button onClick={() => void prepareSelected(true)}>Retry</button></> : null}</div></main></Shell>
+    );
+  }
+
+  if (step === "configure") {
+    return (
+      <Shell>
         <main className="content">
-          <BatchHeader batch={selectedBatch} onChange={changeBatch} />
-          <WizardRail active={2} />
-          {syncing ? (
-            <div className="scan-card">
-              <span className="scan-spin" />
-              <h2>Reading your batch…</h2>
-              <p>{syncLabel}</p>
-              <div className="scan-bar"><i style={{ width: `${Math.min(100, Math.round(syncDone / syncTotal * 100))}%` }} /></div>
-              <small>One-time content scan; snapshot is cached on this device.</small>
-            </div>
-          ) : error ? (
-            <div className="error-card"><b>Could not prepare tracker</b><p>{error}</p><button onClick={() => void chooseBatch(selectedBatch, true)}>Retry scan</button></div>
-          ) : snapshot ? (
-            <>
-              <Stats snapshot={snapshot} summary={summary} />
-              <section className="panel">
-                <div className="panel-head"><div><span>STEP 1</span><h2>Choose subjects & faculty</h2><p>Select subjects that belong in your plan, then choose a teacher for each.</p></div><b>{selectedSubjects.length}/{snapshot.subjects.length}</b></div>
-                <div className="subject-list">
+          <section className="page-head"><div><button onClick={() => setStep("batch")}>← Change batches</button><span>CONTENT SETUP</span><h1>Subjects, teachers & chapters</h1><p>Every chapter starts selected. Remove only what you do not want in the plan.</p></div><b>{selectedIds.length} batches</b></section>
+          <Wizard active={3} />
+          {selectedIds.map((batchId) => {
+            const snapshot = snapshots[batchId];
+            const config = configs[batchId];
+            if (!snapshot || !config) return null;
+            return (
+              <section className="panel batch-config" key={batchId}>
+                <div className="panel-head"><div><small>BATCH</small><h2>{snapshot.batchName}</h2><p>{config.selectedSubjects.length}/{snapshot.subjects.length} subjects selected</p></div><button onClick={() => void prepareSelected(true)}>Refresh</button></div>
+                <div className="subjects">
                   {snapshot.subjects.map((subject) => {
-                    const selected = selectedSubjects.includes(subject.id);
-                    const teacher = teacherBySubject[subject.id] || "";
-                    const lectureCount = subject.chapters.reduce((sum, chapter) => sum + chapter.lectureTotal, 0);
-                    const dppCount = subject.chapters.reduce((sum, chapter) => sum + chapter.dppTotal, 0);
+                    const selected = config.selectedSubjects.includes(subject.id);
+                    const chosenChapters = new Set(config.chaptersBySubject[subject.id] || []);
+                    const key = `${batchId}:${subject.id}`;
                     return (
-                      <article className={selected ? "subject-card selected" : "subject-card"} key={subject.id}>
-                        <button className="subject-toggle" onClick={() => toggleSubject(subject.id)}><span>{selected ? "✓" : ""}</span><div><b>{subject.name}</b><small>{subject.chapters.length} chapters · {lectureCount} lectures · {dppCount} DPP</small></div></button>
-                        {selected ? (
-                          <label className="teacher-select"><span>Preferred teacher</span><select value={teacher} onChange={(e) => setTeacherBySubject((old) => ({ ...old, [subject.id]: e.target.value }))}>
-                            {!subject.teachers.length ? <option value="">All available faculty</option> : null}
-                            {subject.teachers.map((name) => <option value={name} key={name}>{name}</option>)}
-                          </select></label>
-                        ) : null}
+                      <article className={selected ? "subject selected" : "subject"} key={subject.id}>
+                        <div className="subject-top">
+                          <button className="check" onClick={() => toggleSubject(batchId, subject.id)}>{selected ? "✓" : ""}</button>
+                          <div><b>{subject.name}</b><small>{subject.chapters.reduce((n,c)=>n+c.lectureTotal,0)} lectures · {subject.chapters.length} chapters</small></div>
+                          {selected ? <select value={config.teacherBySubject[subject.id] || ""} onChange={(e) => patchConfig(batchId, { teacherBySubject: { ...config.teacherBySubject, [subject.id]: e.target.value } })}>{!subject.teachers.length ? <option value="">All faculty</option> : null}{subject.teachers.map((teacher) => <option key={teacher}>{teacher}</option>)}</select> : null}
+                        </div>
+                        {selected ? <button className="chapter-toggle" onClick={() => setExpanded((old) => ({ ...old, [key]: !old[key] }))}>{chosenChapters.size}/{subject.chapters.length} chapters · {expanded[key] ? "Hide" : "Edit"} ▾</button> : null}
+                        {selected && expanded[key] ? <div className="chapters">
+                          <div className="select-actions"><button onClick={() => patchConfig(batchId, { chaptersBySubject: { ...config.chaptersBySubject, [subject.id]: subject.chapters.map((c) => c.id) } })}>Select all</button><button onClick={() => patchConfig(batchId, { chaptersBySubject: { ...config.chaptersBySubject, [subject.id]: [] } })}>Clear</button></div>
+                          {subject.chapters.map((chapter) => <button key={chapter.id} className={chosenChapters.has(chapter.id) ? "chapter on" : "chapter"} onClick={() => toggleChapter(batchId, subject.id, chapter.id)}><span>{chosenChapters.has(chapter.id) ? "✓" : ""}</span><div><b>{chapter.title}</b><small>{chapter.lectureTotal} lectures · {chapter.dppTotal} DPP · {minutesLabel(chapter.lectureMinutes)}</small></div></button>)}
+                        </div> : null}
                       </article>
                     );
                   })}
                 </div>
-                <div className="panel-actions"><button className="ghost" onClick={() => void chooseBatch(selectedBatch, true)}>Refresh batch data</button><button className="primary" disabled={!selectedSubjects.length} onClick={() => setStep("chapters")}>Choose chapters <span>→</span></button></div>
               </section>
-            </>
-          ) : null}
+            );
+          })}
+          <div className="sticky-action"><span><b>{totalSelectedSubjects}</b> subjects selected</span><button disabled={!totalSelectedSubjects} onClick={() => setStep("plan")}>Build plan <b>→</b></button></div>
         </main>
       </Shell>
     );
   }
 
-  if (step === "chapters" && snapshot) {
+  if (step === "plan") {
+    const t = planning.totals;
     return (
-      <Shell title="Choose Chapters">
+      <Shell>
         <main className="content">
-          <BatchHeader batch={selectedBatch} onChange={changeBatch} />
-          <WizardRail active={3} />
-          <section className="panel">
-            <div className="panel-head"><div><span>STEP 2</span><h2>Choose chapters</h2><p>All chapters are selected by default. Remove anything you don’t want in this plan.</p></div></div>
-            <div className="chapter-subjects">
-              {snapshot.subjects.filter((subject) => selectedSubjects.includes(subject.id)).map((subject) => {
-                const chosen = new Set(chaptersBySubject[subject.id] || []);
-                const all = subject.chapters.length > 0 && chosen.size === subject.chapters.length;
-                return (
-                  <section className="chapter-group" key={subject.id}>
-                    <div className="chapter-group-head"><div><b>{subject.name}</b><small>{chosen.size}/{subject.chapters.length} selected</small></div><button onClick={() => setChaptersBySubject((old) => ({ ...old, [subject.id]: all ? [] : subject.chapters.map((chapter) => chapter.id) }))}>{all ? "Clear all" : "Select all"}</button></div>
-                    <div className="chapter-grid">
-                      {subject.chapters.map((chapter) => {
-                        const checked = chosen.has(chapter.id);
-                        return (
-                          <button key={chapter.id} className={checked ? "chapter selected" : "chapter"} onClick={() => setChaptersBySubject((old) => {
-                            const list = new Set(old[subject.id] || []);
-                            if (list.has(chapter.id)) list.delete(chapter.id); else list.add(chapter.id);
-                            return { ...old, [subject.id]: [...list] };
-                          })}>
-                            <span>{checked ? "✓" : ""}</span>
-                            <div><b>{chapter.title}</b><small>{chapter.lectureTotal} lectures · {chapter.dppTotal} DPP · {prettyMinutes(chapter.lectureMinutes)}</small></div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-            <div className="panel-actions"><button className="ghost" onClick={() => setStep("content")}>← Subjects & faculty</button><button className="primary" disabled={!summary?.chapters} onClick={() => {
-              if (summary?.recommendedPerDay) setDailyCeiling(Math.max(60, summary.recommendedPerDay));
-              setStep("plan");
-            }}>Plan duration <span>→</span></button></div>
+          <section className="page-head"><div><button onClick={() => setStep("configure")}>← Content setup</button><span>DAILY PLAN</span><h1>Set your real study time.</h1><p>Lecture/DPP workload is calculated from selected batches. Add your own Notes, Revision and Module time too.</p></div></section>
+          <Wizard active={4} />
+          <section className="stats">
+            <div><b>{t.lectures}</b><small>Lectures</small></div><div><b>{minutesLabel(t.rawMinutes)}</b><small>Raw lecture time</small></div><div><b>{t.dpp}</b><small>DPP / practice</small></div><div><b>{t.testsLoaded ? t.tests : "—"}</b><small>Tests</small></div><div><b>{t.chapters}</b><small>Chapters</small></div>
           </section>
-        </main>
-      </Shell>
-    );
-  }
-
-  if (step === "plan" && snapshot && draftPlan && summary) {
-    const recommended = summary.recommendedPerDay;
-    const perDayLectures = summary.lecturesPerDay;
-    const perDayDpp = summary.dppPerDay;
-    return (
-      <Shell title="Build Daily Plan">
-        <main className="content">
-          <BatchHeader batch={selectedBatch} onChange={changeBatch} />
-          <WizardRail active={4} />
-          <Stats snapshot={snapshot} summary={summary} />
           <div className="plan-grid">
-            <section className="panel compact-panel">
-              <div className="panel-head"><div><span>STEP 3</span><h2>How many days?</h2><p>Choose your completion window.</p></div></div>
-              <div className="choice-pair">
-                {[90, 120].map((value) => <button key={value} className={planDays === value ? "choice active" : "choice"} onClick={() => setPlanDays(value as 90 | 120)}><strong>{value}</strong><b>{value === 90 ? "Focus plan" : "Balanced plan"}</b><small>{value === 90 ? "Faster daily pace" : "More breathing room"}</small></button>)}
-              </div>
-            </section>
-            <section className="panel compact-panel">
-              <div className="panel-head"><div><span>STEP 4</span><h2>Study style</h2><p>How PWMAX should order your daily goals.</p></div></div>
-              <div className="choice-pair">
-                <button className={style === "rotation" ? "choice active" : "choice"} onClick={() => setStyle("rotation")}><strong>↻</strong><b>Rotation</b><small>Mix selected subjects each day</small></button>
-                <button className={style === "focus" ? "choice active" : "choice"} onClick={() => setStyle("focus")}><strong>→</strong><b>Focus</b><small>Finish chapters subject by subject</small></button>
-              </div>
-            </section>
-            <section className="panel compact-panel">
-              <div className="panel-head"><div><span>STEP 5</span><h2>Playback speed</h2><p>Used to calculate lecture watch hours.</p></div></div>
-              <div className="speed-row">{[1, 1.25, 1.5, 2].map((value) => <button key={value} className={speed === value ? "speed active" : "speed"} onClick={() => setSpeed(value)}>{value}×</button>)}</div>
-            </section>
-            <section className="panel compact-panel">
-              <div className="panel-head"><div><span>STEP 6</span><h2>Daily ceiling</h2><p>Recommended from selected workload.</p></div></div>
-              <div className="daily-recommend"><strong>{prettyMinutes(recommended)}</strong><span>recommended / day</span></div>
-              <input className="range" type="range" min={60} max={720} step={30} value={dailyCeiling} onChange={(e) => setDailyCeiling(Number(e.target.value))} />
-              <div className="range-copy"><span>1h</span><b>{prettyMinutes(dailyCeiling)} selected</b><span>12h</span></div>
-            </section>
+            <section className="panel"><h2>Plan length</h2><div className="choices"><button className={workspace.planDays===90?"on":""} onClick={()=>updateWorkspace({...workspace,planDays:90})}><b>90 days</b><small>Faster pace</small></button><button className={workspace.planDays===120?"on":""} onClick={()=>updateWorkspace({...workspace,planDays:120})}><b>120 days</b><small>Balanced pace</small></button></div></section>
+            <section className="panel"><h2>Study style</h2><div className="choices"><button className={workspace.style==="rotation"?"on":""} onClick={()=>updateWorkspace({...workspace,style:"rotation"})}><b>Rotation</b><small>Mix batches & subjects</small></button><button className={workspace.style==="focus"?"on":""} onClick={()=>updateWorkspace({...workspace,style:"focus"})}><b>Focus</b><small>Finish blocks in order</small></button></div></section>
+            <section className="panel"><h2>Playback speed</h2><div className="speed">{[1,1.25,1.5,2].map((value)=><button key={value} className={workspace.playbackSpeed===value?"on":""} onClick={()=>updateWorkspace({...workspace,playbackSpeed:value})}>{value}×</button>)}</div></section>
+            <section className="panel"><h2>Total daily ceiling</h2><div className="ceiling"><b>{minutesLabel(workspace.dailyCeilingMinutes)}</b><small>Recommended: {minutesLabel(planning.recommended)}</small></div><input type="range" min={120} max={900} step={30} value={workspace.dailyCeilingMinutes} onChange={(e)=>updateWorkspace({...workspace,dailyCeilingMinutes:Number(e.target.value)})}/></section>
           </div>
-
-          <section className="goal-preview">
-            <div><span>YOUR DAILY PACE</span><h2>About {prettyMinutes(dailyCeiling)} per day</h2><p>PWMAX will assign real batch items within this ceiling. A day counts complete only when every assigned goal is checked off.</p></div>
-            <div className="goal-numbers"><div><b>{perDayLectures}</b><span>lectures/day avg</span></div><div><b>{perDayDpp}</b><span>DPP/day avg</span></div><div><b>{summary.chapters}</b><span>chapters selected</span></div></div>
+          <section className="panel extra">
+            <div><span>YOUR EXTRA STUDY BLOCKS</span><h2>Notes, revision & module time</h2><p>These become daily goals alongside batch lectures and DPPs.</p></div>
+            <div className="extra-grid">{(["notes","revision","module"] as ExtraKind[]).map((kind)=><label key={kind}><span>{kind==="notes"?"Notes":kind==="revision"?"Revision":"Module / practice"}</span><div><input type="number" min={0} max={300} step={10} value={workspace.extraMinutes[kind]} onChange={(e)=>updateWorkspace({...workspace,extraMinutes:{...workspace.extraMinutes,[kind]:Math.max(0,Math.min(300,Number(e.target.value)||0))}})}/><b>min/day</b></div></label>)}</div>
           </section>
-          {dailyCeiling < recommended ? <div className="warning">Selected ceiling is below the calculated pace. Some work may overflow into later days/backlog.</div> : null}
-          <div className="panel-actions sticky-actions"><button className="ghost" onClick={() => setStep("chapters")}>← Chapters</button><button className="primary big" onClick={createPlan}>Create my tracker <span>→</span></button></div>
+          <section className="pace"><div><span>CALCULATED DAILY TARGET</span><h2>{minutesLabel(Math.max(workspace.dailyCeilingMinutes, planning.recommended))} / day</h2><p>Includes selected batch content + your personal study blocks.</p></div><div><b>{selectedIds.length}</b><span>batches</span><b>{planning.extras}</b><span>extra min/day</span></div></section>
+          <div className="sticky-action"><span>{workspace.dailyCeilingMinutes < planning.recommended ? "⚠ Ceiling is below recommended pace" : "✓ Daily pace looks workable"}</span><button onClick={createTracker}>Create combined tracker <b>→</b></button></div>
         </main>
       </Shell>
     );
   }
 
-  if (step === "dashboard" && snapshot && plan) {
+  if (step === "dashboard") {
     const today = trackerToday();
-    const todayItems = trackerDayItems(snapshot, plan, day);
-    const completed = new Set(plan.completedIds);
-    const done = todayItems.filter((item) => completed.has(item.id)).length;
-    const doneMinutes = todayItems.filter((item) => completed.has(item.id)).reduce((sum, item) => sum + item.minutes, 0);
-    const totalMinutes = todayItems.reduce((sum, item) => sum + item.minutes, 0);
-    const backlog = trackerBacklogItems(snapshot, plan, today);
-    const dayComplete = todayItems.length > 0 && done === todayItems.length;
-    const planSummary = trackerSelectedSummary(snapshot, plan);
-    const dayIndex = Math.max(0, Math.floor((new Date(`${today}T12:00:00`).getTime() - new Date(`${plan.startedAt}T12:00:00`).getTime()) / 86400000)) + 1;
-
-    const toggle = (id: string) => {
-      const isDone = completed.has(id);
-      const completedIds = isDone ? plan.completedIds.filter((value) => value !== id) : [...plan.completedIds, id];
-      const completedAt = { ...plan.completedAt };
-      if (isDone) delete completedAt[id]; else completedAt[id] = Date.now();
-      updatePlan({ ...plan, completedIds, completedAt, lastOpenedDay: today });
-    };
+    const rows = combinedItems(day);
+    const done = rows.filter(isDone).length;
+    const totalMinutes = rows.reduce((sum, item) => sum + item.minutes, 0);
+    const doneMinutes = rows.filter(isDone).reduce((sum,item)=>sum+item.minutes,0);
+    const dayComplete = rows.length > 0 && done === rows.length;
+    const backlog = selectedIds.flatMap((id) => {
+      const snapshot = snapshots[id];
+      const plan = plans[id];
+      if (!snapshot || !plan) return [];
+      return trackerBacklogItems(snapshot, plan, today).map((item) => ({ ...item, batchName: snapshot.batchName }));
+    });
+    const customBacklog: CombinedItem[] = [];
+    for (let offset = 1; offset <= 7; offset += 1) {
+      const oldDay = trackerAddDays(today, -offset);
+      for (const item of customItemsFor(oldDay)) if (!workspace.customCompletedIds.includes(item.id)) customBacklog.push(item);
+    }
 
     return (
-      <Shell title="Tracker Dashboard">
-        <main className="content dashboard-content">
-          <section className="dash-hero">
-            <div className="dash-batch-img">{trackerBatchImage(selectedBatch) ? <img src={trackerBatchImage(selectedBatch)} alt="" /> : <span>PW</span>}</div>
-            <div className="dash-copy"><span>PWMAX TRACKER 360</span><h1>{trackerBatchName(selectedBatch)}</h1><p>{plan.planDays}-day {plan.style} plan · {plan.playbackSpeed}× speed · {prettyMinutes(plan.dailyCeilingMinutes)}/day</p><div><button onClick={() => setStep("content")}>Edit plan</button><button onClick={changeBatch}>Change batch</button></div></div>
-            <div className={dayComplete ? "day-score complete" : "day-score"}><strong>{todayItems.length ? Math.round(done / todayItems.length * 100) : 0}%</strong><span>{dayComplete ? "DAY DONE ✓" : "TODAY"}</span></div>
-          </section>
-
-          <section className="dashboard-stats">
-            <div><small>PLAN DAY</small><b>{Math.min(plan.planDays, dayIndex)} / {plan.planDays}</b></div>
-            <div><small>TODAY GOALS</small><b>{done} / {todayItems.length}</b></div>
-            <div><small>DONE TIME</small><b>{prettyMinutes(doneMinutes)}</b></div>
-            <div><small>BACKLOG</small><b>{backlog.length}</b></div>
-          </section>
-
-          <section className="week-strip">
-            {Array.from({ length: 7 }, (_, index) => trackerAddDays(today, index - 3)).map((value) => {
-              const rows = trackerDayItems(snapshot, plan, value);
-              const completedRows = rows.filter((item) => completed.has(item.id)).length;
-              return <button key={value} className={day === value ? "day active" : "day"} onClick={() => setDay(value)}><span>{prettyDate(value).split(" ")[0]}</span><b>{new Date(`${value}T12:00:00`).getDate()}</b><small>{rows.length ? `${completedRows}/${rows.length}` : "—"}</small></button>;
-            })}
-          </section>
-
+      <Shell>
+        <main className="content">
+          <section className="dash-hero"><div><span>COMBINED TRACKER</span><h1>{selectedBatches.map(trackerBatchName).join(" + ")}</h1><p>{selectedIds.length} batches · {workspace.planDays}-day plan · {minutesLabel(workspace.dailyCeilingMinutes)}/day</p><div><button onClick={()=>setStep("configure")}>Edit content</button><button onClick={()=>setStep("batch")}>Change batches</button></div></div><aside className={dayComplete?"done":""}><b>{rows.length?Math.round(done/rows.length*100):0}%</b><span>{dayComplete?"DAY DONE ✓":"TODAY"}</span></aside></section>
+          <section className="dash-stats"><div><small>TODAY TASKS</small><b>{done}/{rows.length}</b></div><div><small>DONE TIME</small><b>{minutesLabel(doneMinutes)}</b></div><div><small>PLANNED TIME</small><b>{minutesLabel(totalMinutes)}</b></div><div><small>BACKLOG</small><b>{backlog.length+customBacklog.length}</b></div></section>
+          <section className="week">{Array.from({length:7},(_,i)=>trackerAddDays(today,i-3)).map((value)=>{const list=combinedItems(value);const complete=list.filter(isDone).length;return <button className={value===day?"active":""} key={value} onClick={()=>setDay(value)}><span>{prettyDay(value).split(" ")[0]}</span><b>{new Date(`${value}T12:00:00`).getDate()}</b><small>{list.length?`${complete}/${list.length}`:"—"}</small></button>})}</section>
           <div className="dash-grid">
             <section className="panel">
-              <div className="daily-head"><div><span className="eyebrow">DAILY GOALS</span><h2>{day === today ? "Today’s targets" : prettyDate(day)}</h2><p>{prettyMinutes(totalMinutes)} planned · every item must be done to close the day.</p></div><div className={dayComplete ? "goal-badge done" : "goal-badge"}>{dayComplete ? "✓ Completed" : `${done}/${todayItems.length} done`}</div></div>
-              <div className="goal-list">
-                {todayItems.length ? todayItems.map((item, index) => {
-                  const checked = completed.has(item.id);
-                  return (
-                    <button className={checked ? "goal-row done" : "goal-row"} key={item.id} onClick={() => toggle(item.id)}>
-                      <span className="goal-check">{checked ? "✓" : index + 1}</span>
-                      <span className={item.kind === "lecture" ? "goal-type lecture" : "goal-type dpp"}>{item.kind === "lecture" ? "▶" : "DPP"}</span>
-                      <span className="goal-copy"><b>{item.title}</b><small>{item.subjectName} · {item.chapterName}{item.teacher ? ` · ${item.teacher}` : ""}</small></span>
-                      <span className="goal-time">{prettyMinutes(item.minutes)}</span>
-                    </button>
-                  );
-                }) : <div className="empty-goals">No items assigned for this day.</div>}
-              </div>
+              <div className="daily-title"><div><span>DAILY GOALS</span><h2>{day===today?"Today":prettyDay(day)}</h2><p>Tap a lecture task to open that exact video. Use the checkbox to mark completion.</p></div><b>{dayComplete?"✓ Completed":`${done}/${rows.length} done`}</b></div>
+              <div className="tasks">{rows.map((item,index)=><div className={isDone(item)?"task done":"task"} key={item.id}><button className="task-check" onClick={()=>toggleDone(item)}>{isDone(item)?"✓":index+1}</button><button className="task-main" onClick={()=>openTask(item)}><span className={`kind ${item.kind}`}>{item.kind==="lecture"?"▶":item.kind==="dpp"?"DPP":item.kind.toUpperCase()}</span><div><b>{item.title}</b><small>{item.batchName}{item.subjectName&&item.subjectName!=="Personal study"?` · ${item.subjectName}`:""}{item.teacher?` · ${item.teacher}`:""}</small></div><strong>{minutesLabel(item.minutes)}</strong></button></div>)}</div>
             </section>
-
-            <aside className="dash-side">
-              <section className="panel backlog-panel">
-                <div className="side-title"><span>BACKLOG</span><b>{backlog.length ? `${backlog.length} pending` : "All clear"}</b></div>
-                {backlog.length ? backlog.slice(0, 10).map((item) => <div className="backlog-row" key={`${item.day}:${item.id}`}><span className={item.kind}>{item.kind === "lecture" ? "▶" : "D"}</span><div><b>{item.title}</b><small>{prettyDate(item.day)} · {item.subjectName}</small></div><button onClick={() => toggle(item.id)}>Done</button></div>) : <p className="clear">No missed goals from earlier days.</p>}
-              </section>
-              <section className="panel batch-totals">
-                <div className="side-title"><span>SELECTED LOAD</span><b>Plan snapshot</b></div>
-                <div className="mini-grid"><div><b>{planSummary.lectures}</b><small>lectures</small></div><div><b>{prettyMinutes(planSummary.adjustedDetectedMinutes)}</b><small>detected watch time</small></div><div><b>{planSummary.dpp}</b><small>DPP</small></div><div><b>{planSummary.testsLoaded ? planSummary.tests : "—"}</b><small>tests</small></div></div>
-                {planSummary.unknownDurationLectures ? <p className="micro-note">{planSummary.unknownDurationLectures} lectures have no detectable duration; scheduling uses 90m fallback only for those items.</p> : null}
-              </section>
+            <aside className="stack">
+              <section className="panel"><div className="side-title"><span>BACKLOG</span><b>{backlog.length+customBacklog.length} pending</b></div>{[...backlog.slice(0,7),...customBacklog.slice(0,4)].length?[...backlog.slice(0,7),...customBacklog.slice(0,4)].map((item:any)=><div className="backlog" key={`${item.day||""}:${item.id}`}><div><b>{item.title}</b><small>{item.batchName||"Personal"}{item.day?` · ${prettyDay(item.day)}`:""}</small></div><button onClick={()=>toggleDone(item as CombinedItem)}>Done</button></div>):<p className="clear">No pending goals.</p>}</section>
+              <section className="panel"><div className="side-title"><span>WORKSPACE</span><b>{selectedIds.length} batches</b></div><div className="workspace-batches">{selectedBatches.map((batch)=><div key={trackerBatchId(batch)}>{trackerBatchImage(batch)?<img src={trackerBatchImage(batch)} alt=""/>:<span>PW</span>}<b>{trackerBatchName(batch)}</b></div>)}</div><div className="extra-summary"><span>Notes {workspace.extraMinutes.notes}m</span><span>Revision {workspace.extraMinutes.revision}m</span><span>Module {workspace.extraMinutes.module}m</span></div></section>
             </aside>
           </div>
-          <p className="save-note">✓ Progress saves instantly in localStorage. Once per day after 6:00 PM IST, a compact tracker backup syncs to your PWMAX profile.</p>
+          <p className="save-note">Progress saves instantly on this device. Compact multi-batch tracker state is included in the once-daily profile backup after 6 PM IST.</p>
         </main>
       </Shell>
     );
   }
 
-  return <Shell><div className="center-state">Tracker is loading…</div></Shell>;
+  return <Shell><div className="center">Tracker loading…</div></Shell>;
 }
 
-function BatchHeader({ batch, onChange }: { batch: TrackerBatch; onChange: () => void }) {
-  return <section className="batch-header"><div className="batch-header-image">{trackerBatchImage(batch) ? <img src={trackerBatchImage(batch)} alt="" /> : <span>PW</span>}</div><div><small>SELECTED BATCH</small><b>{trackerBatchName(batch)}</b><span>{trackerBatchSubtitle(batch)}</span></div><button onClick={onChange}>Change</button></section>;
+function Wizard({ active }: { active: number }) {
+  return <div className="wizard">{["Batches","Scan","Content","Plan"].map((label,index)=><div className={index+1<=active?"on":""} key={label}><span>{index+1<active?"✓":index+1}</span><b>{label}</b></div>)}</div>;
 }
 
-function WizardRail({ active }: { active: number }) {
-  const steps = ["Batch", "Subject & teacher", "Chapters", "Plan"];
-  return <div className="wizard">{steps.map((label, index) => <div className={index + 1 <= active ? "wizard-step active" : "wizard-step"} key={label}><span>{index + 1 < active ? "✓" : index + 1}</span><b>{label}</b></div>)}</div>;
-}
-
-function Stats({ snapshot, summary }: { snapshot: TrackerSnapshot; summary: ReturnType<typeof trackerSelectedSummary> | null }) {
-  const value = summary || {
-    lectures: snapshot.totalLectures,
-    detectedLectureMinutes: snapshot.totalLectureMinutes,
-    adjustedDetectedMinutes: snapshot.totalLectureMinutes,
-    dpp: snapshot.totalDpp,
-    tests: snapshot.testsTotal,
-    testsLoaded: snapshot.testsLoaded,
-    chapters: snapshot.totalChapters,
-    unknownDurationLectures: 0,
-  } as any;
-  return <section className="scan-stats"><div><span>▶</span><b>{value.lectures}</b><small>Lectures</small></div><div><span>◷</span><b>{prettyMinutes(value.detectedLectureMinutes)}</b><small>Raw lecture time</small></div><div><span>▣</span><b>{value.dpp}</b><small>DPP / practice</small></div><div><span>✓</span><b>{value.testsLoaded ? value.tests : "—"}</b><small>Batch tests</small></div><div><span>▤</span><b>{value.chapters}</b><small>Chapters</small></div></section>;
-}
-
-const CSS = String.raw`
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#f5f7fb}.tracker-app{min-height:100dvh;background:#f5f7fb;color:#101828;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex}.sidebar{width:248px;min-width:248px;height:100dvh;position:sticky;top:0;background:#fff;border-right:1px solid #e4e7ec;display:flex;flex-direction:column;z-index:100}.brand{height:72px;display:flex;align-items:center;gap:11px;padding:0 21px;border-bottom:1px solid #f0f1f4}.brand-mark{width:38px;height:38px;border-radius:12px;background:#6941c6;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:950;box-shadow:0 8px 22px #6941c635}.brand div{display:grid}.brand b{font-size:14px}.brand small{font-size:9px;color:#98a2b3}.sidebar nav{padding:13px 8px;display:grid;gap:3px}.sidebar nav a{height:43px;border-radius:9px;display:flex;align-items:center;gap:11px;padding:0 13px;text-decoration:none;color:#344054;font-size:11px;font-weight:720}.sidebar nav a:hover{background:#f9fafb}.sidebar nav a.active{background:#101828;color:#fff}.nav-icon{width:24px;text-align:center;font-size:15px}.side-note{margin:auto 12px 14px;padding:13px;border-radius:13px;background:linear-gradient(135deg,#f4f3ff,#eff8ff);display:grid;gap:3px}.side-note span{font-size:7px;letter-spacing:1px;font-weight:900;color:#6941c6}.side-note b{font-size:10px}.side-note small{font-size:8px;color:#667085}.main{min-width:0;flex:1}.topbar{height:58px;position:sticky;top:0;z-index:80;display:flex;align-items:center;justify-content:space-between;padding:0 18px;background:#ffffffed;border-bottom:1px solid #e4e7ec;backdrop-filter:blur(12px)}.top-left{display:flex;align-items:center;gap:10px}.hamb{display:none;border:0;background:transparent;font-size:18px}.back{color:#344054;text-decoration:none;font-size:11px;font-weight:800}.crumb{padding-left:10px;border-left:1px solid #e4e7ec;color:#98a2b3;font-size:10px}.profile-pill{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#f2f4f7;color:#475467;text-decoration:none;font-size:9px;font-weight:950}.content{width:min(1150px,calc(100% - 28px));margin:auto;padding:20px 0 34px}.intro{text-align:center;padding:32px 10px 12px}.kicker,.eyebrow{font-size:8px;letter-spacing:1.5px;font-weight:950;color:#6941c6}.intro h1{margin:9px 0 8px;font-size:clamp(30px,4vw,44px);letter-spacing:-1.7px}.intro p{max-width:710px;margin:auto;color:#667085;font-size:11px;line-height:1.65}.wizard{width:min(680px,100%);margin:25px auto 20px;display:grid;grid-template-columns:repeat(4,1fr);position:relative}.wizard:before{content:"";position:absolute;top:14px;left:12.5%;right:12.5%;height:2px;background:#e4e7ec}.wizard-step{position:relative;z-index:1;display:grid;justify-items:center;gap:6px;color:#98a2b3}.wizard-step span{width:29px;height:29px;border-radius:50%;border:2px solid #e4e7ec;background:#fff;display:grid;place-items:center;font-size:8px;font-weight:900}.wizard-step b{font-size:8px}.wizard-step.active{color:#6941c6}.wizard-step.active span{background:#6941c6;border-color:#6941c6;color:#fff}.batch-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:15px}.batch-card{border:1px solid #e4e7ec;border-radius:17px;background:#fff;padding:0;overflow:hidden;text-align:left;cursor:pointer;transition:.18s;box-shadow:0 6px 20px #10182808}.batch-card:hover{transform:translateY(-3px);border-color:#c7b9ff;box-shadow:0 16px 38px #10182812}.batch-image{height:150px;position:relative;background:#f4f3ff;overflow:hidden;display:grid;place-items:center;color:#6941c6;font-size:28px;font-weight:950}.batch-image img{width:100%;height:100%;object-fit:cover}.batch-image i{position:absolute;left:10px;top:10px;padding:5px 8px;border-radius:999px;background:#ffffffed;color:#027a48;font-style:normal;font-size:7px;font-weight:950}.batch-copy{padding:14px}.batch-copy small{font-size:7px;letter-spacing:1px;font-weight:900;color:#6941c6}.batch-copy h3{margin:6px 0 4px;font-size:14px;line-height:1.35}.batch-copy p{height:30px;margin:0;color:#667085;font-size:9px;line-height:1.5;overflow:hidden}.batch-copy>b{margin-top:12px;padding-top:10px;border-top:1px solid #f0f1f4;display:flex;justify-content:space-between;color:#344054;font-size:9px}.batch-copy>b span{color:#6941c6;font-size:16px}.empty-card{max-width:520px;margin:50px auto;padding:38px;text-align:center;border:1px dashed #d0d5dd;border-radius:16px;background:#fff}.empty-card b{font-size:16px}.empty-card p{font-size:10px;color:#667085}.empty-card a{display:inline-block;margin-top:6px;padding:10px 13px;border-radius:9px;background:#6941c6;color:#fff;text-decoration:none;font-size:9px;font-weight:850}.batch-header{display:grid;grid-template-columns:92px 1fr auto;align-items:center;gap:13px;padding:10px;border:1px solid #e4e7ec;border-radius:14px;background:#fff}.batch-header-image{width:92px;height:58px;border-radius:9px;overflow:hidden;background:#f4f3ff;display:grid;place-items:center;color:#6941c6;font-weight:950}.batch-header-image img{width:100%;height:100%;object-fit:cover}.batch-header>div:nth-child(2){display:grid;min-width:0}.batch-header small{font-size:7px;color:#6941c6;font-weight:950;letter-spacing:1px}.batch-header b{font-size:11px;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.batch-header span{font-size:8px;color:#98a2b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.batch-header button{height:34px;border:1px solid #e4e7ec;border-radius:8px;background:#fff;color:#475467;font-size:8px;font-weight:850;padding:0 10px}.scan-card,.error-card{max-width:580px;margin:40px auto;padding:35px;text-align:center;border:1px solid #e4e7ec;border-radius:18px;background:#fff;box-shadow:0 12px 35px #10182809}.scan-spin{width:34px;height:34px;margin:auto;display:block;border:3px solid #ede9fe;border-top-color:#6941c6;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.scan-card h2,.error-card h2{font-size:17px}.scan-card p,.error-card p{font-size:10px;color:#667085}.scan-bar{height:6px;background:#f2f4f7;border-radius:99px;overflow:hidden;margin:15px 0}.scan-bar i{display:block;height:100%;background:#6941c6}.scan-card small{font-size:8px;color:#98a2b3}.error-card button{border:0;border-radius:9px;background:#101828;color:#fff;padding:9px 13px;font-size:9px;font-weight:850}.scan-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin:12px 0}.scan-stats>div{min-height:75px;padding:11px;border:1px solid #e4e7ec;border-radius:12px;background:#fff;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center}.scan-stats span{grid-row:1/3;width:28px;height:28px;border-radius:9px;background:#f4f3ff;color:#6941c6;display:grid;place-items:center;font-size:10px}.scan-stats b{font-size:15px}.scan-stats small{font-size:7px;color:#98a2b3}.panel{padding:18px;border:1px solid #e4e7ec;border-radius:17px;background:#fff;box-shadow:0 9px 30px #10182806}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px}.panel-head>div{display:grid}.panel-head span{font-size:7px;color:#6941c6;font-weight:950;letter-spacing:1px}.panel-head h2{margin:4px 0;font-size:18px;letter-spacing:-.4px}.panel-head p{margin:0;color:#667085;font-size:9px}.panel-head>b{padding:6px 8px;border-radius:999px;background:#f4f3ff;color:#6941c6;font-size:8px}.subject-list{display:grid;grid-template-columns:1fr 1fr;gap:9px}.subject-card{padding:10px;border:1px solid #e4e7ec;border-radius:12px;background:#fff}.subject-card.selected{border-color:#d6bbfb;background:#fcfaff}.subject-toggle{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;padding:0;cursor:pointer}.subject-toggle>span{width:27px;height:27px;border:1px solid #d0d5dd;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:10px}.subject-card.selected .subject-toggle>span{background:#6941c6;border-color:#6941c6}.subject-toggle div{display:grid;gap:3px}.subject-toggle b{font-size:10px}.subject-toggle small{font-size:8px;color:#98a2b3}.teacher-select{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;margin-top:9px;padding-top:9px;border-top:1px solid #f0f1f4}.teacher-select>span{font-size:7px;color:#667085}.teacher-select select{height:32px;min-width:0;border:1px solid #e4e7ec;border-radius:8px;background:#fff;padding:0 7px;font-size:8px}.panel-actions{display:flex;justify-content:space-between;gap:10px;margin-top:15px;padding-top:14px;border-top:1px solid #f0f1f4}.panel-actions button{height:39px;border-radius:9px;padding:0 13px;font-size:9px;font-weight:850;cursor:pointer}.ghost{border:1px solid #e4e7ec;background:#fff;color:#475467}.primary{border:0;background:#6941c6;color:#fff;box-shadow:0 7px 20px #6941c629}.primary:disabled{opacity:.4}.primary span{margin-left:10px;font-size:14px}.chapter-subjects{display:grid;gap:12px}.chapter-group{border:1px solid #f0f1f4;border-radius:13px;padding:11px}.chapter-group-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}.chapter-group-head div{display:grid}.chapter-group-head b{font-size:11px}.chapter-group-head small{font-size:7px;color:#98a2b3}.chapter-group-head button{border:0;background:#f4f3ff;color:#6941c6;border-radius:7px;padding:6px 8px;font-size:7px;font-weight:850}.chapter-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.chapter{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #e4e7ec;border-radius:9px;background:#fff;text-align:left;cursor:pointer}.chapter>span{width:22px;height:22px;flex:0 0 auto;border:1px solid #d0d5dd;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:8px}.chapter.selected{border-color:#d6bbfb;background:#fcfaff}.chapter.selected>span{background:#6941c6;border-color:#6941c6}.chapter div{min-width:0;display:grid;gap:3px}.chapter b{font-size:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chapter small{font-size:7px;color:#98a2b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.plan-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.compact-panel{min-height:185px}.choice-pair{display:grid;grid-template-columns:1fr 1fr;gap:7px}.choice{min-height:92px;border:1px solid #e4e7ec;border-radius:11px;background:#fff;display:grid;place-items:center;padding:8px;cursor:pointer}.choice strong{font-size:20px;color:#98a2b3}.choice b{font-size:9px}.choice small{font-size:7px;color:#98a2b3}.choice.active{border-color:#6941c6;background:#f4f3ff;box-shadow:0 0 0 2px #ede9fe inset}.choice.active strong{color:#6941c6}.speed-row{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.speed{height:46px;border:1px solid #e4e7ec;border-radius:10px;background:#fff;font-size:11px;font-weight:900}.speed.active{border-color:#6941c6;background:#6941c6;color:#fff}.daily-recommend{display:flex;align-items:baseline;gap:7px}.daily-recommend strong{font-size:22px;color:#6941c6}.daily-recommend span{font-size:8px;color:#667085}.range{width:100%;accent-color:#6941c6;margin:15px 0 5px}.range-copy{display:flex;justify-content:space-between;font-size:7px;color:#98a2b3}.range-copy b{color:#475467}.goal-preview{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:11px;padding:18px 20px;border-radius:16px;background:linear-gradient(135deg,#101828,#29204f);color:#fff}.goal-preview>div:first-child{max-width:560px}.goal-preview span{font-size:7px;letter-spacing:1.2px;color:#c4b5fd;font-weight:950}.goal-preview h2{margin:5px 0;font-size:20px}.goal-preview p{margin:0;color:#aab3c2;font-size:8px;line-height:1.55}.goal-numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.goal-numbers div{min-width:84px;padding:9px;border-radius:10px;background:#ffffff0d;text-align:center}.goal-numbers b{display:block;font-size:15px}.goal-numbers span{font-size:6px;color:#98a2b3;letter-spacing:0}.warning{margin-top:8px;padding:10px 12px;border:1px solid #fedf89;border-radius:10px;background:#fffaeb;color:#b54708;font-size:8px}.sticky-actions{position:sticky;bottom:8px;z-index:20;padding:9px 10px;border:1px solid #e4e7ec;border-radius:13px;background:#ffffffed;box-shadow:0 12px 35px #10182815;backdrop-filter:blur(12px)}.big{min-width:170px}.dash-hero{display:grid;grid-template-columns:130px minmax(0,1fr) 100px;align-items:center;gap:16px;padding:15px;border-radius:18px;background:linear-gradient(135deg,#101828,#251c4a);color:#fff;box-shadow:0 14px 38px #1018281c}.dash-batch-img{height:80px;border-radius:11px;overflow:hidden;background:#30285a;display:grid;place-items:center;font-weight:950}.dash-batch-img img{width:100%;height:100%;object-fit:cover}.dash-copy>span{font-size:7px;letter-spacing:1px;color:#c4b5fd;font-weight:900}.dash-copy h1{margin:4px 0;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dash-copy p{margin:0;color:#aab3c2;font-size:8px}.dash-copy>div{display:flex;gap:6px;margin-top:8px}.dash-copy button{height:27px;border:1px solid #ffffff20;border-radius:7px;background:#ffffff0b;color:#fff;font-size:7px;font-weight:800;padding:0 8px}.day-score{width:82px;height:82px;border-radius:50%;border:7px solid #51476f;display:grid;place-content:center;text-align:center}.day-score.complete{border-color:#12b76a}.day-score strong{font-size:17px}.day-score span{font-size:6px;color:#98a2b3}.dashboard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}.dashboard-stats>div{padding:11px;border:1px solid #e4e7ec;border-radius:11px;background:#fff;display:grid;gap:3px}.dashboard-stats small{font-size:6px;color:#98a2b3;letter-spacing:.8px}.dashboard-stats b{font-size:13px}.week-strip{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:10px}.day{min-height:57px;border:1px solid #e4e7ec;border-radius:10px;background:#fff;display:grid;place-items:center;padding:6px;color:#667085}.day span{font-size:7px;font-weight:850;text-transform:uppercase}.day b{font-size:14px;color:#101828}.day small{font-size:7px;color:#98a2b3}.day.active{background:#6941c6;border-color:#6941c6;color:#fff}.day.active b,.day.active small{color:#fff}.dash-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,.7fr);gap:10px}.daily-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.daily-head h2{margin:4px 0;font-size:17px}.daily-head p{margin:0;color:#667085;font-size:8px}.goal-badge{padding:6px 8px;border-radius:999px;background:#f2f4f7;color:#667085;font-size:7px;font-weight:850}.goal-badge.done{background:#ecfdf3;color:#027a48}.goal-list{display:grid;gap:7px;margin-top:12px}.goal-row{min-height:59px;border:1px solid #e4e7ec;border-radius:11px;background:#fff;display:grid;grid-template-columns:29px 30px minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px;text-align:left;cursor:pointer}.goal-row.done{background:#f9fafb;opacity:.7}.goal-check{width:27px;height:27px;border-radius:8px;border:1px solid #d0d5dd;display:grid;place-items:center;font-size:8px;font-weight:900}.goal-row.done .goal-check{background:#12b76a;border-color:#12b76a;color:#fff}.goal-type{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:7px;font-weight:900}.goal-type.lecture{background:#f4f3ff;color:#6941c6}.goal-type.dpp{background:#eff8ff;color:#1570ef}.goal-copy{min-width:0;display:grid;gap:3px}.goal-copy b{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.goal-copy small{font-size:7px;color:#98a2b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.goal-time{font-size:8px;font-weight:850;color:#475467}.empty-goals{padding:25px;text-align:center;border:1px dashed #d0d5dd;border-radius:10px;color:#667085;font-size:9px}.dash-side{display:grid;gap:10px;align-content:start}.side-title{display:flex;align-items:center;justify-content:space-between}.side-title span{font-size:7px;color:#6941c6;font-weight:950;letter-spacing:1px}.side-title b{font-size:9px}.backlog-row{display:grid;grid-template-columns:25px 1fr auto;gap:7px;align-items:center;padding:9px 0;border-top:1px solid #f0f1f4}.backlog-row>span{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:7px;font-weight:900}.backlog-row>span.lecture{background:#f4f3ff;color:#6941c6}.backlog-row>span.dpp{background:#eff8ff;color:#1570ef}.backlog-row div{min-width:0;display:grid;gap:2px}.backlog-row b{font-size:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.backlog-row small{font-size:6px;color:#98a2b3}.backlog-row button{border:0;border-radius:7px;background:#ecfdf3;color:#027a48;padding:5px 6px;font-size:6px;font-weight:850}.clear{font-size:8px;color:#667085}.mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.mini-grid div{padding:9px;border-radius:9px;background:#f9fafb;display:grid}.mini-grid b{font-size:13px}.mini-grid small{font-size:6px;color:#98a2b3}.micro-note{font-size:7px;color:#98a2b3;line-height:1.45}.save-note{text-align:center;color:#667085;font-size:7px;margin:13px}.center-state{min-height:70dvh;display:grid;place-items:center;color:#667085;font-size:10px}.nav-mask{display:none}
-@media(max-width:1000px){.batch-grid{grid-template-columns:repeat(2,1fr)}.chapter-grid{grid-template-columns:repeat(2,1fr)}.scan-stats{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:840px){.sidebar{position:fixed;left:0;transform:translateX(-105%);transition:.2s;box-shadow:20px 0 50px #10182822}.sidebar.open{transform:translateX(0)}.nav-mask.show{display:block;position:fixed;inset:0;z-index:90;border:0;background:#10182866}.hamb{display:block}.content{width:min(100% - 18px,1150px)}.subject-list{grid-template-columns:1fr}.plan-grid{grid-template-columns:1fr}.dash-grid{grid-template-columns:1fr}.goal-preview{display:block}.goal-numbers{margin-top:12px}.dash-side{grid-template-columns:1fr 1fr}}
-@media(max-width:620px){.batch-grid{grid-template-columns:1fr}.batch-image{height:145px}.wizard b{display:none}.wizard{margin:18px auto}.batch-header{grid-template-columns:72px 1fr auto}.batch-header-image{width:72px;height:48px}.scan-stats{grid-template-columns:1fr 1fr}.chapter-grid{grid-template-columns:1fr}.dash-hero{grid-template-columns:85px 1fr}.day-score{display:none}.dashboard-stats{grid-template-columns:1fr 1fr}.week-strip{overflow-x:auto;grid-template-columns:repeat(7,minmax(54px,1fr))}.dash-side{grid-template-columns:1fr}.goal-preview h2{font-size:17px}.goal-numbers{grid-template-columns:1fr 1fr 1fr}.goal-numbers div{min-width:0}.panel-actions{position:static}.compact-panel{min-height:auto}.choice-pair{grid-template-columns:1fr 1fr}.goal-row{grid-template-columns:26px 26px minmax(0,1fr) auto}.teacher-select{grid-template-columns:1fr}.crumb{display:none}}
-@media(max-width:410px){.scan-stats{grid-template-columns:1fr 1fr}.choice-pair{grid-template-columns:1fr}.speed-row{grid-template-columns:1fr 1fr}.goal-numbers{grid-template-columns:1fr}.dashboard-stats{grid-template-columns:1fr 1fr}.batch-header span{display:none}.content{width:calc(100% - 12px)}}
+const CSS=String.raw`
+*{box-sizing:border-box}html,body{margin:0;background:#f6f8fc}.app{min-height:100dvh;display:flex;background:#f6f8fc;color:#101828;font-family:Inter,system-ui,sans-serif}.side{width:248px;min-width:248px;height:100dvh;position:sticky;top:0;background:#fff;border-right:1px solid #e4e7ec;display:flex;flex-direction:column;z-index:100}.brand{height:72px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid #f0f1f4}.brand>span{width:38px;height:38px;border-radius:12px;background:#6941c6;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:950}.brand div{display:grid}.brand b{font-size:13px}.brand small{font-size:8px;color:#98a2b3}.side nav{padding:13px 8px;display:grid;gap:3px}.side nav a{height:43px;padding:0 13px;border-radius:9px;display:flex;align-items:center;gap:11px;text-decoration:none;color:#344054}.side nav a>span{width:23px;text-align:center}.side nav a>b{font-size:10px}.side nav a:hover{background:#f9fafb}.side nav a.active{background:#101828;color:#fff}.side-foot{margin:auto 11px 13px;padding:12px;border-radius:12px;background:linear-gradient(135deg,#f4f3ff,#eff8ff);display:grid;gap:3px}.side-foot small{font-size:6px;color:#6941c6;font-weight:950;letter-spacing:1px}.side-foot b{font-size:9px}.side-foot span{font-size:7px;color:#667085}.main{min-width:0;flex:1}.top{height:58px;position:sticky;top:0;z-index:80;display:flex;align-items:center;justify-content:space-between;padding:0 17px;background:#ffffffee;border-bottom:1px solid #e4e7ec;backdrop-filter:blur(12px)}.top>div{display:flex;align-items:center;gap:10px}.top a{text-decoration:none;color:#344054;font-size:9px;font-weight:850}.top>div>span{padding-left:10px;border-left:1px solid #e4e7ec;color:#98a2b3;font-size:9px}.hamb{display:none;border:0;background:transparent}.avatar{width:32px;height:32px;border-radius:50%;background:#f2f4f7;display:grid;place-items:center}.content{width:min(1160px,calc(100% - 26px));margin:auto;padding:20px 0 34px}.hero{text-align:center;padding:32px 10px 12px}.hero>span,.page-head span{font-size:8px;color:#6941c6;font-weight:950;letter-spacing:1.4px}.hero h1,.page-head h1{margin:7px 0 7px;font-size:clamp(30px,4.5vw,46px);letter-spacing:-1.7px;line-height:1.04}.hero p,.page-head p{max-width:720px;margin:0 auto;color:#667085;font-size:10px;line-height:1.65}.wizard{width:min(680px,100%);margin:24px auto 20px;display:grid;grid-template-columns:repeat(4,1fr);position:relative}.wizard:before{content:"";position:absolute;top:14px;left:12.5%;right:12.5%;height:2px;background:#e4e7ec}.wizard>div{position:relative;z-index:1;display:grid;justify-items:center;gap:6px;color:#98a2b3}.wizard span{width:29px;height:29px;border:2px solid #e4e7ec;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:8px;font-weight:900}.wizard b{font-size:8px}.wizard .on{color:#6941c6}.wizard .on span{background:#6941c6;border-color:#6941c6;color:#fff}.batch-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}.batch-card{border:1px solid #e4e7ec;border-radius:16px;background:#fff;overflow:hidden;padding:0;text-align:left;cursor:pointer;transition:.18s;box-shadow:0 5px 18px #10182808}.batch-card:hover{transform:translateY(-2px)}.batch-card.selected{border-color:#7f56d9;box-shadow:0 0 0 2px #ede9fe}.batch-art{height:145px;position:relative;background:#f4f3ff;display:grid;place-items:center;color:#6941c6;font-size:28px}.batch-art img{width:100%;height:100%;object-fit:cover}.batch-art i{position:absolute;top:9px;left:9px;padding:5px 8px;border-radius:999px;background:#ffffffef;color:#027a48;font-size:7px;font-style:normal;font-weight:900}.batch-card>div:last-child{padding:13px}.batch-card small{font-size:7px;color:#6941c6;font-weight:950;letter-spacing:1px}.batch-card h3{margin:5px 0 4px;font-size:13px}.batch-card p{height:28px;margin:0;color:#667085;font-size:8px;line-height:1.5;overflow:hidden}.batch-card>div:last-child>span{display:flex;justify-content:space-between;margin-top:11px;padding-top:9px;border-top:1px solid #f0f1f4;font-size:8px;font-weight:850}.sticky-action{position:sticky;bottom:8px;z-index:30;margin-top:16px;padding:9px 10px 9px 14px;border:1px solid #e4e7ec;border-radius:13px;background:#ffffffee;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 14px 36px #10182814;backdrop-filter:blur(12px);font-size:9px;color:#667085}.sticky-action button{height:40px;border:0;border-radius:9px;background:#6941c6;color:#fff;padding:0 15px;font-size:9px;font-weight:900}.sticky-action button:disabled{opacity:.4}.empty,.center{min-height:55dvh;display:grid;place-items:center;text-align:center}.empty a{color:#6941c6}.scan{max-width:560px;margin:70px auto;padding:35px;border:1px solid #e4e7ec;border-radius:17px;background:#fff;text-align:center;display:grid;justify-items:center;gap:8px}.scan>i{width:34px;height:34px;border:3px solid #ede9fe;border-top-color:#6941c6;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.scan h2{font-size:17px}.scan p{font-size:9px;color:#667085}.scan>b{font-size:8px;color:#6941c6}.scan strong{color:#b42318;font-size:9px}.scan button{border:0;border-radius:8px;background:#101828;color:#fff;padding:8px 12px}.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:15px;padding:15px 2px}.page-head>div>button{border:0;background:transparent;color:#667085;padding:0 0 12px;font-size:9px;font-weight:800}.page-head p{margin:0}.page-head>b{padding:7px 9px;border-radius:999px;background:#f4f3ff;color:#6941c6;font-size:8px}.panel{padding:17px;border:1px solid #e4e7ec;border-radius:16px;background:#fff;box-shadow:0 8px 28px #10182806}.batch-config{margin-bottom:11px}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.panel-head small{font-size:7px;color:#6941c6;font-weight:950}.panel-head h2{margin:3px 0;font-size:16px}.panel-head p{margin:0;color:#98a2b3;font-size:8px}.panel-head>button{border:1px solid #e4e7ec;border-radius:8px;background:#fff;padding:7px 9px;font-size:7px}.subjects{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:13px}.subject{border:1px solid #e4e7ec;border-radius:11px;padding:10px}.subject.selected{border-color:#d6bbfb;background:#fcfaff}.subject-top{display:grid;grid-template-columns:28px 1fr minmax(110px,170px);align-items:center;gap:8px}.check{width:27px;height:27px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;color:#fff}.subject.selected .check{background:#6941c6;border-color:#6941c6}.subject-top>div{min-width:0;display:grid;gap:3px}.subject-top b{font-size:9px}.subject-top small{font-size:7px;color:#98a2b3}.subject-top select{height:31px;border:1px solid #e4e7ec;border-radius:8px;background:#fff;font-size:7px;padding:0 6px}.chapter-toggle{margin:8px 0 0 36px;border:0;background:transparent;color:#6941c6;font-size:7px;font-weight:850}.chapters{margin:8px 0 0 36px;display:grid;gap:5px}.select-actions{display:flex;gap:5px}.select-actions button{border:0;border-radius:6px;background:#f2f4f7;padding:5px 7px;font-size:6px}.chapter{display:flex;align-items:center;gap:7px;border:1px solid #e4e7ec;border-radius:8px;background:#fff;padding:7px;text-align:left}.chapter>span{width:20px;height:20px;flex:0 0 auto;border:1px solid #d0d5dd;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:7px}.chapter.on{border-color:#d6bbfb}.chapter.on>span{background:#6941c6;border-color:#6941c6}.chapter div{min-width:0;display:grid;gap:2px}.chapter b{font-size:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chapter small{font-size:6px;color:#98a2b3}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:10px}.stats>div{padding:12px;border:1px solid #e4e7ec;border-radius:11px;background:#fff;display:grid;gap:3px}.stats b{font-size:15px}.stats small{font-size:7px;color:#98a2b3}.plan-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.panel h2{margin:0 0 10px;font-size:15px}.choices{display:grid;grid-template-columns:1fr 1fr;gap:7px}.choices button{min-height:72px;border:1px solid #e4e7ec;border-radius:10px;background:#fff;display:grid;gap:3px;place-items:center}.choices button.on,.speed button.on{border-color:#6941c6;background:#f4f3ff;color:#5925dc}.choices b{font-size:9px}.choices small{font-size:7px;color:#98a2b3}.speed{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.speed button{height:42px;border:1px solid #e4e7ec;border-radius:9px;background:#fff;font-weight:900}.ceiling{display:flex;align-items:baseline;justify-content:space-between}.ceiling b{font-size:20px;color:#6941c6}.ceiling small{font-size:7px;color:#98a2b3}.panel input[type=range]{width:100%;accent-color:#6941c6}.extra{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:10px}.extra>div:first-child{max-width:380px}.extra>div:first-child span{font-size:7px;color:#6941c6;font-weight:950}.extra>div:first-child h2{margin:4px 0}.extra>div:first-child p{margin:0;color:#667085;font-size:8px}.extra-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;flex:1}.extra-grid label{padding:9px;border-radius:9px;background:#f9fafb;display:grid;gap:6px}.extra-grid label>span{font-size:7px;font-weight:850}.extra-grid label>div{display:flex;align-items:center;gap:5px}.extra-grid input{width:68px;height:32px;border:1px solid #d0d5dd;border-radius:7px;padding:0 6px}.extra-grid b{font-size:6px;color:#98a2b3}.pace{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-top:10px;padding:18px;border-radius:15px;background:linear-gradient(135deg,#101828,#2e2359);color:#fff}.pace>div:first-child span{font-size:7px;color:#c4b5fd;font-weight:900}.pace h2{margin:4px 0;font-size:20px}.pace p{margin:0;color:#aab3c2;font-size:8px}.pace>div:last-child{display:grid;grid-template-columns:auto auto;gap:2px 8px}.pace>div:last-child b{font-size:14px}.pace>div:last-child span{font-size:7px;color:#98a2b3}.dash-hero{display:grid;grid-template-columns:1fr 88px;align-items:center;gap:15px;padding:17px;border-radius:17px;background:linear-gradient(135deg,#101828,#2d2254);color:#fff}.dash-hero>div>span{font-size:7px;color:#c4b5fd;font-weight:950}.dash-hero h1{margin:4px 0;font-size:18px}.dash-hero p{margin:0;color:#aab3c2;font-size:8px}.dash-hero>div>div{display:flex;gap:6px;margin-top:9px}.dash-hero button{border:1px solid #ffffff20;border-radius:7px;background:#ffffff0d;color:#fff;padding:6px 8px;font-size:7px}.dash-hero aside{width:82px;height:82px;border-radius:50%;border:7px solid #51476f;display:grid;place-content:center;text-align:center}.dash-hero aside.done{border-color:#12b76a}.dash-hero aside b{font-size:16px}.dash-hero aside span{font-size:6px;color:#98a2b3}.dash-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:9px 0}.dash-stats>div{padding:10px;border:1px solid #e4e7ec;border-radius:10px;background:#fff;display:grid;gap:3px}.dash-stats small{font-size:6px;color:#98a2b3}.dash-stats b{font-size:13px}.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:9px}.week button{min-height:55px;border:1px solid #e4e7ec;border-radius:9px;background:#fff;display:grid;place-items:center;padding:5px}.week span,.week small{font-size:6px;color:#98a2b3}.week b{font-size:13px}.week button.active{background:#6941c6;color:#fff;border-color:#6941c6}.week button.active span,.week button.active small{color:#fff}.dash-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,.72fr);gap:9px}.daily-title{display:flex;justify-content:space-between;gap:10px}.daily-title span,.side-title span{font-size:7px;color:#6941c6;font-weight:950}.daily-title h2{margin:3px 0;font-size:16px}.daily-title p{margin:0;color:#667085;font-size:7px}.daily-title>b{height:max-content;padding:6px 8px;border-radius:999px;background:#f2f4f7;color:#667085;font-size:7px}.tasks{display:grid;gap:6px;margin-top:11px}.task{display:grid;grid-template-columns:28px 1fr;gap:7px;align-items:stretch}.task-check{border:1px solid #d0d5dd;border-radius:8px;background:#fff;font-size:7px;font-weight:900}.task.done .task-check{background:#12b76a;border-color:#12b76a;color:#fff}.task-main{min-width:0;min-height:55px;border:1px solid #e4e7ec;border-radius:9px;background:#fff;display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px;text-align:left}.task.done .task-main{background:#f9fafb;opacity:.68}.kind{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-size:6px;font-weight:900}.kind.lecture{background:#f4f3ff;color:#6941c6}.kind.dpp{background:#eff8ff;color:#1570ef}.kind.notes{background:#fff6ed;color:#c4320a}.kind.revision{background:#ecfdf3;color:#027a48}.kind.module{background:#fef3f2;color:#b42318}.task-main>div{min-width:0;display:grid;gap:3px}.task-main b{font-size:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task-main small{font-size:6px;color:#98a2b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task-main strong{font-size:7px;color:#475467}.stack{display:grid;gap:9px;align-content:start}.side-title{display:flex;justify-content:space-between;gap:8px}.side-title b{font-size:8px}.backlog{display:grid;grid-template-columns:1fr auto;gap:7px;align-items:center;padding:8px 0;border-top:1px solid #f0f1f4}.backlog>div{min-width:0;display:grid;gap:2px}.backlog b{font-size:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.backlog small{font-size:6px;color:#98a2b3}.backlog button{border:0;border-radius:6px;background:#ecfdf3;color:#027a48;padding:5px 6px;font-size:6px;font-weight:850}.clear{font-size:8px;color:#667085}.workspace-batches{display:grid;gap:6px;margin-top:9px}.workspace-batches>div{display:flex;align-items:center;gap:7px}.workspace-batches img,.workspace-batches>div>span{width:34px;height:24px;border-radius:6px;object-fit:cover;background:#f4f3ff;display:grid;place-items:center;font-size:6px}.workspace-batches b{font-size:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.extra-summary{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}.extra-summary span{padding:5px 6px;border-radius:999px;background:#f2f4f7;font-size:6px;color:#667085}.save-note{text-align:center;color:#98a2b3;font-size:7px;margin:13px}.mask{display:none}
+@media(max-width:960px){.batch-grid{grid-template-columns:repeat(2,1fr)}.subjects{grid-template-columns:1fr}.dash-grid{grid-template-columns:1fr}.stack{grid-template-columns:1fr 1fr}}
+@media(max-width:820px){.side{position:fixed;left:0;transform:translateX(-105%);transition:.2s;box-shadow:20px 0 50px #10182822}.side.open{transform:translateX(0)}.mask.show{display:block;position:fixed;inset:0;z-index:90;border:0;background:#10182866}.hamb{display:block}.content{width:calc(100% - 16px)}.plan-grid{grid-template-columns:1fr}.extra{display:block}.extra-grid{margin-top:12px}.stack{grid-template-columns:1fr 1fr}}
+@media(max-width:620px){.batch-grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.extra-grid{grid-template-columns:1fr}.pace{display:block}.pace>div:last-child{margin-top:12px}.dash-stats{grid-template-columns:1fr 1fr}.week{overflow-x:auto;grid-template-columns:repeat(7,minmax(54px,1fr))}.stack{grid-template-columns:1fr}.subject-top{grid-template-columns:28px 1fr}.subject-top select{grid-column:2}.chapters{margin-left:0}.chapter-toggle{margin-left:0}.page-head{display:block}.page-head>b{display:inline-block;margin-top:10px}.sticky-action{font-size:7px}.task-main{grid-template-columns:30px minmax(0,1fr) auto}.dash-hero{grid-template-columns:1fr}.dash-hero aside{display:none}}
 `;
