@@ -87,6 +87,14 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
       </svg>
     );
 
+  if (name === "tracker")
+    return (
+      <svg {...common}>
+        <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />
+        <path d="m4 6 4-3 4 3 4-3 4 3" />
+      </svg>
+    );
+
   if (name === "test")
     return (
       <svg {...common}>
@@ -131,6 +139,7 @@ function Sidebar({
 
   const items = [
     ["/study", "Study", "study"],
+    ["/tracker", "Tracker", "tracker"],
     ["/study/batches", "Batches", "batches"],
     ["/study/mybatches", "My Batches", "my"],
     [TELEGRAM_URL, "Official Telegram", "telegram"],
