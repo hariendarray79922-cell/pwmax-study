@@ -478,9 +478,11 @@ export async function syncTrackerSnapshot(
         );
         return {
           id: firstTrackerText(
+            lecture?.childId,
+            lecture?.scheduleId,
+            lecture?.batchScheduleId,
             lecture?._id,
             lecture?.id,
-            lecture?.childId,
             lecture?.videoId,
             `${topicId(rawTopic, topicIndex)}:lecture:${lectureIndex + 1}`,
           ),
