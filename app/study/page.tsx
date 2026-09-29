@@ -102,7 +102,15 @@ type StudyAnnouncement = {
   imageUrls: string[];
   resources: StudyAnnouncementResource[];
 };
-type StudyAnnouncementPanel = { open: boolean; loading: boolean; items: StudyAnnouncement[]; error: string };
+type StudyAnnouncementPanel = {
+  open: boolean;
+  loading: boolean;
+  loadingMore: boolean;
+  items: StudyAnnouncement[];
+  error: string;
+  page: number;
+  hasMore: boolean;
+};
 
 function safeString(value: any) {
   return String(value ?? "").trim();
@@ -8206,7 +8214,7 @@ html[data-pw-theme="dark"] .pw-head{
 .study-announcement-button{height:44px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid #dbe3ee;border-radius:10px;background:#fff;color:#111827;font-size:11px;font-weight:850;cursor:pointer}.study-announcement-button svg{width:17px;height:17px}.study-announcement-button:hover{background:#f8fafc}
 .study-announcement-overlay{position:fixed;inset:0;z-index:3500;background:rgba(15,23,42,.28);display:flex;justify-content:flex-end;backdrop-filter:blur(2px)}.study-announcement-drawer{width:min(420px,92vw);height:100%;display:flex;flex-direction:column;background:var(--panel);color:var(--text);box-shadow:-18px 0 55px rgba(15,23,42,.22)}
 .study-announcement-head{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border)}.study-announcement-head>div{display:grid;gap:3px;min-width:0}.study-announcement-head b{font-size:17px}.study-announcement-head small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-head button{width:34px;height:34px;border:1px solid var(--border);border-radius:9px;background:var(--soft);color:var(--text);font-size:22px;cursor:pointer}
-.study-announcement-body{padding:12px;overflow:auto;display:grid;align-content:start;gap:12px}.study-announcement-card{padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--panel2);display:grid;gap:9px;overflow:hidden}.study-announcement-author{display:flex;align-items:center;gap:9px}.study-announcement-author>img{width:34px;height:34px;border-radius:10px;object-fit:cover;background:var(--soft)}.study-announcement-author>div{min-width:0;display:grid;gap:2px}.study-announcement-author b{font-size:11px}.study-announcement-author small{font-size:8px;color:var(--muted)}.study-announcement-images{display:grid;grid-template-columns:1fr;gap:7px;margin:2px -3px 1px}.study-announcement-images.multi{grid-template-columns:1fr 1fr}.study-announcement-images a{display:block;min-width:0;border-radius:12px;overflow:hidden;background:var(--soft);border:1px solid var(--border)}.study-announcement-images img{display:block;width:100%;aspect-ratio:16/9;max-height:320px;object-fit:cover}.study-announcement-images:not(.multi) img{aspect-ratio:auto;max-height:420px;object-fit:contain;background:#0b0f16}.study-announcement-title{font-size:13px;line-height:1.4}.study-announcement-message{font-size:11px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}.study-announcement-resources{display:flex;flex-wrap:wrap;gap:6px}.study-announcement-resources a{padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--purple) 10%,var(--panel));color:var(--purple);text-decoration:none;font-size:8px;font-weight:800}.study-announcement-empty{min-height:110px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:12px}
+.study-announcement-body{padding:12px;overflow:auto;display:grid;align-content:start;gap:14px}.study-announcement-card{padding:0;border:1px solid var(--border);border-radius:16px;background:var(--panel);display:grid;gap:0;overflow:hidden;box-shadow:0 5px 18px rgba(15,23,42,.06)}.study-announcement-author{display:flex;align-items:center;gap:9px;padding:11px 12px}.study-announcement-author>img{width:34px;height:34px;border-radius:10px;object-fit:cover;background:var(--soft)}.study-announcement-author>div{min-width:0;display:grid;gap:2px}.study-announcement-author b{font-size:11px}.study-announcement-author small{font-size:8px;color:var(--muted)}.study-announcement-images{display:grid;grid-template-columns:1fr;gap:2px;margin:0}.study-announcement-images.multi{grid-template-columns:1fr 1fr}.study-announcement-images a{display:block;min-width:0;overflow:hidden;background:var(--soft)}.study-announcement-images img{display:block;width:100%;aspect-ratio:16/9;max-height:320px;object-fit:cover}.study-announcement-images:not(.multi) img{aspect-ratio:auto;max-height:420px;object-fit:contain;background:#0b0f16}.study-announcement-title{font-size:13px;line-height:1.4;padding:11px 12px 0}.study-announcement-message{font-size:11px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap;padding:8px 12px 12px}.study-announcement-resources{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 12px}.study-announcement-resources a{padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--purple) 10%,var(--panel));color:var(--purple);text-decoration:none;font-size:8px;font-weight:800}.study-announcement-empty{min-height:110px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:12px}.study-announcement-scroll-status{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:9px}.study-announcement-scroll-status>span{width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:studyAnnouncementSpin .8s linear infinite}.study-announcement-scroll-status.end{opacity:.72}@keyframes studyAnnouncementSpin{to{transform:rotate(360deg)}}
 html[data-pw-theme="dark"] .study-announcement-button{background:#111827;border-color:#334155;color:#f8fafc}@media(max-width:900px){.study-announcement-button{width:100%;justify-content:center}}
 
 
@@ -8711,7 +8719,7 @@ export default function StudyPage() {
   const [scheduleMessage, setScheduleMessage] = useState("");
   const [attachmentPanel, setAttachmentPanel] =
     useState<AttachmentPanelState | null>(null);
-  const [announcementPanel, setAnnouncementPanel] = useState<StudyAnnouncementPanel>({ open: false, loading: false, items: [], error: "" });
+  const [announcementPanel, setAnnouncementPanel] = useState<StudyAnnouncementPanel>({ open: false, loading: false, loadingMore: false, items: [], error: "", page: 1, hasMore: false });
   const [toast, setToast] = useState("");
   const [tgPopup, setTgPopup] = useState(false);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
@@ -9054,19 +9062,68 @@ export default function StudyPage() {
     if (!batchId) { showToast("Select a batch first."); return; }
     const cached = readStudyAnnouncementCache(batchId);
     if (cached) {
-      setAnnouncementPanel({ open: true, loading: false, items: cached, error: cached.length ? "" : "No announcements yet." });
+      setAnnouncementPanel({
+        open: true,
+        loading: false,
+        loadingMore: false,
+        items: cached,
+        error: cached.length ? "" : "No announcements yet.",
+        page: 1,
+        hasMore: cached.length >= 80,
+      });
       return;
     }
-    setAnnouncementPanel({ open: true, loading: true, items: [], error: "" });
+    setAnnouncementPanel({ open: true, loading: true, loadingMore: false, items: [], error: "", page: 1, hasMore: false });
     try {
       const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=1&limit=80`;
       const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
       const payload = await response.json().catch(() => null);
       const items = response.ok ? normalizeStudyAnnouncements(payload) : [];
       if (response.ok) writeStudyAnnouncementCache(batchId, items);
-      setAnnouncementPanel({ open: true, loading: false, items, error: items.length ? "" : safeString(payload?.message || payload?.error) || "No announcements yet." });
+      setAnnouncementPanel({
+        open: true,
+        loading: false,
+        loadingMore: false,
+        items,
+        error: items.length ? "" : safeString(payload?.message || payload?.error) || "No announcements yet.",
+        page: 1,
+        hasMore: Boolean(payload?.hasMore ?? (items.length >= 80)),
+      });
     } catch {
-      setAnnouncementPanel({ open: true, loading: false, items: [], error: "Announcements could not be loaded." });
+      setAnnouncementPanel({ open: true, loading: false, loadingMore: false, items: [], error: "Announcements could not be loaded.", page: 1, hasMore: false });
+    }
+  }
+
+  async function loadMoreStudyAnnouncements() {
+    const batch = selectedBatch || batches[0];
+    const batchId = scheduleId(batch);
+    if (!batchId || announcementPanel.loading || announcementPanel.loadingMore || !announcementPanel.hasMore) return;
+
+    const nextPage = announcementPanel.page + 1;
+    setAnnouncementPanel((current) => ({ ...current, loadingMore: true }));
+
+    try {
+      const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=${nextPage}&limit=80`;
+      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "no-cache", headers: { accept: "application/json" } });
+      const payload = await response.json().catch(() => null);
+      const incoming = response.ok ? normalizeStudyAnnouncements(payload) : [];
+
+      setAnnouncementPanel((current) => {
+        const seen = new Set(current.items.map((item) => item.id));
+        const added = incoming.filter((item) => !seen.has(item.id));
+        const items = [...current.items, ...added];
+        if (response.ok) writeStudyAnnouncementCache(batchId, items);
+        return {
+          ...current,
+          loadingMore: false,
+          items,
+          page: nextPage,
+          hasMore: Boolean(payload?.hasMore ?? (incoming.length >= 80)),
+          error: response.ok ? current.error : safeString(payload?.message || payload?.error) || "Older announcements could not be loaded.",
+        };
+      });
+    } catch {
+      setAnnouncementPanel((current) => ({ ...current, loadingMore: false, error: current.items.length ? current.error : "Announcements could not be loaded." }));
     }
   }
 
@@ -9488,7 +9545,12 @@ export default function StudyPage() {
         <div className="study-announcement-overlay" onClick={() => setAnnouncementPanel((current) => ({ ...current, open: false }))}>
           <aside className="study-announcement-drawer" role="dialog" aria-modal="true" aria-label="Batch announcements" onClick={(event) => event.stopPropagation()}>
             <div className="study-announcement-head"><div><b>Announcements</b><small>{selectedBatch ? batchName(selectedBatch) : "Selected batch"}</small></div><button type="button" onClick={() => setAnnouncementPanel((current) => ({ ...current, open: false }))} aria-label="Close announcements">×</button></div>
-            <div className="study-announcement-body">
+            <div className="study-announcement-body" onScroll={(event) => {
+              const element = event.currentTarget;
+              if (element.scrollHeight - element.scrollTop - element.clientHeight < 520) {
+                void loadMoreStudyAnnouncements();
+              }
+            }}>
               {announcementPanel.loading ? <div className="study-announcement-empty">Loading announcements…</div> : announcementPanel.items.length ? announcementPanel.items.map((item) => (
                 <article className="study-announcement-card" key={item.id}>
                   <div className="study-announcement-author">
@@ -9505,6 +9567,8 @@ export default function StudyPage() {
                   {item.resources.length ? <div className="study-announcement-resources">{item.resources.map((resource) => <a key={resource.url} href={resource.url} target="_blank" rel="noopener noreferrer">↗ {resource.label}</a>)}</div> : null}
                 </article>
               )) : <div className="study-announcement-empty">{announcementPanel.error || "No announcements yet."}</div>}
+              {announcementPanel.loadingMore ? <div className="study-announcement-scroll-status"><span /> Loading older announcements…</div> : null}
+              {!announcementPanel.loading && announcementPanel.items.length && !announcementPanel.hasMore ? <div className="study-announcement-scroll-status end">You’re all caught up.</div> : null}
             </div>
           </aside>
         </div>
