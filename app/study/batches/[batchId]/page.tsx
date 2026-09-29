@@ -9127,7 +9127,7 @@ export default function BatchDetailPage() {
       if (tab === "announcements") {
         const requestedPage = 1;
         const payload = await fetchJson(
-          `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}&limit=10`,
+          `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}&limit=80`,
           controller.signal,
           bypassCache
         );
@@ -9340,7 +9340,7 @@ export default function BatchDetailPage() {
 
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encoded}` +
-            `&page=1&limit=10`,
+            `&page=1&limit=80`,
           controller.signal,
           false
         );
@@ -10693,7 +10693,7 @@ export default function BatchDetailPage() {
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encodeURIComponent(
             apiBatchId
-          )}&page=${requestedPage}&limit=10`,
+          )}&page=${requestedPage}&limit=80`,
           controller.signal,
           true
         );
@@ -10768,6 +10768,22 @@ export default function BatchDetailPage() {
       setAnnouncementLoadingMore(false);
     }
   }
+
+  useEffect(() => {
+    if (activeTab !== "announcements" || !announcementHasMore || announcementLoadingMore) return;
+    const onScroll = () => {
+      const root = document.documentElement;
+      if (window.innerHeight + window.scrollY >= root.scrollHeight - 900) {
+        void loadMoreAnnouncements();
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    const timer = window.setTimeout(onScroll, 120);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, announcementHasMore, announcementLoadingMore, announcements.length]);
 
   function renderAnnouncements() {
     const state = loadStates.announcements;
@@ -10894,16 +10910,9 @@ export default function BatchDetailPage() {
                 ) : null}
 
                 {announcementHasMore ? (
-                  <button
-                    className="announcement-load-more"
-                    type="button"
-                    disabled={announcementLoadingMore}
-                    onClick={() => void loadMoreAnnouncements()}
-                  >
-                    {announcementLoadingMore
-                      ? "Loading 10..."
-                      : "Load 10 More"}
-                  </button>
+                  <span className="announcement-end-note">
+                    {announcementLoadingMore ? "Loading older announcements…" : "Scroll down to load older announcements"}
+                  </span>
                 ) : (
                   <span className="announcement-end-note">
                     No older announcements are available.
