@@ -45,7 +45,7 @@ const topicCache = new Map<string, CacheRow<TopicItem[]>>();
 const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
-const NOTICE_PAGE_SIZE = 20;
+const NOTICE_PAGE_SIZE = 80;
 const LOCAL_CACHE_PREFIX = "pwmax_subject_v12_topics6h_books24h";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
@@ -920,6 +920,19 @@ export default function SubjectPage(){
   ]);
 
   useEffect(()=>{
+    if(mode!=="feed" || !noticeHasMore || noticeLoadingMore)return;
+    const onScroll=()=>{
+      const root=document.documentElement;
+      if(window.innerHeight+window.scrollY>=root.scrollHeight-850){
+        void loadOlderNotices();
+      }
+    };
+    window.addEventListener("scroll",onScroll,{passive:true});
+    const timer=window.setTimeout(onScroll,120);
+    return()=>{window.removeEventListener("scroll",onScroll);window.clearTimeout(timer)};
+  },[mode,noticeHasMore,noticeLoadingMore,notices.length,loadOlderNotices]);
+
+  useEffect(()=>{
     if(!apiBatchId || !subjectSlug)return;
 
     Object.values(ctrls.current).forEach(c=>c?.abort());
@@ -1149,16 +1162,9 @@ export default function SubjectPage(){
 
                   {noticeHasMore ? (
                     <div className="notice-more-wrap">
-                      <button
-                        type="button"
-                        className="notice-more"
-                        disabled={noticeLoadingMore}
-                        onClick={()=>void loadOlderNotices()}
-                      >
-                        {noticeLoadingMore
-                          ? "Loading older updates..."
-                          : "Load older updates"}
-                      </button>
+                      <span className="notice-more">
+                        {noticeLoadingMore ? "Loading older updates…" : "Scroll down for older updates"}
+                      </span>
                     </div>
                   ) : null}
                 </>
