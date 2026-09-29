@@ -7860,6 +7860,7 @@ html[data-pw-theme="dark"] .test-action.secondary{
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
   const links = [
     { href: "/study", icon: "study", label: "Study" },
+    { href: "/tracker", icon: "test", label: "Tracker" },
     { href: "/study/batches", icon: "batches", label: "Batches", active: true },
     { href: "/study/mybatches", icon: "cap", label: "My Batches" },
     { href: TELEGRAM_URL, icon: "send", label: "Official Telegram", external: true },
