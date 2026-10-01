@@ -225,11 +225,9 @@ export default function TrackerPage() {
     setPlans(loadedPlans);
     setConfigs(loadedConfigs);
 
-    if (
-      validIds.length &&
-      validIds.every((id) => loadedSnapshots[id] && loadedPlans[id])
-    ) setStep("dashboard");
-
+    // Always start on enrolled-batch selection. Previously a remembered
+    // workspace skipped this screen and jumped straight to the dashboard.
+    setStep("batch");
     setReady(true);
   }, []);
 
