@@ -9143,6 +9143,11 @@ export default function StudyPage() {
     setSelectedId(id);
     const batch = batches.find((b) => String(b.id) === String(id));
     if (batch) writeSelected(batch);
+
+    // Never keep a mounted BatchDetail instance from the previous batch.
+    // Its tab/loading state is batch-specific and must be rebuilt.
+    setShowBatchDetail(false);
+    try { sessionStorage.removeItem(BATCH_FOCUS_KEY); } catch {}
   }
 
 
@@ -9536,7 +9541,8 @@ export default function StudyPage() {
   }
 
   if (showBatchDetail) {
-    return <BatchDetailPage key={batchFocus} />;
+    const detailBatchKey = scheduleId(selectedBatch || batches[0]) || selectedId || "none";
+    return <BatchDetailPage key={`${batchFocus}:${detailBatchKey}`} />;
   }
 
   return (
