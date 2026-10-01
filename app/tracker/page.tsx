@@ -154,13 +154,13 @@ function Shell({ children }: { children: ReactNode }) {
       <style>{CSS}</style>
       <button className={open ? "mask show" : "mask"} onClick={() => setOpen(false)} aria-label="Close menu" />
       <aside className={open ? "side open" : "side"}>
-        <div className="brand"><span>PW</span><div><b>PW MAX</b><small>Study</small></div></div>
+        <div className="brand"><img src="/logo.png" alt="PW MAX" /><b>PW MAX</b><span className="brand-cap">🎓</span></div>
         <nav onClick={() => setOpen(false)}>
           <Nav href="/study" icon="⌂">Study</Nav>
           <Nav href="/tracker" icon="◫" active>Tracker</Nav>
           <Nav href="/study/batches" icon="▦">Batches</Nav>
           <Nav href="/study/mybatches" icon="◈">My Batches</Nav>
-          <Nav href={TELEGRAM} icon="➤" external>Official Telegram</Nav>
+          <Nav href={TELEGRAM} icon="➤" external>Join Telegram</Nav>
           <Nav href="/study/donate-batch" icon="♡">Donate Batch</Nav>
           <Nav href="/study/test-series" icon="✓">Test Series</Nav>
           <Nav href="/study/books" icon="▤">Digital Books</Nav>
