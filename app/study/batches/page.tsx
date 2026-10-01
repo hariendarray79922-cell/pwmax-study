@@ -1480,9 +1480,10 @@ function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => voi
     { href: "/tracker", label: "Tracker", icon: Icons.clipboard },
     { href: "/study/batches", label: "Batches", icon: Icons.batches, active: true },
     { href: "/study/mybatches", label: "My Batches", icon: Icons.cap },
-    { href: "https://t.me/pw_max", label: "Official Telegram", icon: Icons.send, external: true },
+    { href: "https://t.me/pw_max", label: "Join Telegram", icon: Icons.send, external: true },
     { href: "/study/donate-batch", label: "Donate Batch", icon: Icons.heart },
-    { href: "/study/tests", label: "Test Series", icon: Icons.clipboard },
+    { href: "/study/books", label: "Digital Books", icon: Icons.book },
+    { href: "/study/test-series", label: "Test Series", icon: Icons.clipboard },
     { href: "/contact", label: "Contact Us", icon: Icons.contact },
   ];
 
