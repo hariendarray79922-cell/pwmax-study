@@ -25,7 +25,7 @@ const LEGACY_THEME_KEY = "pwmax_theme";
 const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
 const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v4_6h";
+const CACHE_PREFIX = "pwmax_topic_tab_v5_batch_scoped";
 const PUBLIC_API_BASE = "https://api.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
@@ -290,8 +290,8 @@ function extractDppStats(payload: any): DppMeta {
   return { questions, marks };
 }
 
-function readTopicNameFromSubjectCache(topicId: string) {
-  if (typeof window === "undefined" || !topicId) return "";
+function readTopicNameFromSubjectCache(topicId: string, batchId: string) {
+  if (typeof window === "undefined" || !topicId || !batchId) return "";
 
   const stores: Storage[] = [localStorage, sessionStorage];
 
@@ -301,8 +301,9 @@ function readTopicNameFromSubjectCache(topicId: string) {
         const key = store.key(index) || "";
 
         if (
-          !key.startsWith("pwmax_subject_") &&
-          !key.startsWith("pwmax:study:")
+          (!key.startsWith("pwmax_subject_") &&
+            !key.startsWith("pwmax:study:")) ||
+          !key.includes(batchId)
         ) {
           continue;
         }
@@ -564,8 +565,8 @@ export default function TopicPage() {
   const explicitTopicName = firstText(searchParams.get("topicName"), searchParams.get("chapterName"), searchParams.get("tagName"));
 
   const identity = useMemo(
-    () => [apiBatchId, querySubjectId || subjectSlug, topicId].filter(Boolean).join("|"),
-    [apiBatchId, querySubjectId, subjectSlug, topicId]
+    () => [routeBatchId, apiBatchId, querySubjectId || subjectSlug, topicId].filter(Boolean).join("|"),
+    [routeBatchId, apiBatchId, querySubjectId, subjectSlug, topicId]
   );
 
   const [activeTab, setActiveTab] = useState<TabKey>("LECTURES");
@@ -867,8 +868,8 @@ export default function TopicPage() {
     (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
     setActiveTab("LECTURES");
     setStates(initialStates());
-    setTopicName(explicitTopicName || readTopicNameFromSubjectCache(topicId));
-  }, [identity, explicitTopicName, topicId]);
+    setTopicName(explicitTopicName || readTopicNameFromSubjectCache(topicId, routeBatchId));
+  }, [identity, explicitTopicName, routeBatchId, topicId]);
 
   useEffect(() => {
     const state = states[activeTab];
