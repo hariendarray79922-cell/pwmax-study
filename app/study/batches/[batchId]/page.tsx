@@ -1,6 +1,7 @@
 "use client";
 
 import React, {
+import StudySidebar from "../../../../components/StudySidebar";
   useCallback,
   useEffect,
   useMemo,
@@ -7858,49 +7859,7 @@ html[data-pw-theme="dark"] .test-action.secondary{
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
-  const links = [
-    { href: "/study", icon: "study", label: "Study" },
-    { href: "/tracker", icon: "test", label: "Tracker" },
-    { href: "/study/batches", icon: "batches", label: "Batches", active: true },
-    { href: "/study/mybatches", icon: "cap", label: "My Batches" },
-    { href: TELEGRAM_URL, icon: "send", label: "Join Telegram", external: true },
-    { href: "/study/donate-batch", icon: "heart", label: "Donate Batch" },
-    { href: "/study/books", icon: "study", label: "Digital Books" },
-    { href: "/study/test-series", icon: "test", label: "Test Series" },
-    { href: "/contact", icon: "contact", label: "Contact Us" },
-  ];
-
-  return (
-    <>
-      <div className={open ? "mobile-overlay show" : "mobile-overlay"} onClick={close} />
-      <aside className={open ? "pw-side open" : "pw-side"}>
-        <div className="pw-brand">
-          <img src={LOGO_URL} alt="PW MAX" className="pw-logo" onError={(event) => { event.currentTarget.src = "/logo.png"; }} />
-          <span>PW MAX</span>
-          <Icon name="cap" size={21} />
-        </div>
-        <nav className="pw-nav" onClick={close}>
-          {links.map((item) =>
-            item.external ? (
-              <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" className={item.active ? "active" : ""}>
-                <Icon name={item.icon} /><span>{item.label}</span>
-              </a>
-            ) : (
-              <Link
-                key={item.label}
-                href={item.href}
-                prefetch
-                scroll={false}
-                className={item.active ? "active" : ""}
-              >
-                <Icon name={item.icon} /><span>{item.label}</span>
-              </Link>
-            )
-          )}
-        </nav>
-      </aside>
-    </>
-  );
+  return <StudySidebar open={open} onClose={close} />;
 }
 
 function Header({ openMenu }: { openMenu: () => void }) {
