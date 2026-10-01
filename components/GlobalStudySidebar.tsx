@@ -62,7 +62,6 @@ export default function GlobalStudySidebar() {
   const path = usePathname() || "";
   const visible = shouldShow(path);
   const [open, setOpen] = useState(false);
-  const [online, setOnline] = useState(true);
   const [logo, setLogo] = useState(`${ASSET_BASE}/logos/logo.png`);
 
   useEffect(() => {
@@ -72,18 +71,6 @@ export default function GlobalStudySidebar() {
     }
     document.body.classList.add("pwmax-shared-sidebar");
     return () => document.body.classList.remove("pwmax-shared-sidebar");
-  }, [visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const update = () => setOnline(navigator.onLine);
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
   }, [visible]);
 
   useEffect(() => setOpen(false), [path]);
@@ -113,11 +100,6 @@ export default function GlobalStudySidebar() {
           <span className="gss-cap">🎓</span>
         </div>
 
-        <div className="gss-mobile-session">
-          <div><small>Welcome back</small><b>PW MAX</b></div>
-          <span className={online ? "online" : "offline"}><i />{online ? "Online" : "Offline mode"}</span>
-        </div>
-
         <nav>
           {items.map((item) => {
             const active = !item.external && activeFor(path, item.href);
@@ -141,7 +123,7 @@ body.pwmax-shared-sidebar{margin-left:256px!important;width:calc(100% - 256px)!i
 .gss-side{position:fixed;left:0;top:0;width:256px;height:100dvh;z-index:1000;background:var(--gss-bg);border-right:1px solid var(--gss-border);color:var(--gss-text);font-family:Inter,Arial,system-ui,sans-serif}
 .gss-brand{height:74px;display:flex;align-items:center;gap:10px;padding:0 24px;border-bottom:1px solid var(--gss-border);font-size:16px;font-weight:800;letter-spacing:.02em}.gss-brand img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--gss-soft);box-shadow:0 5px 18px rgba(37,99,235,.14)}.gss-cap{margin-left:auto;font-size:16px}
 .gss-side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.gss-side nav a{min-height:46px;display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:6px;color:var(--gss-text);text-decoration:none;font-size:14px;font-weight:500;transition:.15s}.gss-side nav a:hover{background:var(--gss-soft)}.gss-side nav a.active{background:linear-gradient(100deg,var(--gss-active1),var(--gss-active2));color:#fff;box-shadow:0 9px 22px rgba(37,99,235,.18)}.gss-icon{width:22px;height:22px;display:grid;place-items:center;flex:0 0 auto}
-.gss-overlay,.gss-menu,.gss-mobile-session{display:none}
+.gss-overlay,.gss-menu{display:none}
 body.pwmax-shared-sidebar .pw-side,body.pwmax-shared-sidebar .pwb-sidebar,body.pwmax-shared-sidebar .pwm-sidebar,body.pwmax-shared-sidebar .tracker-app>.sidebar,body.pwmax-shared-sidebar .books-app>.side,body.pwmax-shared-sidebar .app>.side{display:none!important}
 body.pwmax-shared-sidebar .pw-mobile-overlay,body.pwmax-shared-sidebar .pwb-overlay,body.pwmax-shared-sidebar .pwm-overlay,body.pwmax-shared-sidebar .mobile-overlay,body.pwmax-shared-sidebar .tracker-app>.nav-mask,body.pwmax-shared-sidebar .books-app>.mask,body.pwmax-shared-sidebar .app>.backdrop{display:none!important}
 body.pwmax-shared-sidebar .pw-mobile-menu,body.pwmax-shared-sidebar .pwb-menu-button,body.pwmax-shared-sidebar .pwm-menu-button,body.pwmax-shared-sidebar .tracker-app .hamb,body.pwmax-shared-sidebar .books-app .hamb,body.pwmax-shared-sidebar .app .hamb{display:none!important}
@@ -150,7 +132,6 @@ body.pwmax-shared-sidebar .pw-mobile-menu,body.pwmax-shared-sidebar .pwb-menu-bu
  .gss-side{transform:translateX(-105%);transition:transform .2s ease;box-shadow:20px 0 45px rgba(15,23,42,.22)}.gss-side.open{transform:translateX(0)}
  .gss-overlay{display:block;position:fixed;inset:0;z-index:990;border:0;background:rgba(15,23,42,.45);opacity:0;pointer-events:none;transition:.2s}.gss-overlay.show{opacity:1;pointer-events:auto}
  .gss-menu{display:grid;place-items:center;position:fixed;left:10px;top:10px;z-index:980;width:38px;height:38px;border:1px solid var(--gss-border);border-radius:10px;background:color-mix(in srgb,var(--gss-bg) 94%,transparent);color:var(--gss-text);box-shadow:0 5px 18px rgba(15,23,42,.10);backdrop-filter:blur(10px)}.gss-menu svg{width:20px;height:20px}
- .gss-mobile-session{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 16px;border-bottom:1px solid var(--gss-border);background:var(--gss-soft)}.gss-mobile-session>div{display:grid}.gss-mobile-session small{font-size:9px;color:var(--gss-muted)}.gss-mobile-session b{font-size:12px}.gss-mobile-session>span{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--gss-muted)}.gss-mobile-session i{width:7px;height:7px;border-radius:50%;background:#22c55e}.gss-mobile-session .offline i{background:#ef4444}
  body.pwmax-shared-sidebar .pw-head,body.pwmax-shared-sidebar .pwb-header,body.pwmax-shared-sidebar .pwm-header,body.pwmax-shared-sidebar .tracker-app .topbar,body.pwmax-shared-sidebar .books-app .top,body.pwmax-shared-sidebar .app .top{padding-left:56px!important}
 }
 `;
