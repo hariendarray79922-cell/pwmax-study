@@ -9110,8 +9110,6 @@ export default function StudyPage() {
       const fresh = response.ok ? normalizeStudyAnnouncements(payload) : [];
       const items = fresh.length ? fresh : (cached || []);
       if (response.ok && fresh.length) writeStudyAnnouncementCache(cleanBatchId, fresh);
-      const total = Number(payload?.total || payload?.count || 0);
-      const explicitHasMore = typeof payload?.hasMore === "boolean" ? payload.hasMore : null;
       setAnnouncementPanel({
         open: true,
         loading: false,
@@ -9169,8 +9167,6 @@ export default function StudyPage() {
         const added = incoming.filter((item) => !seen.has(item.id));
         const items = [...current.items, ...added];
         if (response.ok) writeStudyAnnouncementCache(batchId, items);
-        const explicitHasMore = typeof payload?.hasMore === "boolean" ? payload.hasMore : null;
-        const total = Number(payload?.total || payload?.count || 0);
         return {
           ...current,
           loadingMore: false,
