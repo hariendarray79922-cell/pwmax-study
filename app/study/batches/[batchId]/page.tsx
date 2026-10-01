@@ -7863,8 +7863,9 @@ function Sidebar({ open, close }: { open: boolean; close: () => void }) {
     { href: "/tracker", icon: "test", label: "Tracker" },
     { href: "/study/batches", icon: "batches", label: "Batches", active: true },
     { href: "/study/mybatches", icon: "cap", label: "My Batches" },
-    { href: TELEGRAM_URL, icon: "send", label: "Official Telegram", external: true },
+    { href: TELEGRAM_URL, icon: "send", label: "Join Telegram", external: true },
     { href: "/study/donate-batch", icon: "heart", label: "Donate Batch" },
+    { href: "/study/books", icon: "study", label: "Digital Books" },
     { href: "/study/test-series", icon: "test", label: "Test Series" },
     { href: "/contact", icon: "contact", label: "Contact Us" },
   ];
