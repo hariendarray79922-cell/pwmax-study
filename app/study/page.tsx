@@ -107,6 +107,7 @@ type StudyAnnouncementPanel = {
   loading: boolean;
   loadingMore: boolean;
   items: StudyAnnouncement[];
+  visibleCount: number;
   error: string;
   page: number;
   hasMore: boolean;
@@ -8751,7 +8752,7 @@ export default function StudyPage() {
   const [scheduleMessage, setScheduleMessage] = useState("");
   const [attachmentPanel, setAttachmentPanel] =
     useState<AttachmentPanelState | null>(null);
-  const [announcementPanel, setAnnouncementPanel] = useState<StudyAnnouncementPanel>({ open: false, loading: false, loadingMore: false, items: [], error: "", page: 1, hasMore: false });
+  const [announcementPanel, setAnnouncementPanel] = useState<StudyAnnouncementPanel>({ open: false, loading: false, loadingMore: false, items: [], visibleCount: 20, error: "", page: 1, hasMore: false });
   const [announcementBatchId, setAnnouncementBatchId] = useState("");
   const [announcementDetail, setAnnouncementDetail] = useState<StudyAnnouncement | null>(null);
   const [announcementReadIds, setAnnouncementReadIds] = useState<string[]>([]);
@@ -9106,14 +9107,15 @@ export default function StudyPage() {
         loading: false,
         loadingMore: false,
         items: cached,
+        visibleCount: Math.min(20, cached.length),
         error: cached.length ? "" : "No notifications yet.",
         page: 1,
-        hasMore: cached.length > 0,
+        hasMore: cached.length >= 80,
       });
       return;
     }
 
-    setAnnouncementPanel({ open: true, loading: true, loadingMore: false, items: [], error: "", page: 1, hasMore: false });
+    setAnnouncementPanel({ open: true, loading: true, loadingMore: false, items: [], visibleCount: 20, error: "", page: 1, hasMore: false });
     try {
       const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(cleanBatchId)}&page=1&limit=80`;
       const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
@@ -9125,12 +9127,13 @@ export default function StudyPage() {
         loading: false,
         loadingMore: false,
         items,
+        visibleCount: Math.min(20, items.length),
         error: items.length ? "" : safeString(payload?.message || payload?.error) || "No notifications yet.",
         page: 1,
-        hasMore: items.length > 0,
+        hasMore: typeof payload?.hasMore === "boolean" ? payload.hasMore : items.length >= 80,
       });
     } catch {
-      setAnnouncementPanel({ open: true, loading: false, loadingMore: false, items: [], error: "Notifications could not be loaded.", page: 1, hasMore: false });
+      setAnnouncementPanel({ open: true, loading: false, loadingMore: false, items: [], visibleCount: 20, error: "Notifications could not be loaded.", page: 1, hasMore: false });
     }
   }
 
@@ -9143,7 +9146,19 @@ export default function StudyPage() {
 
   async function loadMoreStudyAnnouncements() {
     const batchId = announcementBatchId || scheduleId(selectedBatch || batches[0]);
-    if (!batchId || announcementPanel.loading || announcementPanel.loadingMore || !announcementPanel.hasMore) return;
+    if (!batchId || announcementPanel.loading || announcementPanel.loadingMore) return;
+
+    // First reveal already-fetched announcements in chunks of 20.
+    if (announcementPanel.visibleCount < announcementPanel.items.length) {
+      setAnnouncementPanel((current) => ({
+        ...current,
+        visibleCount: Math.min(current.items.length, current.visibleCount + 20),
+      }));
+      return;
+    }
+
+    // Only hit the API again after the current 80-item page is exhausted.
+    if (!announcementPanel.hasMore) return;
 
     const nextPage = announcementPanel.page + 1;
     setAnnouncementPanel((current) => ({ ...current, loadingMore: true }));
@@ -9159,12 +9174,14 @@ export default function StudyPage() {
         const added = incoming.filter((item) => !seen.has(item.id));
         const items = [...current.items, ...added];
         if (response.ok) writeStudyAnnouncementCache(batchId, items);
+        const explicitHasMore = typeof payload?.hasMore === "boolean" ? payload.hasMore : null;
         return {
           ...current,
           loadingMore: false,
           items,
+          visibleCount: Math.min(items.length, current.visibleCount + 20),
           page: nextPage,
-          hasMore: incoming.length > 0,
+          hasMore: explicitHasMore ?? incoming.length >= 80,
           error: response.ok ? current.error : safeString(payload?.message || payload?.error) || "Older notifications could not be loaded.",
         };
       });
@@ -9638,7 +9655,7 @@ export default function StudyPage() {
             <div className="study-announcement-body">
               {announcementPanel.loading ? (
                 <div className="study-announcement-empty">Loading notifications…</div>
-              ) : announcementPanel.items.length ? announcementPanel.items.map((item) => {
+              ) : announcementPanel.items.length ? announcementPanel.items.slice(0, announcementPanel.visibleCount).map((item) => {
                 const unread = !announcementReadIds.includes(item.id);
                 const dateLabel = item.createdAt
                   ? new Date(item.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" })
@@ -9672,7 +9689,7 @@ export default function StudyPage() {
               )}
               {!announcementPanel.loading && announcementPanel.items.length ? (
                 <div className="study-announcement-loadmore-wrap">
-                  {announcementPanel.hasMore ? (
+                  {announcementPanel.visibleCount < announcementPanel.items.length || announcementPanel.hasMore ? (
                     <button
                       type="button"
                       className="study-announcement-loadmore"
