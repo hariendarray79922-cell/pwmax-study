@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import StudySidebar from "../../../components/StudySidebar";
 import { useEffect, useState } from "react";
 
 const BOOKS_URL = "https://books.streamfiles.eu.org/";
@@ -20,21 +21,7 @@ export default function BooksPortalPage() {
   return (
     <div className="books-app">
       <style>{CSS}</style>
-      <button className={open ? "mask show" : "mask"} onClick={() => setOpen(false)} aria-label="Close navigation" />
-      <aside className={open ? "side open" : "side"}>
-        <div className="brand"><img src="/logo.png" alt="PW MAX" /><b>PW MAX</b><span className="brand-cap">🎓</span></div>
-        <nav onClick={() => setOpen(false)}>
-          <Nav href="/study" icon="⌂" label="Study" />
-          <Nav href="/tracker" icon="◫" label="Tracker" />
-          <Nav href="/study/batches" icon="▦" label="Batches" />
-          <Nav href="/study/mybatches" icon="◈" label="My Batches" />
-          <Nav href={TELEGRAM} icon="➤" label="Join Telegram" external />
-          <Nav href="/study/donate-batch" icon="♡" label="Donate Batch" />
-          <Nav href="/study/test-series" icon="✓" label="Test Series" />
-          <Nav href="/study/books" icon="▤" label="Digital Books" active />
-          <Nav href="/contact" icon="@" label="Contact Us" />
-        </nav>
-      </aside>
+      <StudySidebar open={open} onClose={() => setOpen(false)} />
 
       <div className="main">
         <header className="top">
