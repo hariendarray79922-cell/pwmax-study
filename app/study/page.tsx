@@ -290,7 +290,7 @@ function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
       id: safeString(row?._id || row?.id || row?.announcementId || nested?._id || nested?.id || index),
       title: safeString(row?.title || row?.name || row?.heading || nested?.title || nested?.name || "Announcement"),
       message: safeString(
-        row?.announcement ||
+        (typeof row?.announcement === "string" ? row.announcement : "") ||
         row?.message ||
         row?.description ||
         row?.content ||
@@ -8620,16 +8620,6 @@ function Shell({ children }: { children: React.ReactNode }) {
           <span>🎓</span>
         </div>
 
-        <div className="pw-mobile-session" aria-live="polite">
-          <div className="pw-mobile-welcome">
-            <span>Welcome back</span>
-            <b>{profileName}</b>
-          </div>
-          <div className={`pw-mobile-network ${isOnline ? "online" : "offline"}`}>
-            <span className="pw-network-dot" />
-            <span>{isOnline ? "Online" : "Offline mode"}</span>
-          </div>
-        </div>
 
         <nav className="pw-nav" onClick={() => setSideOpen(false)}>
           <NavItem href="/study" icon="study" label="Study" active />
@@ -9101,27 +9091,27 @@ export default function StudyPage() {
     setAnnouncementReadIds(readStudyAnnouncementReadIds(cleanBatchId));
 
     const cached = readStudyAnnouncementCache(cleanBatchId);
-    if (cached) {
-      setAnnouncementPanel({
-        open: true,
-        loading: false,
-        loadingMore: false,
-        items: cached,
-        visibleCount: Math.min(20, cached.length),
-        error: cached.length ? "" : "No notifications yet.",
-        page: 1,
-        hasMore: cached.length >= 80,
-      });
-      return;
-    }
+    setAnnouncementPanel({
+      open: true,
+      loading: !cached,
+      loadingMore: false,
+      items: cached || [],
+      visibleCount: Math.min(20, cached?.length || 0),
+      error: "",
+      page: 1,
+      hasMore: false,
+    });
 
-    setAnnouncementPanel({ open: true, loading: true, loadingMore: false, items: [], visibleCount: 20, error: "", page: 1, hasMore: false });
     try {
-      const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(cleanBatchId)}&page=1&limit=80`;
-      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
+      const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(cleanBatchId)}&page=1&limit=80&_ts=${Date.now()}`;
+      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "no-store", headers: { accept: "application/json" } });
       const payload = await response.json().catch(() => null);
-      const items = response.ok ? normalizeStudyAnnouncements(payload) : [];
-      if (response.ok) writeStudyAnnouncementCache(cleanBatchId, items);
+      const fresh = response.ok ? normalizeStudyAnnouncements(payload) : [];
+      const items = fresh.length ? fresh : (cached || []);
+      if (response.ok && fresh.length) writeStudyAnnouncementCache(cleanBatchId, fresh);
+      const total = Number(payload?.total || payload?.count || 0);
+      const explicitHasMore = typeof payload?.hasMore === "boolean" ? payload.hasMore : null;
+      const hasMore = explicitHasMore ?? Boolean(payload?.nextPage) ?? false;
       setAnnouncementPanel({
         open: true,
         loading: false,
@@ -9130,10 +9120,15 @@ export default function StudyPage() {
         visibleCount: Math.min(20, items.length),
         error: items.length ? "" : safeString(payload?.message || payload?.error) || "No notifications yet.",
         page: 1,
-        hasMore: typeof payload?.hasMore === "boolean" ? payload.hasMore : items.length >= 80,
+        hasMore: explicitHasMore ?? Boolean(payload?.nextPage) || (total > items.length),
       });
     } catch {
-      setAnnouncementPanel({ open: true, loading: false, loadingMore: false, items: [], visibleCount: 20, error: "Notifications could not be loaded.", page: 1, hasMore: false });
+      setAnnouncementPanel((current) => ({
+        ...current,
+        open: true,
+        loading: false,
+        error: current.items.length ? "" : "Notifications could not be loaded.",
+      }));
     }
   }
 
@@ -9175,13 +9170,14 @@ export default function StudyPage() {
         const items = [...current.items, ...added];
         if (response.ok) writeStudyAnnouncementCache(batchId, items);
         const explicitHasMore = typeof payload?.hasMore === "boolean" ? payload.hasMore : null;
+        const total = Number(payload?.total || payload?.count || 0);
         return {
           ...current,
           loadingMore: false,
           items,
           visibleCount: Math.min(items.length, current.visibleCount + 20),
-          page: nextPage,
-          hasMore: explicitHasMore ?? incoming.length >= 80,
+          page: Number(payload?.page || nextPage),
+          hasMore: explicitHasMore ?? Boolean(payload?.nextPage) || (total > items.length) || incoming.length >= 80,
           error: response.ok ? current.error : safeString(payload?.message || payload?.error) || "Older notifications could not be loaded.",
         };
       });
@@ -9821,7 +9817,7 @@ export default function StudyPage() {
 
                 <button type="button" className="study-announcement-button" onClick={() => void openStudyAnnouncements()} aria-label="Open batch announcements" title="Announcements">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
-                  <span>Announcements</span>
+                  <span className="study-announcement-button-label">Announcements</span>
                 </button>
               </div>
 
@@ -10034,3 +10030,49 @@ export default function StudyPage() {
     </Shell>
   );
 }
+
+<style jsx global>{`
+.pw-mobile-session{display:none!important}
+.study-top{align-items:end!important}
+.study-announcement-button{
+  width:46px!important;
+  min-width:46px!important;
+  height:46px!important;
+  padding:0!important;
+  justify-content:center!important;
+  align-self:end!important;
+  border-radius:12px!important;
+  border:1px solid #dbe3ee!important;
+  background:#fff!important;
+  color:#111827!important;
+  box-shadow:0 4px 12px rgba(15,23,42,.06)!important;
+}
+.study-announcement-button svg{width:18px!important;height:18px!important}
+.study-announcement-button-label{display:none!important}
+.study-announcement-row{
+  min-height:64px!important;
+  padding:8px 12px!important;
+  grid-template-columns:34px minmax(0,1fr) auto!important;
+  gap:9px!important;
+}
+.study-announcement-row-icon{
+  width:31px!important;height:31px!important;border-radius:8px!important;
+  background:#fff0e5!important;color:#f97316!important;
+}
+.study-announcement-row-title b{font-size:10px!important}
+.study-announcement-row-copy>small{font-size:8px!important;line-height:1.35!important}
+.study-announcement-row-date{font-size:7px!important;padding-top:2px!important}
+.study-announcement-detail{width:min(620px,calc(100vw - 24px))!important;border-radius:9px!important}
+.study-announcement-detail-body{padding:12px 14px 15px!important}
+.study-announcement-detail-message{font-size:10px!important;margin-bottom:10px!important}
+.study-announcement-detail-images img{width:100%!important;max-height:66dvh!important;object-fit:contain!important}
+@media(max-width:900px){
+  .study-top{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:10px!important}
+  .select-box{grid-column:1/-1!important;width:100%!important}
+  .select-box select{width:100%!important;max-width:none!important}
+  .date-field{min-width:0!important;width:100%!important}
+  .date-card{width:100%!important;min-width:0!important}
+  .study-announcement-button{grid-column:2!important;grid-row:2!important}
+}
+html[data-pw-theme="dark"] .study-announcement-button{background:#111827!important;border-color:#334155!important;color:#f8fafc!important}
+`}</style>
