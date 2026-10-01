@@ -8747,6 +8747,7 @@ export default function StudyPage() {
   const [announcementBatchId, setAnnouncementBatchId] = useState("");
   const [announcementDetail, setAnnouncementDetail] = useState<StudyAnnouncement | null>(null);
   const [announcementReadIds, setAnnouncementReadIds] = useState<string[]>([]);
+  const [announcementBadgeCount, setAnnouncementBadgeCount] = useState(0);
   const [toast, setToast] = useState("");
   const [tgPopup, setTgPopup] = useState(false);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
@@ -9000,6 +9001,17 @@ export default function StudyPage() {
   }, []);
 
   useEffect(() => {
+    const batchId = scheduleId(selectedBatch);
+    if (!batchId) {
+      setAnnouncementBadgeCount(0);
+      return;
+    }
+    const cached = readStudyAnnouncementCache(batchId) || [];
+    const readIds = new Set(readStudyAnnouncementReadIds(batchId));
+    setAnnouncementBadgeCount(cached.filter((item) => item.id && !readIds.has(item.id)).length);
+  }, [selectedBatch]);
+
+  useEffect(() => {
     if (!selectedBatch) return;
 
     const controller = new AbortController();
@@ -9089,9 +9101,11 @@ export default function StudyPage() {
 
     setAnnouncementBatchId(cleanBatchId);
     setAnnouncementDetail(null);
-    setAnnouncementReadIds(readStudyAnnouncementReadIds(cleanBatchId));
+    const readIds = readStudyAnnouncementReadIds(cleanBatchId);
+    setAnnouncementReadIds(readIds);
 
     const cached = readStudyAnnouncementCache(cleanBatchId);
+    setAnnouncementBadgeCount((cached || []).filter((item) => item.id && !readIds.includes(item.id)).length);
     setAnnouncementPanel({
       open: true,
       loading: !cached,
@@ -9110,6 +9124,7 @@ export default function StudyPage() {
       const fresh = response.ok ? normalizeStudyAnnouncements(payload) : [];
       const items = fresh.length ? fresh : (cached || []);
       if (response.ok && fresh.length) writeStudyAnnouncementCache(cleanBatchId, fresh);
+      setAnnouncementBadgeCount(items.filter((item) => item.id && !readIds.includes(item.id)).length);
       setAnnouncementPanel({
         open: true,
         loading: false,
@@ -9189,6 +9204,7 @@ export default function StudyPage() {
       if (current.includes(item.id)) return current;
       const next = [...current, item.id];
       writeStudyAnnouncementReadIds(batchId, next);
+      setAnnouncementBadgeCount((count) => Math.max(0, count - 1));
       return next;
     });
   }
@@ -9198,6 +9214,7 @@ export default function StudyPage() {
     if (!batchId) return;
     const next = announcementPanel.items.map((item) => item.id).filter(Boolean);
     setAnnouncementReadIds(next);
+    setAnnouncementBadgeCount(0);
     writeStudyAnnouncementReadIds(batchId, next);
   }
 
@@ -9765,56 +9782,59 @@ export default function StudyPage() {
                   </select>
                 </div>
 
-                {/* Schedule Date — same footprint/alignment as Select Batch */}
-                <div className="date-field">
-                  <label className="date-field-label">Schedule Date</label>
-                  <div
-                    className="date-card"
-                    aria-label={`Select schedule date, currently ${formatDate(date)}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={openDatePicker}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") openDatePicker();
-                    }}
-                  >
-                    <span className="date-left">
-                      <span className="date-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M8 2v4" />
-                          <path d="M16 2v4" />
-                          <rect width="18" height="18" x="3" y="4" rx="2" />
-                          <path d="M3 10h18" />
-                          <path d="M8 14h.01" />
-                          <path d="M12 14h.01" />
-                          <path d="M16 14h.01" />
-                        </svg>
+                {/* Schedule Date + Notifications — one compact row */}
+                <div className="date-notification-row">
+                  <div className="date-field">
+                    <label className="date-field-label">Schedule Date</label>
+                    <div
+                      className="date-card"
+                      aria-label={`Select schedule date, currently ${formatDate(date)}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={openDatePicker}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") openDatePicker();
+                      }}
+                    >
+                      <span className="date-left">
+                        <span className="date-icon">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M8 2v4" />
+                            <path d="M16 2v4" />
+                            <rect width="18" height="18" x="3" y="4" rx="2" />
+                            <path d="M3 10h18" />
+                            <path d="M8 14h.01" />
+                            <path d="M12 14h.01" />
+                            <path d="M16 14h.01" />
+                          </svg>
+                        </span>
+                        <span className="date-text">
+                          <span className="date-value">{formatDate(date)}</span>
+                        </span>
                       </span>
-                      <span className="date-text">
-                        <span className="date-value">{formatDate(date)}</span>
-                      </span>
-                    </span>
-                    <span className="date-chevron">⌄</span>
+                      <span className="date-chevron">⌄</span>
+                    </div>
+
+                    <input
+                      ref={dateInputRef}
+                      className="date-picker"
+                      aria-label="Select schedule date"
+                      title={formatDate(date)}
+                      type="date"
+                      value={date}
+                      onChange={(e) => {
+                        dateManuallySelectedRef.current = true;
+                        setDate(e.target.value);
+                      }}
+                    />
                   </div>
 
-                  <input
-                    ref={dateInputRef}
-                    className="date-picker"
-                    aria-label="Select schedule date"
-                    title={formatDate(date)}
-                    type="date"
-                    value={date}
-                    onChange={(e) => {
-                      dateManuallySelectedRef.current = true;
-                      setDate(e.target.value);
-                    }}
-                  />
+                  <button type="button" className="study-announcement-button" onClick={() => void openStudyAnnouncements()} aria-label="Open batch notifications" title="Notifications">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+                    <span className={announcementBadgeCount > 0 ? "study-announcement-dot show" : "study-announcement-dot"} />
+                    {announcementBadgeCount > 0 ? <span className="sr-only">{announcementBadgeCount} unread notifications</span> : null}
+                  </button>
                 </div>
-
-                <button type="button" className="study-announcement-button" onClick={() => void openStudyAnnouncements()} aria-label="Open batch announcements" title="Announcements">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
-                  <span className="study-announcement-button-label">Announcements</span>
-                </button>
               </div>
 
               <section className="study-offerings" aria-label="Batch offerings">
@@ -10031,6 +10051,16 @@ export default function StudyPage() {
 const STUDY_ANNOUNCEMENT_POLISH_CSS = `
 .pw-mobile-session{display:none!important}
 .study-top{align-items:end!important}
+.date-notification-row{
+  width:286px!important;
+  min-width:286px!important;
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) 46px!important;
+  gap:9px!important;
+  align-items:end!important;
+}
+.date-notification-row .date-field{width:100%!important;min-width:0!important}
+.date-notification-row .date-card{width:100%!important;min-width:0!important}
 .study-announcement-button{
   width:46px!important;
   min-width:46px!important;
@@ -10044,8 +10074,25 @@ const STUDY_ANNOUNCEMENT_POLISH_CSS = `
   color:#111827!important;
   box-shadow:0 4px 12px rgba(15,23,42,.06)!important;
 }
+.study-announcement-button{position:relative!important}
 .study-announcement-button svg{width:18px!important;height:18px!important}
 .study-announcement-button-label{display:none!important}
+.study-announcement-dot{
+  position:absolute!important;
+  top:8px!important;
+  right:8px!important;
+  width:7px!important;
+  height:7px!important;
+  border-radius:50%!important;
+  background:#ef4444!important;
+  border:2px solid #fff!important;
+  opacity:0!important;
+  transform:scale(.65)!important;
+  transition:.15s ease!important;
+}
+.study-announcement-dot.show{opacity:1!important;transform:scale(1)!important}
+html[data-pw-theme="dark"] .study-announcement-dot{border-color:#111827!important}
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 .study-announcement-row{
   min-height:64px!important;
   padding:8px 12px!important;
@@ -10064,12 +10111,12 @@ const STUDY_ANNOUNCEMENT_POLISH_CSS = `
 .study-announcement-detail-message{font-size:10px!important;margin-bottom:10px!important}
 .study-announcement-detail-images img{width:100%!important;max-height:66dvh!important;object-fit:contain!important}
 @media(max-width:900px){
-  .study-top{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:10px!important}
-  .select-box{grid-column:1/-1!important;width:100%!important}
+  .study-top{display:grid!important;grid-template-columns:1fr!important;gap:10px!important}
+  .select-box{width:100%!important}
   .select-box select{width:100%!important;max-width:none!important}
+  .date-notification-row{width:100%!important;min-width:0!important;grid-template-columns:minmax(0,1fr) 46px!important}
   .date-field{min-width:0!important;width:100%!important}
   .date-card{width:100%!important;min-width:0!important}
-  .study-announcement-button{grid-column:2!important;grid-row:2!important}
 }
 html[data-pw-theme="dark"] .study-announcement-button{background:#111827!important;border-color:#334155!important;color:#f8fafc!important}
 `;
