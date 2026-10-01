@@ -47,7 +47,7 @@ const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 80;
-const LOCAL_CACHE_PREFIX = "pwmax_subject_v12_topics6h_books24h";
+const LOCAL_CACHE_PREFIX = "pwmax_subject_v13_batch_scoped";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -625,9 +625,10 @@ export default function SubjectPage(){
 
   const academicCacheKey=useCallback((target:TabKey)=>{
     const identity=batchSubjectId||subjectId||subjectSlug;
-    if(target==="digital-books") return `${apiBatchId}|${identity}|books-v1`;
-    return `${apiBatchId}|${identity}|${target==="study-material"?"STUDY_MATERIAL":"UNITS"}`;
-  },[apiBatchId,batchSubjectId,subjectId,subjectSlug]);
+    const batchScope=`${routeBatchId}|${apiBatchId}`;
+    if(target==="digital-books") return `${batchScope}|${identity}|books-v2`;
+    return `${batchScope}|${identity}|${target==="study-material"?"STUDY_MATERIAL":"UNITS"}`;
+  },[routeBatchId,apiBatchId,batchSubjectId,subjectId,subjectSlug]);
 
   const loadAcademicTab=useCallback(async(target:TabKey,force=false)=>{
     if(!apiBatchId || !subjectSlug) return [] as Array<TopicItem|BookItem>;
