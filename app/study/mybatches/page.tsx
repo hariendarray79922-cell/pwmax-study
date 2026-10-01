@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import StudySidebar from "../../../components/StudySidebar";
 import {
   type ReactNode,
   useCallback,
@@ -1980,134 +1981,8 @@ export default function MyBatchesPage() {
         </div>
       ) : null}
 
-      <button
-        type="button"
-        aria-label="Close navigation"
-        className={`pwm-overlay ${menuOpen ? "open" : ""}`}
-        onClick={() => setMenuOpen(false)}
-      />
-
       <div className="pwm-shell">
-        <aside className={`pwm-sidebar ${menuOpen ? "open" : ""}`}>
-          <div className="pwm-brand">
-            <img
-              src={LOGO_URL}
-              alt="PW MAX"
-              className="pwm-logo"
-              onError={(event) => {
-                event.currentTarget.src = "/logo.png";
-              }}
-            />
-            <span className="pwm-brand-name">PW MAX</span>
-          </div>
-
-          <nav className="pwm-nav">
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                router.push("/study");
-              }}
-            >
-              {Icons.book({ size: 18 })}
-              <span>Study</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                router.push("/tracker");
-              }}
-            >
-              {Icons.clipboard({ size: 18 })}
-              <span>Tracker</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                router.push("/study/batches");
-              }}
-            >
-              {Icons.batches({ size: 18 })}
-              <span>Batches</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item active"
-              onClick={() => setMenuOpen(false)}
-            >
-              {Icons.cap({ size: 18 })}
-              <span>My Batches</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                window.open("https://t.me/pw_max", "_blank", "noopener,noreferrer");
-              }}
-            >
-              {Icons.telegram({ size: 18 })}
-              <span>Join Telegram</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                router.push("/study/donate-batch");
-              }}
-            >
-              {Icons.heart({ size: 18 })}
-              <span>Donate Batch</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                router.push("/study/books");
-              }}
-            >
-              {Icons.book({ size: 18 })}
-              <span>Digital Books</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                router.push("/study/test-series");
-              }}
-            >
-              {Icons.clipboard({ size: 18 })}
-              <span>Test Series</span>
-            </button>
-
-            <button
-              type="button"
-              className="pwm-nav-item"
-              onClick={() => {
-                setMenuOpen(false);
-                router.push("/contact");
-              }}
-            >
-              {Icons.contact({ size: 18 })}
-              <span>Contact Us</span>
-            </button>
-          </nav>
-        </aside>
+        <StudySidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
 
         <main className="pwm-main">
           <header className="pwm-header">
