@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import StudySidebar from "../../../components/StudySidebar";
 import { loadBatchCatalogue } from "../../../lib/batch-catalog";
 import { useRouter } from "next/navigation";
 import {
@@ -1474,84 +1475,8 @@ function clearSelectedBatchIfNeeded(batchId: string) {
   }
 }
 
-function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => void; logoUrl: string }) {
-  const items = [
-    { href: "/study", label: "Study", icon: Icons.book },
-    { href: "/tracker", label: "Tracker", icon: Icons.clipboard },
-    { href: "/study/batches", label: "Batches", icon: Icons.batches, active: true },
-    { href: "/study/mybatches", label: "My Batches", icon: Icons.cap },
-    { href: "https://t.me/pw_max", label: "Join Telegram", icon: Icons.send, external: true },
-    { href: "/study/donate-batch", label: "Donate Batch", icon: Icons.heart },
-    { href: "/study/books", label: "Digital Books", icon: Icons.book },
-    { href: "/study/test-series", label: "Test Series", icon: Icons.clipboard },
-    { href: "/contact", label: "Contact Us", icon: Icons.contact },
-  ];
-
-  return (
-    <>
-      <button aria-label="Close navigation" className={`pwb-overlay ${open ? "open" : ""}`} onClick={onClose} />
-      <aside className={`pwb-sidebar ${open ? "open" : ""}`}>
-        <div className="pwb-brand">
-          <span className="pwb-logo-wrap">
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt="PW MAX"
-                width={40}
-                height={40}
-                className="pwb-logo"
-                style={{ width: 40, height: 40, objectFit: "cover" }}
-                onError={(event: any) => {
-                  const image = event.currentTarget as HTMLImageElement;
-                  if (!image.dataset.fallback) {
-                    image.dataset.fallback = "1";
-                    image.src = "/logo.png";
-                  } else {
-                    image.style.display = "none";
-                  }
-                }}
-              />
-            ) : (
-              <span className="pwb-logo-placeholder">P</span>
-            )}
-          </span>
-          <span className="pwb-brand-name">PW MAX</span>
-          <span className="pwb-brand-cap">{Icons.cap({ size: 18 })}</span>
-        </div>
-        <nav className="pwb-nav">
-          {items.map((item) => {
-            const IconComponent = item.icon;
-            return (
-              item.external ? (
-                <a
-                  key={item.label}
-                  href={item.href}
-                  className={`pwb-nav-item ${item.active ? "active" : ""}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onClose}
-                >
-                  <span className="pwb-nav-icon"><IconComponent size={18} /></span>
-                  <span>{item.label}</span>
-                </a>
-              ) : (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  prefetch={false}
-                  className={`pwb-nav-item ${item.active ? "active" : ""}`}
-                  onClick={onClose}
-                >
-                  <span className="pwb-nav-icon"><IconComponent size={18} /></span>
-                  <span>{item.label}</span>
-                </Link>
-              )
-            );
-          })}
-        </nav>
-      </aside>
-    </>
-  );
+function Sidebar({ open, onClose }: { open: boolean; onClose: () => void; logoUrl: string }) {
+  return <StudySidebar open={open} onClose={onClose} />;
 }
 
 function BannerSlider({ items }: { items: BannerItem[] }) {
