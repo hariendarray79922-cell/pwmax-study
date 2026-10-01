@@ -127,8 +127,9 @@ function Sidebar({
     ["/tracker", "Tracker", "test"],
     ["/study/batches", "Batches", "batches"],
     ["/study/mybatches", "My Batches", "my"],
-    [TELEGRAM_URL, "Official Telegram", "telegram"],
+    [TELEGRAM_URL, "Join Telegram", "telegram"],
     ["/study/donate-batch", "Donate Batch", "heart"],
+    ["/study/books", "Digital Books", "study"],
     ["/study/test-series", "Test Series", "test"],
     ["/contact", "Contact Us", "contact"],
   ];
