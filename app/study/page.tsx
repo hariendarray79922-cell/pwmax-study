@@ -9100,7 +9100,7 @@ export default function StudyPage() {
       visibleCount: Math.min(20, cached?.length || 0),
       error: "",
       page: 1,
-      hasMore: false,
+      hasMore: Boolean(cached?.length),
     });
 
     try {
@@ -9120,7 +9120,7 @@ export default function StudyPage() {
         visibleCount: Math.min(20, items.length),
         error: items.length ? "" : safeString(payload?.message || payload?.error) || "No notifications yet.",
         page: 1,
-        hasMore: explicitHasMore ?? (Boolean(payload?.nextPage) || total > items.length),
+        hasMore: items.length > 0,
       });
     } catch {
       setAnnouncementPanel((current) => ({
@@ -9177,7 +9177,7 @@ export default function StudyPage() {
           items,
           visibleCount: Math.min(items.length, current.visibleCount + 20),
           page: Number(payload?.page || nextPage),
-          hasMore: explicitHasMore ?? (Boolean(payload?.nextPage) || total > items.length || incoming.length >= 80),
+          hasMore: incoming.length > 0,
           error: response.ok ? current.error : safeString(payload?.message || payload?.error) || "Older notifications could not be loaded.",
         };
       });
