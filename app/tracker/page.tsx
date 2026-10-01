@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import StudySidebar from "../../components/StudySidebar";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
@@ -152,22 +153,7 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="app">
       <style>{CSS}</style>
-      <button className={open ? "mask show" : "mask"} onClick={() => setOpen(false)} aria-label="Close menu" />
-      <aside className={open ? "side open" : "side"}>
-        <div className="brand"><img src="/logo.png" alt="PW MAX" /><b>PW MAX</b><span className="brand-cap">🎓</span></div>
-        <nav onClick={() => setOpen(false)}>
-          <Nav href="/study" icon="⌂">Study</Nav>
-          <Nav href="/tracker" icon="◫" active>Tracker</Nav>
-          <Nav href="/study/batches" icon="▦">Batches</Nav>
-          <Nav href="/study/mybatches" icon="◈">My Batches</Nav>
-          <Nav href={TELEGRAM} icon="➤" external>Join Telegram</Nav>
-          <Nav href="/study/donate-batch" icon="♡">Donate Batch</Nav>
-          <Nav href="/study/test-series" icon="✓">Test Series</Nav>
-          <Nav href="/study/books" icon="▤">Digital Books</Nav>
-          <Nav href="/contact" icon="@">Contact Us</Nav>
-        </nav>
-        <div className="side-foot"><small>TRACKER 360 V4</small><b>Multi-batch planner</b><span>Local-first · 6 PM profile backup</span></div>
-      </aside>
+      <StudySidebar open={open} onClose={() => setOpen(false)} />
       <div className="main">
         <header className="top"><div><button className="hamb" onClick={() => setOpen(true)}>☰</button><Link href="/study">‹ Back</Link><span>Tracker 360</span></div><Link href="/profile" className="avatar">PW</Link></header>
         {children}
