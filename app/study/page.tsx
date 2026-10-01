@@ -8610,6 +8610,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div className="pw-page" data-pw-version="study-v33-batch-date-download">
       <style>{CSS}</style>
       <style>{LAUNCH_UI_CSS}</style>
+      <style>{STUDY_ANNOUNCEMENT_POLISH_CSS}</style>
 
       <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
 
@@ -9111,7 +9112,6 @@ export default function StudyPage() {
       if (response.ok && fresh.length) writeStudyAnnouncementCache(cleanBatchId, fresh);
       const total = Number(payload?.total || payload?.count || 0);
       const explicitHasMore = typeof payload?.hasMore === "boolean" ? payload.hasMore : null;
-      const hasMore = explicitHasMore ?? Boolean(payload?.nextPage) ?? false;
       setAnnouncementPanel({
         open: true,
         loading: false,
@@ -9120,7 +9120,7 @@ export default function StudyPage() {
         visibleCount: Math.min(20, items.length),
         error: items.length ? "" : safeString(payload?.message || payload?.error) || "No notifications yet.",
         page: 1,
-        hasMore: explicitHasMore ?? Boolean(payload?.nextPage) || (total > items.length),
+        hasMore: explicitHasMore ?? (Boolean(payload?.nextPage) || total > items.length),
       });
     } catch {
       setAnnouncementPanel((current) => ({
@@ -9177,7 +9177,7 @@ export default function StudyPage() {
           items,
           visibleCount: Math.min(items.length, current.visibleCount + 20),
           page: Number(payload?.page || nextPage),
-          hasMore: explicitHasMore ?? Boolean(payload?.nextPage) || (total > items.length) || incoming.length >= 80,
+          hasMore: explicitHasMore ?? (Boolean(payload?.nextPage) || total > items.length || incoming.length >= 80),
           error: response.ok ? current.error : safeString(payload?.message || payload?.error) || "Older notifications could not be loaded.",
         };
       });
@@ -10031,7 +10031,8 @@ export default function StudyPage() {
   );
 }
 
-<style jsx global>{`
+
+const STUDY_ANNOUNCEMENT_POLISH_CSS = `
 .pw-mobile-session{display:none!important}
 .study-top{align-items:end!important}
 .study-announcement-button{
@@ -10075,4 +10076,4 @@ export default function StudyPage() {
   .study-announcement-button{grid-column:2!important;grid-row:2!important}
 }
 html[data-pw-theme="dark"] .study-announcement-button{background:#111827!important;border-color:#334155!important;color:#f8fafc!important}
-`}</style>
+`;
