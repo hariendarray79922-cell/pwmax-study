@@ -8239,12 +8239,12 @@ html[data-pw-theme="dark"] .pw-head{
 .study-announcement-row{width:100%;min-height:76px;padding:10px 18px;border:0;border-bottom:1px solid #edf0f4;background:#fff;color:#111827;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;text-align:left;cursor:pointer;transition:background .12s}.study-announcement-row:hover{background:#fafbff}.study-announcement-row.unread{background:#fff}
 .study-announcement-row-icon{width:32px;height:32px;border-radius:8px;background:#fff1e8;color:#f97316;display:grid;place-items:center}.study-announcement-row-icon svg{width:18px;height:18px}
 .study-announcement-row-copy{min-width:0;display:grid;gap:4px}.study-announcement-row-title{display:flex;align-items:center;gap:5px;min-width:0}.study-announcement-row-title i{width:6px;height:6px;border-radius:50%;background:#ef4444;flex:0 0 auto}.study-announcement-row-title b{font-size:10px;font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-row-copy>small{font-size:8px;line-height:1.35;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-row-date{align-self:start;padding-top:3px;color:#6b7280;font-size:7px;white-space:nowrap}
-.study-announcement-empty{min-height:160px;display:grid;place-items:center;text-align:center;color:#6b7280;font-size:10px;background:#fff}.study-announcement-scroll-status{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;color:#6b7280;background:#fff;font-size:8px}.study-announcement-scroll-status>span{width:14px;height:14px;border:2px solid #e5e7eb;border-top-color:#7c3aed;border-radius:50%;animation:studyAnnouncementSpin .8s linear infinite}.study-announcement-scroll-status.end{opacity:.7}@keyframes studyAnnouncementSpin{to{transform:rotate(360deg)}}
+.study-announcement-empty{min-height:160px;display:grid;place-items:center;text-align:center;color:#6b7280;font-size:10px;background:#fff}.study-announcement-scroll-status{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;color:#6b7280;background:#fff;font-size:8px}.study-announcement-scroll-status.end{opacity:.7}.study-announcement-loadmore-wrap{padding:14px 16px 20px;background:#fff;border-top:1px solid #edf0f4;display:grid;place-items:center}.study-announcement-loadmore{min-width:150px;height:38px;padding:0 16px;border:1px solid #d8d5ff;border-radius:9px;background:#f7f5ff;color:#6d28d9;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:9px;font-weight:850;cursor:pointer}.study-announcement-loadmore:hover{background:#eeeaff}.study-announcement-loadmore:disabled{opacity:.65;cursor:wait}.study-announcement-loadmore-spin{width:13px;height:13px;border:2px solid #ddd6fe;border-top-color:#6d28d9;border-radius:50%;animation:studyAnnouncementSpin .8s linear infinite}@keyframes studyAnnouncementSpin{to{transform:rotate(360deg)}}
 .study-announcement-detail-layer{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.72)}
-.study-announcement-detail{width:min(610px,94vw);max-height:88dvh;display:flex;flex-direction:column;border-radius:7px;background:#fff;color:#111827;overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.38)}
-.study-announcement-detail-head{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #e5e7eb}.study-announcement-detail-head>b{font-size:12px;line-height:1.35}.study-announcement-detail-head>button{width:30px;height:30px;border:0;background:transparent;color:#374151;font-size:22px;cursor:pointer}
+.study-announcement-detail{width:min(620px,94vw);max-height:88dvh;display:flex;flex-direction:column;border-radius:8px;background:#fff;color:#111827;overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.42)}
+.study-announcement-detail-head{min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #e5e7eb}.study-announcement-detail-head>div{min-width:0;display:grid;gap:3px}.study-announcement-detail-head b{font-size:12px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-detail-head small{font-size:7px;color:#6b7280}.study-announcement-detail-head>button{width:30px;height:30px;border:0;background:transparent;color:#374151;font-size:22px;cursor:pointer}
 .study-announcement-detail-body{overflow:auto;padding:12px 14px 14px}.study-announcement-detail-message{margin-bottom:12px;color:#374151;font-size:10px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.study-announcement-detail-images{display:grid;gap:9px}.study-announcement-detail-images a{display:block;border-radius:4px;overflow:hidden;background:#f3f4f6}.study-announcement-detail-images img{display:block;width:100%;max-height:62dvh;object-fit:contain;background:#f3f4f6}
+.study-announcement-detail-images{display:grid;gap:9px}.study-announcement-detail-images a{display:block;border-radius:4px;overflow:hidden;background:#f3f4f6}.study-announcement-detail-images img{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#f3f4f6}
 .study-announcement-detail-resources{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.study-announcement-detail-resources a{padding:7px 9px;border-radius:7px;background:#f4f3ff;color:#6941c6;text-decoration:none;font-size:8px;font-weight:800}
 @media(max-width:700px){.study-announcement-drawer{width:100vw}.study-announcement-tools{padding-inline:12px}.study-announcement-tools select{min-width:0;max-width:58vw}.study-announcement-row{padding-inline:12px}.study-announcement-detail-layer{padding:10px}.study-announcement-detail{width:100%;max-height:90dvh}}
 html[data-pw-theme="dark"] .study-announcement-button{background:#111827;border-color:#334155;color:#f8fafc}@media(max-width:900px){.study-announcement-button{width:100%;justify-content:center}}
@@ -9108,7 +9108,7 @@ export default function StudyPage() {
         items: cached,
         error: cached.length ? "" : "No notifications yet.",
         page: 1,
-        hasMore: cached.length >= 80,
+        hasMore: cached.length > 0,
       });
       return;
     }
@@ -9127,7 +9127,7 @@ export default function StudyPage() {
         items,
         error: items.length ? "" : safeString(payload?.message || payload?.error) || "No notifications yet.",
         page: 1,
-        hasMore: Boolean(payload?.hasMore ?? (items.length >= 80)),
+        hasMore: items.length > 0,
       });
     } catch {
       setAnnouncementPanel({ open: true, loading: false, loadingMore: false, items: [], error: "Notifications could not be loaded.", page: 1, hasMore: false });
@@ -9164,7 +9164,7 @@ export default function StudyPage() {
           loadingMore: false,
           items,
           page: nextPage,
-          hasMore: Boolean(payload?.hasMore ?? (incoming.length >= 80)),
+          hasMore: incoming.length > 0,
           error: response.ok ? current.error : safeString(payload?.message || payload?.error) || "Older notifications could not be loaded.",
         };
       });
@@ -9635,12 +9635,7 @@ export default function StudyPage() {
 
             <div className="study-announcement-section-label">Older</div>
 
-            <div className="study-announcement-body" onScroll={(event) => {
-              const element = event.currentTarget;
-              if (element.scrollHeight - element.scrollTop - element.clientHeight < 520) {
-                void loadMoreStudyAnnouncements();
-              }
-            }}>
+            <div className="study-announcement-body">
               {announcementPanel.loading ? (
                 <div className="study-announcement-empty">Loading notifications…</div>
               ) : announcementPanel.items.length ? announcementPanel.items.map((item) => {
@@ -9675,8 +9670,22 @@ export default function StudyPage() {
               }) : (
                 <div className="study-announcement-empty">{announcementPanel.error || "No notifications yet."}</div>
               )}
-              {announcementPanel.loadingMore ? <div className="study-announcement-scroll-status"><span /> Loading older notifications…</div> : null}
-              {!announcementPanel.loading && announcementPanel.items.length && !announcementPanel.hasMore ? <div className="study-announcement-scroll-status end">You’re all caught up.</div> : null}
+              {!announcementPanel.loading && announcementPanel.items.length ? (
+                <div className="study-announcement-loadmore-wrap">
+                  {announcementPanel.hasMore ? (
+                    <button
+                      type="button"
+                      className="study-announcement-loadmore"
+                      disabled={announcementPanel.loadingMore}
+                      onClick={() => void loadMoreStudyAnnouncements()}
+                    >
+                      {announcementPanel.loadingMore ? <><span className="study-announcement-loadmore-spin" /> Loading older…</> : <>Load More <span>↓</span></>}
+                    </button>
+                  ) : (
+                    <div className="study-announcement-scroll-status end">You’re all caught up.</div>
+                  )}
+                </div>
+              ) : null}
             </div>
           </aside>
 
@@ -9684,7 +9693,10 @@ export default function StudyPage() {
             <div className="study-announcement-detail-layer" onClick={() => setAnnouncementDetail(null)}>
               <article className="study-announcement-detail" role="dialog" aria-modal="true" aria-label={announcementDetail.title} onClick={(event) => event.stopPropagation()}>
                 <div className="study-announcement-detail-head">
-                  <b>{announcementDetail.title}</b>
+                  <div>
+                    <b>{announcementDetail.title}</b>
+                    {announcementDetail.createdAt ? <small>{new Date(announcementDetail.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</small> : null}
+                  </div>
                   <button type="button" onClick={() => setAnnouncementDetail(null)} aria-label="Close notification">×</button>
                 </div>
                 <div className="study-announcement-detail-body">
