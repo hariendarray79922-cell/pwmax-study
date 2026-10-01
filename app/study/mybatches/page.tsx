@@ -2076,6 +2076,18 @@ export default function MyBatchesPage() {
               className="pwm-nav-item"
               onClick={() => {
                 setMenuOpen(false);
+                router.push("/study/books");
+              }}
+            >
+              {Icons.book({ size: 18 })}
+              <span>Digital Books</span>
+            </button>
+
+            <button
+              type="button"
+              className="pwm-nav-item"
+              onClick={() => {
+                setMenuOpen(false);
                 router.push("/study/test-series");
               }}
             >
@@ -2088,7 +2100,7 @@ export default function MyBatchesPage() {
               className="pwm-nav-item"
               onClick={() => {
                 setMenuOpen(false);
-                router.push("/study/contact");
+                router.push("/contact");
               }}
             >
               {Icons.contact({ size: 18 })}
