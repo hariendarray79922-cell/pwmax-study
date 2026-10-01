@@ -401,8 +401,9 @@ function Sidebar({ open, close }: { open: boolean; close: () => void }) {
     ["/tracker", "Tracker", "test"],
     ["/study/batches", "Batches", "batches"],
     ["/study/mybatches", "My Batches", "my"],
-    ["https://t.me/pw_max", "Official Telegram", "telegram"],
+    ["https://t.me/pw_max", "Join Telegram", "telegram"],
     ["/study/donate-batch", "Donate Batch", "heart"],
+    ["/study/books", "Digital Books", "study"],
     ["/study/test-series", "Test Series", "test"],
     ["/contact", "Contact Us", "contact"],
   ];
