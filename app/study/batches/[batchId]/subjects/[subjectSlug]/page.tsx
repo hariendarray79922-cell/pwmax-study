@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import StudySidebar from "../../../../../../components/StudySidebar";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -482,28 +483,7 @@ function Icon({name}:{name:string}){
 }
 
 function Sidebar({open,close}:{open:boolean;close:()=>void}){
-  const path=usePathname();
-  const items=[
-    ["/study","Study","study"],
-    ["/tracker","Tracker","test"],
-    ["/study/batches","Batches","batches"],
-    ["/study/mybatches","My Batches","my"],
-    ["https://t.me/pw_max","Join Telegram","telegram"],
-    ["/study/donate-batch","Donate Batch","heart"],
-    ["/study/test-series","Test Series","test"],
-    ["/contact","Contact Us","contact"]
-  ];
-  return <>
-    <button className={`backdrop ${open?"show":""}`} onClick={close} aria-label="Close menu"/>
-    <aside className={`side ${open?"open":""}`}>
-      <div className="brand"><img src={LOGO_URL} alt="PW MAX" loading="eager" decoding="async" fetchPriority="high" onError={(event)=>{const img=event.currentTarget;if(!img.dataset.fallback){img.dataset.fallback="1";img.src="/logo.png";}}}/><span className="brand-name">PW MAX</span><span className="brand-cap"><Icon name="cap"/></span></div>
-      <nav>{items.map(([href,label,icon])=>{
-        const ext=href.startsWith("http");
-        const active=!ext && (path===href || (href==="/study/batches"&&path.startsWith("/study/batches/")));
-        return ext?<a key={label} href={href} target="_blank" rel="noopener noreferrer"><span className="nav-icon"><Icon name={icon}/></span><span>{label}</span></a>:<Link key={label} href={href} className={active?"active":""} onClick={close}><span className="nav-icon"><Icon name={icon}/></span><span>{label}</span></Link>;
-      })}</nav>
-    </aside>
-  </>;
+  return <StudySidebar open={open} onClose={close}/>;
 }
 
 function Shell({children,onBack}:{children:ReactNode;onBack:()=>void}){
