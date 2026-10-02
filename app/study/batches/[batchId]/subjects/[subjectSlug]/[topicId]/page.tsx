@@ -25,7 +25,7 @@ const LEGACY_THEME_KEY = "pwmax_theme";
 const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
 const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v5_batch_scoped";
+const CACHE_PREFIX = "pwmax_topic_tab_v6_route_bound";
 const PUBLIC_API_BASE = "https://api.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
@@ -560,7 +560,17 @@ export default function TopicPage() {
   const subjectSlug = param(params, "subjectSlug");
   const topicId = param(params, "topicId");
 
-  const apiBatchId = firstText(searchParams.get("batchId"), routeBatchId);
+  const queryBatchId = firstText(searchParams.get("batchId"));
+  const queryRouteBatchId = firstText(searchParams.get("routeBatchId"));
+  const apiBatchId = useMemo(() => {
+    if (!routeBatchId) return "";
+    if (queryRouteBatchId) {
+      return queryRouteBatchId === routeBatchId
+        ? firstText(queryBatchId, routeBatchId)
+        : routeBatchId;
+    }
+    return firstText(queryBatchId, routeBatchId);
+  }, [queryBatchId, queryRouteBatchId, routeBatchId]);
   const querySubjectId = firstText(searchParams.get("subjectId"), searchParams.get("batchSubjectId"));
   const explicitTopicName = firstText(searchParams.get("topicName"), searchParams.get("chapterName"), searchParams.get("tagName"));
 
