@@ -150,7 +150,34 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; 
-const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; 
+const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/";
+
+function proxifyMediaUrl(rawUrl: string) {
+  const raw = String(rawUrl || "").trim();
+  if (!raw || raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith(PROXY_BASE_URL)) {
+    return raw;
+  }
+
+  if (!/^https?:\/\//i.test(raw)) return raw;
+
+  try {
+    const urlObj = new URL(raw);
+    const fileName = urlObj.pathname.split("/").pop() || "stream";
+    const basePath =
+      urlObj.origin +
+      urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf("/") + 1);
+    const payloadStr =
+      `${basePath}${urlObj.search}||unknown||${Date.now() + 6 * 3600000}`;
+    const encPayload = btoa(payloadStr)
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    return `${PROXY_BASE_URL}stream/${encPayload}/${fileName}`;
+  } catch {
+    return raw;
+  }
+}
+
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1149,16 +1176,14 @@ function WatchVideoInner() {
           proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
         }
 
-        const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
-        
-        if (!isApp && proxyUrl.includes("cloudfront.net")) {
-            try {
-                const urlObj = new URL(proxyUrl);
-                const basePath = urlObj.origin + urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf('/') + 1);
-                const payloadStr = `${basePath}${urlObj.search}||unknown||${Date.now() + (6 * 3600000)}`; 
-                const encPayload = btoa(payloadStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-                proxyUrl = `${PROXY_BASE_URL}stream/${encPayload}/${urlObj.pathname.split('/').pop()}`;
-            } catch(e) {}
+        const isApp =
+          (window as any).AndroidBridge !== undefined ||
+          (window as any).Capacitor !== undefined;
+
+        // Browser playback always enters through our media proxy. Relative
+        // segment URLs in the manifest stay under the same proxy path.
+        if (!isApp) {
+          proxyUrl = proxifyMediaUrl(proxyUrl);
         }
 
         const shaka: any = await loadShakaFromCdn();
@@ -1168,6 +1193,21 @@ function WatchVideoInner() {
         playerRef.current = player;
 
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
+            // Some MPD/HLS manifests contain absolute media URLs. Proxy every
+            // manifest/segment request too, not just the first player.load URL.
+            if (
+              !isApp &&
+              Array.isArray(request.uris) &&
+              (
+                type === shaka.net.NetworkingEngine.RequestType.MANIFEST ||
+                type === shaka.net.NetworkingEngine.RequestType.SEGMENT
+              )
+            ) {
+              request.uris = request.uris.map((uri: string) =>
+                proxifyMediaUrl(uri)
+              );
+            }
+
             if (playbackDeviceMode === 'HLS') {
                 if (
                   playbackKind === 'live' &&
@@ -1175,7 +1215,7 @@ function WatchVideoInner() {
                   Array.isArray(request.uris)
                 ) {
                   request.uris = request.uris.map((u: string) => {
-                    if (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL)) {
+                    if (/^https?:\/\//i.test(u)) {
                       return ensureLiveEventStart(u, effectiveLiveStartMs);
                     }
                     return u;
