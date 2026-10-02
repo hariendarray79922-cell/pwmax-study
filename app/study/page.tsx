@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { flushXpQueue, logoutAndClearPwmax, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
+import StudySidebar from "../../components/StudySidebar";
 
 const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
 const BatchDetailPage = dynamic(() => import("./batches/[batchId]/page"), {
@@ -8632,28 +8633,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <style>{LAUNCH_UI_CSS}</style>
       <style>{STUDY_ANNOUNCEMENT_POLISH_CSS}</style>
 
-      <div className={sideOpen ? "pw-mobile-overlay show" : "pw-mobile-overlay"} onClick={() => setSideOpen(false)} />
-
-      <aside className={sideOpen ? "pw-side open" : "pw-side"} onClick={(e) => e.stopPropagation()}>
-        <div className="pw-brand">
-          <Logo />
-          <span>PW MAX</span>
-          <span>🎓</span>
-        </div>
-
-
-        <nav className="pw-nav" onClick={() => setSideOpen(false)}>
-          <NavItem href="/study" icon="study" label="Study" active />
-          <NavItem href="/tracker" icon="tracker" label="Tracker" />
-          <NavItem href="/study/batches" icon="batches" label="Batches" />
-          <NavItem href="/study/mybatches" icon="mybatches" label="My Batches" />
-          <NavItem href={TELEGRAM_LINK} icon="telegram" label="Join Telegram" external />
-          <NavItem href="/study/donate-batch" icon="donate" label="Donate Batch" />
-          <NavItem href="/study/books" icon="books" label="Digital Books" />
-          <NavItem href="/study/test-series" icon="tests" label="Test Series" />
-          <NavItem href="/contact" icon="contact" label="Contact Us" />
-        </nav>
-      </aside>
+      <StudySidebar open={sideOpen} onClose={() => setSideOpen(false)} />
 
       <div className="pw-main" onClick={() => { setThemeMenu(false); setProfileMenu(false); }}>
         <header className="pw-head">
