@@ -649,26 +649,89 @@ export default function SubjectPage(){
         signal
       );
       const rows=extractArray(payload);
-      const wantedSlug=String(subjectSlug||"").trim().toLowerCase();
       const wantedId=firstText(batchSubjectId,subjectId);
+      const wantedSlug=String(subjectSlug||"").trim().toLowerCase();
+
+      const normalizeSubjectKey=(value:any)=>String(value||"")
+        .toLowerCase()
+        .replace(/&amp;/g,"&")
+        .replace(/[^a-z0-9]+/g," ")
+        .trim();
+
+      const wantedNameKey=normalizeSubjectKey(subjectName);
+      // Route slugs can carry a generated numeric suffix, e.g.
+      // physics-by-mr-sir-758653, while the fresh batch subject may not.
+      const wantedRouteKey=normalizeSubjectKey(
+        String(subjectSlug||"").replace(/-\d+$/,"")
+      );
+
       const exact=rows.find((row:any)=>{
-        const id=firstText(row?._id,row?.id,row?.subjectId,row?.batchSubjectId);
-        const slug=firstText(row?.slug,row?.subjectSlug).toLowerCase();
+        const nested=row?.subject||{};
+        const id=firstText(
+          row?._id,
+          row?.id,
+          row?.subjectId,
+          row?.batchSubjectId,
+          nested?._id,
+          nested?.id
+        );
+        const slug=firstText(
+          row?.slug,
+          row?.subjectSlug,
+          nested?.slug,
+          nested?.subjectSlug
+        ).toLowerCase();
         return Boolean(
           (wantedId && id===wantedId) ||
           (wantedSlug && slug===wantedSlug)
         );
       });
+
+      const matched=exact||rows.find((row:any)=>{
+        const nested=row?.subject||{};
+        const rowNameKey=normalizeSubjectKey(firstText(
+          row?.name,
+          row?.subjectName,
+          row?.title,
+          row?.displayName,
+          nested?.name,
+          nested?.subjectName,
+          nested?.title
+        ));
+        const rowSlugKey=normalizeSubjectKey(firstText(
+          row?.slug,
+          row?.subjectSlug,
+          nested?.slug,
+          nested?.subjectSlug
+        ));
+        return Boolean(
+          (wantedNameKey && rowNameKey===wantedNameKey) ||
+          (wantedRouteKey && (
+            rowSlugKey===wantedRouteKey ||
+            rowNameKey===wantedRouteKey
+          ))
+        );
+      });
+
+      const nested=matched?.subject||{};
       return firstText(
-        exact?._id,
-        exact?.id,
-        exact?.subjectId,
-        exact?.batchSubjectId
+        matched?._id,
+        matched?.id,
+        matched?.subjectId,
+        matched?.batchSubjectId,
+        nested?._id,
+        nested?.id
       );
     }catch{
       return "";
     }
-  },[apiBatchId,batchSubjectId,subjectId,subjectSlug]);
+  },[
+    apiBatchId,
+    batchSubjectId,
+    subjectId,
+    subjectName,
+    subjectSlug
+  ]);
 
   const academicCacheKey=useCallback((target:TabKey)=>{
     const identity=batchSubjectId||subjectId||subjectSlug;
