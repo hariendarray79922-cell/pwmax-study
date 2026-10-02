@@ -3460,7 +3460,7 @@ export default function UniversalTestPage() {
                               batchId,
                             });
                             router.push(`/watch?${watch.toString()}`);
-                          }
+                          }}
                           style={{
                             width: "fit-content",
                             border: "1px solid rgba(37,99,235,.35)",
