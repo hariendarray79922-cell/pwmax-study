@@ -565,7 +565,8 @@ function extractArray(payload: any, keys: string[] = []) {
   return [];
 }
 
-const DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v1";
+const DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v2-strict-batch";
+const LEGACY_DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v1";
 const DETAIL_CACHE_SAVED_AT_HEADER = "x-pwmax-detail-cache-saved-at";
 
 const CACHE_30_MIN_MS = 30 * 60 * 1000;
@@ -8880,6 +8881,12 @@ export default function BatchDetailPage() {
   }, [routeId]);
 
   useEffect(() => {
+    if (typeof window !== "undefined" && "caches" in window) {
+      void caches.delete(LEGACY_DETAIL_RUNTIME_CACHE).catch(() => false);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!routeId) {
       setBatchMetaLoading(false);
       setBatchMetaError("Batch ID was not found in the URL.");
@@ -9066,7 +9073,24 @@ export default function BatchDetailPage() {
         );
 
         if (subjectsResult.status === "fulfilled") {
-          const rows = extractArray(subjectsResult.value, ["subjects"]);
+          const subjectPayload: any = subjectsResult.value;
+          const returnedBatchId = firstText(
+            subjectPayload?.requestedId,
+            subjectPayload?.batchId
+          );
+          const allowedIds = new Set(
+            [apiBatchId, routeId, ...candidateBatchIds]
+              .map((value) => firstText(value))
+              .filter(Boolean)
+          );
+
+          if (returnedBatchId && !allowedIds.has(returnedBatchId)) {
+            // Never render another batch's cached subject payload.
+            setSubjects([]);
+            throw new Error("Subject response belonged to a different batch. Please retry.");
+          }
+
+          const rows = extractArray(subjectPayload, ["subjects"]);
           setSubjects(rows.map(normalizeSubject));
         } else {
           setSubjects([]);
