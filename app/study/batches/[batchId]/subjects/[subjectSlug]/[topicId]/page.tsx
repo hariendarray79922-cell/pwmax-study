@@ -527,13 +527,17 @@ export default function TopicPage() {
   }, [queryBatchId, queryRouteBatchId, routeBatchId]);
   const querySubjectId = firstText(searchParams.get("subjectId"), searchParams.get("batchSubjectId"));
   const explicitTopicName = firstText(searchParams.get("topicName"), searchParams.get("chapterName"), searchParams.get("tagName"));
+  const requestedInitialTab=firstText(searchParams.get("initialTab"));
+  const initialTab:TabKey=TABS.some((item)=>item.key===requestedInitialTab)
+    ? requestedInitialTab as TabKey
+    : "LECTURES";
 
   const identity = useMemo(
     () => [routeBatchId, apiBatchId, querySubjectId || subjectSlug, topicId].filter(Boolean).join("|"),
     [routeBatchId, apiBatchId, querySubjectId, subjectSlug, topicId]
   );
 
-  const [activeTab, setActiveTab] = useState<TabKey>("LECTURES");
+  const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [states, setStates] = useState<Record<TabKey, TabState>>(initialStates);
   const [topicName, setTopicName] = useState(explicitTopicName);
   const [toast, setToast] = useState("");
@@ -830,10 +834,10 @@ export default function TopicPage() {
 
   useEffect(() => {
     (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
-    setActiveTab("LECTURES");
+    setActiveTab(initialTab);
     setStates(initialStates());
     setTopicName(explicitTopicName || readTopicNameFromSubjectCache(topicId, routeBatchId));
-  }, [identity, explicitTopicName, routeBatchId, topicId]);
+  }, [identity, explicitTopicName, initialTab, routeBatchId, topicId]);
 
   useEffect(() => {
     const state = states[activeTab];
