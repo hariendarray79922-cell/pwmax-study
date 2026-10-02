@@ -3089,9 +3089,7 @@ export default function UniversalTestPage() {
     router.back();
   }
 
-  // R2-only submit:
-  // User answers stay local. On Submit we read mode=review from the SAME R2 object,
-  // merge q[].a into the local questions and calculate the result locally.
+  // Real PW submit: user answers -> original Submit API -> Preview -> canonical R2 -> result.
   const submitWithPreview = useCallback(async (reason: "manual" | "timeout") => {
     if (submittedRef.current || submitting) return;
 
@@ -3100,12 +3098,9 @@ export default function UniversalTestPage() {
       if (!ok) return;
     }
 
-    submittedRef.current = true;
     setSubmitting(true);
-    setSubmitted(true);
-    setSubmitReason(reason);
     setResultVerified(false);
-    setResultMessage("Loading answer key from R2...");
+    setResultMessage("Submitting to PW...");
 
     let mergedQuestions = state.questions;
     let verified = false;
@@ -3113,20 +3108,90 @@ export default function UniversalTestPage() {
 
     try {
       if (!batchId) throw new Error("batchId missing.");
+      if (!state.mappingId) throw new Error("mappingId missing. Start/Resume the assessment first.");
+      if (!resolvedCohortId) throw new Error("cohortId missing.");
 
-      const reviewPath =
-        `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
-        `&testid=${encodeURIComponent(testId)}` +
-        (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
-        `&source=${isDpp ? "dpp" : "batch"}&mode=review&_=${Date.now()}`;
+      const questionsResponses = state.questions.map((question) => {
+        const selected = answers[question.id] || "";
+        return {
+          questionId: question.id,
+          timeTaken: 0,
+          attemptTime: 0,
+          status: selected ? "Attempted" : "UnAttempted",
+          markedSolutions: selected ? [selected] : [],
+        };
+      });
 
-      const preview = await apiGet(reviewPath);
+      const lastVisitedQuestionId =
+        state.questions[current]?.id ||
+        state.questions[0]?.id ||
+        "";
 
-      if (!preview.res.ok || preview.data?.success === false) {
-        const backendMessage =
-          s(preview.data?.message) ||
-          `R2 review is not ready (${preview.res.status || 0}).`;
-        throw new Error(backendMessage);
+      const submitBody: any = {
+        mappingId: state.mappingId,
+        cohortId: resolvedCohortId,
+        batchId,
+        questionsResponses,
+        lastVisitedQuestionId,
+        language: languageLabel(selectedLanguage),
+      };
+
+      if (isDpp && resolvedDppScheduleId) {
+        submitBody.batchScheduleId = resolvedDppScheduleId;
+      }
+
+      const submitResult = await apiPost(
+        isDpp ? "/api/dpp-submit" : "/api/test-submit",
+        submitBody
+      );
+
+      if (!submitResult.res.ok || submitResult.data?.success === false) {
+        throw new Error(
+          s(submitResult.data?.message) ||
+          `PW submit failed (${submitResult.res.status || 0}).`
+        );
+      }
+
+      submittedRef.current = true;
+      setSubmitted(true);
+      setSubmitReason(reason);
+      setResultMessage("Submitted. Loading Preview into R2...");
+
+      const reviewParams = new URLSearchParams({
+        batchid: batchId,
+        testid: testId,
+        source: isDpp ? "dpp" : "batch",
+        mode: "review",
+        refresh: "1",
+        mappingId: state.mappingId,
+        cohortId: resolvedCohortId,
+      });
+
+      if (queryTitle) reviewParams.set("testname", queryTitle);
+      if (isDpp) {
+        reviewParams.set("exerciseId", s(search.get("exerciseId")) || testId);
+        if (resolvedDppScheduleId) reviewParams.set("batchScheduleId", resolvedDppScheduleId);
+        if (resolvedDppSubjectId) reviewParams.set("subjectId", resolvedDppSubjectId);
+      }
+
+      let preview: ApiResult | null = null;
+
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        reviewParams.set("_", String(Date.now()));
+        preview = await apiGet(`/api/gettestjson?${reviewParams.toString()}`);
+
+        if (preview.res.ok && preview.data?.success !== false) break;
+
+        if (attempt < 3) {
+          await new Promise((resolve) => window.setTimeout(resolve, 650));
+        }
+      }
+
+      if (!preview || !preview.res.ok || preview.data?.success === false) {
+        throw new Error(
+          s(preview?.data?.message) ||
+          `R2 Preview is not ready yet (${preview?.res?.status || 0}).`
+        );
       }
 
       const previewData = preview.data;
@@ -3144,17 +3209,21 @@ export default function UniversalTestPage() {
         exactPreview.matched > 0 ||
         mergedQuestions.some((q) => q.correctOptionIds.length > 0)
       ) {
-        // This cache is UI-only. Backend R2 remains canonical.
         writeLongCache(previewTestCacheKey, previewData);
       }
 
       message = verified
-        ? "Result verified from R2."
-        : "R2 JSON loaded, but the answer key is incomplete for one or more attempted questions.";
+        ? "Submitted to PW and result verified from R2 Preview."
+        : "Submitted to PW. R2 Preview loaded, but some answer-key data is incomplete.";
     } catch (e: any) {
-      message =
-        s(e?.message) ||
-        "R2 answer key is not available yet. No upstream submit/action was called.";
+      message = s(e?.message) || "Submit failed.";
+
+      if (!submittedRef.current) {
+        setSubmitted(false);
+        setSubmitting(false);
+        setResultMessage(message);
+        return;
+      }
     }
 
     const exactResult = resultSummary(mergedQuestions, answers);
@@ -3166,12 +3235,16 @@ export default function UniversalTestPage() {
           questionId: question.id,
           correct: question.correctOptionIds.includes(answers[question.id]),
         }));
+
       const xpAward = await awardAssessmentXp({
         contentType: isDpp ? "dpp" : "test",
         contentId: testId,
         results: xpResults,
       });
-      if (xpAward.awarded > 0) message = `${message} +${xpAward.awarded} XP earned.`;
+
+      if (xpAward.awarded > 0) {
+        message = `${message} +${xpAward.awarded} XP earned.`;
+      }
     }
 
     setState((old) => ({
@@ -3188,12 +3261,19 @@ export default function UniversalTestPage() {
     submitting,
     state.questions,
     state.instructionsHtml,
+    state.mappingId,
     testId,
     batchId,
     isDpp,
     queryTitle,
     previewTestCacheKey,
     answers,
+    current,
+    selectedLanguage,
+    resolvedCohortId,
+    resolvedDppScheduleId,
+    resolvedDppSubjectId,
+    search,
   ]);
 
   useEffect(() => {
@@ -3699,7 +3779,7 @@ export default function UniversalTestPage() {
           ) : null}
 
           {!reviewMode ? (
-            <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Checking..." : "Submit"}</button>
+            <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Submitting..." : "Submit"}</button>
           ) : (
             <>
               {result.scorable ? (
