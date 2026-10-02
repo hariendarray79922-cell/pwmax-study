@@ -79,8 +79,8 @@ const CSS=`
  font-family:Inter,Arial,system-ui,sans-serif
 }
 .pws-brand{
- height:76px;display:flex;align-items:center;gap:12px;
- padding:0 22px;border-bottom:1px solid #d9e5f4;
+ height:74px;display:flex;align-items:center;gap:10px;
+ padding:0 24px;border-bottom:1px solid #d9e5f4;
  font-size:16px;font-weight:900;letter-spacing:.02em
 }
 .pws-brand img{
@@ -88,17 +88,17 @@ const CSS=`
  background:#f1f5f9;box-shadow:0 5px 18px rgba(37,99,235,.14)
 }
 .pws-brand>span:nth-child(2){flex:1}.pws-cap{font-size:17px}
-.pws-nav{padding:16px 8px;display:flex;flex-direction:column;gap:4px}
+.pws-nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}
 .pws-nav a{
  min-height:46px;display:flex;align-items:center;gap:12px;
- padding:0 16px;border-radius:9px;
- color:#0f172a;text-decoration:none;font-size:14px;font-weight:650;
+ padding:13px 16px;border-radius:6px;
+ color:#0f172a;text-decoration:none;font-size:14px;font-weight:500;
  transition:.15s
 }
 .pws-nav a:hover{background:rgba(37,99,235,.08)}
 .pws-nav a.active{
  background:linear-gradient(100deg,#2563eb,#1d4ed8);
- color:#fff;box-shadow:0 10px 24px rgba(37,99,235,.20)
+ color:#fff;box-shadow:0 9px 22px rgba(37,99,235,.18)
 }
 .pws-icon{width:20px;height:20px;display:grid;place-items:center;flex:0 0 20px}
 .pws-overlay{display:none}
