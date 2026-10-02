@@ -47,7 +47,7 @@ const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 80;
-const LOCAL_CACHE_PREFIX = "pwmax_subject_v14_route_bound";
+const LOCAL_CACHE_PREFIX = "pwmax_subject_v15_strict_batch";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -540,12 +540,13 @@ export default function SubjectPage(){
   // route batch wins.
   const apiBatchId=useMemo(()=>{
     if(!routeBatchId) return "";
-    if(queryRouteBatchId){
-      return queryRouteBatchId===routeBatchId
-        ? firstText(queryBatchId,routeBatchId)
-        : routeBatchId;
+    // Only accept an alternate/upstream batchId when the link explicitly says
+    // it was generated for THIS route. A stale ?batchId from another batch must
+    // never leak into the current subject page.
+    if(queryRouteBatchId===routeBatchId){
+      return firstText(queryBatchId,routeBatchId);
     }
-    return firstText(queryBatchId,routeBatchId);
+    return routeBatchId;
   },[queryBatchId,queryRouteBatchId,routeBatchId]);
 
   const subjectId=firstText(
