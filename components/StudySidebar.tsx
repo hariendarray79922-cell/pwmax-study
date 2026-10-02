@@ -117,6 +117,17 @@ const CSS=`
 .pws-nav a:not(.active){
  box-shadow:none
 }
+/* Defensive guard for stale client bundles: digital-book routes must never
+   show Batches and Digital Books highlighted at the same time. */
+.pws-nav:has(a[href="/study/books"].active) a[href="/study/batches"].active{
+ background:transparent!important;
+ color:#0f172a!important;
+ box-shadow:none!important
+}
+html[data-pw-theme="dark"] .pws-nav:has(a[href="/study/books"].active) a[href="/study/batches"].active{
+ background:transparent!important;
+ color:#f8fafc!important
+}
 .pws-icon{width:20px;height:20px;display:grid;place-items:center;flex:0 0 20px}
 .pws-overlay{display:none}
 
