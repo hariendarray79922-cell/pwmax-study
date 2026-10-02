@@ -101,32 +101,27 @@ function apiUrl(path: string) {
   return `${API_BASE.replace(/\/+$/, "")}${clean}`;
 }
 
-async function apiGet(path: string): Promise<ApiResult> {
-  const res = await fetch(apiUrl(path), {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-    headers: {
-      accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "pwmax-testdpp-r2-v1",
-    },
-  });
-  const data = await res.json().catch(() => null);
-  return { res, data };
-}
+async function getTestJson(
+  params: URLSearchParams,
+  body?: any
+): Promise<ApiResult> {
+  // Hard rule for the Test/DPP UI: this page talks to one backend endpoint only.
+  // R2, Preview, Start/Resume/Reattempt and Submit orchestration all stay server-side.
+  const path = `/api/gettestjson?${params.toString()}`;
+  const hasBody = body !== undefined;
 
-async function apiPost(path: string, body: any): Promise<ApiResult> {
   const res = await fetch(apiUrl(path), {
-    method: "POST",
+    method: hasBody ? "POST" : "GET",
     credentials: "include",
     cache: "no-store",
     headers: {
       accept: "application/json, text/plain, */*",
-      "content-type": "application/json",
-      "x-pwmax-client": "pwmax-testdpp-r2-v1",
+      ...(hasBody ? { "content-type": "application/json" } : {}),
+      "x-pwmax-client": "pwmax-testdpp-r2-v2-single-endpoint",
     },
-    body: JSON.stringify(body ?? {}),
+    ...(hasBody ? { body: JSON.stringify(body ?? {}) } : {}),
   });
+
   const data = await res.json().catch(() => null);
   return { res, data };
 }
@@ -2516,7 +2511,7 @@ export default function UniversalTestPage() {
 
         qs.set("_", String(Date.now()));
 
-        const result = await apiGet(`/api/gettestjson?${qs.toString()}`);
+        const result = await getTestJson(qs);
         if (cancelled) return;
 
         if (!result.res.ok || !result.data?.success) {
@@ -2740,8 +2735,8 @@ export default function UniversalTestPage() {
       submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
       submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
 
-      const preview = await apiPost(
-        `/api/gettestjson?${submitParams.toString()}`,
+      const preview = await getTestJson(
+        submitParams,
         submitBody
       );
 
@@ -2956,13 +2951,16 @@ export default function UniversalTestPage() {
           throw new Error("batchId missing. Review is R2-only.");
         }
 
-        const reviewPath =
-          `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
-          `&testid=${encodeURIComponent(testId)}` +
-          (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
-          `&source=${isDpp ? "dpp" : "batch"}&mode=review&_=${Date.now()}`;
+        const reviewParams = new URLSearchParams({
+          batchid: batchId,
+          testid: testId,
+          source: isDpp ? "dpp" : "batch",
+          mode: "review",
+          _: String(Date.now()),
+        });
+        if (queryTitle) reviewParams.set("testname", queryTitle);
 
-        const preview = await apiGet(reviewPath);
+        const preview = await getTestJson(reviewParams);
 
         if (preview.res.ok && preview.data?.success !== false) {
           previewData = preview.data;
