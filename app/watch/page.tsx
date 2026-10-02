@@ -214,6 +214,8 @@ function WatchVideoInner() {
 
   const [videoPayload, setVideoPayload] = useState<any>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
+  const playbackRequestRef = useRef(0);
+  const autoFallbackRef = useRef(false);
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
 
@@ -662,6 +664,7 @@ function WatchVideoInner() {
       setVideoPayload({
         success: true,
         source: params.sourceKind || "direct",
+        __containerType: container,
         data: {
           url: direct.url,
           isYoutube: direct.youtube,
@@ -675,6 +678,9 @@ function WatchVideoInner() {
 
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
     if (playbackKind === 'recorded' && playbackDeviceMode === 'pending') return;
+
+    const requestId = ++playbackRequestRef.current;
+    const ctl = new AbortController();
     let cancelled = false;
 
     async function requestContainer(container: 'DASH' | 'HLS') {
@@ -685,8 +691,15 @@ function WatchVideoInner() {
         parentId: params.parentId,
         reqTime: Date.now().toString(),
       });
-      const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
+      const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: ctl.signal,
+      });
       const payload = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) {
+        throw new Error(payload?.message || `Video URL request failed (${apiRes.status})`);
+      }
       return payload;
     }
 
@@ -704,30 +717,41 @@ function WatchVideoInner() {
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
           
           if (payload?.data?.isYoutube || payload?.data?.urlType === 'youtube') {
-            if (!cancelled) setVideoPayload({
+            if (!cancelled && requestId === playbackRequestRef.current) setVideoPayload({
               ...payload,
+              __containerType: container,
               data: { ...payload.data, requestedContainerType: container },
             });
             return;
           }
 
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
-            if (!cancelled) setVideoPayload({
+            if (!cancelled && requestId === playbackRequestRef.current) setVideoPayload({
               ...payload,
+              __containerType: container,
               data: { ...payload.data, requestedContainerType: container },
             });
             return;
           }
         }
-        if (!cancelled) setVideoPayload(last || {});
-      } catch (e) {
+        if (!cancelled && requestId === playbackRequestRef.current) {
+          setVideoPayload(last ? { ...last, __containerType: playbackDeviceMode } : {});
+        }
+      } catch (e: any) {
+        if (e?.name === 'AbortError' || cancelled || requestId !== playbackRequestRef.current) return;
         console.error("Pre-fetch failed", e);
+        setError(e?.message || "Failed to fetch stream URL.");
+        setLoading(false);
       }
     }
 
+    setError("");
     setVideoPayload(null);
     void preFetchUrl();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      ctl.abort();
+    };
   }, [params.parentId, params.childId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus]);
 
   useEffect(() => {
@@ -1125,6 +1149,13 @@ function WatchVideoInner() {
   useEffect(() => {
     if (playbackDeviceMode === 'pending' || !videoPayload) return;
 
+    const payloadMode = String(
+      videoPayload?.__containerType ||
+      videoPayload?.data?.requestedContainerType ||
+      ""
+    ).toUpperCase();
+    if (payloadMode && payloadMode !== playbackDeviceMode) return;
+
     let cancelled = false;
     async function boot() {
       setLoading(true); setError("");
@@ -1136,6 +1167,31 @@ function WatchVideoInner() {
       }
 
       const video = videoRef.current; if (!video) return;
+
+      const tryHlsFallback = (detail: any) => {
+        const code = Number(detail?.code || detail?.detail?.code || 0);
+        const httpStatus = Number(detail?.data?.[1] || detail?.detail?.data?.[1] || 0);
+        const drmFailure = code === 6001 || code === 6007 || code === 6008 || code === 6012;
+        const transportFailure = code === 1001 && httpStatus >= 400;
+
+        // Safe fallback only: request a genuine HLS variant from the backend.
+        // Never rewrite a DASH URL and never manufacture/decrypt a media key here.
+        if (
+          playbackKind === 'recorded' &&
+          playbackDeviceMode === 'DASH' &&
+          !autoFallbackRef.current &&
+          (drmFailure || transportFailure)
+        ) {
+          autoFallbackRef.current = true;
+          setVideoPayload(null);
+          setIsBuffering(false);
+          setLoading(true);
+          setError("DASH playback unavailable. Trying HLS…");
+          setPlaybackDeviceMode('HLS');
+          return true;
+        }
+        return false;
+      };
 
       try {
         await destroyPlayer();
@@ -1254,8 +1310,17 @@ function WatchVideoInner() {
           const code = Number(detail?.code || 0);
           const httpStatus = Number(detail?.data?.[1] || 0);
           console.warn('Shaka live/player error', code || detail);
+
+          if (tryHlsFallback(detail)) return;
+
+          setIsBuffering(false);
+          setLoading(false);
           if (code === 1001 && httpStatus) {
             setError(`Stream request failed (HTTP ${httpStatus}).`);
+          } else if (code === 6012) {
+            setError("Protected DASH stream requires an authorized DRM license.");
+          } else if (code) {
+            setError(`Playback failed (Shaka ${code}).`);
           }
         });
 
@@ -1315,10 +1380,16 @@ function WatchVideoInner() {
         try { await video.play(); } catch {}
       } catch (e: any) {
         if (cancelled) return;
+
+        if (tryHlsFallback(e)) return;
+
         const code = Number(e?.code || e?.detail?.code || 0);
         const httpStatus = Number(e?.data?.[1] || e?.detail?.data?.[1] || 0);
+        setIsBuffering(false);
         if (code === 1001 && httpStatus) {
           setError(`Stream request failed (HTTP ${httpStatus}).`);
+        } else if (code === 6012) {
+          setError("Protected DASH stream requires an authorized DRM license.");
         } else {
           setError(e?.message || "Unable to start video.");
         }
@@ -1792,11 +1863,21 @@ function WatchVideoInner() {
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
-                <button className="device-btn" onClick={() => setPlaybackDeviceMode("DASH")}>
+                <button className="device-btn" onClick={() => {
+                  autoFallbackRef.current = false;
+                  setVideoPayload(null);
+                  setError("");
+                  setPlaybackDeviceMode("DASH");
+                }}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></div>
                   <div className="device-info"><span className="device-title">Android / Windows</span><span className="device-desc">High Quality Dash Stream</span></div>
                 </button>
-                <button className="device-btn" onClick={() => setPlaybackDeviceMode("HLS")}>
+                <button className="device-btn" onClick={() => {
+                  autoFallbackRef.current = true;
+                  setVideoPayload(null);
+                  setError("");
+                  setPlaybackDeviceMode("HLS");
+                }}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
