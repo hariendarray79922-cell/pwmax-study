@@ -8573,7 +8573,7 @@ function syllabusValue(value: any): string {
   return text(value);
 }
 
-export default function BatchDetailPage({ embeddedBatchId = "" }: { embeddedBatchId?: string }) {
+export function BatchDetailView({ embeddedBatchId = "" }: { embeddedBatchId?: string }) {
   const router = useRouter();
   const params = useParams<Record<string, string | string[]>>();
   const pathname = usePathname();
@@ -11267,4 +11267,9 @@ export default function BatchDetailPage({ embeddedBatchId = "" }: { embeddedBatc
       </div>
     </div>
   );
+}
+
+
+export default function BatchDetailPage() {
+  return <BatchDetailView />;
 }
