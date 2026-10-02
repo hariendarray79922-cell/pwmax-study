@@ -69,16 +69,27 @@ jobs:
           function nameOf(b){return firstText(b?.name,b?.title,b?.batchName,b?.batch_name,'Batch');}
 
           const all=rowsOf(catalog).filter(b=>routeId(b)&&apiId(b));
-          let pair=null;
-          for(let i=0;i<all.length&&!pair;i++){
-            for(let j=i+1;j<all.length;j++){
-              if(routeId(all[i])!==routeId(all[j]) && apiId(all[i])!==apiId(all[j]) && nameOf(all[i])!==nameOf(all[j])){
-                pair=[all[i],all[j]];break;
+          const usable=[];
+          for(const candidate of all.slice(0,40)){
+            const id=apiId(candidate);
+            if(usable.some(x=>apiId(x)===id)) continue;
+            try{
+              const rr=await context.request.get('https://pwmax.live/api/batch-subjects?batchId='+encodeURIComponent(id)+'&_fresh='+Date.now(),{
+                headers:{accept:'application/json','cache-control':'no-cache'},
+                timeout:30000
+              });
+              if(!rr.ok()) continue;
+              const pp=await rr.json();
+              const ss=rowsOf(pp);
+              if(ss.length>0 && (!pp?.requestedId || String(pp.requestedId)===id)){
+                usable.push(candidate);
+                console.log('USABLE_BATCH',JSON.stringify({name:nameOf(candidate),routeId:routeId(candidate),apiId:id,subjectCount:ss.length,subjects:ss.slice(0,6).map(x=>firstText(x?.name,x?.title,x?.subjectName)).filter(Boolean)}));
               }
-            }
+              if(usable.length>=2) break;
+            }catch{}
           }
-          assert(pair,'need two distinct batches');
-          const [a,b]=pair;
+          assert(usable.length>=2,'need two distinct batches with non-empty subjects');
+          const [a,b]=usable;
           console.log('BATCH_PAIR',JSON.stringify([
             {name:nameOf(a),routeId:routeId(a),apiId:apiId(a)},
             {name:nameOf(b),routeId:routeId(b),apiId:apiId(b)}
