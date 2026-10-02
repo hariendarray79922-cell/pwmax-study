@@ -149,7 +149,8 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 }
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
-const LIVE_AUX_POLL_MS = 30_000; 
+const LIVE_AUX_POLL_MS = 30_000;
+const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/";
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1198,13 +1199,29 @@ function WatchVideoInner() {
         
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
-        // Use the exact fresh signed URL returned by the backend.
-        // The old external web.val.run transport proxy now returns HTTP errors
-        // and causes Shaka NETWORK.BAD_HTTP_STATUS (1001).
+        // Start from the fresh signed upstream URL.
         let proxyUrl = String(videoPayload.data.url || "");
 
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
           proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
+        }
+
+        // Restore the known-working Val Town transport used by the Sep 28 player.
+        // Browser playback of CloudFront media goes through /stream/... so CORS /
+        // signed-media transport stays identical to the previously working build.
+        // Native app playback keeps using the direct signed URL.
+        const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
+        if (!isApp && proxyUrl.includes("cloudfront.net") && !proxyUrl.startsWith(PROXY_BASE_URL)) {
+          try {
+            const urlObj = new URL(proxyUrl);
+            const basePath = urlObj.origin + urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf('/') + 1);
+            const payloadStr = `${basePath}${urlObj.search}||unknown||${Date.now() + (6 * 60 * 60 * 1000)}`;
+            const encPayload = window.btoa(payloadStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            const fileName = urlObj.pathname.split('/').pop() || (playbackDeviceMode === 'HLS' ? 'master.m3u8' : 'master.mpd');
+            proxyUrl = `${PROXY_BASE_URL}stream/${encPayload}/${fileName}`;
+          } catch (proxyError) {
+            console.warn("Val Town proxy wrapping failed; using direct URL.", proxyError);
+          }
         }
 
         const shaka: any = await loadShakaFromCdn();
@@ -1221,7 +1238,7 @@ function WatchVideoInner() {
                   Array.isArray(request.uris)
                 ) {
                   request.uris = request.uris.map((u: string) => {
-                    if (/^https?:\/\//i.test(u)) {
+                    if (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL)) {
                       return ensureLiveEventStart(u, effectiveLiveStartMs);
                     }
                     return u;
