@@ -9507,6 +9507,7 @@ export default function BatchDetailPage() {
     );
 
     if (apiBatchId) query.set("batchId", apiBatchId);
+    query.set("routeBatchId", routeId);
     if (realSubjectId) query.set("subjectId", realSubjectId);
     if (batchSubjectId) query.set("batchSubjectId", batchSubjectId);
     if (subject.name) query.set("subjectName", subject.name);
