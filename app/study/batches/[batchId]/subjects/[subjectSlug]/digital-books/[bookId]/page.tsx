@@ -328,55 +328,6 @@ export default function DigitalBookChaptersPage(){
   const subjectSlug=param(params,"subjectSlug");
   const bookId=param(params,"bookId");
 
-  useEffect(()=>{
-    if(typeof window==="undefined")return;
-
-    // Keep selected-batch context alive when a user entered the book through
-    // a subject route, then make the Digital Books sidebar state authoritative.
-    const query=new URLSearchParams(window.location.search);
-    const routeBatchId=firstText(query.get("routeBatchId"),batchId);
-    const apiBatchId=firstText(query.get("batchId"),batchId,routeBatchId);
-
-    try{
-      for(const key of ["selected_batch","pwmax:selected-batch-id","pwmax_selected_batch","pwmax_selected_schedule_batch"]){
-        localStorage.setItem(key,apiBatchId);
-      }
-      const oldRaw=localStorage.getItem("pwmax:selected-batch-summary");
-      let old:any={};try{old=oldRaw?JSON.parse(oldRaw):{}}catch{}
-      const summary={...old,id:routeBatchId,batchId:apiBatchId,scheduleBatchId:apiBatchId};
-      localStorage.setItem("pwmax:selected-batch-summary",JSON.stringify(summary));
-      localStorage.setItem("pwmax_selected_batch_object",JSON.stringify(summary));
-      document.cookie=`selected_batch=${encodeURIComponent(apiBatchId)}; Path=/; Max-Age=7776000; SameSite=Lax; Secure`;
-    }catch{}
-
-    const syncSidebar=()=>{
-      const nav=document.querySelector(".pws-nav");
-      if(!nav)return;
-      const batches=nav.querySelector('a[href="/study/batches"]');
-      const books=nav.querySelector('a[href="/study/books"]');
-      batches?.classList.remove("active");
-      batches?.removeAttribute("aria-current");
-      books?.classList.add("active");
-      books?.setAttribute("aria-current","page");
-    };
-
-    syncSidebar();
-    const frame=requestAnimationFrame(syncSidebar);
-    const timers=[
-      window.setTimeout(syncSidebar,120),
-      window.setTimeout(syncSidebar,600),
-      window.setTimeout(syncSidebar,1500),
-    ];
-    window.addEventListener("pageshow",syncSidebar);
-    window.addEventListener("popstate",syncSidebar);
-    return()=>{
-      cancelAnimationFrame(frame);
-      timers.forEach((id)=>clearTimeout(id));
-      window.removeEventListener("pageshow",syncSidebar);
-      window.removeEventListener("popstate",syncSidebar);
-    };
-  },[batchId]);
-
   const [bookName,setBookName]=useState(()=>firstText(searchParams.get("bookName"),"Digital Book"));
   const [bookImage,setBookImage]=useState(()=>firstText(searchParams.get("bookImage")));
   const [chapters,setChapters]=useState<ChapterItem[]>([]);
@@ -489,10 +440,6 @@ export default function DigitalBookChaptersPage(){
       html[data-pw-theme="dark"]{--bg:#0b1220;--panel:#111827;--panel2:#172033;--text:#f8fafc;--muted:#94a3b8;--border:#2b3a52;--soft:#1e293b;--active:#252a31;--activeText:#fff}
       *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Arial,system-ui,sans-serif}button{font:inherit;color:inherit}a{color:inherit;text-decoration:none}
       .app{display:flex;min-height:100vh;background:var(--bg);color:var(--text)}.side{width:256px;min-width:256px;height:100vh;position:fixed;left:0;top:0;z-index:40;background:var(--panel);border-right:1px solid var(--border)}
-      /* Hard visual fallback for browsers still holding an older shared sidebar JS chunk. */
-      .pws-nav a[href="/study/batches"].active{background:transparent!important;color:#0f172a!important;box-shadow:none!important}
-      .pws-nav a[href="/study/books"]{background:linear-gradient(100deg,#2563eb,#1d4ed8)!important;color:#fff!important;box-shadow:0 9px 22px rgba(37,99,235,.18)!important}
-      html[data-pw-theme="dark"] .pws-nav a[href="/study/batches"].active{background:transparent!important;color:#f8fafc!important}
       .brand{height:74px;padding:0 24px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)}.brand img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--soft)}.brand-cap{margin-left:auto}.side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.side nav a{min-height:46px;padding:13px 16px;display:flex;align-items:center;gap:12px;border-radius:6px;font-size:14px;font-weight:500}.side nav a:hover{background:var(--soft)}.side nav a.active{background:var(--active);color:var(--activeText)}.nav-icon{width:20px;height:20px;display:grid;place-items:center}
       .main{flex:1;min-width:0;min-height:100vh;margin-left:0;background:var(--bg)}.top{height:58px;padding:0 20px;position:sticky;top:0;z-index:60;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 96%,transparent);box-shadow:0 1px 3px rgba(15,23,42,.06);backdrop-filter:blur(10px)}.top-left{display:flex;align-items:center;gap:12px}.hamb,.back,.theme{border:0;background:transparent;cursor:pointer}.hamb{display:none;font-size:18px}.back{min-height:34px;padding:0 6px;display:flex;align-items:center;gap:8px}.back-arrow{font-size:22px}.right{margin-left:auto;display:flex;align-items:center;gap:14px;position:relative}.theme-wrap{position:relative}.theme{width:36px;height:36px;font-size:27px}.theme-menu{position:absolute;right:0;top:42px;z-index:100;width:170px;overflow:hidden;border:1px solid var(--border);border-radius:9px;background:var(--panel);box-shadow:0 10px 30px rgba(15,23,42,.18)}.theme-menu button{width:100%;height:43px;padding:0 14px;display:flex;align-items:center;gap:10px;border:0;background:var(--panel)}.theme-menu button:hover,.theme-menu button.selected{background:var(--soft)}
       .online{min-height:27px;padding:0 9px;display:inline-flex;align-items:center;gap:5px;border:1px solid #bbf7d0;border-radius:999px;background:#f0fdf4;color:#166534;font-size:10px}.online i{width:6px;height:6px;border-radius:50%;background:#22c55e}.online.off{border-color:#fecaca;background:#fff1f2;color:#b91c1c}.online.off i{background:#ef4444}.avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--soft);font-size:13px}.user-name{font-size:13px}.content{min-height:calc(100vh - 58px);padding:18px 18px 40px;background:var(--bg)}
