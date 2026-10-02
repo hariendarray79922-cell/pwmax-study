@@ -47,7 +47,7 @@ const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 80;
-const LOCAL_CACHE_PREFIX = "pwmax_subject_v15_strict_batch";
+const LOCAL_CACHE_PREFIX = "pwmax_subject_v16_route_batch_scope";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -610,6 +610,7 @@ export default function SubjectPage(){
   const [noticeLoadingMore,setNoticeLoadingMore]=useState(false);
 
   const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices",AbortController>>>({});
+  const lastSubjectScopeRef=useRef("");
 
   const patch=useCallback(
     (k:TabKey,p:Partial<{loading:boolean;loaded:boolean;error:string}>)=>{
@@ -690,6 +691,10 @@ export default function SubjectPage(){
         // Backend /api/digital-books now maps only to engagement/digital-books/v1.
         const q=subjectQuery({page:"1",limit:"20"});
         const payload=await fetchJson(`/api/digital-books?${q}`,ctl.signal);
+        const returnedBatchId=firstText(payload?.batchId);
+        if(returnedBatchId && returnedBatchId!==apiBatchId){
+          throw new Error("Digital Books response belongs to another batch.");
+        }
         const items=extractArray(payload).map(normalizeBook);
         if(ctl.signal.aborted) return [];
 
@@ -707,6 +712,10 @@ export default function SubjectPage(){
         limit:"100"
       });
       const payload=await fetchJson(`/api/subject-topics?${q}`,ctl.signal);
+      const returnedBatchId=firstText(payload?.batchId);
+      if(returnedBatchId && returnedBatchId!==apiBatchId){
+        throw new Error("Subject cache/API response belongs to another batch.");
+      }
       const items=extractArray(payload).map(normalizeTopic);
       if(ctl.signal.aborted) return [];
 
@@ -932,6 +941,18 @@ export default function SubjectPage(){
 
     Object.values(ctrls.current).forEach(c=>c?.abort());
 
+    const scope=[
+      routeBatchId,
+      apiBatchId,
+      batchSubjectId || subjectId || subjectSlug
+    ].join("|");
+    const previousScope=lastSubjectScopeRef.current;
+    const batchChanged=Boolean(
+      previousScope &&
+      previousScope.split("|")[0] !== routeBatchId
+    );
+    lastSubjectScopeRef.current=scope;
+
     setMode("detecting");
     setTab("chapters");
     setTopics([]);
@@ -948,7 +969,9 @@ export default function SubjectPage(){
     setNoticeNextPage(2);
     setNoticeHasMore(false);
 
-    void detectAndLoad(false);
+    // Switching Batch 1 -> Batch 2 must never reuse Batch 1's browser cache.
+    // Same-batch repeat opens can still use the 6h/24h local cache.
+    void detectAndLoad(batchChanged);
 
     return()=>{
       Object.values(ctrls.current).forEach(c=>c?.abort());
@@ -957,6 +980,7 @@ export default function SubjectPage(){
     apiBatchId,
     batchSubjectId,
     detectAndLoad,
+    routeBatchId,
     subjectId,
     subjectSlug
   ]);
