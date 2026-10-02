@@ -8573,7 +8573,7 @@ function syllabusValue(value: any): string {
   return text(value);
 }
 
-export default function BatchDetailPage() {
+export default function BatchDetailPage({ embeddedBatchId = "" }: { embeddedBatchId?: string }) {
   const router = useRouter();
   const params = useParams<Record<string, string | string[]>>();
   const pathname = usePathname();
@@ -8581,6 +8581,9 @@ export default function BatchDetailPage() {
     // When this full batch experience is embedded by /study, resolve the
     // already-selected batch instead of treating the literal path segment
     // "study" as a batch id. Existing nested route behavior stays unchanged.
+    if (pathname === "/study" && embeddedBatchId) {
+      return String(embeddedBatchId).trim();
+    }
     if (pathname === "/study" && typeof window !== "undefined") {
       const selected = [
         "pwmax:selected-batch-id",
@@ -8593,7 +8596,7 @@ export default function BatchDetailPage() {
       if (selected) return selected;
     }
     return routeIdFromNavigation(params, pathname);
-  }, [params, pathname]);
+  }, [embeddedBatchId, params, pathname]);
 
   const embeddedFocus = useMemo<"" | "subjects" | "tests">(() => {
     if (pathname !== "/study" || typeof window === "undefined") return "";
@@ -9169,7 +9172,9 @@ export default function BatchDetailPage() {
 
     // Embedded Study shortcuts fetch only the requested content. Normal batch
     // routes keep All Classes as their default.
-    void loadTab(focusedTab, true, false);
+    // The effective batch changed: never reuse a previous batch's subjects/classes
+    // from browser memory/CacheStorage on this first load.
+    void loadTab(focusedTab, true, true);
     // loadTab intentionally excluded from dependencies: it changes when batch
     // metadata/candidate IDs change, while this fetch should key only by route
     // and the effective API batch ID.
