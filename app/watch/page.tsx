@@ -1193,6 +1193,22 @@ function WatchVideoInner() {
         playerRef.current = player;
 
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
+            // Live event positioning belongs on the original upstream manifest
+            // URL. Apply it before wrapping the request in the media proxy.
+            if (
+              playbackDeviceMode === 'HLS' &&
+              playbackKind === 'live' &&
+              type === shaka.net.NetworkingEngine.RequestType.MANIFEST &&
+              Array.isArray(request.uris)
+            ) {
+              request.uris = request.uris.map((u: string) => {
+                if (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL)) {
+                  return ensureLiveEventStart(u, effectiveLiveStartMs);
+                }
+                return u;
+              });
+            }
+
             // Some MPD/HLS manifests contain absolute media URLs. Proxy every
             // manifest/segment request too, not just the first player.load URL.
             if (
@@ -1209,19 +1225,6 @@ function WatchVideoInner() {
             }
 
             if (playbackDeviceMode === 'HLS') {
-                if (
-                  playbackKind === 'live' &&
-                  type === shaka.net.NetworkingEngine.RequestType.MANIFEST &&
-                  Array.isArray(request.uris)
-                ) {
-                  request.uris = request.uris.map((u: string) => {
-                    if (/^https?:\/\//i.test(u)) {
-                      return ensureLiveEventStart(u, effectiveLiveStartMs);
-                    }
-                    return u;
-                  });
-                }
-
                 const uri = request.uris[0] || "";
                 const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY ||
                                      uri.includes("get-hls-key") ||
