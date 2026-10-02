@@ -2471,391 +2471,105 @@ export default function UniversalTestPage() {
         return;
       }
 
+      if (!batchId) {
+        setError("Batch ID missing.");
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       setReady(false);
       setError("");
 
       try {
-        // Start/Resume/Submit handlers require the PW MAX app session. Ensure a
-        // shared .pwmax.live auth cookie before any cross-subdomain action call.
-        // The backend keeps this auth path D1-independent.
-        try {
-          await apiPost("/api/auth/ensure", {});
-        } catch {
-          // Read-only/R2 loading can still continue; action calls will surface
-          // a precise auth failure if the browser refuses the cookie.
+        // SINGLE UI REQUEST:
+        // Browser asks only gettestjson. R2 lookup, Preview recovery and any
+        // upstream recovery belong to the backend. The page never calls
+        // status/instructions/start/resume/reattempt/preview directly.
+        const qs = new URLSearchParams({
+          batchid: batchId,
+          testid: testId,
+          source: isDpp ? "dpp" : "batch",
+          mode: "attempt",
+        });
+
+        const exerciseId = s(search.get("exerciseId")) || testId;
+        const cohortId = s(search.get("cohortId"));
+        const mappingIdFromUrl = queryMappingId || s(search.get("mappingId"));
+        const scheduleId = batchScheduleId || s(search.get("scheduleId"));
+        const currentSubjectId = subjectId || s(search.get("subjectId"));
+
+        if (queryTitle) qs.set("testname", queryTitle);
+        if (mappingIdFromUrl) qs.set("mappingId", mappingIdFromUrl);
+        if (cohortId) qs.set("cohortId", cohortId);
+
+        if (isDpp) {
+          qs.set("exerciseId", exerciseId);
+          if (scheduleId) qs.set("batchScheduleId", scheduleId);
+          if (currentSubjectId) qs.set("subjectId", currentSubjectId);
         }
 
+        qs.set("_", String(Date.now()));
+
+        const result = await apiGet(`/api/gettestjson?${qs.toString()}`);
         if (cancelled) return;
 
-        const statusPath =
-          `${isDpp ? "/api/dpp-status" : "/api/test-status"}?testId=${encodeURIComponent(testId)}` +
-          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
-          `&_=${Date.now()}`;
-        const instructionsPath =
-          `${isDpp ? "/api/dpp-instructions" : "/api/test-instructions"}?testId=${encodeURIComponent(testId)}` +
-          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
-          `&_=${Date.now()}`;
-        const r2AttemptPath = batchId
-          ? `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
-            `&testid=${encodeURIComponent(testId)}` +
-            `&source=${isDpp ? "dpp" : "batch"}&mode=attempt` +
-            (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
-            `&_=${Date.now()}`
-          : "";
-        const batchDetailsPath = batchId
-          ? `/api/batch-details?batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`
-          : "";
-        const batchTestsPath = batchId && !isDpp
-          ? `/api/batch-tests?batchId=${encodeURIComponent(batchId)}&testStatus=All&attemptStatus=All&_=${Date.now()}`
-          : "";
-
-        // IMPORTANT: Questions + instructions are always resolved BEFORE any attempt mutation.
-        // Questions are kept locally for 100 days after the first successful question payload.
-        // A cache hit means zero question API calls on reload.
-        const cachedQuestionsPayload = null;
-        const [instructionsResult, initialQuestionsResult, statusResult, batchDetailsResult, batchTestsResult] =
-          await Promise.all([
-            apiGet(instructionsPath),
-            cachedQuestionsPayload != null
-              ? Promise.resolve(cachedApiResult(cachedQuestionsPayload))
-              : r2AttemptPath
-              ? apiGet(r2AttemptPath)
-              : Promise.resolve(cachedApiResult({
-                  success: false,
-                  source: "r2",
-                  message: "batchId missing",
-                })),
-            apiGet(statusPath),
-            batchDetailsPath ? apiGet(batchDetailsPath) : Promise.resolve(null),
-            batchTestsPath ? apiGet(batchTestsPath) : Promise.resolve(null),
-          ]);
-
-        if (cancelled) return;
-
-        const statusPayload = statusResult.data || null;
-        const instructionsPayload = instructionsResult.data || null;
-        const batchDetailsPayload = batchDetailsResult?.data || null;
-        const batchTestsPayload = batchTestsResult?.data || null;
-        const statusInfo: any = statusEntryForTest(statusPayload, testId) || {};
-        const testListRow = testObjectForId(batchTestsPayload, testId);
-
-        const instructionsHtml =
-          s(instructionsPayload?.instructionsHtml) ||
-          s(instructionsPayload?.data?.instructionsHtml) ||
-          deepFindString(instructionsPayload, [
-            "instructionsHtml",
-            "instructions",
-            "generalInstructions",
-          ]);
-        const syllabusHtml =
-          s(instructionsPayload?.syllabusHtml) ||
-          s(instructionsPayload?.data?.syllabusHtml) ||
-          deepFindString(instructionsPayload, [
-            "syllabusHtml",
-            "syllabus",
-            "testSyllabus",
-          ]);
-
-        const globalMarks = globalMarkingFromInstructions(
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          instructionsHtml
-        );
-
-        let mappingId =
-          queryMappingId ||
-          s(statusInfo?.mappingId) ||
-          findMappingId(statusPayload, testId);
-
-        const statusText = s(
-          statusInfo?.status ||
-            deepFindPrimitive(statusInfo, [
-              "status",
-              "testActivityStatus",
-              "attemptStatus",
-              "activityStatus",
-            ])
-        );
-        const statusUpper = statusText.toUpperCase().replace(/[\s-]+/g, "_");
-        const completed = Boolean(
-          statusInfo?.completed ||
-            /COMPLETED|SUBMITTED|FINISHED|RESULT_DECLARED/.test(statusUpper)
-        );
-        const started = Boolean(
-          statusInfo?.started ||
-            statusInfo?.inProgress ||
-            statusInfo?.attempted ||
-            mappingId ||
-            /IN_PROGRESS|ONGOING|STARTED|PAUSED|RESUME|RESUMED/.test(statusUpper)
-        );
-        const requestedAction = s(search.get("action")).toUpperCase();
-        const explicitAction = /^(START|RESUME|REATTEMPT)$/.test(requestedAction)
-          ? requestedAction
-          : "";
-        const actionIntent =
-          explicitAction ||
-          (completed ? "" : started ? "RESUME" : "START");
-
-        const queryCohortId = s(search.get("cohortId"));
-
-        // For DPP, mapping/status context belongs to the actual upstream attempt and
-        // is more trustworthy than a possibly stale URL copied from a listing card.
-        const statusCohortId =
-          s(statusInfo?.cohortId) ||
-          s(deepFindPrimitive(statusInfo, ["cohortId", "cohort_id"])) ||
-          s(deepFindPrimitive(statusPayload, ["cohortId", "cohort_id"]));
-
-        const cohortId =
-          (isDpp ? statusCohortId : "") ||
-          queryCohortId ||
-          cohortIdFromRoots(testListRow, batchTestsPayload, batchDetailsPayload, instructionsPayload);
-        if (cohortId) setResolvedCohortId(cohortId);
-
-        const exerciseId =
-          s(statusInfo?.exerciseId) ||
-          s(search.get("exerciseId")) ||
-          testId;
-
-        const statusScheduleId =
-          s(statusInfo?.batchScheduleId) ||
-          s(statusInfo?.scheduleId) ||
-          s(deepFindPrimitive(statusInfo, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"])) ||
-          s(deepFindPrimitive(statusPayload, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"]));
-
-        const statusSubjectId =
-          s(statusInfo?.subjectId) ||
-          s(deepFindPrimitive(statusInfo, ["subjectId", "subject_id"])) ||
-          s(deepFindPrimitive(statusPayload, ["subjectId", "subject_id"]));
-
-        const resolvedScheduleId =
-          (isDpp ? statusScheduleId : "") ||
-          batchScheduleId;
-
-        const resolvedSubjectId =
-          (isDpp ? statusSubjectId : "") ||
-          subjectId;
-
-        if (resolvedScheduleId) setResolvedDppScheduleId(resolvedScheduleId);
-        if (resolvedSubjectId) setResolvedDppSubjectId(resolvedSubjectId);
-
-        let questionsResult: ApiResult = initialQuestionsResult;
-        let questions: TestQuestion[] = normalizeQuestions(initialQuestionsResult.data, globalMarks);
-        let actionResult: ApiResult | null = null;
-        let actionUsed = "";
-        let dppFailureMessage = "";
-        let dppActionTestId = testId;
-
-        // QUESTION FLOW:
-        // 1) Student/browser asks only /api/gettestjson (R2-first).
-        // 2) If the assessment needs Start/Resume/Reattempt, call the original PW action.
-        //    Backend caches the successful action payload into R2.
-        // 3) Poll /api/gettestjson until that R2 object is renderable.
-        // 4) Submit is user/timer initiated; original PW Submit runs, then Preview refreshes R2.
-        //
-        // The browser never renders question payloads directly from Start/Resume/Preview.
-
-        if (actionIntent) {
-          if (isDpp) {
-            if (!batchId) throw new Error("DPP batchId missing.");
-            if (!cohortId) throw new Error("DPP cohortId could not be resolved.");
-            if (!resolvedScheduleId) throw new Error("DPP batchScheduleId missing.");
-            if (!resolvedSubjectId) throw new Error("DPP subjectId missing.");
-
-            const qs = new URLSearchParams({
-              testId: dppActionTestId || testId,
-              exerciseId,
-              batchId,
-              cohortId,
-              batchScheduleId: resolvedScheduleId,
-              subjectId: resolvedSubjectId,
-            });
-
-            const action = actionIntent.toLowerCase();
-            const result = await apiGet(
-              `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
-            );
-            if (cancelled) return;
-
-            actionResult = result;
-
-            if (!result.res.ok || !result.data?.success) {
-              const upstreamStatus = Number(result.data?.upstreamStatus || 0);
-              const message =
-                s(result.data?.message) ||
-                s(result.data?.data?.message) ||
-                `HTTP ${result.res.status}`;
-              dppFailureMessage =
-                `DPP ${action} failed — upstream ${upstreamStatus || "?"} ${message}`.trim();
-            } else {
-              actionUsed = action;
-              mappingId = findMappingId(result.data, testId) || mappingId;
-
-              const r2Qs = new URLSearchParams({
-                batchid: batchId,
-                testid: testId,
-                source: "dpp",
-                mode: "attempt",
-                exerciseId,
-                cohortId,
-              });
-              if (mappingId) r2Qs.set("mappingId", mappingId);
-              if (resolvedScheduleId) r2Qs.set("batchScheduleId", resolvedScheduleId);
-              if (resolvedSubjectId) r2Qs.set("subjectId", resolvedSubjectId);
-              r2Qs.set("_", String(Date.now()));
-
-              for (let r2Try = 0; r2Try < 5; r2Try += 1) {
-                r2Qs.set("_", String(Date.now()));
-                questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
-                if (cancelled) return;
-                questions = normalizeQuestions(questionsResult.data, globalMarks);
-                if (questions.length) break;
-                if (r2Try < 4) {
-                  await new Promise((resolve) => window.setTimeout(resolve, 450));
-                }
-              }
-            }
-            // Do not fail before the final R2/Preview fallback.
-          } else {
-            if (!batchId) throw new Error("Test batchId missing.");
-            if (!cohortId) throw new Error("Test cohortId could not be resolved.");
-
-            const baseQs = new URLSearchParams({
-              testId,
-              batchId,
-              cohortId,
-              testSource: source || "BATCH_TEST_SERIES",
-            });
-
-            const action = actionIntent.toLowerCase();
-            const result = await apiGet(
-              `/api/test-${action}?${baseQs.toString()}&_=${Date.now()}`
-            );
-            if (cancelled) return;
-
-            actionResult = result;
-
-            if (result.res.status === 401 && !API_BASE && typeof window !== "undefined") {
-              const guardKey = `pwmax:test-auth-retry:${testId}`;
-              const alreadyRetried = sessionStorage.getItem(guardKey) === "1";
-              if (!alreadyRetried) {
-                sessionStorage.setItem(guardKey, "1");
-                const next = `${window.location.pathname}${window.location.search}`;
-                window.location.replace(
-                  `/api/auth/direct-login?next=${encodeURIComponent(next)}`
-                );
-                return;
-              }
-            }
-
-            if (result.res.ok && result.data?.success) {
-              actionUsed = action;
-              mappingId = findMappingId(result.data, testId) || mappingId;
-
-              const r2Qs = new URLSearchParams({
-                batchid: batchId,
-                testid: testId,
-                source: "batch",
-                mode: "attempt",
-                cohortId,
-              });
-              if (mappingId) r2Qs.set("mappingId", mappingId);
-              r2Qs.set("_", String(Date.now()));
-
-              for (let r2Try = 0; r2Try < 5; r2Try += 1) {
-                r2Qs.set("_", String(Date.now()));
-                questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
-                if (cancelled) return;
-                questions = normalizeQuestions(questionsResult.data, globalMarks);
-                if (questions.length) break;
-                if (r2Try < 4) {
-                  await new Promise((resolve) => window.setTimeout(resolve, 450));
-                }
-              }
-            }
-            // If R2 is still not ready, the final Preview fallback below gets one more chance.
-          }
+        if (!result.res.ok || !result.data?.success) {
+          const message =
+            s(result.data?.message) ||
+            (result.res.status === 202
+              ? "Test is being prepared in R2. Please reopen the test."
+              : `HTTP ${result.res.status}`);
+          throw new Error(message);
         }
 
-        // Final R2 wait. Any Preview recovery happens inside gettestjson,
-        // is saved to R2 first, and only the R2 copy is returned to this page.
-        if (!questions.length && batchId) {
-          const finalR2 = new URLSearchParams({
-            batchid: batchId,
-            testid: testId,
-            source: isDpp ? "dpp" : "batch",
-            mode: "attempt",
-          });
-          if (mappingId) finalR2.set("mappingId", mappingId);
-          if (cohortId) finalR2.set("cohortId", cohortId);
-          if (queryTitle) finalR2.set("testname", queryTitle);
-          if (isDpp) {
-            finalR2.set("exerciseId", exerciseId);
-            if (resolvedScheduleId) finalR2.set("batchScheduleId", resolvedScheduleId);
-            if (resolvedSubjectId) finalR2.set("subjectId", resolvedSubjectId);
-          }
-
-          for (let r2Try = 0; r2Try < 5; r2Try += 1) {
-            finalR2.set("_", String(Date.now()));
-            questionsResult = await apiGet(`/api/gettestjson?${finalR2.toString()}`);
-            if (cancelled) return;
-            questions = normalizeQuestions(questionsResult.data, globalMarks);
-            if (questions.length) break;
-            if (r2Try < 4) {
-              await new Promise((resolve) => window.setTimeout(resolve, 450));
-            }
-          }
-        }
+        const payload = result.data || {};
+        const item = payload?.item || payload?.data || {};
+        const globalMarks = globalMarkingFromInstructions(item, payload);
+        const questions = normalizeQuestions(payload, globalMarks);
 
         if (!questions.length) {
-          throw new Error(
-            dppFailureMessage ||
-            "Questions are not available from R2, the original PW action, or Preview yet."
-          );
+          throw new Error("R2 JSON loaded but no renderable questions were found.");
         }
 
-        mappingId =
-          mappingId ||
-          findMappingId(questionsResult.data, testId) ||
-          findMappingId(actionResult?.data, testId);
+        const resolvedMappingId =
+          s(item?.mp) ||
+          s(item?.mappingId) ||
+          s(payload?.mappingId) ||
+          mappingIdFromUrl;
 
-        // Cache the exact successful source payload, not a fabricated question shape.
-        // This preserves images/options/languages/marking for future reloads.
-        if (cachedQuestionsPayload == null) {
-          const questionSourceCandidates = [
-            questionsResult?.data,
-          ].filter(Boolean);
-          for (const candidate of questionSourceCandidates) {
-            if (normalizeQuestions(candidate, globalMarks).length > 0) {
-              writeLongCache(questionsCacheKey, candidate);
-              break;
-            }
-          }
-        }
+        const resolvedCohort =
+          s(item?.c) ||
+          s(item?.cohortId) ||
+          cohortId;
 
-        const languages = detectLanguages(
-          questions,
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          questionsResult.data?.raw,
-          questionsResult.data
-        );
+        const resolvedSchedule =
+          s(item?.sc) ||
+          s(item?.batchScheduleId) ||
+          scheduleId;
 
-        // Timer is intentionally local-only. We use the configured duration from
-        // instructions, but never reuse PW attempt start/end/remaining timestamps.
-        // Reload/new browser user => a fresh full local duration.
-        const timing = timingInfo(
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          instructionsPayload
-        );
+        const resolvedSubject =
+          s(item?.sj) ||
+          s(item?.subjectId) ||
+          currentSubjectId;
+
+        if (resolvedCohort) setResolvedCohortId(resolvedCohort);
+        if (resolvedSchedule) setResolvedDppScheduleId(resolvedSchedule);
+        if (resolvedSubject) setResolvedDppSubjectId(resolvedSubject);
+
+        const languages = detectLanguages(questions, item, payload);
+        const compactDurationMinutes = Number(item?.du || 0);
+        const durationSeconds =
+          Number.isFinite(compactDurationMinutes) && compactDurationMinutes > 0
+            ? Math.round(compactDurationMinutes * 60)
+            : 0;
+
         const attemptStartedAt = Date.now();
+        const endAt =
+          durationSeconds > 0
+            ? attemptStartedAt + durationSeconds * 1000
+            : 0;
 
-        const endAt = timing.durationSeconds > 0
-          ? attemptStartedAt + timing.durationSeconds * 1000
-          : 0;
-
-        // DPP stopwatch is always a fresh local timer on every open.
         if (isDpp) {
           dppTimerStartedAtRef.current = attemptStartedAt;
           setDppElapsedSeconds(0);
@@ -2866,47 +2580,38 @@ export default function UniversalTestPage() {
           return mark.positive !== undefined || mark.negative !== undefined;
         })
           ? "question"
-          : globalMarks.positive !== undefined || globalMarks.negative !== undefined
-          ? "instructions"
           : "";
 
-        const payloadTitle = titleFromPayload(
-          questionsResult.data?.raw,
-          questionsResult.data,
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          instructionsPayload,
-          testListRow
-        );
-
         setState({
-          title: queryTitle || payloadTitle || (isDpp ? "DPP Quiz" : "Test"),
-          instructionsHtml,
-          syllabusHtml,
+          title:
+            queryTitle ||
+            s(item?.n) ||
+            s(payload?.title) ||
+            (isDpp ? "DPP Quiz" : "Test"),
+          instructionsHtml: "",
+          syllabusHtml: "",
           questions,
           languages,
-          mappingId,
-          statusText: completed
-            ? "COMPLETED"
-            : actionUsed
-            ? actionUsed.toUpperCase()
-            : started
-            ? "READ_ONLY_IN_PROGRESS"
-            : "READ_ONLY",
-          durationSeconds: timing.durationSeconds,
+          mappingId: resolvedMappingId,
+          statusText: "R2",
+          durationSeconds,
           endAt,
           markingSource,
         });
+
         setSelectedLanguage((old) =>
-          languages.some((x) => x.code === old) ? old : languages[0]?.code || "en"
+          languages.some((x) => x.code === old)
+            ? old
+            : languages[0]?.code || "en"
         );
+
         setRemainingSeconds(
-          endAt > Date.now() ? Math.ceil((endAt - Date.now()) / 1000) : 0
+          endAt > Date.now()
+            ? Math.ceil((endAt - Date.now()) / 1000)
+            : 0
         );
+
         setReady(true);
-        try {
-          sessionStorage.removeItem(`pwmax:test-auth-retry:${testId}`);
-        } catch {}
       } catch (e: any) {
         if (!cancelled) {
           setError(s(e?.message) || "Test panel could not be loaded.");
@@ -2918,6 +2623,7 @@ export default function UniversalTestPage() {
     }
 
     void bootstrap();
+
     return () => {
       cancelled = true;
     };
@@ -2926,12 +2632,9 @@ export default function UniversalTestPage() {
     batchId,
     batchScheduleId,
     subjectId,
-    source,
     isDpp,
     queryMappingId,
     queryTitle,
-    questionsCacheKey,
-    previewCacheKey,
     search,
   ]);
 
