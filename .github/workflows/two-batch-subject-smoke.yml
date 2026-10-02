@@ -1,0 +1,149 @@
+name: Temporary two-batch subject cache smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/two-batch-subject-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: temporary-two-batch-subject-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Verify Batch A then Batch B subjects
+        shell: bash
+        run: |
+          cat > two-batch-smoke.mjs <<'NODE'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+
+          const browser=await chromium.launch({headless:true});
+          const context=await browser.newContext({ignoreHTTPSErrors:true});
+          const page=await context.newPage();
+          page.setDefaultTimeout(25000);
+
+          const login=await context.request.post('https://pwmax.live/api/go',{
+            form:{next:'/study',name:'PW MAX Cache Smoke',mobile:'9876543210',randomID:'two-batch-cache-smoke'},
+            maxRedirects:0
+          });
+          assert.equal(login.status(),303,'guest login');
+
+          const catalogResponse=await context.request.get('https://pwmax.live/api/batches?page=1&limit=80',{
+            headers:{accept:'application/json'},
+            timeout:30000
+          });
+          assert(catalogResponse.ok(),'batch catalog must load');
+          const catalog=await catalogResponse.json();
+
+          function rowsOf(x){
+            for(const candidate of [x?.items,x?.data,x?.batches,x?.results,x?.data?.items,x?.data?.batches,x?.data?.data]){
+              if(Array.isArray(candidate)) return candidate;
+            }
+            return Array.isArray(x)?x:[];
+          }
+          function firstText(...values){
+            for(const value of values){
+              if(value!==undefined&&value!==null&&String(value).trim()) return String(value).trim();
+            }
+            return '';
+          }
+          function routeId(b){return firstText(b?.id,b?._id,b?.slug,b?.batchId,b?.batch_id);}
+          function apiId(b){return firstText(b?.scheduleBatchId,b?.schedule_batch_id,b?.externalId,b?.external_id,b?.pwBatchId,b?.pw_batch_id,b?.penpencilBatchId,b?.penpencil_batch_id,b?.batchId,b?.batch_id,routeId(b));}
+          function nameOf(b){return firstText(b?.name,b?.title,b?.batchName,b?.batch_name,'Batch');}
+
+          const all=rowsOf(catalog).filter(b=>routeId(b)&&apiId(b));
+          let pair=null;
+          for(let i=0;i<all.length&&!pair;i++){
+            for(let j=i+1;j<all.length;j++){
+              if(routeId(all[i])!==routeId(all[j]) && apiId(all[i])!==apiId(all[j]) && nameOf(all[i])!==nameOf(all[j])){
+                pair=[all[i],all[j]];break;
+              }
+            }
+          }
+          assert(pair,'need two distinct batches');
+          const [a,b]=pair;
+          console.log('BATCH_PAIR',JSON.stringify([
+            {name:nameOf(a),routeId:routeId(a),apiId:apiId(a)},
+            {name:nameOf(b),routeId:routeId(b),apiId:apiId(b)}
+          ]));
+
+          await page.goto('https://study.pwmax.live/study',{waitUntil:'domcontentloaded',timeout:45000});
+          await page.evaluate(([a,b])=>{
+            const list=[a,b];
+            localStorage.setItem('pwmax:enrolled-batches',JSON.stringify(list));
+            localStorage.setItem('enrolled_batches',JSON.stringify(list));
+            localStorage.setItem('pwmax_enrolled_batches',JSON.stringify(list));
+            localStorage.setItem('pwmax:enrolled-batch-ids',JSON.stringify(list.map(x=>String(x.id||x._id||x.batchId||''))));
+            for(const key of ['pwmax:selected-batch-id','selected_batch','pwmax_selected_batch','pwmax_selected_schedule_batch','pwmax:selected-batch-summary','selected_batch_obj','pwmax_selected_batch_obj']) localStorage.removeItem(key);
+          },[a,b]);
+          await page.reload({waitUntil:'domcontentloaded',timeout:45000});
+          await page.waitForTimeout(1800);
+
+          async function testBatch(batch,label){
+            const route=routeId(batch);
+            const expectedApi=apiId(batch);
+            const select=page.locator('.select-box select');
+            await select.selectOption(route);
+            await page.waitForTimeout(250);
+
+            const responsePromise=page.waitForResponse(resp=>{
+              try{
+                const u=new URL(resp.url());
+                return u.pathname.endsWith('/api/batch-subjects') && !!u.searchParams.get('batchId');
+              }catch{return false;}
+            },{timeout:30000});
+
+            await page.getByRole('button',{name:/Subjects\s*Open batch subjects/i}).click().catch(async()=>{
+              await page.locator('button.study-offer').filter({hasText:'Subjects'}).first().click();
+            });
+
+            const response=await responsePromise;
+            const u=new URL(response.url());
+            const requestBatch=u.searchParams.get('batchId')||'';
+            const payload=await response.json().catch(()=>({}));
+            const returned=firstText(payload?.requestedId,payload?.batchId);
+            const subjectRows=rowsOf(payload);
+            const names=subjectRows.slice(0,8).map(x=>firstText(x?.name,x?.title,x?.subjectName)).filter(Boolean);
+
+            console.log('SUBJECT_SWITCH_RESULT',JSON.stringify({
+              label,
+              batchName:nameOf(batch),
+              expectedApi,
+              requestBatch,
+              returnedBatch:returned,
+              subjectCount:subjectRows.length,
+              subjects:names
+            }));
+
+            assert.equal(requestBatch,expectedApi,label+' request batch id must match selected batch');
+            if(payload?.requestedId) assert.equal(String(payload.requestedId),expectedApi,label+' response requestedId must match selected batch');
+
+            await page.goto('https://study.pwmax.live/study',{waitUntil:'domcontentloaded',timeout:45000});
+            await page.waitForTimeout(1000);
+            return {requestBatch,returned,names};
+          }
+
+          const first=await testBatch(a,'A');
+          const second=await testBatch(b,'B');
+          assert.notEqual(first.requestBatch,second.requestBatch,'two subject requests must target different batch IDs');
+          console.log('TWO_BATCH_SUBJECT_CACHE_PASS');
+          await browser.close();
+          NODE
+          node two-batch-smoke.mjs
