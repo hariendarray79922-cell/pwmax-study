@@ -49,6 +49,37 @@ function getRawQueryValue(url: string, key: string) {
   }
 }
 
+function directWatchUrl(value: string) {
+  const raw = s(value);
+  if (!raw) return { url: "", youtube: false };
+
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+
+    if (host === "youtu.be") {
+      const id = parsed.pathname.split("/").filter(Boolean)[0] || "";
+      return {
+        url: id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0` : raw,
+        youtube: Boolean(id),
+      };
+    }
+
+    if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      const watchId = parsed.searchParams.get("v");
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const marker = parts.findIndex((part) => ["embed", "shorts", "live"].includes(part));
+      const id = watchId || (marker >= 0 ? parts[marker + 1] || "" : "");
+      return {
+        url: id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0` : raw,
+        youtube: Boolean(id),
+      };
+    }
+  } catch {}
+
+  return { url: raw, youtube: false };
+}
+
 function ensureLiveEventStart(url: string, startMs: number) {
   const raw = s(url);
   if (!raw || !/\.m3u8(?:$|\?)/i.test(raw)) return raw;
@@ -252,6 +283,8 @@ function WatchVideoInner() {
       startTime: s(search.get("startTime")),
       routeStatus: s(search.get("status") || search.get("tag")),
       routeLectureType: s(search.get("lectureType")),
+      sourceUrl: s(search.get("sourceUrl")),
+      sourceKind: s(search.get("source")),
     };
   }, [search]);
 
@@ -619,6 +652,28 @@ function WatchVideoInner() {
   }, []);
 
   useEffect(() => {
+    if (params.sourceUrl) {
+      const direct = directWatchUrl(params.sourceUrl);
+      const lower = direct.url.toLowerCase();
+      const container =
+        /\.m3u8(?:$|\?)/i.test(lower) ? "HLS" : "DASH";
+
+      setPlaybackKind("recorded");
+      setPlaybackDeviceMode(container);
+      setVideoPayload({
+        success: true,
+        source: params.sourceKind || "direct",
+        data: {
+          url: direct.url,
+          isYoutube: direct.youtube,
+          urlType: direct.youtube ? "youtube" : "direct",
+          requestedContainerType: container,
+          format: container,
+        },
+      });
+      return;
+    }
+
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
     if (playbackKind === 'recorded' && playbackDeviceMode === 'pending') return;
     let cancelled = false;
@@ -674,7 +729,7 @@ function WatchVideoInner() {
     setVideoPayload(null);
     void preFetchUrl();
     return () => { cancelled = true; };
-  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus]);
+  }, [params.parentId, params.childId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1074,7 +1129,7 @@ function WatchVideoInner() {
     let cancelled = false;
     async function boot() {
       setLoading(true); setError("");
-      if (!params.parentId || !params.childId) { setError("Missing URL parameters."); setLoading(false); return; }
+      if (!params.sourceUrl && (!params.parentId || !params.childId)) { setError("Missing URL parameters."); setLoading(false); return; }
       
       if (isYoutubeVideo) {
         setLoading(false);
