@@ -565,12 +565,14 @@ function extractArray(payload: any, keys: string[] = []) {
   return [];
 }
 
-const DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v2-strict-batch";
+const DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v3-route-batch";
 const LEGACY_DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v1";
+const PREVIOUS_DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v2-strict-batch";
 const DETAIL_CACHE_SAVED_AT_HEADER = "x-pwmax-detail-cache-saved-at";
 
 const CACHE_30_MIN_MS = 30 * 60 * 1000;
 const CACHE_2_HOURS_MS = 2 * 60 * 60 * 1000;
+const CACHE_6_HOURS_MS = 6 * 60 * 60 * 1000;
 const CACHE_24_HOURS_MS = 24 * 60 * 60 * 1000;
 const CACHE_3_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const CACHE_90_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
@@ -688,11 +690,12 @@ function detailCacheTtl(path: string) {
     return CACHE_30_MIN_MS;
   }
 
-  if (
-    lower.includes("/api/batch-details") ||
-    lower.includes("/api/batch-subjects")
-  ) {
+  if (lower.includes("/api/batch-details")) {
     return CACHE_3_DAYS_MS;
+  }
+
+  if (lower.includes("/api/batch-subjects")) {
+    return CACHE_6_HOURS_MS;
   }
 
   if (lower.includes("/api/batch-tests")) {
@@ -8883,6 +8886,7 @@ export default function BatchDetailPage() {
   useEffect(() => {
     if (typeof window !== "undefined" && "caches" in window) {
       void caches.delete(LEGACY_DETAIL_RUNTIME_CACHE).catch(() => false);
+      void caches.delete(PREVIOUS_DETAIL_RUNTIME_CACHE).catch(() => false);
     }
   }, []);
 
