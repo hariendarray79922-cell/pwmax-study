@@ -1185,12 +1185,12 @@ async function fastJson(path: string, signal?: AbortSignal) {
   // Public schedule data is intentionally NOT stored in localStorage or the
   // JS Cache API anymore. The native HTTP cache may use ETag automatically,
   // while Cloudflare + Gcore remain the shared quota-saving cache layers.
-  if (publicScheduleRequest) {
+  if (publicApiRequest) {
     const res = await fetch(
       new Request(url, {
         method: "GET",
         credentials: "omit",
-        cache: "default",
+        cache: "no-cache",
         signal,
         headers: { accept: "application/json, text/plain, */*" },
       })
