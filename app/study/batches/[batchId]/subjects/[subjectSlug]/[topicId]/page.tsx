@@ -936,19 +936,87 @@ export default function TopicPage() {
   }
 
   function openDpp(item: ContentItem) {
-    const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
+    const testId = firstText(
+      item?.testId,
+      item?.dppTestId,
+      item?.raw?.resolved?.testId,
+      item?.raw?.row?.dppQuizDetails?.test?._id,
+      item?.id,
+      item?._id,
+      item?.exerciseId
+    );
+
     if (!testId) {
       setToast("DPP test ID is not available.");
       window.setTimeout(() => setToast(""), 2500);
       return;
     }
+
     const query = new URLSearchParams({
       batchId: apiBatchId,
       testId,
-      subjectId: firstText(item?.subjectId, querySubjectId),
+      exerciseId: firstText(
+        item?.exerciseId,
+        item?.raw?.resolved?.exerciseId,
+        testId
+      ),
+      subjectId: firstText(
+        item?.subjectId,
+        item?.raw?.resolved?.subjectId,
+        querySubjectId
+      ),
       topicId,
+      source: "dpp",
+      testSource: "BATCH_QUIZ",
+      mode: "dpp",
     });
-    router.push(`/study/tests/${encodeURIComponent(testId)}?${query.toString()}`, { scroll: false });
+
+    const mappingId = firstText(
+      item?.mappingId,
+      item?.testStudentMappingId,
+      item?.raw?.resolved?.mappingId,
+      item?.raw?.row?.dppQuizDetails?.testStudentMapping?._id
+    );
+    const batchScheduleId = firstText(
+      item?.batchScheduleId,
+      item?.scheduleId,
+      item?.raw?.resolved?.batchScheduleId,
+      item?.raw?.row?.dppQuizDetails?.scheduleId
+    );
+    const cohortId = firstText(
+      item?.cohortId,
+      item?.raw?.resolved?.cohortId,
+      apiBatchId
+    );
+    const status = firstText(
+      item?.testActivityStatus,
+      item?.status,
+      item?.raw?.resolved?.testActivityStatus,
+      item?.raw?.row?.dppQuizDetails?.testStudentMapping?.testActivityStatus
+    );
+    const actionTag = firstText(
+      item?.tag,
+      item?.raw?.resolved?.tag,
+      item?.raw?.row?.dppQuizDetails?.tag
+    );
+    const title = firstText(
+      item?.title,
+      item?.topic,
+      item?.raw?.row?.dppQuizDetails?.test?.name,
+      "DPP Quiz"
+    );
+
+    if (mappingId) query.set("mappingId", mappingId);
+    if (batchScheduleId) query.set("batchScheduleId", batchScheduleId);
+    if (cohortId) query.set("cohortId", cohortId);
+    if (status) query.set("status", status);
+    if (actionTag) query.set("action", actionTag);
+    if (title) query.set("title", title);
+
+    router.push(
+      `/study/tests/${encodeURIComponent(testId)}?${query.toString()}`,
+      { scroll: false }
+    );
   }
 
   const state = states[activeTab];
