@@ -407,10 +407,10 @@ export default function TestSeriesPage() {
         }
 
         .main {
-          width: calc(100% - 256px);
+          flex: 1;
           min-width: 0;
           height: 100vh;
-          margin-left: 256px;
+          margin-left: 0;
           display: flex;
           flex-direction: column;
           overflow: hidden;
