@@ -9542,7 +9542,7 @@ export default function StudyPage() {
 
   if (showBatchDetail) {
     const detailBatchKey = scheduleId(selectedBatch || batches[0]) || selectedId || "none";
-    return <BatchDetailPage key={`${batchFocus}:${detailBatchKey}`} />;
+    return <BatchDetailPage key={`${batchFocus}:${detailBatchKey}`} embeddedBatchId={detailBatchKey === "none" ? "" : detailBatchKey} />;
   }
 
   return (
