@@ -150,7 +150,6 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; 
-const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; 
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1143,22 +1142,13 @@ function WatchVideoInner() {
         
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
-        let proxyUrl = videoPayload.data.url;
+        // Use the exact fresh signed URL returned by the backend.
+        // The old external web.val.run transport proxy now returns HTTP errors
+        // and causes Shaka NETWORK.BAD_HTTP_STATUS (1001).
+        let proxyUrl = String(videoPayload.data.url || "");
 
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
           proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
-        }
-
-        const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
-        
-        if (!isApp && proxyUrl.includes("cloudfront.net")) {
-            try {
-                const urlObj = new URL(proxyUrl);
-                const basePath = urlObj.origin + urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf('/') + 1);
-                const payloadStr = `${basePath}${urlObj.search}||unknown||${Date.now() + (6 * 3600000)}`; 
-                const encPayload = btoa(payloadStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-                proxyUrl = `${PROXY_BASE_URL}stream/${encPayload}/${urlObj.pathname.split('/').pop()}`;
-            } catch(e) {}
         }
 
         const shaka: any = await loadShakaFromCdn();
@@ -1175,7 +1165,7 @@ function WatchVideoInner() {
                   Array.isArray(request.uris)
                 ) {
                   request.uris = request.uris.map((u: string) => {
-                    if (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL)) {
+                    if (/^https?:\/\//i.test(u)) {
                       return ensureLiveEventStart(u, effectiveLiveStartMs);
                     }
                     return u;
@@ -1260,8 +1250,13 @@ function WatchVideoInner() {
         player.addEventListener("trackschanged", () => syncQualities(player));
         player.addEventListener("adaptation", () => syncQualities(player));
         player.addEventListener("error", (evt: any) => {
-          const detail = evt?.detail;
-          console.warn('Shaka live/player error', detail?.code || detail || evt);
+          const detail = evt?.detail || evt;
+          const code = Number(detail?.code || 0);
+          const httpStatus = Number(detail?.data?.[1] || 0);
+          console.warn('Shaka live/player error', code || detail);
+          if (code === 1001 && httpStatus) {
+            setError(`Stream request failed (HTTP ${httpStatus}).`);
+          }
         });
 
         if (cancelled) return;
@@ -1320,7 +1315,13 @@ function WatchVideoInner() {
         try { await video.play(); } catch {}
       } catch (e: any) {
         if (cancelled) return;
-        setError(e?.message || "Unable to start video.");
+        const code = Number(e?.code || e?.detail?.code || 0);
+        const httpStatus = Number(e?.data?.[1] || e?.detail?.data?.[1] || 0);
+        if (code === 1001 && httpStatus) {
+          setError(`Stream request failed (HTTP ${httpStatus}).`);
+        } else {
+          setError(e?.message || "Unable to start video.");
+        }
         setLoading(false);
       }
     }
