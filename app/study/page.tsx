@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { flushXpQueue, logoutAndClearPwmax, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 
 const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
-const BatchDetailPage = dynamic(() => import("./batches/[batchId]/page"), {
+const BatchDetailPage = dynamic(() => import("./batches/[batchId]/page").then((mod) => mod.BatchDetailView), {
   ssr: false,
   loading: () => (
     <div role="status" aria-live="polite" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", background: "var(--bg, #f8fafc)", color: "var(--text, #0f172a)", fontWeight: 800 }}>
