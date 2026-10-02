@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP PAGE V7 - original PW action -> R2 -> get-json only; Submit -> Preview -> R2.
+// PWMAX TEST/DPP PAGE V8 - UI talks only to gettestjson; backend owns actions, Preview and R2.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -2503,6 +2503,11 @@ export default function UniversalTestPage() {
         if (mappingIdFromUrl) qs.set("mappingId", mappingIdFromUrl);
         if (cohortId) qs.set("cohortId", cohortId);
 
+        const requestedAction = s(search.get("action")).toUpperCase();
+        if (/^(START|RESUME|REATTEMPT)$/.test(requestedAction)) {
+          qs.set("action", requestedAction);
+        }
+
         if (isDpp) {
           qs.set("exerciseId", exerciseId);
           if (scheduleId) qs.set("batchScheduleId", scheduleId);
@@ -2748,59 +2753,44 @@ export default function UniversalTestPage() {
         submitBody.batchScheduleId = resolvedDppScheduleId;
       }
 
-      const submitResult = await apiPost(
-        isDpp ? "/api/dpp-submit" : "/api/test-submit",
+      const submitParams = new URLSearchParams({
+        batchid: batchId,
+        testid: testId,
+        source: isDpp ? "dpp" : "batch",
+        mode: "review",
+        action: "submit",
+      });
+
+      if (queryTitle) submitParams.set("testname", queryTitle);
+      if (state.mappingId) submitParams.set("mappingId", state.mappingId);
+      if (resolvedCohortId) submitParams.set("cohortId", resolvedCohortId);
+
+      if (isDpp) {
+        submitParams.set("exerciseId", s(search.get("exerciseId")) || testId);
+        if (resolvedDppScheduleId) submitParams.set("batchScheduleId", resolvedDppScheduleId);
+        if (resolvedDppSubjectId) submitParams.set("subjectId", resolvedDppSubjectId);
+      }
+
+      submitBody.action = "submit";
+      submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
+      submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
+
+      const preview = await apiPost(
+        `/api/gettestjson?${submitParams.toString()}`,
         submitBody
       );
 
-      if (!submitResult.res.ok || submitResult.data?.success === false) {
+      if (!preview.res.ok || preview.data?.success === false) {
         throw new Error(
-          s(submitResult.data?.message) ||
-          `PW submit failed (${submitResult.res.status || 0}).`
+          s(preview.data?.message) ||
+          `PW submit / R2 Preview failed (${preview.res.status || 0}).`
         );
       }
 
       submittedRef.current = true;
       setSubmitted(true);
       setSubmitReason(reason);
-      setResultMessage("Submitted. Loading Preview into R2...");
-
-      const reviewParams = new URLSearchParams({
-        batchid: batchId,
-        testid: testId,
-        source: isDpp ? "dpp" : "batch",
-        mode: "review",
-        refresh: "1",
-        mappingId: state.mappingId,
-        cohortId: resolvedCohortId,
-      });
-
-      if (queryTitle) reviewParams.set("testname", queryTitle);
-      if (isDpp) {
-        reviewParams.set("exerciseId", s(search.get("exerciseId")) || testId);
-        if (resolvedDppScheduleId) reviewParams.set("batchScheduleId", resolvedDppScheduleId);
-        if (resolvedDppSubjectId) reviewParams.set("subjectId", resolvedDppSubjectId);
-      }
-
-      let preview: ApiResult | null = null;
-
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        reviewParams.set("_", String(Date.now()));
-        preview = await apiGet(`/api/gettestjson?${reviewParams.toString()}`);
-
-        if (preview.res.ok && preview.data?.success !== false) break;
-
-        if (attempt < 3) {
-          await new Promise((resolve) => window.setTimeout(resolve, 650));
-        }
-      }
-
-      if (!preview || !preview.res.ok || preview.data?.success === false) {
-        throw new Error(
-          s(preview?.data?.message) ||
-          `R2 Preview is not ready yet (${preview?.res?.status || 0}).`
-        );
-      }
+      setResultMessage("Submitted. R2 Preview loaded.");
 
       const previewData = preview.data;
       const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
