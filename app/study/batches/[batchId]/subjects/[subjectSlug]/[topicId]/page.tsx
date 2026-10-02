@@ -25,7 +25,7 @@ const LEGACY_THEME_KEY = "pwmax_theme";
 const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
 const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v6_route_bound";
+const CACHE_PREFIX = "pwmax_topic_tab_v7_strict_batch";
 const PUBLIC_API_BASE = "https://api.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
@@ -564,12 +564,12 @@ export default function TopicPage() {
   const queryRouteBatchId = firstText(searchParams.get("routeBatchId"));
   const apiBatchId = useMemo(() => {
     if (!routeBatchId) return "";
-    if (queryRouteBatchId) {
-      return queryRouteBatchId === routeBatchId
-        ? firstText(queryBatchId, routeBatchId)
-        : routeBatchId;
+    // Query batch IDs are valid only when explicitly scoped to this route.
+    // This prevents client navigation from reusing Batch 1 API/cache data in Batch 2.
+    if (queryRouteBatchId === routeBatchId) {
+      return firstText(queryBatchId, routeBatchId);
     }
-    return firstText(queryBatchId, routeBatchId);
+    return routeBatchId;
   }, [queryBatchId, queryRouteBatchId, routeBatchId]);
   const querySubjectId = firstText(searchParams.get("subjectId"), searchParams.get("batchSubjectId"));
   const explicitTopicName = firstText(searchParams.get("topicName"), searchParams.get("chapterName"), searchParams.get("tagName"));
