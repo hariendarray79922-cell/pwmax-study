@@ -48,7 +48,7 @@ function shouldShow(path: string) {
 }
 
 function activeNavKey(path: string): IconName | "" {
-  const clean = String(path || "").split("?")[0].replace(/\\/+$/, "") || "/";
+  const clean = String(path || "").split("?")[0].replace(new RegExp("/+$"), "") || "/";
 
   // Digital-book routes physically live below /study/batches, but they belong
   // to the Digital Books navigation section. Resolve them before Batches so
