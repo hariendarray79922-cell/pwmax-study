@@ -47,20 +47,28 @@ function shouldShow(path: string) {
   );
 }
 
-function activeFor(path: string, href: string) {
-  if (href === "/study") return path === "/study";
-  if (href === "/study/batches") return path === "/study/batches" || path.startsWith("/study/batches/");
-  if (href === "/study/mybatches") return path === "/study/mybatches";
-  if (href === "/study/test-series") return path === "/study/test-series" || path.startsWith("/study/tests/");
-  if (href === "/study/books") return path === "/study/books" || path.includes("/digital-books/");
-  if (href === "/tracker") return path === "/tracker" || path.startsWith("/tracker/");
-  if (href === "/contact") return path === "/contact" || path.startsWith("/contact/");
-  return path === href;
+function activeNavKey(path: string): IconName | "" {
+  const clean = String(path || "").split("?")[0].replace(/\\/+$/, "") || "/";
+
+  // Digital-book routes physically live below /study/batches, but they belong
+  // to the Digital Books navigation section. Resolve them before Batches so
+  // the global sidebar can never highlight both items at once.
+  if (clean === "/study/books" || clean.includes("/digital-books/")) return "books";
+
+  if (clean === "/study") return "study";
+  if (clean === "/tracker" || clean.startsWith("/tracker/")) return "tracker";
+  if (clean === "/study/mybatches") return "mybatches";
+  if (clean === "/study/donate-batch") return "donate";
+  if (clean === "/study/test-series" || clean.startsWith("/study/tests/")) return "tests";
+  if (clean === "/contact" || clean.startsWith("/contact/")) return "contact";
+  if (clean === "/study/batches" || clean.startsWith("/study/batches/")) return "batches";
+  return "";
 }
 
 export default function GlobalStudySidebar() {
   const path = usePathname() || "";
   const visible = shouldShow(path);
+  const activeKey = activeNavKey(path);
   const [open, setOpen] = useState(false);
   const [logo, setLogo] = useState(`${ASSET_BASE}/logos/logo.png`);
 
@@ -102,10 +110,23 @@ export default function GlobalStudySidebar() {
 
         <nav>
           {items.map((item) => {
-            const active = !item.external && activeFor(path, item.href);
+            const active = !item.external && item.icon === activeKey;
             const body = <><span className="gss-icon"><Icon name={item.icon} /></span><span>{item.label}</span></>;
             if (item.external) return <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>{body}</a>;
-            return <Link key={item.label} href={item.href} prefetch={false} scroll={false} className={active ? "active" : ""} onClick={() => setOpen(false)}>{body}</Link>;
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                prefetch={false}
+                scroll={false}
+                className={active ? "active" : ""}
+                aria-current={active ? "page" : undefined}
+                data-nav-key={item.icon}
+                onClick={() => setOpen(false)}
+              >
+                {body}
+              </Link>
+            );
           })}
         </nav>
       </aside>
@@ -122,7 +143,7 @@ html[data-pw-theme="dark"]{--gss-bg:#111827;--gss-text:#f8fafc;--gss-muted:#94a3
 body.pwmax-shared-sidebar{margin-left:256px!important;width:calc(100% - 256px)!important;overflow-x:hidden}
 .gss-side{position:fixed;left:0;top:0;width:256px;height:100dvh;z-index:1000;background:var(--gss-bg);border-right:1px solid var(--gss-border);color:var(--gss-text);font-family:Inter,Arial,system-ui,sans-serif}
 .gss-brand{height:74px;display:flex;align-items:center;gap:10px;padding:0 24px;border-bottom:1px solid var(--gss-border);font-size:16px;font-weight:800;letter-spacing:.02em}.gss-brand img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--gss-soft);box-shadow:0 5px 18px rgba(37,99,235,.14)}.gss-cap{margin-left:auto;font-size:16px}
-.gss-side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.gss-side nav a{min-height:46px;display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:6px;color:var(--gss-text);text-decoration:none;font-size:14px;font-weight:500;transition:.15s}.gss-side nav a:hover{background:var(--gss-soft)}.gss-side nav a.active{background:linear-gradient(100deg,var(--gss-active1),var(--gss-active2));color:#fff;box-shadow:0 9px 22px rgba(37,99,235,.18)}.gss-icon{width:22px;height:22px;display:grid;place-items:center;flex:0 0 auto}
+.gss-side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.gss-side nav a{min-height:46px;display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:6px;color:var(--gss-text);text-decoration:none;font-size:14px;font-weight:500;transition:.15s}.gss-side nav a:hover{background:var(--gss-soft)}.gss-side nav a.active{background:linear-gradient(100deg,var(--gss-active1),var(--gss-active2));color:#fff;box-shadow:0 9px 22px rgba(37,99,235,.18)}.gss-side nav:has(a[data-nav-key="books"].active) a[data-nav-key="batches"].active{background:transparent!important;color:var(--gss-text)!important;box-shadow:none!important}.gss-icon{width:22px;height:22px;display:grid;place-items:center;flex:0 0 auto}
 .gss-overlay,.gss-menu{display:none}
 body.pwmax-shared-sidebar .pw-side,body.pwmax-shared-sidebar .pwb-sidebar,body.pwmax-shared-sidebar .pwm-sidebar,body.pwmax-shared-sidebar .pws-side,body.pwmax-shared-sidebar .tracker-app>.sidebar,body.pwmax-shared-sidebar .books-app>.side,body.pwmax-shared-sidebar .app>.side{display:none!important}
 body.pwmax-shared-sidebar .pw-mobile-overlay,body.pwmax-shared-sidebar .pwb-overlay,body.pwmax-shared-sidebar .pwm-overlay,body.pwmax-shared-sidebar .pws-overlay,body.pwmax-shared-sidebar .mobile-overlay,body.pwmax-shared-sidebar .tracker-app>.nav-mask,body.pwmax-shared-sidebar .books-app>.mask,body.pwmax-shared-sidebar .app>.backdrop{display:none!important}
