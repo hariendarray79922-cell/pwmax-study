@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP PAGE V6 - original PW action -> backend R2 -> get-json; Submit -> Preview -> R2.
+// PWMAX TEST/DPP PAGE V7 - original PW action -> R2 -> get-json only; Submit -> Preview -> R2.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -2496,10 +2496,6 @@ export default function UniversalTestPage() {
           `${isDpp ? "/api/dpp-instructions" : "/api/test-instructions"}?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
           `&_=${Date.now()}`;
-        const questionsPath =
-          `${isDpp ? "/api/dpp-questions" : "/api/test-questions"}?testId=${encodeURIComponent(testId)}` +
-          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
-          `&source=${isDpp ? "dpp" : "test"}`;
         const r2AttemptPath = batchId
           ? `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
             `&testid=${encodeURIComponent(testId)}` +
@@ -2525,7 +2521,11 @@ export default function UniversalTestPage() {
               ? Promise.resolve(cachedApiResult(cachedQuestionsPayload))
               : r2AttemptPath
               ? apiGet(r2AttemptPath)
-              : apiGet(questionsPath),
+              : Promise.resolve(cachedApiResult({
+                  success: false,
+                  source: "r2",
+                  message: "batchId missing",
+                })),
             apiGet(statusPath),
             batchDetailsPath ? apiGet(batchDetailsPath) : Promise.resolve(null),
             batchTestsPath ? apiGet(batchTestsPath) : Promise.resolve(null),
@@ -2647,85 +2647,15 @@ export default function UniversalTestPage() {
         let dppFailureMessage = "";
         let dppActionTestId = testId;
 
-        // Q SOURCE ORDER:
-        // 1) /api/test-questions or /api/dpp-questions
-        // 2) DPP: READ-ONLY Preview resolver (before Start/Resume/Reattempt)
-        // 3) Normal Test: Start -> Reattempt -> Resume
-        // 4) DPP: Start/Reattempt/Resume
-        // 5) Final Preview auto-unlock as last fallback.
+        // QUESTION FLOW:
+        // 1) Student/browser asks only /api/gettestjson (R2-first).
+        // 2) If the assessment needs Start/Resume/Reattempt, call the original PW action.
+        //    Backend caches the successful action payload into R2.
+        // 3) Poll /api/gettestjson until that R2 object is renderable.
+        // 4) Submit is user/timer initiated; original PW Submit runs, then Preview refreshes R2.
         //
-        // Preview can expose full questions/options/solutions from an existing
-        // mapping even when Start returns "Test not found".
+        // The browser never renders question payloads directly from Start/Resume/Preview.
 
-        if (!actionIntent && !questions.length && isDpp) {
-          const previewQs = new URLSearchParams({
-            testId,
-            exerciseId,
-            autoUnlock: "0",
-          });
-
-          if (batchId) previewQs.set("batchId", batchId);
-          if (cohortId) previewQs.set("cohortId", cohortId);
-          if (mappingId) previewQs.set("mappingId", mappingId);
-          if (resolvedScheduleId) {
-            previewQs.set("batchScheduleId", resolvedScheduleId);
-          }
-          if (resolvedSubjectId) {
-            previewQs.set("subjectId", resolvedSubjectId);
-          }
-          previewQs.set("testSource", "BATCH_QUIZ");
-          previewQs.set("_", String(Date.now()));
-
-          previewResult = await apiGet(
-            `/api/dpp-preview?${previewQs.toString()}`
-          );
-
-          if (cancelled) return;
-
-          if (
-            previewResult.res.ok &&
-            previewResult.data?.success !== false
-          ) {
-            const previewActualTestId =
-              s(previewResult.data?.actualTestId) ||
-              s(previewResult.data?.testId) ||
-              s(
-                deepFindPrimitive(
-                  previewResult.data,
-                  ["actualTestId"]
-                )
-              );
-
-            if (previewActualTestId) {
-              dppActionTestId = previewActualTestId;
-            }
-
-            const previewQuestions = normalizeQuestions(
-              previewResult.data,
-              globalMarks
-            );
-
-            if (previewQuestions.length) {
-              questions = previewQuestions;
-              mappingId =
-                s(previewResult.data?.mappingId) ||
-                findMappingId(previewResult.data, testId) ||
-                mappingId;
-
-              if (mappingId) {
-                writeLongCache(
-                  previewCacheKey(mappingId),
-                  previewResult.data
-                );
-              }
-
-              writeLongCache(
-                previewTestCacheKey,
-                previewResult.data
-              );
-            }
-          }
-        }
         if (actionIntent) {
           if (isDpp) {
             if (!batchId) throw new Error("DPP batchId missing.");
@@ -2775,12 +2705,15 @@ export default function UniversalTestPage() {
               if (resolvedSubjectId) r2Qs.set("subjectId", resolvedSubjectId);
               r2Qs.set("_", String(Date.now()));
 
-              questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
-              if (cancelled) return;
-              questions = normalizeQuestions(questionsResult.data, globalMarks);
-
-              if (!questions.length) {
-                questions = normalizeQuestions(result.data, globalMarks);
+              for (let r2Try = 0; r2Try < 5; r2Try += 1) {
+                r2Qs.set("_", String(Date.now()));
+                questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
+                if (cancelled) return;
+                questions = normalizeQuestions(questionsResult.data, globalMarks);
+                if (questions.length) break;
+                if (r2Try < 4) {
+                  await new Promise((resolve) => window.setTimeout(resolve, 450));
+                }
               }
             }
             // Do not fail before the final R2/Preview fallback.
@@ -2830,70 +2763,48 @@ export default function UniversalTestPage() {
               if (mappingId) r2Qs.set("mappingId", mappingId);
               r2Qs.set("_", String(Date.now()));
 
-              questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
-              if (cancelled) return;
-              questions = normalizeQuestions(questionsResult.data, globalMarks);
-
-              if (!questions.length) {
-                questions = normalizeQuestions(result.data, globalMarks);
+              for (let r2Try = 0; r2Try < 5; r2Try += 1) {
+                r2Qs.set("_", String(Date.now()));
+                questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
+                if (cancelled) return;
+                questions = normalizeQuestions(questionsResult.data, globalMarks);
+                if (questions.length) break;
+                if (r2Try < 4) {
+                  await new Promise((resolve) => window.setTimeout(resolve, 450));
+                }
               }
             }
             // If R2 is still not ready, the final Preview fallback below gets one more chance.
           }
         }
 
-        // Final read-only mapping preview fallback. Preview answer-key payloads are also
-        // kept locally for 100 days, but only when they actually expose correct answers.
-        if (!questions.length && (mappingId || isDpp)) {
-          const cachedPreview = readLongCache(previewCacheKey(mappingId));
-          previewResult = cachedPreview != null
-            ? cachedApiResult(cachedPreview)
-            : await apiGet(
-                (() => {
-                  const qs = new URLSearchParams({
-                    testId,
-                    autoUnlock: "1",
-                  });
-                  if (mappingId) qs.set("mappingId", mappingId);
-                  if (batchId) qs.set("batchId", batchId);
-                  if (cohortId) qs.set("cohortId", cohortId);
-                  if (isDpp) {
-                    qs.set("exerciseId", exerciseId);
-                    if (resolvedScheduleId) qs.set("batchScheduleId", resolvedScheduleId);
-                    if (resolvedSubjectId) qs.set("subjectId", resolvedSubjectId);
-                    qs.set("testSource", "BATCH_QUIZ");
-                  } else {
-                    qs.set("testSource", source || "BATCH_TEST_SERIES");
-                  }
-                  return `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`;
-                })()
-              );
-          if (cancelled) return;
-          questions = normalizeQuestions(previewResult.data, globalMarks);
-
-          const resolvedPreviewMappingId =
-            s(previewResult.data?.mappingId) ||
-            findMappingId(previewResult.data, testId) ||
-            mappingId;
-
-          if (resolvedPreviewMappingId) {
-            mappingId = resolvedPreviewMappingId;
+        // Final R2 wait. Any Preview recovery happens inside gettestjson,
+        // is saved to R2 first, and only the R2 copy is returned to this page.
+        if (!questions.length && batchId) {
+          const finalR2 = new URLSearchParams({
+            batchid: batchId,
+            testid: testId,
+            source: isDpp ? "dpp" : "batch",
+            mode: "attempt",
+          });
+          if (mappingId) finalR2.set("mappingId", mappingId);
+          if (cohortId) finalR2.set("cohortId", cohortId);
+          if (queryTitle) finalR2.set("testname", queryTitle);
+          if (isDpp) {
+            finalR2.set("exerciseId", exerciseId);
+            if (resolvedScheduleId) finalR2.set("batchScheduleId", resolvedScheduleId);
+            if (resolvedSubjectId) finalR2.set("subjectId", resolvedSubjectId);
           }
 
-          if (
-            cachedPreview == null &&
-            questions.some((q) => q.correctOptionIds.length > 0)
-          ) {
-            if (mappingId) {
-              writeLongCache(
-                previewCacheKey(mappingId),
-                previewResult.data
-              );
+          for (let r2Try = 0; r2Try < 5; r2Try += 1) {
+            finalR2.set("_", String(Date.now()));
+            questionsResult = await apiGet(`/api/gettestjson?${finalR2.toString()}`);
+            if (cancelled) return;
+            questions = normalizeQuestions(questionsResult.data, globalMarks);
+            if (questions.length) break;
+            if (r2Try < 4) {
+              await new Promise((resolve) => window.setTimeout(resolve, 450));
             }
-            writeLongCache(
-              previewTestCacheKey,
-              previewResult.data
-            );
           }
         }
 
@@ -2915,8 +2826,6 @@ export default function UniversalTestPage() {
         if (cachedQuestionsPayload == null) {
           const questionSourceCandidates = [
             questionsResult?.data,
-            actionResult?.data,
-            previewResult?.data,
           ].filter(Boolean);
           for (const candidate of questionSourceCandidates) {
             if (normalizeQuestions(candidate, globalMarks).length > 0) {
@@ -2931,8 +2840,7 @@ export default function UniversalTestPage() {
           instructionsPayload?.raw,
           instructionsPayload?.data,
           questionsResult.data?.raw,
-          actionResult?.data,
-          previewResult?.data
+          questionsResult.data
         );
 
         // Timer is intentionally local-only. We use the configured duration from
@@ -2966,8 +2874,7 @@ export default function UniversalTestPage() {
 
         const payloadTitle = titleFromPayload(
           questionsResult.data?.raw,
-          previewResult?.data,
-          actionResult?.data,
+          questionsResult.data,
           instructionsPayload?.raw,
           instructionsPayload?.data,
           instructionsPayload,
