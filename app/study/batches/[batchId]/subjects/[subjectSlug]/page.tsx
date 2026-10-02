@@ -68,30 +68,13 @@ function cacheTtlForKey(key:string){
   return PAGE_CACHE_TTL;
 }
 
-function readPersistentCache<T>(key:string):CacheRow<T>|null{
-  if(typeof window==="undefined") return null;
-  try{
-    const storageKey=`${LOCAL_CACHE_PREFIX}:${key}`;
-    const raw=window.localStorage.getItem(storageKey);
-    if(!raw) return null;
-    const parsed=JSON.parse(raw) as CacheRow<T>;
-    const ttl=cacheTtlForKey(key);
-    if(!parsed || !Number.isFinite(Number(parsed.at)) || Date.now()-Number(parsed.at)>=ttl){
-      window.localStorage.removeItem(storageKey);
-      return null;
-    }
-    return parsed;
-  }catch{return null}
+function readPersistentCache<T>(_key:string):CacheRow<T>|null{
+  // API payloads are not persisted in localStorage. Native HTTP ETag/CDN cache owns freshness.
+  return null;
 }
 
-function writePersistentCache<T>(key:string,data:T){
-  if(typeof window==="undefined") return;
-  try{
-    window.localStorage.setItem(
-      `${LOCAL_CACHE_PREFIX}:${key}`,
-      JSON.stringify({at:Date.now(),data})
-    );
-  }catch{}
+function writePersistentCache<T>(_key:string,_data:T){
+  // Intentionally no-op: prevents stale cross-batch subject/book payloads in localStorage.
 }
 
 function firstText(...values:any[]){
@@ -457,7 +440,7 @@ function NoticeIcon(){
 
 async function fetchJson(url:string,signal?:AbortSignal){
   const target=apiRequestUrl(url);
-  const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
+  const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:target.startsWith(`${PUBLIC_API_BASE}/`)?"no-cache":"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
   if(!r.ok) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`)); return p;
 }
 
@@ -649,38 +632,6 @@ export default function SubjectPage(){
 
     const key=academicCacheKey(target);
 
-    if(!force){
-      const memory=target==="digital-books"
-        ? bookCache.get(key)
-        : topicCache.get(key);
-
-      const targetTtl =
-        target==="digital-books"
-          ? DIGITAL_BOOK_CACHE_TTL
-          : PAGE_CACHE_TTL;
-
-      const saved=memory && Date.now()-memory.at<targetTtl
-        ? memory
-        : target==="digital-books"
-          ? readPersistentCache<BookItem[]>(`books:${key}`)
-          : readPersistentCache<TopicItem[]>(`topics:${key}`);
-
-      if(saved){
-        if(target==="digital-books"){
-          const data=saved.data as BookItem[];
-          bookCache.set(key,{at:saved.at,data});
-          setBooks(data);
-        }else{
-          const data=saved.data as TopicItem[];
-          topicCache.set(key,{at:saved.at,data});
-          if(target==="chapters") setTopics(data);
-          else setMaterials(data);
-        }
-        patch(target,{loading:false,loaded:true,error:""});
-        return saved.data as Array<TopicItem|BookItem>;
-      }
-    }
-
     ctrls.current[target]?.abort();
     const ctl=new AbortController();
     ctrls.current[target]=ctl;
@@ -700,8 +651,6 @@ export default function SubjectPage(){
 
         setBooks(items);
         const row={at:Date.now(),data:items};
-        bookCache.set(key,row);
-        writePersistentCache(`books:${key}`,items);
         patch(target,{loading:false,loaded:true,error:""});
         return items;
       }
@@ -723,8 +672,6 @@ export default function SubjectPage(){
       else setMaterials(items);
 
       const row={at:Date.now(),data:items};
-      topicCache.set(key,row);
-      writePersistentCache(`topics:${key}`,items);
       patch(target,{loading:false,loaded:true,error:""});
       return items;
     }catch(e:any){
@@ -743,23 +690,6 @@ export default function SubjectPage(){
     if(!apiBatchId) return false;
 
     const key=`notices:${apiBatchId}`;
-    const memory=noticeCache.get(key);
-    const cached=!force && memory && Date.now()-memory.at<NOTICE_CACHE_TTL
-      ? memory
-      : (!force ? readPersistentCache<NoticeCacheData>(key) : null);
-
-    if(cached){
-      noticeCache.set(key,cached);
-      setNotices(cached.data.items);
-      setNoticePage(cached.data.page);
-      setNoticeNextPage(cached.data.nextPage);
-      setNoticeHasMore(cached.data.hasMore);
-      setNoticeLoaded(true);
-      setNoticeLoading(false);
-      setNoticeError("");
-      return true;
-    }
-
     ctrls.current.detect?.abort();
     const ctl=new AbortController();
     ctrls.current.detect=ctl;
@@ -780,8 +710,6 @@ export default function SubjectPage(){
       const nextPage=Number(payload?.nextPage||2)||2;
       const data:NoticeCacheData={items,page:1,nextPage,hasMore};
 
-      noticeCache.set(key,{at:Date.now(),data});
-      writePersistentCache(key,data);
       setNotices(items);
       setNoticePage(1);
       setNoticeNextPage(nextPage);
