@@ -20,20 +20,27 @@ const items: Array<{href:string;label:string;icon:NavKey;external?:boolean}> = [
   { href:"/contact", label:"Contact Us", icon:"contact" },
 ];
 
-function activeFor(path:string, href:string){
-  if(href==="/study") return path==="/study";
-  if(href==="/study/books") return path==="/study/books" || path.includes("/digital-books/");
-  if(href==="/study/batches") return (path==="/study/batches" || path.startsWith("/study/batches/")) && !path.includes("/digital-books/");
-  if(href==="/study/mybatches") return path==="/study/mybatches";
-  if(href==="/tracker") return path==="/tracker";
-  if(href==="/study/test-series") return path==="/study/test-series" || path.startsWith("/study/tests/");
-  if(href==="/study/donate-batch") return path==="/study/donate-batch";
-  if(href==="/contact") return path==="/contact";
-  return false;
+function activeNavKey(path:string):NavKey|""{
+  const clean=String(path||"").split("?")[0].replace(/\/+$/,"")||"/";
+
+  // Digital-book listing + chapter reader are a top-level Digital Books
+  // destination even though their physical route lives below /study/batches.
+  // Resolve this first so Batches and Digital Books can never be active together.
+  if(clean==="/study/books" || clean.includes("/digital-books/")) return "books";
+
+  if(clean==="/study") return "study";
+  if(clean==="/tracker") return "tracker";
+  if(clean==="/study/mybatches") return "mybatches";
+  if(clean==="/study/donate-batch") return "donate";
+  if(clean==="/study/test-series" || clean.startsWith("/study/tests/")) return "tests";
+  if(clean==="/contact") return "contact";
+  if(clean==="/study/batches" || clean.startsWith("/study/batches/")) return "batches";
+  return "";
 }
 
 export default function StudySidebar({open,onClose}:{open:boolean;onClose:()=>void}){
   const path=usePathname() || "/study";
+  const activeKey=activeNavKey(path);
   return <>
     <style>{CSS}</style>
     <button type="button" aria-label="Close navigation" className={open?"pws-overlay show":"pws-overlay"} onClick={onClose}/>
@@ -45,11 +52,18 @@ export default function StudySidebar({open,onClose}:{open:boolean;onClose:()=>vo
       </div>
       <nav className="pws-nav" onClick={onClose}>
         {items.map((item)=>{
-          const active=!item.external && activeFor(path,item.href);
+          const active=!item.external && item.icon===activeKey;
           const body=<><span className="pws-icon"><NavIcon type={item.icon}/></span><span>{item.label}</span></>;
           return item.external
             ? <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer">{body}</a>
-            : <Link key={item.label} href={item.href} prefetch={false} className={active?"active":""}>{body}</Link>;
+            : <Link
+                key={item.label}
+                href={item.href}
+                prefetch={false}
+                className={active?"active":""}
+                aria-current={active?"page":undefined}
+                data-nav-key={item.icon}
+              >{body}</Link>;
         })}
       </nav>
     </aside>
@@ -99,6 +113,9 @@ const CSS=`
 .pws-nav a.active{
  background:linear-gradient(100deg,#2563eb,#1d4ed8);
  color:#fff;box-shadow:0 9px 22px rgba(37,99,235,.18)
+}
+.pws-nav a:not(.active){
+ box-shadow:none
 }
 .pws-icon{width:20px;height:20px;display:grid;place-items:center;flex:0 0 20px}
 .pws-overlay{display:none}
