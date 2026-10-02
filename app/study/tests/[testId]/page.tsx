@@ -2476,6 +2476,18 @@ export default function UniversalTestPage() {
       setError("");
 
       try {
+        // Start/Resume/Submit handlers require the PW MAX app session. Ensure a
+        // shared .pwmax.live auth cookie before any cross-subdomain action call.
+        // The backend keeps this auth path D1-independent.
+        try {
+          await apiPost("/api/auth/ensure", {});
+        } catch {
+          // Read-only/R2 loading can still continue; action calls will surface
+          // a precise auth failure if the browser refuses the cookie.
+        }
+
+        if (cancelled) return;
+
         const statusPath =
           `${isDpp ? "/api/dpp-status" : "/api/test-status"}?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
