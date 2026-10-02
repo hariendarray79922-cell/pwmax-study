@@ -33,6 +33,10 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function shouldShow(path: string) {
+  // Active Test/DPP attempt pages are full-screen assessment surfaces.
+  // Keep the global Study sidebar (and mobile hamburger) completely out.
+  if (path.startsWith("/study/tests/")) return false;
+
   return (
     path === "/study" ||
     path.startsWith("/study/") ||
