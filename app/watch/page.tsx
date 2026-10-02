@@ -708,10 +708,33 @@ function WatchVideoInner() {
       try {
         const order: Array<'DASH' | 'HLS'> = playbackKind === 'live'
           ? ['HLS', 'DASH']
-          : [playbackDeviceMode === 'HLS' ? 'HLS' : 'DASH'];
+          : (playbackDeviceMode === 'HLS' ? ['HLS'] : ['DASH', 'HLS']);
         let last: any = null;
+        let lastError: any = null;
+
         for (const container of order) {
-          const payload = await requestContainer(container);
+          let payload: any;
+          try {
+            payload = await requestContainer(container);
+          } catch (requestError: any) {
+            if (requestError?.name === 'AbortError') throw requestError;
+            lastError = requestError;
+
+            // Recorded DASH can fail before playback when the backend cannot
+            // fetch/inspect the MPD (for example upstream HTTP 403). In that
+            // case try the genuine HLS container returned by the backend.
+            if (
+              playbackKind === 'recorded' &&
+              playbackDeviceMode === 'DASH' &&
+              container === 'DASH'
+            ) {
+              setLoading(true);
+              setError("");
+              continue;
+            }
+            continue;
+          }
+
           last = payload;
           const rawUrl = s(payload?.data?.url);
           const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
@@ -727,7 +750,17 @@ function WatchVideoInner() {
           }
 
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
-            if (!cancelled && requestId === playbackRequestRef.current) setVideoPayload({
+            if (cancelled || requestId !== playbackRequestRef.current) return;
+
+            if (container !== playbackDeviceMode && playbackKind === 'recorded') {
+              autoFallbackRef.current = true;
+              setVideoPayload(null);
+              setError("");
+              setPlaybackDeviceMode(container);
+              return;
+            }
+
+            setVideoPayload({
               ...payload,
               __containerType: container,
               data: { ...payload.data, requestedContainerType: container },
@@ -735,8 +768,15 @@ function WatchVideoInner() {
             return;
           }
         }
+
         if (!cancelled && requestId === playbackRequestRef.current) {
-          setVideoPayload(last ? { ...last, __containerType: playbackDeviceMode } : {});
+          if (last?.success) {
+            setVideoPayload({ ...last, __containerType: playbackDeviceMode });
+          } else if (lastError) {
+            throw lastError;
+          } else {
+            throw new Error(last?.message || "No playable video stream was returned.");
+          }
         }
       } catch (e: any) {
         if (e?.name === 'AbortError' || cancelled || requestId !== playbackRequestRef.current) return;
