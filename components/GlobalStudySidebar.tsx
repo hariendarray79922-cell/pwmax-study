@@ -33,9 +33,10 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function shouldShow(path: string) {
-  // Active Test/DPP attempt pages are full-screen assessment surfaces.
+  // Active Test/DPP attempts and the video watch surface are full-screen.
   // Keep the global Study sidebar (and mobile hamburger) completely out.
   if (path.startsWith("/study/tests/")) return false;
+  if (path === "/watch" || path.startsWith("/watch/")) return false;
 
   return (
     path === "/study" ||
@@ -45,9 +46,7 @@ function shouldShow(path: string) {
     path === "/profile" ||
     path.startsWith("/profile/") ||
     path === "/contact" ||
-    path.startsWith("/contact/") ||
-    path === "/watch" ||
-    path.startsWith("/watch/")
+    path.startsWith("/contact/")
   );
 }
 
