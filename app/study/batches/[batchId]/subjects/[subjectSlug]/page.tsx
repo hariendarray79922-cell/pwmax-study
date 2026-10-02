@@ -226,7 +226,17 @@ function normalizeBook(raw:any,index:number):BookItem{
     title:firstText(raw?.name,raw?.title,raw?.bookName,raw?.displayName,`Digital Book ${index+1}`),
     imageUrl,
     url:firstText(raw?.url,raw?.bookUrl,raw?.pdfUrl,raw?.fileUrl,raw?.downloadUrl,raw?.onelinkUrl),
-    locked:Boolean(raw?.isPaid===true || raw?.isLocked===true || raw?.locked===true || String(raw?.access||raw?.accessStatus||raw?.status||"").toUpperCase()==="LOCKED"),
+    locked:Boolean(
+      raw?.isLocked===true ||
+      raw?.locked===true ||
+      String(raw?.access||raw?.accessStatus||raw?.status||"").toUpperCase()==="LOCKED" ||
+      (
+        raw?.isPaid===true &&
+        raw?.isPurchased!==true &&
+        raw?.isAccessible!==true &&
+        raw?.hasAccess!==true
+      )
+    ),
     raw
   };
 }
@@ -615,6 +625,7 @@ export default function SubjectPage(){
 
   const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices",AbortController>>>({});
   const lastSubjectScopeRef=useRef("");
+  const freshSubjectIdRef=useRef("");
 
   const patch=useCallback(
     (k:TabKey,p:Partial<{loading:boolean;loaded:boolean;error:string}>)=>{
@@ -714,7 +725,7 @@ export default function SubjectPage(){
       });
 
       const nested=matched?.subject||{};
-      return firstText(
+      const resolved=firstText(
         matched?._id,
         matched?.id,
         matched?.subjectId,
@@ -722,6 +733,8 @@ export default function SubjectPage(){
         nested?._id,
         nested?.id
       );
+      if(resolved) freshSubjectIdRef.current=resolved;
+      return resolved;
     }catch{
       return "";
     }
@@ -773,20 +786,19 @@ export default function SubjectPage(){
     };
 
     try{
-      let items=await requestRows();
+      // Resolve against the current route batch BEFORE the first academic request.
+      // This prevents stale subject IDs from being reused even when an upstream
+      // fallback would otherwise return misleading/non-empty data.
+      const freshSubjectId=await resolveFreshSubjectId(ctl.signal);
       if(ctl.signal.aborted) return [];
 
-      // Self-heal stale subject ids carried by an older client/batch cache.
-      // Only costs one extra public/CDN request when the first result is empty.
-      if(items.length===0){
-        const freshSubjectId=await resolveFreshSubjectId(ctl.signal);
-        const currentSubjectId=firstText(batchSubjectId,subjectId);
-        if(
-          freshSubjectId &&
-          (!currentSubjectId || freshSubjectId!==currentSubjectId)
-        ){
-          items=await requestRows(freshSubjectId);
-        }
+      let items=await requestRows(freshSubjectId);
+      if(ctl.signal.aborted) return [];
+
+      // If subject resolution is temporarily unavailable, keep the original
+      // query as a safe fallback instead of failing the whole tab.
+      if(items.length===0 && freshSubjectId){
+        items=await requestRows("");
       }
 
       if(ctl.signal.aborted) return [];
@@ -1011,6 +1023,7 @@ export default function SubjectPage(){
       previousScope.split("|")[0] !== routeBatchId
     );
     lastSubjectScopeRef.current=scope;
+    freshSubjectIdRef.current="";
 
     setMode("detecting");
     setTab("chapters");
@@ -1046,10 +1059,17 @@ export default function SubjectPage(){
 
   const openTopic=(item:TopicItem)=>{
     const q=new URLSearchParams();
+    const effectiveSubjectId=firstText(
+      freshSubjectIdRef.current,
+      batchSubjectId,
+      subjectId
+    );
     if(apiBatchId) q.set("batchId",apiBatchId);
     q.set("routeBatchId",routeBatchId);
-    if(subjectId) q.set("subjectId",subjectId);
-    if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+    if(effectiveSubjectId){
+      q.set("subjectId",effectiveSubjectId);
+      q.set("batchSubjectId",effectiveSubjectId);
+    }
     q.set("topicName",item.title);
 
     router.push(
@@ -1059,6 +1079,11 @@ export default function SubjectPage(){
   };
 
   const openDigitalBook=(book:BookItem)=>{
+    const effectiveSubjectId=firstText(
+      freshSubjectIdRef.current,
+      batchSubjectId,
+      subjectId
+    );
     if(book.locked){
       const portal=new URLSearchParams();
       portal.set("source","locked-digital-book");
@@ -1074,8 +1099,10 @@ export default function SubjectPage(){
 
     const q=new URLSearchParams();
     if(apiBatchId) q.set("batchId",apiBatchId);
-    if(subjectId) q.set("subjectId",subjectId);
-    if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+    if(effectiveSubjectId){
+      q.set("subjectId",effectiveSubjectId);
+      q.set("batchSubjectId",effectiveSubjectId);
+    }
     q.set("bookId",actualBookId);
     if(book.title) q.set("bookName",book.title);
     if(book.imageUrl) q.set("bookImage",book.imageUrl);
@@ -1091,7 +1118,7 @@ export default function SubjectPage(){
             title:book.title,
             imageUrl:book.imageUrl,
             batchId:apiBatchId,
-            subjectId:batchSubjectId||subjectId||"",
+            subjectId:effectiveSubjectId,
             subjectSlug
           })
         );
