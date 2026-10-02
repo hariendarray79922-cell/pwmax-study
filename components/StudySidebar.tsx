@@ -81,7 +81,7 @@ const CSS=`
 html[data-pw-theme="dark"] .pws-side{background:#111827;color:#f8fafc}
 html[data-pw-theme="dark"] .pws-nav a{color:#f8fafc}
 html[data-pw-theme="dark"] .pws-nav a:hover{background:#1e293b}
-@media(max-width:1279px){
+@media(max-width:900px){
  .pws-side{position:fixed;left:0;top:0;transform:translateX(-105%);transition:transform .2s ease;box-shadow:20px 0 48px rgba(15,23,42,.22)}
  .pws-side.open{transform:translateX(0)}
  .pws-overlay.show{display:block;position:fixed;inset:0;z-index:390;border:0;background:rgba(15,23,42,.42)}
