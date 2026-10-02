@@ -2642,7 +2642,6 @@ export default function UniversalTestPage() {
         let questionsResult: ApiResult = initialQuestionsResult;
         let questions: TestQuestion[] = normalizeQuestions(initialQuestionsResult.data, globalMarks);
         let actionResult: ApiResult | null = null;
-        let previewResult: ApiResult | null = null;
         let actionUsed = "";
         let dppFailureMessage = "";
         let dppActionTestId = testId;
@@ -2818,8 +2817,7 @@ export default function UniversalTestPage() {
         mappingId =
           mappingId ||
           findMappingId(questionsResult.data, testId) ||
-          findMappingId(actionResult?.data, testId) ||
-          findMappingId(previewResult?.data, testId);
+          findMappingId(actionResult?.data, testId);
 
         // Cache the exact successful source payload, not a fabricated question shape.
         // This preserves images/options/languages/marking for future reloads.
