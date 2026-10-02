@@ -100,67 +100,21 @@ type TabCacheRow = {
   data: TabState;
 };
 
-function readTabCache(key: string): TabCacheRow | null {
-  if (typeof window === "undefined") return null;
-
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-
-    const parsed = JSON.parse(raw);
-    if (!parsed?.data || !Number.isFinite(Number(parsed?.at))) return null;
-
-    const at = Number(parsed.at);
-    const checkedAt = Number(parsed.checkedAt || parsed.at || 0);
-
-    // Topic content remains available for 6 hours.
-    if (Date.now() - at >= TAB_CACHE_RETENTION_MS) {
-      localStorage.removeItem(key);
-      return null;
-    }
-
-    return {
-      at,
-      checkedAt,
-      data: parsed.data,
-    };
-  } catch {
-    return null;
-  }
+function readTabCache(_key: string): TabCacheRow | null {
+  // API tab payloads are intentionally not stored in localStorage.
+  return null;
 }
 
 function writeTabCache(
-  key: string,
-  data: TabState,
-  options?: { preserveAt?: number; checkedAt?: number }
+  _key: string,
+  _data: TabState,
+  _options?: { preserveAt?: number; checkedAt?: number }
 ) {
-  if (typeof window === "undefined") return;
-
-  try {
-    const existing = readTabCache(key);
-    const now = Date.now();
-
-    const row: TabCacheRow = {
-      // preserveAt keeps the original old-content retention clock when
-      // a latest-page revalidation merely adds new rows.
-      at:
-        Number(options?.preserveAt || 0) > 0
-          ? Number(options?.preserveAt)
-          : existing?.at || now,
-      checkedAt:
-        Number(options?.checkedAt || 0) > 0
-          ? Number(options?.checkedAt)
-          : now,
-      data,
-    };
-
-    localStorage.setItem(key, JSON.stringify(row));
-  } catch {}
+  // Native HTTP ETag/CDN cache is the single freshness source.
 }
 
-function tabCacheNeedsRevalidation(row: TabCacheRow | null) {
-  if (!row) return true;
-  return Date.now() - Number(row.checkedAt || row.at || 0) >= TAB_CACHE_REVALIDATE_MS;
+function tabCacheNeedsRevalidation(_row: TabCacheRow | null) {
+  return true;
 }
 
 function contentIdentity(item: ContentItem, index = 0) {
@@ -744,7 +698,7 @@ export default function TopicPage() {
         `${PUBLIC_API_BASE}/api/topic-contents?${query.toString()}`,
         {
           credentials: "omit",
-          cache: "no-store",
+          cache: "no-cache",
           signal: controller.signal,
         }
       );
