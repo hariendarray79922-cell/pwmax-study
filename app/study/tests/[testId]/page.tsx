@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP R2-ONLY PAGE V5 - first visit registers batch; R2 auto-retry; Preview cache is read-only.
+// PWMAX TEST/DPP PAGE V6 - original PW action -> backend R2 -> get-json; Submit -> Preview -> R2.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -2500,6 +2500,13 @@ export default function UniversalTestPage() {
           `${isDpp ? "/api/dpp-questions" : "/api/test-questions"}?testId=${encodeURIComponent(testId)}` +
           (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
           `&source=${isDpp ? "dpp" : "test"}`;
+        const r2AttemptPath = batchId
+          ? `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
+            `&testid=${encodeURIComponent(testId)}` +
+            `&source=${isDpp ? "dpp" : "batch"}&mode=attempt` +
+            (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
+            `&_=${Date.now()}`
+          : "";
         const batchDetailsPath = batchId
           ? `/api/batch-details?batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`
           : "";
@@ -2516,6 +2523,8 @@ export default function UniversalTestPage() {
             apiGet(instructionsPath),
             cachedQuestionsPayload != null
               ? Promise.resolve(cachedApiResult(cachedQuestionsPayload))
+              : r2AttemptPath
+              ? apiGet(r2AttemptPath)
               : apiGet(questionsPath),
             apiGet(statusPath),
             batchDetailsPath ? apiGet(batchDetailsPath) : Promise.resolve(null),
@@ -2581,6 +2590,12 @@ export default function UniversalTestPage() {
             /IN_PROGRESS|ONGOING|STARTED|PAUSED|RESUME|RESUMED/.test(statusUpper)
         );
         const requestedAction = s(search.get("action")).toUpperCase();
+        const explicitAction = /^(START|RESUME|REATTEMPT)$/.test(requestedAction)
+          ? requestedAction
+          : "";
+        const actionIntent =
+          explicitAction ||
+          (completed ? "" : started ? "RESUME" : "START");
 
         const queryCohortId = s(search.get("cohortId"));
 
@@ -2642,7 +2657,7 @@ export default function UniversalTestPage() {
         // Preview can expose full questions/options/solutions from an existing
         // mapping even when Start returns "Test not found".
 
-        if (!questions.length && isDpp) {
+        if (!actionIntent && !questions.length && isDpp) {
           const previewQs = new URLSearchParams({
             testId,
             exerciseId,
@@ -2711,10 +2726,7 @@ export default function UniversalTestPage() {
             }
           }
         }
-        if (
-          !questions.length ||
-          (isDpp && /^(START|RESUME|REATTEMPT)$/.test(requestedAction))
-        ) {
+        if (actionIntent) {
           if (isDpp) {
             if (!batchId) throw new Error("DPP batchId missing.");
             if (!cohortId) throw new Error("DPP cohortId could not be resolved.");
@@ -2730,61 +2742,48 @@ export default function UniversalTestPage() {
               subjectId: resolvedSubjectId,
             });
 
-            // Same complete action family as Normal Test. Prefer Resume when
-            // status says an attempt is already started; otherwise Start first.
-            const dppSources =
-              requestedAction === "RESUME"
-                ? ["resume", "start", "reattempt"]
-                : requestedAction === "REATTEMPT"
-                ? ["reattempt", "resume", "start"]
-                : requestedAction === "START"
-                ? ["start", "resume", "reattempt"]
-                : started
-                ? ["resume", "start", "reattempt"]
-                : ["start", "reattempt", "resume"];
+            const action = actionIntent.toLowerCase();
+            const result = await apiGet(
+              `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
+            );
+            if (cancelled) return;
 
-            const dppFailures: string[] = [];
+            actionResult = result;
 
-            for (const action of dppSources) {
-              const result = await apiGet(
-                `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
-              );
-              if (cancelled) return;
-
-              actionResult = result;
-
-              if (!result.res.ok || !result.data?.success) {
-                const upstreamStatus = Number(result.data?.upstreamStatus || 0);
-                const message =
-                  s(result.data?.message) ||
-                  s(result.data?.data?.message) ||
-                  `HTTP ${result.res.status}`;
-                dppFailures.push(
-                  `${action}: upstream ${upstreamStatus || "?"} ${message}`.trim()
-                );
-                continue;
-              }
-
-              mappingId = mappingId || findMappingId(result.data, testId);
-              const fromAction = normalizeQuestions(result.data, globalMarks);
-
-              if (fromAction.length) {
-                actionUsed = action;
-                questions = fromAction;
-                break;
-              }
-
-              if (questions.length) {
-                actionUsed = action;
-                break;
-              }
-            }
-
-            // Do not fail before the final Preview fallback.
-            if (!questions.length && dppFailures.length) {
+            if (!result.res.ok || !result.data?.success) {
+              const upstreamStatus = Number(result.data?.upstreamStatus || 0);
+              const message =
+                s(result.data?.message) ||
+                s(result.data?.data?.message) ||
+                `HTTP ${result.res.status}`;
               dppFailureMessage =
-                `DPP action failed — ${dppFailures.join(" | ")}`;
+                `DPP ${action} failed — upstream ${upstreamStatus || "?"} ${message}`.trim();
+            } else {
+              actionUsed = action;
+              mappingId = findMappingId(result.data, testId) || mappingId;
+
+              const r2Qs = new URLSearchParams({
+                batchid: batchId,
+                testid: testId,
+                source: "dpp",
+                mode: "attempt",
+                exerciseId,
+                cohortId,
+              });
+              if (mappingId) r2Qs.set("mappingId", mappingId);
+              if (resolvedScheduleId) r2Qs.set("batchScheduleId", resolvedScheduleId);
+              if (resolvedSubjectId) r2Qs.set("subjectId", resolvedSubjectId);
+              r2Qs.set("_", String(Date.now()));
+
+              questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
+              if (cancelled) return;
+              questions = normalizeQuestions(questionsResult.data, globalMarks);
+
+              if (!questions.length) {
+                questions = normalizeQuestions(result.data, globalMarks);
+              }
             }
+            // Do not fail before the final R2/Preview fallback.
           } else {
             if (!batchId) throw new Error("Test batchId missing.");
             if (!cohortId) throw new Error("Test cohortId could not be resolved.");
@@ -2796,40 +2795,15 @@ export default function UniversalTestPage() {
               testSource: source || "BATCH_TEST_SERIES",
             });
 
-            const sources = [
-              { action: "start", path: "/api/test-start" },
-              { action: "reattempt", path: "/api/test-reattempt" },
-              { action: "resume", path: "/api/test-resume" },
-            ] as const;
+            const action = actionIntent.toLowerCase();
+            const result = await apiGet(
+              `/api/test-${action}?${baseQs.toString()}&_=${Date.now()}`
+            );
+            if (cancelled) return;
 
-            let first401 = false;
-            let lastFailure: ApiResult | null = null;
+            actionResult = result;
 
-            for (const sourceItem of sources) {
-              const result = await apiGet(
-                `${sourceItem.path}?${baseQs.toString()}&_=${Date.now()}`
-              );
-              if (cancelled) return;
-
-              actionResult = result;
-              if (result.res.status === 401) first401 = true;
-
-              if (!result.res.ok || !result.data?.success) {
-                lastFailure = result;
-                continue;
-              }
-
-              mappingId = mappingId || findMappingId(result.data, testId);
-              const fromAction = normalizeQuestions(result.data, globalMarks);
-
-              if (fromAction.length) {
-                actionUsed = sourceItem.action;
-                questions = fromAction;
-                break;
-              }
-            }
-
-            if (!questions.length && first401 && !API_BASE && typeof window !== "undefined") {
+            if (result.res.status === 401 && !API_BASE && typeof window !== "undefined") {
               const guardKey = `pwmax:test-auth-retry:${testId}`;
               const alreadyRetried = sessionStorage.getItem(guardKey) === "1";
               if (!alreadyRetried) {
@@ -2842,19 +2816,29 @@ export default function UniversalTestPage() {
               }
             }
 
-            // If all three action responses had no Q, refresh the read-only question endpoint once.
-            if (!questions.length) {
-              questionsResult = await apiGet(questionsPath);
+            if (result.res.ok && result.data?.success) {
+              actionUsed = action;
+              mappingId = findMappingId(result.data, testId) || mappingId;
+
+              const r2Qs = new URLSearchParams({
+                batchid: batchId,
+                testid: testId,
+                source: "batch",
+                mode: "attempt",
+                cohortId,
+              });
+              if (mappingId) r2Qs.set("mappingId", mappingId);
+              r2Qs.set("_", String(Date.now()));
+
+              questionsResult = await apiGet(`/api/gettestjson?${r2Qs.toString()}`);
               if (cancelled) return;
               questions = normalizeQuestions(questionsResult.data, globalMarks);
-            }
 
-            // Keep the last failure only for diagnostics; do not fail early because a later
-            // source (Reattempt/Resume) may legitimately be the one that exposes questions.
-            if (!questions.length && lastFailure && !mappingId) {
-              const maybeMapping = findMappingId(lastFailure.data, testId);
-              if (maybeMapping) mappingId = maybeMapping;
+              if (!questions.length) {
+                questions = normalizeQuestions(result.data, globalMarks);
+              }
             }
+            // If R2 is still not ready, the final Preview fallback below gets one more chance.
           }
         }
 
@@ -2916,7 +2900,7 @@ export default function UniversalTestPage() {
         if (!questions.length) {
           throw new Error(
             dppFailureMessage ||
-            "Questions are not available from DPP Questions, Preview, Start, Reattempt or Resume."
+            "Questions are not available from R2, the original PW action, or Preview yet."
           );
         }
 
