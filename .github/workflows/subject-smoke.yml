@@ -1,0 +1,78 @@
+name: Temporary subject smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/subject-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: subject-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Test subject page
+        shell: bash
+        run: |
+          cat > subject-smoke.mjs <<'NODE'
+          import { chromium } from 'playwright';
+          const browser=await chromium.launch({headless:true});
+          const context=await browser.newContext({ignoreHTTPSErrors:true});
+          const login=await context.request.post('https://pwmax.live/api/go',{
+            form:{next:'/study',name:'PW Smoke',mobile:'9876543210',randomID:'subject-smoke'},
+            maxRedirects:0
+          });
+          console.log('LOGIN',login.status());
+          const page=await context.newPage();
+          const events=[];
+          page.on('response',async r=>{
+            const u=r.url();
+            if(/subject-topics|digital-books|batch-subjects/.test(u)){
+              events.push({url:u,status:r.status()});
+            }
+          });
+          page.on('requestfailed',r=>{
+            const u=r.url();
+            if(/subject-topics|digital-books|batch-subjects/.test(u)){
+              events.push({url:u,failed:r.failure()?.errorText||''});
+            }
+          });
+          const qs=new URLSearchParams({
+            batchId:'6779346f920e596fe7f0e247',
+            routeBatchId:'6779346f920e596fe7f0e247',
+            subjectId:'69bebcb933cb41ec09dfcc85',
+            batchSubjectId:'69bebcb933cb41ec09dfcc85',
+            subjectName:'Physics by MR Sir'
+          });
+          const url='https://study.pwmax.live/study/batches/6779346f920e596fe7f0e247/subjects/physics-by-mr-sir-758653?'+qs;
+          await page.goto(url,{waitUntil:'domcontentloaded',timeout:45000});
+          await page.waitForTimeout(8000);
+          const body=(await page.locator('body').innerText()).slice(0,12000);
+          console.log('SUBJECT_BODY',JSON.stringify(body));
+          console.log('SUBJECT_NET',JSON.stringify(events));
+          const books=page.getByRole('button',{name:/Digital Books/i});
+          if(await books.count()){
+            await books.first().click();
+            await page.waitForTimeout(5000);
+            console.log('BOOK_BODY',JSON.stringify((await page.locator('body').innerText()).slice(0,12000)));
+            console.log('BOOK_NET',JSON.stringify(events));
+          }
+          await browser.close();
+          NODE
+          node subject-smoke.mjs
