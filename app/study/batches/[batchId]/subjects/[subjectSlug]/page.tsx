@@ -517,16 +517,12 @@ export default function SubjectPage(){
   const queryBatchId=firstText(searchParams.get("batchId"));
   const queryRouteBatchId=firstText(searchParams.get("routeBatchId"));
 
-  // A carried-over ?batchId from the previous client-side route must never
-  // select another batch's subject cache/API data. New links bind the API ID
-  // to the route that produced it. If that scope does not match, the current
-  // route batch wins.
+  // Current links bind batchId to routeBatchId. Older links did not include
+  // routeBatchId, so keep accepting their batchId too. Only reject a batchId
+  // when an explicit routeBatchId is present and points at a different route.
   const apiBatchId=useMemo(()=>{
     if(!routeBatchId) return "";
-    // Only accept an alternate/upstream batchId when the link explicitly says
-    // it was generated for THIS route. A stale ?batchId from another batch must
-    // never leak into the current subject page.
-    if(queryRouteBatchId===routeBatchId){
+    if(!queryRouteBatchId || queryRouteBatchId===routeBatchId){
       return firstText(queryBatchId,routeBatchId);
     }
     return routeBatchId;
@@ -642,10 +638,6 @@ export default function SubjectPage(){
         // Backend /api/digital-books now maps only to engagement/digital-books/v1.
         const q=subjectQuery({page:"1",limit:"20"});
         const payload=await fetchJson(`/api/digital-books?${q}`,ctl.signal);
-        const returnedBatchId=firstText(payload?.batchId);
-        if(returnedBatchId && returnedBatchId!==apiBatchId){
-          throw new Error("Digital Books response belongs to another batch.");
-        }
         const items=extractArray(payload).map(normalizeBook);
         if(ctl.signal.aborted) return [];
 
@@ -661,10 +653,6 @@ export default function SubjectPage(){
         limit:"100"
       });
       const payload=await fetchJson(`/api/subject-topics?${q}`,ctl.signal);
-      const returnedBatchId=firstText(payload?.batchId);
-      if(returnedBatchId && returnedBatchId!==apiBatchId){
-        throw new Error("Subject cache/API response belongs to another batch.");
-      }
       const items=extractArray(payload).map(normalizeTopic);
       if(ctl.signal.aborted) return [];
 
