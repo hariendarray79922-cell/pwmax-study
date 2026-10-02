@@ -1086,7 +1086,31 @@ export default function TopicPage() {
     return (
       <div className="quiz-grid">
         {items.map((item, index) => {
-          const attempted = Boolean(item?.isAttempted) || /attempt|complete/i.test(firstText(item?.status));
+          const actionLabel = firstText(
+            item?.tag,
+            item?.raw?.resolved?.tag,
+            item?.raw?.row?.dppQuizDetails?.tag
+          ).toUpperCase();
+          const statusText = firstText(
+            item?.testActivityStatus,
+            item?.status,
+            item?.raw?.resolved?.testActivityStatus
+          );
+          const attempted =
+            Boolean(item?.isAttempted) ||
+            /started|resume|reattempt|finished|complete|submitted|attempt/i.test(
+              `${statusText} ${actionLabel}`
+            );
+          const buttonLabel =
+            /RESUME/.test(actionLabel) || /STARTED|IN_PROGRESS/.test(statusText.toUpperCase())
+              ? "RESUME"
+              : /REATTEMPT/.test(actionLabel)
+              ? "REATTEMPT"
+              : /START/.test(actionLabel)
+              ? "START"
+              : attempted
+              ? "OPEN"
+              : "START";
           const localStats = extractDppStats(item?.raw || item);
           const questions = Number(item?.totalQuestions || localStats.questions || 0);
           const marks = Number(item?.totalMarks || localStats.marks || 0);
@@ -1102,7 +1126,7 @@ export default function TopicPage() {
                 <div><small>QUESTIONS</small><strong>{questions > 0 ? questions : <span className="stat-pending">…</span>}</strong></div>
                 <div><small>MARKS</small><strong className="green">{marks > 0 ? marks : <span className="stat-pending">…</span>}</strong></div>
               </div>
-              <button className="start-dpp" type="button" onClick={() => openDpp(item)}><Icon name="play" size={17}/>{attempted ? "OPEN" : "START"}</button>
+              <button className="start-dpp" type="button" onClick={() => openDpp(item)}><Icon name="play" size={17}/>{buttonLabel}</button>
             </article>
           );
         })}
