@@ -886,7 +886,18 @@ export default function SubjectPage(){
     }
 
     setMode("academic");
-    await loadAcademicTab("chapters",force);
+    const chapterItems=await loadAcademicTab("chapters",force);
+
+    // Resource-only subjects such as Starter Kit can legitimately have no
+    // UNITS/chapters while their content lives under STUDY_MATERIAL. In that
+    // case open the first real content automatically instead of landing on an
+    // empty Chapters tab and making the subject look broken.
+    if(chapterItems.length===0){
+      const materialItems=await loadAcademicTab("study-material",force);
+      if(materialItems.length>0){
+        setTab("study-material");
+      }
+    }
   },[apiBatchId,loadAcademicTab,loadInitialFeed,subjectName,subjectSlug]);
 
   const retryAcademic=useCallback(
