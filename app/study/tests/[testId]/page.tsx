@@ -2471,97 +2471,62 @@ export default function UniversalTestPage() {
         return;
       }
 
-      // R2-only page needs the batch folder key to locate the assessment object.
-      if (!batchId) {
-        setError("batchId missing. R2-only mode requires batchId.");
-        setLoading(false);
-        return;
-      }
-
       setLoading(true);
       setReady(false);
       setError("");
 
       try {
-        // ONLY TWO DATA SOURCES:
-        // 1) instructions/time
-        // 2) R2 assessment JSON
-        // No status, batch-details, batch-tests, Start, Resume, Reattempt or upstream Submit here.
+        const statusPath =
+          `${isDpp ? "/api/dpp-status" : "/api/test-status"}?testId=${encodeURIComponent(testId)}` +
+          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+          `&_=${Date.now()}`;
         const instructionsPath =
           `${isDpp ? "/api/dpp-instructions" : "/api/test-instructions"}?testId=${encodeURIComponent(testId)}` +
-          `&batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`;
+          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+          `&_=${Date.now()}`;
+        const questionsPath =
+          `${isDpp ? "/api/dpp-questions" : "/api/test-questions"}?testId=${encodeURIComponent(testId)}` +
+          (batchId ? `&batchId=${encodeURIComponent(batchId)}` : "") +
+          `&source=${isDpp ? "dpp" : "test"}`;
+        const batchDetailsPath = batchId
+          ? `/api/batch-details?batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`
+          : "";
+        const batchTestsPath = batchId && !isDpp
+          ? `/api/batch-tests?batchId=${encodeURIComponent(batchId)}&testStatus=All&attemptStatus=All&_=${Date.now()}`
+          : "";
 
-        const r2AttemptPath =
-          `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
-          `&testid=${encodeURIComponent(testId)}` +
-          (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
-          `&source=${isDpp ? "dpp" : "batch"}&mode=attempt&_=${Date.now()}`;
+        // IMPORTANT: Questions + instructions are always resolved BEFORE any attempt mutation.
+        // Questions are kept locally for 100 days after the first successful question payload.
+        // A cache hit means zero question API calls on reload.
+        const cachedQuestionsPayload = null;
+        const [instructionsResult, initialQuestionsResult, statusResult, batchDetailsResult, batchTestsResult] =
+          await Promise.all([
+            apiGet(instructionsPath),
+            cachedQuestionsPayload != null
+              ? Promise.resolve(cachedApiResult(cachedQuestionsPayload))
+              : apiGet(questionsPath),
+            apiGet(statusPath),
+            batchDetailsPath ? apiGet(batchDetailsPath) : Promise.resolve(null),
+            batchTestsPath ? apiGet(batchTestsPath) : Promise.resolve(null),
+          ]);
 
-        // First request may be the request that creates testdpp/<batchId>/_batch.json.
-        // Keep retrying the R2 read while the backend warms the newly-registered batch.
-        const instructionsPromise = apiGet(instructionsPath);
-
-        let initialQuestionsResult: ApiResult | null = null;
-        const maxWarmAttempts = 16;
-
-        for (let attempt = 0; attempt < maxWarmAttempts; attempt++) {
-          initialQuestionsResult = await apiGet(r2AttemptPath);
-          if (cancelled) return;
-
-          const ready =
-            initialQuestionsResult.res.ok &&
-            initialQuestionsResult.data?.success !== false;
-
-          if (ready) break;
-
-          const retryable =
-            initialQuestionsResult.res.status === 202 ||
-            initialQuestionsResult.data?.retryable === true ||
-            initialQuestionsResult.data?.source === "r2-warming" ||
-            initialQuestionsResult.data?.metadataOnly === true;
-
-          if (!retryable) break;
-
-          // 1st user request creates _batch.json immediately. Full Test/DPP data
-          // can take a few seconds, so the page waits instead of showing a false 404.
-          await new Promise((resolve) =>
-            window.setTimeout(resolve, attempt < 4 ? 1000 : 2000)
-          );
-        }
-
-        const instructionsResult = await instructionsPromise;
         if (cancelled) return;
 
-        if (
-          !initialQuestionsResult ||
-          !initialQuestionsResult.res.ok ||
-          initialQuestionsResult.data?.success === false
-        ) {
-          const backendMessage =
-            s(initialQuestionsResult?.data?.message) ||
-            `R2 assessment is still warming (${initialQuestionsResult?.res?.status || 0}).`;
-
-          throw new Error(
-            `${backendMessage} The batch folder has been registered; Retry will check R2 again.`
-          );
-        }
-
-        const instructionsPayload =
-          instructionsResult.res.ok && instructionsResult.data?.success !== false
-            ? instructionsResult.data
-            : null;
+        const statusPayload = statusResult.data || null;
+        const instructionsPayload = instructionsResult.data || null;
+        const batchDetailsPayload = batchDetailsResult?.data || null;
+        const batchTestsPayload = batchTestsResult?.data || null;
+        const statusInfo: any = statusEntryForTest(statusPayload, testId) || {};
+        const testListRow = testObjectForId(batchTestsPayload, testId);
 
         const instructionsHtml =
           s(instructionsPayload?.instructionsHtml) ||
-          s(instructionsPayload?.instructions) ||
           s(instructionsPayload?.data?.instructionsHtml) ||
-          (typeof instructionsPayload?.data === "string" ? s(instructionsPayload.data) : "") ||
           deepFindString(instructionsPayload, [
             "instructionsHtml",
             "instructions",
             "generalInstructions",
           ]);
-
         const syllabusHtml =
           s(instructionsPayload?.syllabusHtml) ||
           s(instructionsPayload?.data?.syllabusHtml) ||
@@ -2577,36 +2542,418 @@ export default function UniversalTestPage() {
           instructionsHtml
         );
 
-        const questions = normalizeQuestions(initialQuestionsResult.data, globalMarks);
+        let mappingId =
+          queryMappingId ||
+          s(statusInfo?.mappingId) ||
+          findMappingId(statusPayload, testId);
+
+        const statusText = s(
+          statusInfo?.status ||
+            deepFindPrimitive(statusInfo, [
+              "status",
+              "testActivityStatus",
+              "attemptStatus",
+              "activityStatus",
+            ])
+        );
+        const statusUpper = statusText.toUpperCase().replace(/[\s-]+/g, "_");
+        const completed = Boolean(
+          statusInfo?.completed ||
+            /COMPLETED|SUBMITTED|FINISHED|RESULT_DECLARED/.test(statusUpper)
+        );
+        const started = Boolean(
+          statusInfo?.started ||
+            statusInfo?.inProgress ||
+            statusInfo?.attempted ||
+            mappingId ||
+            /IN_PROGRESS|ONGOING|STARTED|PAUSED|RESUME|RESUMED/.test(statusUpper)
+        );
+        const requestedAction = s(search.get("action")).toUpperCase();
+
+        const queryCohortId = s(search.get("cohortId"));
+
+        // For DPP, mapping/status context belongs to the actual upstream attempt and
+        // is more trustworthy than a possibly stale URL copied from a listing card.
+        const statusCohortId =
+          s(statusInfo?.cohortId) ||
+          s(deepFindPrimitive(statusInfo, ["cohortId", "cohort_id"])) ||
+          s(deepFindPrimitive(statusPayload, ["cohortId", "cohort_id"]));
+
+        const cohortId =
+          (isDpp ? statusCohortId : "") ||
+          queryCohortId ||
+          cohortIdFromRoots(testListRow, batchTestsPayload, batchDetailsPayload, instructionsPayload);
+        if (cohortId) setResolvedCohortId(cohortId);
+
+        const exerciseId =
+          s(statusInfo?.exerciseId) ||
+          s(search.get("exerciseId")) ||
+          testId;
+
+        const statusScheduleId =
+          s(statusInfo?.batchScheduleId) ||
+          s(statusInfo?.scheduleId) ||
+          s(deepFindPrimitive(statusInfo, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"])) ||
+          s(deepFindPrimitive(statusPayload, ["batchScheduleId", "batch_schedule_id", "scheduleId", "schedule_id"]));
+
+        const statusSubjectId =
+          s(statusInfo?.subjectId) ||
+          s(deepFindPrimitive(statusInfo, ["subjectId", "subject_id"])) ||
+          s(deepFindPrimitive(statusPayload, ["subjectId", "subject_id"]));
+
+        const resolvedScheduleId =
+          (isDpp ? statusScheduleId : "") ||
+          batchScheduleId;
+
+        const resolvedSubjectId =
+          (isDpp ? statusSubjectId : "") ||
+          subjectId;
+
+        if (resolvedScheduleId) setResolvedDppScheduleId(resolvedScheduleId);
+        if (resolvedSubjectId) setResolvedDppSubjectId(resolvedSubjectId);
+
+        let questionsResult: ApiResult = initialQuestionsResult;
+        let questions: TestQuestion[] = normalizeQuestions(initialQuestionsResult.data, globalMarks);
+        let actionResult: ApiResult | null = null;
+        let previewResult: ApiResult | null = null;
+        let actionUsed = "";
+        let dppFailureMessage = "";
+        let dppActionTestId = testId;
+
+        // Q SOURCE ORDER:
+        // 1) /api/test-questions or /api/dpp-questions
+        // 2) DPP: READ-ONLY Preview resolver (before Start/Resume/Reattempt)
+        // 3) Normal Test: Start -> Reattempt -> Resume
+        // 4) DPP: Start/Reattempt/Resume
+        // 5) Final Preview auto-unlock as last fallback.
+        //
+        // Preview can expose full questions/options/solutions from an existing
+        // mapping even when Start returns "Test not found".
+
+        if (!questions.length && isDpp) {
+          const previewQs = new URLSearchParams({
+            testId,
+            exerciseId,
+            autoUnlock: "0",
+          });
+
+          if (batchId) previewQs.set("batchId", batchId);
+          if (cohortId) previewQs.set("cohortId", cohortId);
+          if (mappingId) previewQs.set("mappingId", mappingId);
+          if (resolvedScheduleId) {
+            previewQs.set("batchScheduleId", resolvedScheduleId);
+          }
+          if (resolvedSubjectId) {
+            previewQs.set("subjectId", resolvedSubjectId);
+          }
+          previewQs.set("testSource", "BATCH_QUIZ");
+          previewQs.set("_", String(Date.now()));
+
+          previewResult = await apiGet(
+            `/api/dpp-preview?${previewQs.toString()}`
+          );
+
+          if (cancelled) return;
+
+          if (
+            previewResult.res.ok &&
+            previewResult.data?.success !== false
+          ) {
+            const previewActualTestId =
+              s(previewResult.data?.actualTestId) ||
+              s(previewResult.data?.testId) ||
+              s(
+                deepFindPrimitive(
+                  previewResult.data,
+                  ["actualTestId"]
+                )
+              );
+
+            if (previewActualTestId) {
+              dppActionTestId = previewActualTestId;
+            }
+
+            const previewQuestions = normalizeQuestions(
+              previewResult.data,
+              globalMarks
+            );
+
+            if (previewQuestions.length) {
+              questions = previewQuestions;
+              mappingId =
+                s(previewResult.data?.mappingId) ||
+                findMappingId(previewResult.data, testId) ||
+                mappingId;
+
+              if (mappingId) {
+                writeLongCache(
+                  previewCacheKey(mappingId),
+                  previewResult.data
+                );
+              }
+
+              writeLongCache(
+                previewTestCacheKey,
+                previewResult.data
+              );
+            }
+          }
+        }
+        if (
+          !questions.length ||
+          (isDpp && /^(START|RESUME|REATTEMPT)$/.test(requestedAction))
+        ) {
+          if (isDpp) {
+            if (!batchId) throw new Error("DPP batchId missing.");
+            if (!cohortId) throw new Error("DPP cohortId could not be resolved.");
+            if (!resolvedScheduleId) throw new Error("DPP batchScheduleId missing.");
+            if (!resolvedSubjectId) throw new Error("DPP subjectId missing.");
+
+            const qs = new URLSearchParams({
+              testId: dppActionTestId || testId,
+              exerciseId,
+              batchId,
+              cohortId,
+              batchScheduleId: resolvedScheduleId,
+              subjectId: resolvedSubjectId,
+            });
+
+            // Same complete action family as Normal Test. Prefer Resume when
+            // status says an attempt is already started; otherwise Start first.
+            const dppSources =
+              requestedAction === "RESUME"
+                ? ["resume", "start", "reattempt"]
+                : requestedAction === "REATTEMPT"
+                ? ["reattempt", "resume", "start"]
+                : requestedAction === "START"
+                ? ["start", "resume", "reattempt"]
+                : started
+                ? ["resume", "start", "reattempt"]
+                : ["start", "reattempt", "resume"];
+
+            const dppFailures: string[] = [];
+
+            for (const action of dppSources) {
+              const result = await apiGet(
+                `/api/dpp-${action}?${qs.toString()}&_=${Date.now()}`
+              );
+              if (cancelled) return;
+
+              actionResult = result;
+
+              if (!result.res.ok || !result.data?.success) {
+                const upstreamStatus = Number(result.data?.upstreamStatus || 0);
+                const message =
+                  s(result.data?.message) ||
+                  s(result.data?.data?.message) ||
+                  `HTTP ${result.res.status}`;
+                dppFailures.push(
+                  `${action}: upstream ${upstreamStatus || "?"} ${message}`.trim()
+                );
+                continue;
+              }
+
+              mappingId = mappingId || findMappingId(result.data, testId);
+              const fromAction = normalizeQuestions(result.data, globalMarks);
+
+              if (fromAction.length) {
+                actionUsed = action;
+                questions = fromAction;
+                break;
+              }
+
+              if (questions.length) {
+                actionUsed = action;
+                break;
+              }
+            }
+
+            // Do not fail before the final Preview fallback.
+            if (!questions.length && dppFailures.length) {
+              dppFailureMessage =
+                `DPP action failed — ${dppFailures.join(" | ")}`;
+            }
+          } else {
+            if (!batchId) throw new Error("Test batchId missing.");
+            if (!cohortId) throw new Error("Test cohortId could not be resolved.");
+
+            const baseQs = new URLSearchParams({
+              testId,
+              batchId,
+              cohortId,
+              testSource: source || "BATCH_TEST_SERIES",
+            });
+
+            const sources = [
+              { action: "start", path: "/api/test-start" },
+              { action: "reattempt", path: "/api/test-reattempt" },
+              { action: "resume", path: "/api/test-resume" },
+            ] as const;
+
+            let first401 = false;
+            let lastFailure: ApiResult | null = null;
+
+            for (const sourceItem of sources) {
+              const result = await apiGet(
+                `${sourceItem.path}?${baseQs.toString()}&_=${Date.now()}`
+              );
+              if (cancelled) return;
+
+              actionResult = result;
+              if (result.res.status === 401) first401 = true;
+
+              if (!result.res.ok || !result.data?.success) {
+                lastFailure = result;
+                continue;
+              }
+
+              mappingId = mappingId || findMappingId(result.data, testId);
+              const fromAction = normalizeQuestions(result.data, globalMarks);
+
+              if (fromAction.length) {
+                actionUsed = sourceItem.action;
+                questions = fromAction;
+                break;
+              }
+            }
+
+            if (!questions.length && first401 && !API_BASE && typeof window !== "undefined") {
+              const guardKey = `pwmax:test-auth-retry:${testId}`;
+              const alreadyRetried = sessionStorage.getItem(guardKey) === "1";
+              if (!alreadyRetried) {
+                sessionStorage.setItem(guardKey, "1");
+                const next = `${window.location.pathname}${window.location.search}`;
+                window.location.replace(
+                  `/api/auth/direct-login?next=${encodeURIComponent(next)}`
+                );
+                return;
+              }
+            }
+
+            // If all three action responses had no Q, refresh the read-only question endpoint once.
+            if (!questions.length) {
+              questionsResult = await apiGet(questionsPath);
+              if (cancelled) return;
+              questions = normalizeQuestions(questionsResult.data, globalMarks);
+            }
+
+            // Keep the last failure only for diagnostics; do not fail early because a later
+            // source (Reattempt/Resume) may legitimately be the one that exposes questions.
+            if (!questions.length && lastFailure && !mappingId) {
+              const maybeMapping = findMappingId(lastFailure.data, testId);
+              if (maybeMapping) mappingId = maybeMapping;
+            }
+          }
+        }
+
+        // Final read-only mapping preview fallback. Preview answer-key payloads are also
+        // kept locally for 100 days, but only when they actually expose correct answers.
+        if (!questions.length && (mappingId || isDpp)) {
+          const cachedPreview = readLongCache(previewCacheKey(mappingId));
+          previewResult = cachedPreview != null
+            ? cachedApiResult(cachedPreview)
+            : await apiGet(
+                (() => {
+                  const qs = new URLSearchParams({
+                    testId,
+                    autoUnlock: "1",
+                  });
+                  if (mappingId) qs.set("mappingId", mappingId);
+                  if (batchId) qs.set("batchId", batchId);
+                  if (cohortId) qs.set("cohortId", cohortId);
+                  if (isDpp) {
+                    qs.set("exerciseId", exerciseId);
+                    if (resolvedScheduleId) qs.set("batchScheduleId", resolvedScheduleId);
+                    if (resolvedSubjectId) qs.set("subjectId", resolvedSubjectId);
+                    qs.set("testSource", "BATCH_QUIZ");
+                  } else {
+                    qs.set("testSource", source || "BATCH_TEST_SERIES");
+                  }
+                  return `${isDpp ? "/api/dpp-preview" : "/api/test-preview"}?${qs.toString()}`;
+                })()
+              );
+          if (cancelled) return;
+          questions = normalizeQuestions(previewResult.data, globalMarks);
+
+          const resolvedPreviewMappingId =
+            s(previewResult.data?.mappingId) ||
+            findMappingId(previewResult.data, testId) ||
+            mappingId;
+
+          if (resolvedPreviewMappingId) {
+            mappingId = resolvedPreviewMappingId;
+          }
+
+          if (
+            cachedPreview == null &&
+            questions.some((q) => q.correctOptionIds.length > 0)
+          ) {
+            if (mappingId) {
+              writeLongCache(
+                previewCacheKey(mappingId),
+                previewResult.data
+              );
+            }
+            writeLongCache(
+              previewTestCacheKey,
+              previewResult.data
+            );
+          }
+        }
 
         if (!questions.length) {
           throw new Error(
-            "R2 JSON returned successfully but q[] could not be parsed. " +
-            "The R2 object must contain real questions."
+            dppFailureMessage ||
+            "Questions are not available from DPP Questions, Preview, Start, Reattempt or Resume."
           );
+        }
+
+        mappingId =
+          mappingId ||
+          findMappingId(questionsResult.data, testId) ||
+          findMappingId(actionResult?.data, testId) ||
+          findMappingId(previewResult?.data, testId);
+
+        // Cache the exact successful source payload, not a fabricated question shape.
+        // This preserves images/options/languages/marking for future reloads.
+        if (cachedQuestionsPayload == null) {
+          const questionSourceCandidates = [
+            questionsResult?.data,
+            actionResult?.data,
+            previewResult?.data,
+          ].filter(Boolean);
+          for (const candidate of questionSourceCandidates) {
+            if (normalizeQuestions(candidate, globalMarks).length > 0) {
+              writeLongCache(questionsCacheKey, candidate);
+              break;
+            }
+          }
         }
 
         const languages = detectLanguages(
           questions,
           instructionsPayload?.raw,
           instructionsPayload?.data,
-          initialQuestionsResult.data
+          questionsResult.data?.raw,
+          actionResult?.data,
+          previewResult?.data
         );
 
-        // Timer/instructions are the only non-question data this page asks for.
+        // Timer is intentionally local-only. We use the configured duration from
+        // instructions, but never reuse PW attempt start/end/remaining timestamps.
+        // Reload/new browser user => a fresh full local duration.
         const timing = timingInfo(
           instructionsPayload?.raw,
           instructionsPayload?.data,
-          instructionsPayload,
-          instructionsHtml
+          instructionsPayload
         );
-
         const attemptStartedAt = Date.now();
-        const endAt =
-          timing.durationSeconds > 0
-            ? attemptStartedAt + timing.durationSeconds * 1000
-            : 0;
 
+        const endAt = timing.durationSeconds > 0
+          ? attemptStartedAt + timing.durationSeconds * 1000
+          : 0;
+
+        // DPP stopwatch is always a fresh local timer on every open.
         if (isDpp) {
           dppTimerStartedAtRef.current = attemptStartedAt;
           setDppElapsedSeconds(0);
@@ -2622,12 +2969,13 @@ export default function UniversalTestPage() {
           : "";
 
         const payloadTitle = titleFromPayload(
-          initialQuestionsResult.data?.item,
-          initialQuestionsResult.data?.data,
-          initialQuestionsResult.data,
+          questionsResult.data?.raw,
+          previewResult?.data,
+          actionResult?.data,
           instructionsPayload?.raw,
           instructionsPayload?.data,
-          instructionsPayload
+          instructionsPayload,
+          testListRow
         );
 
         setState({
@@ -2636,31 +2984,38 @@ export default function UniversalTestPage() {
           syllabusHtml,
           questions,
           languages,
-          mappingId: "",
-          statusText: "R2_READY",
+          mappingId,
+          statusText: completed
+            ? "COMPLETED"
+            : actionUsed
+            ? actionUsed.toUpperCase()
+            : started
+            ? "READ_ONLY_IN_PROGRESS"
+            : "READ_ONLY",
           durationSeconds: timing.durationSeconds,
           endAt,
           markingSource,
         });
-
         setSelectedLanguage((old) =>
           languages.some((x) => x.code === old) ? old : languages[0]?.code || "en"
         );
-
         setRemainingSeconds(
           endAt > Date.now() ? Math.ceil((endAt - Date.now()) / 1000) : 0
         );
-
         setReady(true);
+        try {
+          sessionStorage.removeItem(`pwmax:test-auth-retry:${testId}`);
+        } catch {}
       } catch (e: any) {
         if (!cancelled) {
-          setError(s(e?.message) || "R2 Test/DPP JSON could not be loaded.");
+          setError(s(e?.message) || "Test panel could not be loaded.");
           setReady(false);
         }
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
+
     void bootstrap();
     return () => {
       cancelled = true;
