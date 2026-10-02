@@ -1071,6 +1071,12 @@ export default function SubjectPage(){
       q.set("batchSubjectId",effectiveSubjectId);
     }
     q.set("topicName",item.title);
+    q.set(
+      "initialTab",
+      tab==="study-material"
+        ? (item.notesTotal>0 ? "NOTES" : item.lectureTotal>0 ? "LECTURES" : item.dppTotal>0 ? "DPP_QUIZ" : "LECTURES")
+        : "LECTURES"
+    );
 
     router.push(
       `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}?${q.toString()}`,
