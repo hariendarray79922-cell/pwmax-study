@@ -1,5 +1,7 @@
 "use client";
 
+import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
+
 import React, {
   useCallback,
   useEffect,
@@ -8573,7 +8575,8 @@ function syllabusValue(value: any): string {
   return text(value);
 }
 
-export function BatchDetailView({ embeddedBatchId = "" }: { embeddedBatchId?: string }) {
+export default function BatchDetailPage() {
+  const embeddedBatchId = useEmbeddedBatchId();
   const router = useRouter();
   const params = useParams<Record<string, string | string[]>>();
   const pathname = usePathname();
@@ -11267,9 +11270,4 @@ export function BatchDetailView({ embeddedBatchId = "" }: { embeddedBatchId?: st
       </div>
     </div>
   );
-}
-
-
-export default function BatchDetailPage() {
-  return <BatchDetailView />;
 }
