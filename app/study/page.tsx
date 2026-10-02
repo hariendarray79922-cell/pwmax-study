@@ -5,9 +5,10 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { flushXpQueue, logoutAndClearPwmax, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
+import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 
 const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
-const BatchDetailPage = dynamic(() => import("./batches/[batchId]/page").then((mod) => mod.BatchDetailView), {
+const BatchDetailPage = dynamic(() => import("./batches/[batchId]/page"), {
   ssr: false,
   loading: () => (
     <div role="status" aria-live="polite" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", background: "var(--bg, #f8fafc)", color: "var(--text, #0f172a)", fontWeight: 800 }}>
@@ -9542,7 +9543,11 @@ export default function StudyPage() {
 
   if (showBatchDetail) {
     const detailBatchKey = scheduleId(selectedBatch || batches[0]) || selectedId || "none";
-    return <BatchDetailPage key={`${batchFocus}:${detailBatchKey}`} embeddedBatchId={detailBatchKey === "none" ? "" : detailBatchKey} />;
+    return (
+      <EmbeddedBatchProvider batchId={detailBatchKey === "none" ? "" : detailBatchKey}>
+        <BatchDetailPage key={`${batchFocus}:${detailBatchKey}`} />
+      </EmbeddedBatchProvider>
+    );
   }
 
   return (
