@@ -584,58 +584,10 @@ function sharedStudyScheduleKey(batchId: string, date: string) {
 }
 
 function readSharedStudyScheduleRows(
-  batchIds: string[],
-  date: string
+  _batchIds: string[],
+  _date: string
 ): any[] {
-  if (typeof window === "undefined") return [];
-
-  const targetDate = firstText(date).slice(0, 10);
-  if (!targetDate) return [];
-
-  // Same Study-page rule:
-  // today/current = 30 min, past date = 90 days.
-  const ttlMs =
-    targetDate < localToday()
-      ? CACHE_90_DAYS_MS
-      : CACHE_30_MIN_MS;
-
-  const ids = Array.from(
-    new Set(
-      (batchIds || [])
-        .map((id) => firstText(id))
-        .filter(Boolean)
-    )
-  );
-
-  for (const id of ids) {
-    try {
-      const raw = localStorage.getItem(
-        sharedStudyScheduleKey(id, targetDate)
-      );
-
-      if (!raw) continue;
-
-      const parsed = JSON.parse(raw);
-      const savedAt = Number(parsed?.savedAt || 0);
-
-      if (
-        !Number.isFinite(savedAt) ||
-        savedAt <= 0 ||
-        Date.now() - savedAt >= ttlMs
-      ) {
-        continue;
-      }
-
-      const rows = Array.isArray(parsed?.items)
-        ? parsed.items
-        : Array.isArray(parsed)
-          ? parsed
-          : [];
-
-      if (rows.length) return rows;
-    } catch {}
-  }
-
+  // Schedule payloads are not read from localStorage. Native HTTP ETag/CDN cache owns freshness.
   return [];
 }
 
@@ -791,8 +743,10 @@ async function writeDetailRuntimeCache(
 }
 
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
+  const targetUrl = apiUrl(path);
+  const publicRequest = isPublicApiUrl(targetUrl);
   const cacheKey = detailCanonicalCacheKey(path);
-  const ttlMs = detailCacheTtl(path);
+  const ttlMs = publicRequest ? 0 : detailCacheTtl(path);
 
   if (!force && ttlMs > 0) {
     const memory = detailApiMemoryCache.get(cacheKey);
@@ -813,8 +767,6 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
     }
   }
 
-  const targetUrl = apiUrl(path);
-  const publicRequest = isPublicApiUrl(targetUrl);
   const response = await fetch(targetUrl, {
     method: "GET",
     credentials: publicRequest ? "omit" : "include",
