@@ -47,7 +47,7 @@ const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 80;
-const LOCAL_CACHE_PREFIX = "pwmax_subject_v13_batch_scoped";
+const LOCAL_CACHE_PREFIX = "pwmax_subject_v14_route_bound";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -531,10 +531,22 @@ export default function SubjectPage(){
 
   // These values come dynamically from the clicked subject card.
   // No batch ID / subject ID / subject name is fixed in this page.
-  const apiBatchId=firstText(
-    searchParams.get("batchId"),
-    routeBatchId
-  );
+  const queryBatchId=firstText(searchParams.get("batchId"));
+  const queryRouteBatchId=firstText(searchParams.get("routeBatchId"));
+
+  // A carried-over ?batchId from the previous client-side route must never
+  // select another batch's subject cache/API data. New links bind the API ID
+  // to the route that produced it. If that scope does not match, the current
+  // route batch wins.
+  const apiBatchId=useMemo(()=>{
+    if(!routeBatchId) return "";
+    if(queryRouteBatchId){
+      return queryRouteBatchId===routeBatchId
+        ? firstText(queryBatchId,routeBatchId)
+        : routeBatchId;
+    }
+    return firstText(queryBatchId,routeBatchId);
+  },[queryBatchId,queryRouteBatchId,routeBatchId]);
 
   const subjectId=firstText(
     searchParams.get("subjectId"),
@@ -951,6 +963,7 @@ export default function SubjectPage(){
   const openTopic=(item:TopicItem)=>{
     const q=new URLSearchParams();
     if(apiBatchId) q.set("batchId",apiBatchId);
+    q.set("routeBatchId",routeBatchId);
     if(subjectId) q.set("subjectId",subjectId);
     if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
     q.set("topicName",item.title);
