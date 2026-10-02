@@ -444,6 +444,25 @@ async function fetchJson(url:string,signal?:AbortSignal){
   if(!r.ok) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`)); return p;
 }
 
+function clearLegacySubjectPayloadCaches(){
+  if(typeof window==="undefined") return;
+  try{
+    const marker="pwmax:subject-cache-cleanup:v17";
+    if(sessionStorage.getItem(marker)==="1") return;
+    const remove:string[]=[];
+    for(let i=0;i<localStorage.length;i+=1){
+      const key=localStorage.key(i)||"";
+      if(
+        key.startsWith("pwmax_subject_") ||
+        key.startsWith("pwmax:subject:") ||
+        key.startsWith("pwmax-subject-")
+      ) remove.push(key);
+    }
+    remove.forEach(key=>localStorage.removeItem(key));
+    sessionStorage.setItem(marker,"1");
+  }catch{}
+}
+
 function applyTheme(theme:string){
   if(typeof window==="undefined") return;
   localStorage.setItem(THEME_KEY,theme);
@@ -506,6 +525,10 @@ function TopicSkeleton(){return <div className="topic-card skeleton-card"><div c
 
 export default function SubjectPage(){
   const router=useRouter();
+
+  useEffect(()=>{
+    clearLegacySubjectPayloadCaches();
+  },[]);
   const params=useParams<Params>();
   const searchParams=useSearchParams();
 
@@ -522,7 +545,9 @@ export default function SubjectPage(){
   // when an explicit routeBatchId is present and points at a different route.
   const apiBatchId=useMemo(()=>{
     if(!routeBatchId) return "";
-    if(!queryRouteBatchId || queryRouteBatchId===routeBatchId){
+    // Only trust batchId when the link explicitly says it belongs to THIS route.
+    // Old/stale Batch-1 query params must never leak into Batch-2.
+    if(queryRouteBatchId===routeBatchId){
       return firstText(queryBatchId,routeBatchId);
     }
     return routeBatchId;
@@ -616,6 +641,35 @@ export default function SubjectPage(){
     [apiBatchId,batchSubjectId,subjectId,subjectSlug]
   );
 
+  const resolveFreshSubjectId=useCallback(async(signal?:AbortSignal)=>{
+    if(!apiBatchId) return "";
+    try{
+      const payload=await fetchJson(
+        `${PUBLIC_API_BASE}/api/batch-subjects?batchId=${encodeURIComponent(apiBatchId)}`,
+        signal
+      );
+      const rows=extractArray(payload);
+      const wantedSlug=String(subjectSlug||"").trim().toLowerCase();
+      const wantedId=firstText(batchSubjectId,subjectId);
+      const exact=rows.find((row:any)=>{
+        const id=firstText(row?._id,row?.id,row?.subjectId,row?.batchSubjectId);
+        const slug=firstText(row?.slug,row?.subjectSlug).toLowerCase();
+        return Boolean(
+          (wantedId && id===wantedId) ||
+          (wantedSlug && slug===wantedSlug)
+        );
+      });
+      return firstText(
+        exact?._id,
+        exact?.id,
+        exact?.subjectId,
+        exact?.batchSubjectId
+      );
+    }catch{
+      return "";
+    }
+  },[apiBatchId,batchSubjectId,subjectId,subjectSlug]);
+
   const academicCacheKey=useCallback((target:TabKey)=>{
     const identity=batchSubjectId||subjectId||subjectSlug;
     const batchScope=`${routeBatchId}|${apiBatchId}`;
@@ -626,25 +680,20 @@ export default function SubjectPage(){
   const loadAcademicTab=useCallback(async(target:TabKey,force=false)=>{
     if(!apiBatchId || !subjectSlug) return [] as Array<TopicItem|BookItem>;
 
-    const key=academicCacheKey(target);
-
     ctrls.current[target]?.abort();
     const ctl=new AbortController();
     ctrls.current[target]=ctl;
     patch(target,{loading:true,loaded:false,error:""});
 
-    try{
+    const requestRows=async(freshSubjectId="")=>{
       if(target==="digital-books"){
-        // Backend /api/digital-books now maps only to engagement/digital-books/v1.
         const q=subjectQuery({page:"1",limit:"20"});
+        if(freshSubjectId){
+          q.set("subjectId",freshSubjectId);
+          q.set("batchSubjectId",freshSubjectId);
+        }
         const payload=await fetchJson(`/api/digital-books?${q}`,ctl.signal);
-        const items=extractArray(payload).map(normalizeBook);
-        if(ctl.signal.aborted) return [];
-
-        setBooks(items);
-        const row={at:Date.now(),data:items};
-        patch(target,{loading:false,loaded:true,error:""});
-        return items;
+        return extractArray(payload).map(normalizeBook) as Array<BookItem>;
       }
 
       const q=subjectQuery({
@@ -652,14 +701,37 @@ export default function SubjectPage(){
         page:"1",
         limit:"100"
       });
+      if(freshSubjectId){
+        q.set("subjectId",freshSubjectId);
+        q.set("batchSubjectId",freshSubjectId);
+      }
       const payload=await fetchJson(`/api/subject-topics?${q}`,ctl.signal);
-      const items=extractArray(payload).map(normalizeTopic);
+      return extractArray(payload).map(normalizeTopic) as Array<TopicItem>;
+    };
+
+    try{
+      let items=await requestRows();
       if(ctl.signal.aborted) return [];
 
-      if(target==="chapters") setTopics(items);
-      else setMaterials(items);
+      // Self-heal stale subject ids carried by an older client/batch cache.
+      // Only costs one extra public/CDN request when the first result is empty.
+      if(items.length===0){
+        const freshSubjectId=await resolveFreshSubjectId(ctl.signal);
+        const currentSubjectId=firstText(batchSubjectId,subjectId);
+        if(
+          freshSubjectId &&
+          (!currentSubjectId || freshSubjectId!==currentSubjectId)
+        ){
+          items=await requestRows(freshSubjectId);
+        }
+      }
 
-      const row={at:Date.now(),data:items};
+      if(ctl.signal.aborted) return [];
+
+      if(target==="digital-books") setBooks(items as BookItem[]);
+      else if(target==="chapters") setTopics(items as TopicItem[]);
+      else setMaterials(items as TopicItem[]);
+
       patch(target,{loading:false,loaded:true,error:""});
       return items;
     }catch(e:any){
@@ -672,7 +744,15 @@ export default function SubjectPage(){
       }
       return [];
     }
-  },[academicCacheKey,apiBatchId,patch,subjectQuery,subjectSlug]);
+  },[
+    apiBatchId,
+    batchSubjectId,
+    patch,
+    resolveFreshSubjectId,
+    subjectId,
+    subjectQuery,
+    subjectSlug
+  ]);
 
   const loadInitialFeed=useCallback(async(force=false)=>{
     if(!apiBatchId) return false;
@@ -970,7 +1050,7 @@ export default function SubjectPage(){
     <Shell onBack={()=>router.back()}>
       <section
         className={`subject-page ${mode==="feed"?"feed-subject":""}`}
-        data-pw-version="subject-slug-v8-digital-books-v1"
+        data-pw-version="subject-slug-v17-self-heal"
       >
         {mode==="detecting" ? (
           <>
