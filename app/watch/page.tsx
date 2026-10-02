@@ -1305,6 +1305,19 @@ function WatchVideoInner() {
                 if (kid && key) clearKeysConfig[kid.trim()] = key.trim();
             }
         }
+
+        const officialLicenseUrl = String(
+          videoPayload?.data?.licenseUrl ||
+          videoPayload?.licenseUrl ||
+          ""
+        ).trim();
+
+        const drmConfig: any = { clearKeys: clearKeysConfig };
+        if (officialLicenseUrl && playbackDeviceMode === 'DASH') {
+          drmConfig.servers = {
+            "com.widevine.alpha": officialLicenseUrl,
+          };
+        }
         
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: playbackKind === 'live' ? 650000 : 400000 },
@@ -1339,7 +1352,7 @@ function WatchVideoInner() {
               sequenceMode: false,
             },
           },
-          drm: { clearKeys: clearKeysConfig } 
+          drm: drmConfig
         });
 
         player.addEventListener("trackschanged", () => syncQualities(player));
