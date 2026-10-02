@@ -95,6 +95,41 @@ const LANGUAGE_LABELS: Record<string, string> = {
   ur: "Urdu",
 };
 
+function solutionVideoEmbedUrl(url: string) {
+  const value = s(url);
+  if (!value) return "";
+
+  try {
+    const parsed = new URL(value);
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+
+    if (host === "youtu.be") {
+      const id = parsed.pathname.split("/").filter(Boolean)[0] || "";
+      return id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0` : value;
+    }
+
+    if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      const watchId = parsed.searchParams.get("v");
+      if (watchId) {
+        return `https://www.youtube.com/embed/${encodeURIComponent(watchId)}?autoplay=1&rel=0`;
+      }
+
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const marker = parts.findIndex((part) => ["embed", "shorts", "live"].includes(part));
+      const id = marker >= 0 ? parts[marker + 1] || "" : "";
+      if (id) {
+        return `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`;
+      }
+    }
+  } catch {}
+
+  return value;
+}
+
+function isYoutubeSolutionVideo(url: string) {
+  return /(?:youtube\.com|youtu\.be)/i.test(s(url));
+}
+
 function apiUrl(path: string) {
   const clean = path.startsWith("/") ? path : `/${path}`;
   if (!API_BASE) return clean;
@@ -2389,6 +2424,12 @@ export default function UniversalTestPage() {
   const [resolvedDppScheduleId, setResolvedDppScheduleId] = useState(batchScheduleId);
   const [resolvedDppSubjectId, setResolvedDppSubjectId] = useState(subjectId);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
+  const [activeSolutionVideo, setActiveSolutionVideo] = useState<{
+    url: string;
+    title?: string;
+    questionIndex: number;
+    questionId: string;
+  } | null>(null);
   const submittedRef = useRef(false);
 
   const [state, setState] = useState<LoadState>({
@@ -2458,6 +2499,7 @@ export default function UniversalTestPage() {
     setResultSnapshot(null);
     setReviewMode(false);
     setReviewMessage("");
+    setActiveSolutionVideo(null);
     submittedRef.current = false;
   }, [testId]);
 
@@ -2642,41 +2684,6 @@ export default function UniversalTestPage() {
     queryTitle,
     search,
   ]);
-
-
-  const buildPreviewQuery = useCallback((mappingId = "") => {
-    const qs = new URLSearchParams({ testId });
-
-    if (batchId) qs.set("batchId", batchId);
-    if (resolvedCohortId) qs.set("cohortId", resolvedCohortId);
-    if (mappingId) qs.set("mappingId", mappingId);
-
-    if (isDpp) {
-      qs.set("exerciseId", s(search.get("exerciseId")) || testId);
-      if (resolvedDppScheduleId) qs.set("batchScheduleId", resolvedDppScheduleId);
-      if (resolvedDppSubjectId) qs.set("subjectId", resolvedDppSubjectId);
-      qs.set("testSource", "BATCH_QUIZ");
-    } else {
-      qs.set("testSource", source || "BATCH_TEST_SERIES");
-    }
-
-
-    if (queryTitle) qs.set("testName", queryTitle);
-    qs.set("_", String(Date.now()));
-
-    return qs;
-  }, [
-    testId,
-    batchId,
-    resolvedCohortId,
-    isDpp,
-    resolvedDppScheduleId,
-    resolvedDppSubjectId,
-    source,
-    queryTitle,
-    search,
-  ]);
-
 
 
   // Preview is not warmed in the browser. testdpp.js handles R2 background sync,
@@ -3480,24 +3487,30 @@ export default function UniversalTestPage() {
                   {question.solutionVideos?.length ? (
                     <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
                       {question.solutionVideos.map((video, index) => (
-                        <div key={`${video.url}-${index}`}>
-                          {video.title ? <div style={{ fontWeight: 700, marginBottom: 6 }}>{video.title}</div> : null}
-                          <video
-                            src={video.url}
-                            controls
-                            playsInline
-                            preload="metadata"
-                            style={{ width: "100%", maxHeight: 420, borderRadius: 12, background: "#000" }}
-                          />
-                          <a
-                            href={video.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={{ display: "inline-block", marginTop: 6, fontSize: 13 }}
-                          >
-                            Open video solution
-                          </a>
-                        </div>
+                        <button
+                          key={`${video.url}-${index}`}
+                          type="button"
+                          onClick={() =>
+                            setActiveSolutionVideo({
+                              url: video.url,
+                              title: video.title,
+                              questionIndex: current,
+                              questionId: question.id,
+                            })
+                          }
+                          style={{
+                            width: "fit-content",
+                            border: "1px solid rgba(37,99,235,.35)",
+                            borderRadius: 10,
+                            padding: "10px 14px",
+                            fontWeight: 800,
+                            cursor: "pointer",
+                            background: "rgba(37,99,235,.10)",
+                            color: "inherit",
+                          }}
+                        >
+                          ▶ Watch Video{video.title ? ` — ${video.title}` : ""}
+                        </button>
                       ))}
                     </div>
                   ) : null}
@@ -3605,6 +3618,94 @@ export default function UniversalTestPage() {
           </button>
         </div>
       </footer>
+
+      {activeSolutionVideo ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Solution video for question ${activeSolutionVideo.questionIndex + 1}`}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            background: "rgba(0,0,0,.90)",
+            display: "grid",
+            gridTemplateRows: "auto 1fr",
+          }}
+        >
+          <div
+            style={{
+              minHeight: 58,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "10px 14px",
+              background: "#0b1020",
+              color: "#fff",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = activeSolutionVideo.questionIndex;
+                setActiveSolutionVideo(null);
+                setCurrent(target);
+              }}
+              style={{
+                border: "1px solid rgba(255,255,255,.25)",
+                background: "rgba(255,255,255,.10)",
+                color: "#fff",
+                borderRadius: 9,
+                padding: "9px 12px",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              ← Back to Question {activeSolutionVideo.questionIndex + 1}
+            </button>
+            <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {activeSolutionVideo.title || `Solution Video · Question ${activeSolutionVideo.questionIndex + 1}`}
+            </strong>
+          </div>
+
+          <div style={{ minHeight: 0, display: "grid", placeItems: "center", padding: 12 }}>
+            {isYoutubeSolutionVideo(activeSolutionVideo.url) ? (
+              <iframe
+                src={solutionVideoEmbedUrl(activeSolutionVideo.url)}
+                title={activeSolutionVideo.title || `Question ${activeSolutionVideo.questionIndex + 1} solution`}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                style={{
+                  width: "min(100%, 1100px)",
+                  aspectRatio: "16 / 9",
+                  border: 0,
+                  borderRadius: 12,
+                  background: "#000",
+                }}
+              />
+            ) : (
+              <div style={{ width: "min(100%, 1100px)", display: "grid", gap: 10 }}>
+                <video
+                  src={activeSolutionVideo.url}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  style={{ width: "100%", maxHeight: "78vh", borderRadius: 12, background: "#000" }}
+                />
+                <a
+                  href={activeSolutionVideo.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "#fff", textAlign: "center", fontWeight: 700 }}
+                >
+                  Open video source
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       {resultOpen ? (
         <div className="modal-backdrop">
