@@ -18,5 +18,11 @@
       "binding": "WORKER_SELF_REFERENCE",
       "service": "pwmax-study"
     }
+  ],
+  "routes": [
+    {
+      "pattern": "studyelite.shop",
+      "custom_domain": true
+    }
   ]
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { fetchWatchResume, flushXpQueue, queueWatchProgress } from "../lib/pwmax-xp";
 
-const API = "https://api.pwmax.live";
+const API = "";
 const AUTH_MARKER = "pwmax:auth-ready:v1";
 const AUTH_MARKER_TTL = 24 * 60 * 60 * 1000;
 
