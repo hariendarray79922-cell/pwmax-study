@@ -1,13 +1,12 @@
 import Link from "next/link";
 
 type AppShellProps = {
-  active: "study" | "tracker" | "batches" | "profile";
+  active: "study" | "batches" | "profile";
   children: React.ReactNode;
 };
 
 const nav = [
   { href: "/study", label: "Dashboard", icon: "⌂", key: "study" },
-  { href: "/tracker", label: "Tracker", icon: "◫", key: "tracker" },
   { href: "/batches", label: "Batches", icon: "▦", key: "batches" },
   { href: "/profile", label: "Profile", icon: "●", key: "profile" },
 ] as const;

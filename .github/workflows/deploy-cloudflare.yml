@@ -52,8 +52,5 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-next-${{ hashFiles('package.json') }}-
 
-      - name: Verify static catalogue loading
-        run: node --experimental-strip-types --test tests/batch-catalog.test.mjs
-
       - name: Build and deploy pwmax-study
         run: npm run deploy

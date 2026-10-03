@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import StudySidebar from "../../../../../../../components/StudySidebar";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -25,7 +24,7 @@ const LEGACY_THEME_KEY = "pwmax_theme";
 const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
 const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v7_strict_batch";
+const CACHE_PREFIX = "pwmax_topic_tab_v4_6h";
 const PUBLIC_API_BASE = "https://api.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
@@ -100,21 +99,67 @@ type TabCacheRow = {
   data: TabState;
 };
 
-function readTabCache(_key: string): TabCacheRow | null {
-  // API tab payloads are intentionally not stored in localStorage.
-  return null;
+function readTabCache(key: string): TabCacheRow | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    if (!parsed?.data || !Number.isFinite(Number(parsed?.at))) return null;
+
+    const at = Number(parsed.at);
+    const checkedAt = Number(parsed.checkedAt || parsed.at || 0);
+
+    // Topic content remains available for 6 hours.
+    if (Date.now() - at >= TAB_CACHE_RETENTION_MS) {
+      localStorage.removeItem(key);
+      return null;
+    }
+
+    return {
+      at,
+      checkedAt,
+      data: parsed.data,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function writeTabCache(
-  _key: string,
-  _data: TabState,
-  _options?: { preserveAt?: number; checkedAt?: number }
+  key: string,
+  data: TabState,
+  options?: { preserveAt?: number; checkedAt?: number }
 ) {
-  // Native HTTP ETag/CDN cache is the single freshness source.
+  if (typeof window === "undefined") return;
+
+  try {
+    const existing = readTabCache(key);
+    const now = Date.now();
+
+    const row: TabCacheRow = {
+      // preserveAt keeps the original old-content retention clock when
+      // a latest-page revalidation merely adds new rows.
+      at:
+        Number(options?.preserveAt || 0) > 0
+          ? Number(options?.preserveAt)
+          : existing?.at || now,
+      checkedAt:
+        Number(options?.checkedAt || 0) > 0
+          ? Number(options?.checkedAt)
+          : now,
+      data,
+    };
+
+    localStorage.setItem(key, JSON.stringify(row));
+  } catch {}
 }
 
-function tabCacheNeedsRevalidation(_row: TabCacheRow | null) {
-  return true;
+function tabCacheNeedsRevalidation(row: TabCacheRow | null) {
+  if (!row) return true;
+  return Date.now() - Number(row.checkedAt || row.at || 0) >= TAB_CACHE_REVALIDATE_MS;
 }
 
 function contentIdentity(item: ContentItem, index = 0) {
@@ -244,8 +289,8 @@ function extractDppStats(payload: any): DppMeta {
   return { questions, marks };
 }
 
-function readTopicNameFromSubjectCache(topicId: string, batchId: string) {
-  if (typeof window === "undefined" || !topicId || !batchId) return "";
+function readTopicNameFromSubjectCache(topicId: string) {
+  if (typeof window === "undefined" || !topicId) return "";
 
   const stores: Storage[] = [localStorage, sessionStorage];
 
@@ -255,9 +300,8 @@ function readTopicNameFromSubjectCache(topicId: string, batchId: string) {
         const key = store.key(index) || "";
 
         if (
-          (!key.startsWith("pwmax_subject_") &&
-            !key.startsWith("pwmax:study:")) ||
-          !key.includes(batchId)
+          !key.startsWith("pwmax_subject_") &&
+          !key.startsWith("pwmax:study:")
         ) {
           continue;
         }
@@ -351,7 +395,57 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
-  return <StudySidebar open={open} onClose={close} />;
+  const path = usePathname();
+  const items = [
+    ["/study", "Study", "study"],
+    ["/study/batches", "Batches", "batches"],
+    ["/study/mybatches", "My Batches", "my"],
+    ["https://t.me/pw_max", "Official Telegram", "telegram"],
+    ["/study/donate-batch", "Donate Batch", "heart"],
+    ["/study/test-series", "Test Series", "test"],
+    ["/contact", "Contact Us", "contact"],
+  ];
+
+  return (
+    <>
+      <button className={`backdrop ${open ? "show" : ""}`} onClick={close} aria-label="Close menu" />
+      <aside className={`side ${open ? "open" : ""}`}>
+        <div className="brand">
+          <img
+            src={LOGO_URL}
+            alt="PW MAX"
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            onError={(event) => {
+              const image = event.currentTarget;
+              if (!image.dataset.fallback) {
+                image.dataset.fallback = "1";
+                image.src = "/logo.png";
+              }
+            }}
+          />
+          <span className="brand-name">PW MAX</span>
+          <span className="brand-cap"><Icon name="cap" /></span>
+        </div>
+        <nav>
+          {items.map(([href, label, icon]) => {
+            const external = href.startsWith("http");
+            const active = !external && (path === href || (href === "/study/batches" && path.startsWith("/study/batches/")));
+            return external ? (
+              <a key={label} href={href} target="_blank" rel="noopener noreferrer">
+                <span className="nav-icon"><Icon name={icon} /></span><span>{label}</span>
+              </a>
+            ) : (
+              <Link key={label} href={href} className={active ? "active" : ""} onClick={close}>
+                <span className="nav-icon"><Icon name={icon} /></span><span>{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </aside>
+    </>
+  );
 }
 
 function Shell({ children, onBack }: { children: ReactNode; onBack: () => void }) {
@@ -514,30 +608,16 @@ export default function TopicPage() {
   const subjectSlug = param(params, "subjectSlug");
   const topicId = param(params, "topicId");
 
-  const queryBatchId = firstText(searchParams.get("batchId"));
-  const queryRouteBatchId = firstText(searchParams.get("routeBatchId"));
-  const apiBatchId = useMemo(() => {
-    if (!routeBatchId) return "";
-    // Query batch IDs are valid only when explicitly scoped to this route.
-    // This prevents client navigation from reusing Batch 1 API/cache data in Batch 2.
-    if (queryRouteBatchId === routeBatchId) {
-      return firstText(queryBatchId, routeBatchId);
-    }
-    return routeBatchId;
-  }, [queryBatchId, queryRouteBatchId, routeBatchId]);
+  const apiBatchId = firstText(searchParams.get("batchId"), routeBatchId);
   const querySubjectId = firstText(searchParams.get("subjectId"), searchParams.get("batchSubjectId"));
   const explicitTopicName = firstText(searchParams.get("topicName"), searchParams.get("chapterName"), searchParams.get("tagName"));
-  const requestedInitialTab=firstText(searchParams.get("initialTab"));
-  const initialTab:TabKey=TABS.some((item)=>item.key===requestedInitialTab)
-    ? requestedInitialTab as TabKey
-    : "LECTURES";
 
   const identity = useMemo(
-    () => [routeBatchId, apiBatchId, querySubjectId || subjectSlug, topicId].filter(Boolean).join("|"),
-    [routeBatchId, apiBatchId, querySubjectId, subjectSlug, topicId]
+    () => [apiBatchId, querySubjectId || subjectSlug, topicId].filter(Boolean).join("|"),
+    [apiBatchId, querySubjectId, subjectSlug, topicId]
   );
 
-  const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
+  const [activeTab, setActiveTab] = useState<TabKey>("LECTURES");
   const [states, setStates] = useState<Record<TabKey, TabState>>(initialStates);
   const [topicName, setTopicName] = useState(explicitTopicName);
   const [toast, setToast] = useState("");
@@ -702,7 +782,7 @@ export default function TopicPage() {
         `${PUBLIC_API_BASE}/api/topic-contents?${query.toString()}`,
         {
           credentials: "omit",
-          cache: "no-cache",
+          cache: "no-store",
           signal: controller.signal,
         }
       );
@@ -834,10 +914,10 @@ export default function TopicPage() {
 
   useEffect(() => {
     (Object.values(controllers.current) as (AbortController | undefined)[]).forEach((controller) => controller?.abort());
-    setActiveTab(initialTab);
+    setActiveTab("LECTURES");
     setStates(initialStates());
-    setTopicName(explicitTopicName || readTopicNameFromSubjectCache(topicId, routeBatchId));
-  }, [identity, explicitTopicName, initialTab, routeBatchId, topicId]);
+    setTopicName(explicitTopicName || readTopicNameFromSubjectCache(topicId));
+  }, [identity, explicitTopicName, topicId]);
 
   useEffect(() => {
     const state = states[activeTab];
@@ -936,87 +1016,19 @@ export default function TopicPage() {
   }
 
   function openDpp(item: ContentItem) {
-    const testId = firstText(
-      item?.testId,
-      item?.dppTestId,
-      item?.raw?.resolved?.testId,
-      item?.raw?.row?.dppQuizDetails?.test?._id,
-      item?.id,
-      item?._id,
-      item?.exerciseId
-    );
-
+    const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
     if (!testId) {
       setToast("DPP test ID is not available.");
       window.setTimeout(() => setToast(""), 2500);
       return;
     }
-
     const query = new URLSearchParams({
       batchId: apiBatchId,
       testId,
-      exerciseId: firstText(
-        item?.exerciseId,
-        item?.raw?.resolved?.exerciseId,
-        testId
-      ),
-      subjectId: firstText(
-        item?.subjectId,
-        item?.raw?.resolved?.subjectId,
-        querySubjectId
-      ),
+      subjectId: firstText(item?.subjectId, querySubjectId),
       topicId,
-      source: "dpp",
-      testSource: "BATCH_QUIZ",
-      mode: "dpp",
     });
-
-    const mappingId = firstText(
-      item?.mappingId,
-      item?.testStudentMappingId,
-      item?.raw?.resolved?.mappingId,
-      item?.raw?.row?.dppQuizDetails?.testStudentMapping?._id
-    );
-    const batchScheduleId = firstText(
-      item?.batchScheduleId,
-      item?.scheduleId,
-      item?.raw?.resolved?.batchScheduleId,
-      item?.raw?.row?.dppQuizDetails?.scheduleId
-    );
-    const cohortId = firstText(
-      item?.cohortId,
-      item?.raw?.resolved?.cohortId,
-      apiBatchId
-    );
-    const status = firstText(
-      item?.testActivityStatus,
-      item?.status,
-      item?.raw?.resolved?.testActivityStatus,
-      item?.raw?.row?.dppQuizDetails?.testStudentMapping?.testActivityStatus
-    );
-    const actionTag = firstText(
-      item?.tag,
-      item?.raw?.resolved?.tag,
-      item?.raw?.row?.dppQuizDetails?.tag
-    );
-    const title = firstText(
-      item?.title,
-      item?.topic,
-      item?.raw?.row?.dppQuizDetails?.test?.name,
-      "DPP Quiz"
-    );
-
-    if (mappingId) query.set("mappingId", mappingId);
-    if (batchScheduleId) query.set("batchScheduleId", batchScheduleId);
-    if (cohortId) query.set("cohortId", cohortId);
-    if (status) query.set("status", status);
-    if (actionTag) query.set("action", actionTag);
-    if (title) query.set("title", title);
-
-    router.push(
-      `/study/tests/${encodeURIComponent(testId)}?${query.toString()}`,
-      { scroll: false }
-    );
+    router.push(`/study/tests/${encodeURIComponent(testId)}?${query.toString()}`, { scroll: false });
   }
 
   const state = states[activeTab];
@@ -1086,31 +1098,7 @@ export default function TopicPage() {
     return (
       <div className="quiz-grid">
         {items.map((item, index) => {
-          const actionLabel = firstText(
-            item?.tag,
-            item?.raw?.resolved?.tag,
-            item?.raw?.row?.dppQuizDetails?.tag
-          ).toUpperCase();
-          const statusText = firstText(
-            item?.testActivityStatus,
-            item?.status,
-            item?.raw?.resolved?.testActivityStatus
-          );
-          const attempted =
-            Boolean(item?.isAttempted) ||
-            /started|resume|reattempt|finished|complete|submitted|attempt/i.test(
-              `${statusText} ${actionLabel}`
-            );
-          const buttonLabel =
-            /RESUME/.test(actionLabel) || /STARTED|IN_PROGRESS/.test(statusText.toUpperCase())
-              ? "RESUME"
-              : /REATTEMPT/.test(actionLabel)
-              ? "REATTEMPT"
-              : /START/.test(actionLabel)
-              ? "START"
-              : attempted
-              ? "OPEN"
-              : "START";
+          const attempted = Boolean(item?.isAttempted) || /attempt|complete/i.test(firstText(item?.status));
           const localStats = extractDppStats(item?.raw || item);
           const questions = Number(item?.totalQuestions || localStats.questions || 0);
           const marks = Number(item?.totalMarks || localStats.marks || 0);
@@ -1126,7 +1114,7 @@ export default function TopicPage() {
                 <div><small>QUESTIONS</small><strong>{questions > 0 ? questions : <span className="stat-pending">…</span>}</strong></div>
                 <div><small>MARKS</small><strong className="green">{marks > 0 ? marks : <span className="stat-pending">…</span>}</strong></div>
               </div>
-              <button className="start-dpp" type="button" onClick={() => openDpp(item)}><Icon name="play" size={17}/>{buttonLabel}</button>
+              <button className="start-dpp" type="button" onClick={() => openDpp(item)}><Icon name="play" size={17}/>{attempted ? "OPEN" : "START"}</button>
             </article>
           );
         })}
@@ -1200,7 +1188,7 @@ export default function TopicPage() {
         .side{width:256px;min-width:256px;height:100vh;position:fixed;left:0;top:0;z-index:40;background:var(--panel);border-right:1px solid var(--border)}
         .brand{height:74px;padding:0 24px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border);font-size:16px;font-weight:700}.brand img{width:40px;height:40px;flex:0 0 40px;border-radius:50%;object-fit:cover;background:var(--soft)}.brand-name{font-weight:750}.brand-cap{margin-left:auto;display:grid;place-items:center}.brand-cap svg{width:20px;height:20px}
         .side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.side nav a{min-height:46px;padding:13px 16px;display:flex;align-items:center;gap:12px;border-radius:7px;color:var(--text);font-size:14px;font-weight:500}.side nav a:hover{background:var(--soft)}.side nav a.active{background:var(--active);color:var(--activeText)}.nav-icon{width:20px;min-width:20px;height:20px;display:grid;place-items:center}
-        .main{flex:1;min-width:0;min-height:100vh;margin-left:0;background:var(--bg)}
+        .main{width:calc(100% - 256px);min-width:0;min-height:100vh;margin-left:256px;background:var(--bg)}
         .top{height:74px;padding:0 20px;position:sticky;top:0;z-index:35;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 96%,transparent);box-shadow:0 1px 3px rgba(15,23,42,.05);backdrop-filter:blur(10px)}.top-left{display:flex;align-items:center;gap:12px}.hamb,.back,.theme{border:0;background:transparent;cursor:pointer;color:var(--text)}.hamb{display:none;width:38px;height:38px;border-radius:9px;font-size:18px;line-height:1}.back{min-height:38px;padding:0 8px;display:flex;align-items:center;gap:8px;border-radius:8px;font-size:14px}.back:hover,.theme:hover,.hamb:hover{background:var(--soft)}.back-arrow{font-size:23px;line-height:1}.right{margin-left:auto;display:flex;align-items:center;gap:14px;position:relative;font-size:14px}.theme-wrap{position:relative}.theme{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:9px;color:var(--text)!important;font-size:26px;line-height:1;opacity:1!important}.theme-menu{position:absolute;right:0;top:42px;z-index:180;width:170px;overflow:hidden;border:1px solid var(--border);border-radius:9px;background:var(--panel);box-shadow:0 10px 30px rgba(15,23,42,.18)}.theme-menu button{width:100%;height:43px;padding:0 14px;display:flex;align-items:center;gap:10px;border:0;background:var(--panel);color:var(--text);text-align:left;font-size:14px;cursor:pointer}.theme-menu button:hover,.theme-menu button.selected{background:var(--soft)}
         .online{min-height:27px;padding:0 9px;display:inline-flex;align-items:center;gap:5px;border:1px solid #bbf7d0;border-radius:999px;background:#f0fdf4;color:#166534;font-size:10px;font-weight:650}.online i{width:6px;height:6px;border-radius:50%;background:#22c55e}.online.off{border-color:#fecaca;background:#fff1f2;color:#b91c1c}.online.off i{background:#ef4444}.user-name{font-size:13px}.avatar{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--soft);font-size:13px}
         html[data-pw-theme="dark"] .online{background:#052e16;border-color:#166534;color:#86efac}html[data-pw-theme="dark"] .online.off{background:#450a0a;border-color:#7f1d1d;color:#fecaca}

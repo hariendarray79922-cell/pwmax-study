@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import StudySidebar from "../../../../../../../../../components/StudySidebar";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -473,7 +472,28 @@ function Icon({ name }: { name: string }) {
 }
 
 function Sidebar({open, close}:{open:boolean; close:()=>void}) {
-  return <StudySidebar open={open} onClose={close} />;
+  const path = usePathname();
+  const items = [
+    ["/study","Study","study"],
+    ["/study/batches","Batches","batches"],
+    ["/study/mybatches","My Batches","my"],
+    ["https://t.me/pw_max","Official Telegram","telegram"],
+    ["/study/donate-batch","Donate Batch","heart"],
+    ["/study/test-series","Test Series","test"],
+    ["/contact","Contact Us","contact"],
+  ];
+
+  return <>
+    <button className={`backdrop ${open?"show":""}`} onClick={close} aria-label="Close menu"/>
+    <aside className={`side ${open?"open":""}`}>
+      <div className="brand"><img src={LOGO_URL} alt="PW MAX" loading="eager" decoding="async" fetchPriority="high" onError={(event)=>{const img=event.currentTarget;if(!img.dataset.fallback){img.dataset.fallback="1";img.src="/logo.png";}}}/><span className="brand-name">PW MAX</span><span className="brand-cap"><Icon name="cap"/></span></div>
+      <nav>{items.map(([href,label,icon])=>{
+        const ext=href.startsWith("http");
+        const active=!ext && (path===href || (href==="/study/batches"&&path.startsWith("/study/batches/")));
+        return ext?<a key={label} href={href} target="_blank" rel="noopener noreferrer"><span className="nav-icon"><Icon name={icon}/></span><span>{label}</span></a>:<Link key={label} href={href} className={active?"active":""} onClick={close}><span className="nav-icon"><Icon name={icon}/></span><span>{label}</span></Link>;
+      })}</nav>
+    </aside>
+  </>;
 }
 
 function Shell({children,onBack}:{children:ReactNode;onBack:()=>void}) {
@@ -698,7 +718,7 @@ export default function DigitalBookChapterReaderPage(){
       *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Arial,system-ui,sans-serif}button{font:inherit;color:inherit}a{color:inherit;text-decoration:none}
       .app{display:flex;min-height:100vh;background:var(--bg);color:var(--text)}.side{width:256px;min-width:256px;height:100vh;position:fixed;left:0;top:0;z-index:40;background:var(--panel);border-right:1px solid var(--border)}
       .brand{height:74px;padding:0 24px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)}.brand img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--soft)}.brand-cap{margin-left:auto}.side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.side nav a{min-height:46px;padding:13px 16px;display:flex;align-items:center;gap:12px;border-radius:6px;font-size:14px;font-weight:500}.side nav a:hover{background:var(--soft)}.side nav a.active{background:var(--active);color:var(--activeText)}.nav-icon{width:20px;height:20px;display:grid;place-items:center}
-      .main{flex:1;min-width:0;min-height:100vh;margin-left:0;background:var(--bg)}.top{height:58px;padding:0 20px;position:sticky;top:0;z-index:60;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 96%,transparent);box-shadow:0 1px 3px rgba(15,23,42,.06);backdrop-filter:blur(10px)}.top-left{display:flex;align-items:center;gap:12px}.hamb,.back,.theme{border:0;background:transparent;cursor:pointer}.hamb{display:none;font-size:18px}.back{min-height:34px;padding:0 6px;display:flex;align-items:center;gap:8px}.back-arrow{font-size:22px}.right{margin-left:auto;display:flex;align-items:center;gap:14px;position:relative}.theme-wrap{position:relative}.theme{width:36px;height:36px;font-size:27px}.theme-menu{position:absolute;right:0;top:42px;z-index:100;width:170px;overflow:hidden;border:1px solid var(--border);border-radius:9px;background:var(--panel);box-shadow:0 10px 30px rgba(15,23,42,.18)}.theme-menu button{width:100%;height:43px;padding:0 14px;display:flex;align-items:center;gap:10px;border:0;background:var(--panel)}.theme-menu button:hover,.theme-menu button.selected{background:var(--soft)}
+      .main{width:calc(100% - 256px);min-width:0;min-height:100vh;margin-left:256px;background:var(--bg)}.top{height:58px;padding:0 20px;position:sticky;top:0;z-index:60;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 96%,transparent);box-shadow:0 1px 3px rgba(15,23,42,.06);backdrop-filter:blur(10px)}.top-left{display:flex;align-items:center;gap:12px}.hamb,.back,.theme{border:0;background:transparent;cursor:pointer}.hamb{display:none;font-size:18px}.back{min-height:34px;padding:0 6px;display:flex;align-items:center;gap:8px}.back-arrow{font-size:22px}.right{margin-left:auto;display:flex;align-items:center;gap:14px;position:relative}.theme-wrap{position:relative}.theme{width:36px;height:36px;font-size:27px}.theme-menu{position:absolute;right:0;top:42px;z-index:100;width:170px;overflow:hidden;border:1px solid var(--border);border-radius:9px;background:var(--panel);box-shadow:0 10px 30px rgba(15,23,42,.18)}.theme-menu button{width:100%;height:43px;padding:0 14px;display:flex;align-items:center;gap:10px;border:0;background:var(--panel)}.theme-menu button:hover,.theme-menu button.selected{background:var(--soft)}
       .online{min-height:27px;padding:0 9px;display:inline-flex;align-items:center;gap:5px;border:1px solid #bbf7d0;border-radius:999px;background:#f0fdf4;color:#166534;font-size:10px}.online i{width:6px;height:6px;border-radius:50%;background:#22c55e}.online.off{border-color:#fecaca;background:#fff1f2;color:#b91c1c}.online.off i{background:#ef4444}.avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--soft);font-size:13px}.user-name{font-size:13px}.content{min-height:calc(100vh - 58px);padding:14px;background:var(--bg)}
       .reader-page{height:calc(100vh - 86px);min-height:560px;max-width:1240px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--panel);box-shadow:0 6px 22px rgba(15,23,42,.05)}.reader-toolbar{min-height:76px;padding:12px 16px 12px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--border);background:var(--panel)}.reader-title{min-width:0}.reader-title span{display:block;margin-bottom:2px;overflow:hidden;color:var(--muted);font-size:11px;line-height:16px;text-overflow:ellipsis;white-space:nowrap}.reader-title h1{margin:0;overflow:hidden;font-size:18px;line-height:25px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}.reader-actions{display:flex;gap:8px;flex:0 0 auto}.reader-actions button,.reader-actions a{height:40px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--border);border-radius:8px;background:var(--panel);cursor:pointer;font-size:12px;font-weight:700}.reader-actions button:hover,.reader-actions a:hover{background:var(--soft)}.reader-actions button:disabled{opacity:.55;cursor:default}.reader-actions a{border-color:color-mix(in srgb,var(--brand) 40%,var(--border));color:var(--brand);background:color-mix(in srgb,var(--brand) 6%,var(--panel))}
       .reader-shell{min-height:0;flex:1;position:relative;background:#fff}.book-frame{width:100%;height:100%;display:block;border:0;background:#fff}.reader-state{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:28px;background:var(--panel);color:var(--muted);text-align:center}.reader-state strong{color:var(--text);font-size:15px}.reader-state span{max-width:520px;font-size:12px}.reader-state button{margin-top:7px;min-height:38px;padding:0 17px;border:0;border-radius:8px;background:#111827;color:#fff;cursor:pointer}.spinner{width:30px;height:30px;margin-bottom:5px;border:3px solid var(--border);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.backdrop{display:none;position:fixed;inset:0;z-index:85;border:0;background:rgba(15,23,42,.45)}

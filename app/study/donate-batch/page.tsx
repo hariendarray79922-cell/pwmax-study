@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import styles from "./page.module.css";
-import StudySidebarShared from "../../../components/StudySidebarShared";
 
 export const metadata: Metadata = {
   title: "Contribute | PW MAX Study",
@@ -92,9 +91,7 @@ const TELEGRAM_URL = "https://t.me/pw_max";
 
 export default function ContributePage() {
   return (
-    <div style={{ display: "flex", minHeight: "100dvh", width: "100%" }}>
-      <StudySidebarShared />
-      <main className={styles.page} style={{ flex: 1, minWidth: 0 }}>
+    <main className={styles.page}>
       <div className={styles.ambientOne} aria-hidden="true" />
       <div className={styles.ambientTwo} aria-hidden="true" />
 
@@ -266,7 +263,6 @@ export default function ContributePage() {
         <span>PW MAX • Learn without limits</span>
         <Link href="/study">Return to dashboard</Link>
       </footer>
-      </main>
-    </div>
+    </main>
   );
 }
