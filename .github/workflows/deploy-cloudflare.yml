@@ -21,7 +21,7 @@ jobs:
   deploy:
     name: Build and deploy study Worker
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -31,8 +31,26 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Restore dependency cache
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            node_modules
+          key: ${{ runner.os }}-node22-deps-${{ hashFiles('package.json') }}
+
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: npm install --no-audit --no-fund --prefer-offline
+
+      - name: Restore Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package.json') }}-
 
       - name: Verify static catalogue loading
         run: node --experimental-strip-types --test tests/batch-catalog.test.mjs

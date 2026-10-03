@@ -597,7 +597,7 @@ function WatchVideoInner() {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments'); setLoadingAttachments(true);
     try {
-      const qs = newSearchParams({ batchId: params.parentId, scheduleId: params.childId, subjectId: params.subjectId, title: params.title, scheduleSlug: scheduleSlug });
+      const qs = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId, subjectId: params.subjectId, title: params.title, scheduleSlug: scheduleSlug });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
       const json = await res.json(); if (json.success && Array.isArray(json.items)) setAttachments(json.items); else setAttachments([]);
     } catch (e) { setAttachments([]); }
