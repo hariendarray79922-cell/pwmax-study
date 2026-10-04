@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import StudySidebar from "../../components/StudySidebar";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -87,6 +88,14 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
       </svg>
     );
 
+  if (name === "tracker")
+    return (
+      <svg {...common}>
+        <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />
+        <path d="m4 6 4-3 4 3 4-3 4 3" />
+      </svg>
+    );
+
   if (name === "test")
     return (
       <svg {...common}>
@@ -120,94 +129,8 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
   );
 }
 
-function Sidebar({
-  open,
-  close,
-}: {
-  open: boolean;
-  close: () => void;
-}) {
-  const path = usePathname();
-
-  const items = [
-    ["/study", "Study", "study"],
-    ["/study/batches", "Batches", "batches"],
-    ["/study/mybatches", "My Batches", "my"],
-    [TELEGRAM_URL, "Official Telegram", "telegram"],
-    ["/study/donate-batch", "Donate Batch", "heart"],
-    ["/study/test-series", "Test Series", "test"],
-    ["/contact", "Contact Us", "contact"],
-  ];
-
-  return (
-    <>
-      <button
-        className={`backdrop ${open ? "show" : ""}`}
-        onClick={close}
-        aria-label="Close menu"
-      />
-
-      <aside className={`side ${open ? "open" : ""}`}>
-        <div className="brand">
-          <img
-            src={LOGO_URL}
-            alt="PW MAX"
-            loading="eager"
-            decoding="async"
-            fetchPriority="high"
-            onError={(event) => {
-              const img = event.currentTarget;
-              if (!img.dataset.fallback) {
-                img.dataset.fallback = "1";
-                img.src = "/logo.png";
-              }
-            }}
-          />
-          <span className="brand-name">PW MAX</span>
-          <span className="brand-cap">
-            <Icon name="cap" />
-          </span>
-        </div>
-
-        <nav>
-          {items.map(([href, label, icon]) => {
-            const external = href.startsWith("http");
-            const active =
-              !external &&
-              (path === href ||
-                (href === "/study/batches" &&
-                  path.startsWith("/study/batches/")));
-
-            return external ? (
-              <a
-                key={label}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span className="nav-icon">
-                  <Icon name={icon} />
-                </span>
-                <span>{label}</span>
-              </a>
-            ) : (
-              <Link
-                key={label}
-                href={href}
-                className={active ? "active" : ""}
-                onClick={close}
-              >
-                <span className="nav-icon">
-                  <Icon name={icon} />
-                </span>
-                <span>{label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      </aside>
-    </>
-  );
+function Sidebar({ open, close }: { open: boolean; close: () => void }) {
+  return <StudySidebar open={open} onClose={close} />;
 }
 
 function Shell({ children }: { children: ReactNode }) {

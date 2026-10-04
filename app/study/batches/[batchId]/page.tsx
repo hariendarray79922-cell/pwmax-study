@@ -1,5 +1,7 @@
 "use client";
 
+import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
+
 import React, {
   useCallback,
   useEffect,
@@ -7,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import StudySidebar from "../../../../components/StudySidebar";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import SafeHtml from "../../../../components/SafeHtml";
@@ -562,11 +565,14 @@ function extractArray(payload: any, keys: string[] = []) {
   return [];
 }
 
-const DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v1";
+const DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v3-route-batch";
+const LEGACY_DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v1";
+const PREVIOUS_DETAIL_RUNTIME_CACHE = "pwmax-batch-detail-smart-v2-strict-batch";
 const DETAIL_CACHE_SAVED_AT_HEADER = "x-pwmax-detail-cache-saved-at";
 
 const CACHE_30_MIN_MS = 30 * 60 * 1000;
 const CACHE_2_HOURS_MS = 2 * 60 * 60 * 1000;
+const CACHE_6_HOURS_MS = 6 * 60 * 60 * 1000;
 const CACHE_24_HOURS_MS = 24 * 60 * 60 * 1000;
 const CACHE_3_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const CACHE_90_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
@@ -578,58 +584,10 @@ function sharedStudyScheduleKey(batchId: string, date: string) {
 }
 
 function readSharedStudyScheduleRows(
-  batchIds: string[],
-  date: string
+  _batchIds: string[],
+  _date: string
 ): any[] {
-  if (typeof window === "undefined") return [];
-
-  const targetDate = firstText(date).slice(0, 10);
-  if (!targetDate) return [];
-
-  // Same Study-page rule:
-  // today/current = 30 min, past date = 90 days.
-  const ttlMs =
-    targetDate < localToday()
-      ? CACHE_90_DAYS_MS
-      : CACHE_30_MIN_MS;
-
-  const ids = Array.from(
-    new Set(
-      (batchIds || [])
-        .map((id) => firstText(id))
-        .filter(Boolean)
-    )
-  );
-
-  for (const id of ids) {
-    try {
-      const raw = localStorage.getItem(
-        sharedStudyScheduleKey(id, targetDate)
-      );
-
-      if (!raw) continue;
-
-      const parsed = JSON.parse(raw);
-      const savedAt = Number(parsed?.savedAt || 0);
-
-      if (
-        !Number.isFinite(savedAt) ||
-        savedAt <= 0 ||
-        Date.now() - savedAt >= ttlMs
-      ) {
-        continue;
-      }
-
-      const rows = Array.isArray(parsed?.items)
-        ? parsed.items
-        : Array.isArray(parsed)
-          ? parsed
-          : [];
-
-      if (rows.length) return rows;
-    } catch {}
-  }
-
+  // Schedule payloads are not read from localStorage. Native HTTP ETag/CDN cache owns freshness.
   return [];
 }
 
@@ -684,11 +642,12 @@ function detailCacheTtl(path: string) {
     return CACHE_30_MIN_MS;
   }
 
-  if (
-    lower.includes("/api/batch-details") ||
-    lower.includes("/api/batch-subjects")
-  ) {
+  if (lower.includes("/api/batch-details")) {
     return CACHE_3_DAYS_MS;
+  }
+
+  if (lower.includes("/api/batch-subjects")) {
+    return CACHE_6_HOURS_MS;
   }
 
   if (lower.includes("/api/batch-tests")) {
@@ -784,8 +743,10 @@ async function writeDetailRuntimeCache(
 }
 
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
+  const targetUrl = apiUrl(path);
+  const publicRequest = isPublicApiUrl(targetUrl);
   const cacheKey = detailCanonicalCacheKey(path);
-  const ttlMs = detailCacheTtl(path);
+  const ttlMs = publicRequest ? 0 : detailCacheTtl(path);
 
   if (!force && ttlMs > 0) {
     const memory = detailApiMemoryCache.get(cacheKey);
@@ -806,8 +767,6 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
     }
   }
 
-  const targetUrl = apiUrl(path);
-  const publicRequest = isPublicApiUrl(targetUrl);
   const response = await fetch(targetUrl, {
     method: "GET",
     credentials: publicRequest ? "omit" : "include",
@@ -2891,7 +2850,7 @@ html[data-pw-theme="dark"]{--bg:#020617;--panel:#0b1220;--panel2:#111827;--text:
 .today-scroll{display:flex;gap:14px;overflow-x:auto;padding:2px 2px 8px}.class-card{width:248px;min-width:248px;border:1px solid var(--border);border-radius:10px;background:var(--panel);overflow:hidden;text-align:left;color:var(--text);cursor:pointer}.class-image{height:116px;background:linear-gradient(135deg,#eef2ff,#e2e8f0);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}.class-image img{width:100%;height:100%;object-fit:contain;object-position:center bottom}.class-avatar{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:#1f2937;color:#fff;font-size:20px;font-weight:900;margin-bottom:16px}.class-body{padding:11px}.class-teacher{font-size:12px;color:var(--muted);margin-bottom:5px}.class-title{font-size:13px;font-weight:900;line-height:1.35;height:36px;overflow:hidden}.class-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;font-size:10px;color:var(--muted)}.status{padding:4px 7px;border-radius:999px;background:#ede9fe;color:#6d28d9;font-weight:900}.status.live{background:#fee2e2;color:#dc2626}.status.ended{background:#dcfce7;color:#15803d}
 .empty-box{min-height:102px;border-radius:9px;background:var(--soft);color:var(--muted);display:grid;place-items:center;text-align:center;padding:18px;font-weight:800}.subjects-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.subject-card{border:1px solid var(--border);background:var(--panel2);border-radius:10px;padding:15px;min-height:112px;display:flex;flex-direction:column;justify-content:space-between}.subject-icon{width:34px;height:34px;border-radius:9px;background:#ede9fe;color:#6d28d9;display:grid;place-items:center}.subject-card h4{font-size:14px;margin:11px 0 5px}.subject-card p{font-size:11px;color:var(--muted);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .simple-description-card{padding:22px 24px}.simple-description-title{margin:0 0 18px;font-size:20px;font-weight:900}.description-html{font-size:14px;line-height:1.7;color:var(--text);overflow-wrap:anywhere}.description-html>:first-child{margin-top:0}.description-html>:last-child{margin-bottom:0}.description-html p{margin:0 0 12px}.description-html h1,.description-html h2,.description-html h3,.description-html h4{margin:18px 0 9px;line-height:1.35;color:var(--text)}.description-html h1{font-size:21px}.description-html h2{font-size:19px}.description-html h3{font-size:17px}.description-html h4{font-size:15px}.description-html ul,.description-html ol{margin:8px 0 14px;padding-left:22px}.description-html li{margin:6px 0}.description-html img{max-width:100%;height:auto;border-radius:8px}.description-html table{width:100%;border-collapse:collapse;margin:12px 0;display:block;overflow-x:auto}.description-html th,.description-html td{border:1px solid var(--border);padding:8px 10px;text-align:left;white-space:nowrap}.description-html a{color:#2563eb;text-decoration:none}.description-html .description-meta-container{display:grid!important;gap:0!important}.description-html .child-container{display:flex!important;align-items:flex-start!important;gap:12px!important;padding:12px 0!important;border-bottom:1px solid var(--border)!important}.description-html .child-container:last-child{border-bottom:0!important}.description-html .icon{width:30px!important;height:30px!important;object-fit:contain!important;flex:0 0 30px!important}.description-html .text-container{display:grid!important;gap:3px!important;min-width:0!important}.description-html .main-text{font-size:14px!important;font-weight:800!important;color:var(--text)!important}.description-html .sub-text,.description-html .text{font-size:13px!important;font-weight:500!important;color:var(--text)!important;line-height:1.6!important}
-.tests-head{display:flex;align-items:center;gap:9px;margin-bottom:16px}.tests-head h2{margin:0;font-size:24px}.test-filters{display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 18px}.test-filter{min-height:32px;border:0;border-radius:5px;background:#111827;color:#fff;padding:0 13px;font-size:11px;font-weight:900;display:inline-flex;align-items:center}.tests-grid,.infinity-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.test-card,.infinity-card{border:1px solid var(--border);border-radius:9px;background:var(--panel);padding:16px;box-shadow:0 1px 4px rgba(15,23,42,.04)}.test-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.test-card h3,.infinity-card h3{font-size:15px;line-height:1.35;margin:0 0 12px}.test-info{display:grid;gap:7px;font-size:12px;color:var(--muted);padding-bottom:13px;border-bottom:1px solid var(--border)}.test-info span{display:flex;align-items:center;gap:6px}.test-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.test-action{height:33px;border-radius:5px;font-size:11px;font-weight:900;cursor:pointer}.test-action.primary{border:1px solid #111827;background:#111827;color:#fff}.test-action.secondary{border:1px solid var(--border);background:var(--panel);color:var(--text)}.test-action:disabled{opacity:.55;cursor:not-allowed}.test-badge{flex:0 0 auto;padding:5px 8px;border-radius:999px;font-size:10px;font-weight:900;text-transform:capitalize}.test-badge.missed{background:#f1f5f9;color:#64748b}.test-badge.live{background:#dcfce7;color:#15803d}.test-badge.upcoming{background:#ede9fe;color:#6d28d9}.test-badge.attempted{background:#dbeafe;color:#1d4ed8}.small-pill{padding:5px 8px;border-radius:999px;background:#e0e7ff;color:#4338ca;font-size:10px;font-weight:900}.small-btn{height:30px;border:0;border-radius:6px;background:#111827;color:#fff;padding:0 12px;font-size:10px;font-weight:900}.infinity-card img{width:100%;height:122px;object-fit:cover;border-radius:8px;background:var(--soft);margin-bottom:12px}.infinity-card p{font-size:11px;color:var(--muted);line-height:1.5}.infinity-unavailable{min-height:260px;border:1px dashed var(--border);border-radius:12px;background:linear-gradient(180deg,var(--panel2),var(--panel));display:grid;place-items:center;text-align:center;padding:30px}.infinity-unavailable-icon{width:62px;height:62px;border-radius:50%;background:#ede9fe;color:#6d28d9;display:grid;place-items:center;font-size:30px;margin:0 auto 14px}.infinity-unavailable h3{margin:0 0 8px;font-size:20px}.infinity-unavailable p{margin:0;color:var(--muted);font-size:13px;line-height:1.6}.not-available-pill{display:inline-flex;margin-top:14px;padding:6px 11px;border-radius:999px;background:#f1f5f9;color:#64748b;font-size:11px;font-weight:900}.syllabus-overlay{position:fixed;inset:0;z-index:999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:18px}.syllabus-modal{width:min(720px,100%);max-height:min(82vh,760px);overflow:hidden;border-radius:14px;background:var(--panel);border:1px solid var(--border);box-shadow:0 28px 90px rgba(0,0,0,.32);display:flex;flex-direction:column}.syllabus-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border)}.syllabus-head h3{margin:0;font-size:17px}.syllabus-close{width:34px;height:34px;border:0;border-radius:50%;background:var(--soft);color:var(--text);font-size:22px;cursor:pointer}.syllabus-body{padding:18px;overflow:auto;font-size:14px;line-height:1.7}.syllabus-body h1,.syllabus-body h2,.syllabus-body h3{font-size:16px}.syllabus-loading{display:grid;gap:10px}.announcement-page{border:1px solid var(--border);border-radius:10px;background:var(--panel);box-shadow:var(--shadow);padding:20px;min-height:360px}.announcement-page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:25px}.announcement-back{height:30px;border:0;border-radius:5px;background:#111827;color:#fff;padding:0 9px;font-size:11px;font-weight:900;cursor:pointer}.announcement-page-head h2{margin:0;font-size:18px}.announcement-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.announcement-card{border:1px solid var(--border);border-radius:8px;background:var(--panel);padding:13px;box-shadow:0 2px 8px rgba(15,23,42,.06);min-width:0;overflow:hidden}.announcement-author{display:flex;align-items:center;gap:11px;margin-bottom:14px}.announcement-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--soft);border:1px solid var(--border);flex:0 0 auto}.announcement-avatar-fallback{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#f1f5f9;color:#64748b;border:1px solid var(--border);font-size:11px;font-weight:900;flex:0 0 auto}.announcement-author-copy{min-width:0;display:grid;gap:2px}.announcement-author-copy strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.announcement-date{font-size:10px;color:#64748b}.announcement-title{font-size:13px!important;margin:0 0 8px!important;line-height:1.4}.announcement-message{font-size:12px;line-height:1.55;color:var(--text);overflow-wrap:anywhere;margin-bottom:12px}.announcement-message a{color:#2563eb;text-decoration:none}.announcement-media-grid{display:grid;grid-template-columns:1fr;gap:7px;margin-top:10px}.announcement-media-grid.multi{grid-template-columns:repeat(2,minmax(0,1fr))}.announcement-media-button{display:block;width:100%;border:3px solid #b45309;border-radius:4px;padding:0;background:#111827;cursor:zoom-in;overflow:hidden}.announcement-media-button img{display:block;width:100%;height:180px;object-fit:cover;background:#111827}.announcement-media-grid.multi .announcement-media-button img{height:120px}.announcement-image-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px}.announcement-image-modal{position:relative;width:min(620px,94vw);max-height:88vh;border:14px solid #111827;border-radius:5px;background:#111827;box-shadow:0 28px 90px rgba(0,0,0,.5)}.announcement-image-modal img{display:block;width:100%;max-height:calc(88vh - 28px);object-fit:contain;background:#111827}.announcement-image-close{position:absolute;right:-10px;top:-10px;width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:#111827;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}.announcement-load-more-wrap{display:flex;flex-direction:column;align-items:center;gap:9px;margin-top:22px}.announcement-load-more{min-width:170px;height:38px;border:0;border-radius:7px;background:#111827;color:#fff;padding:0 18px;font-size:12px;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(15,23,42,.14)}.announcement-load-more:hover{background:#1f2937}.announcement-load-more:disabled{opacity:.6;cursor:wait}.announcement-load-more-error{font-size:11px;color:#dc2626;font-weight:800;text-align:center}.batch-tab.infinity-blocked{color:#dc2626!important;border-color:#ef4444!important;background:#fef2f2!important;cursor:not-allowed!important}.batch-tab.infinity-blocked:hover{color:#dc2626!important}.infinity-unavailable{cursor:not-allowed;border-color:#fecaca!important;background:linear-gradient(180deg,#fff7f7,var(--panel))!important}.infinity-unavailable-icon{background:#fee2e2!important;color:#dc2626!important}.infinity-block-label{display:inline-flex;align-items:center;gap:7px;margin-top:14px;padding:7px 11px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:900}
+.tests-head{display:flex;align-items:center;gap:9px;margin-bottom:16px}.tests-head h2{margin:0;font-size:24px}.test-filters{display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 18px}.test-filter{min-height:32px;border:0;border-radius:5px;background:#111827;color:#fff;padding:0 13px;font-size:11px;font-weight:900;display:inline-flex;align-items:center}.tests-grid,.infinity-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.test-card,.infinity-card{border:1px solid var(--border);border-radius:9px;background:var(--panel);padding:16px;box-shadow:0 1px 4px rgba(15,23,42,.04)}.test-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.test-card h3,.infinity-card h3{font-size:15px;line-height:1.35;margin:0 0 12px}.test-info{display:grid;gap:7px;font-size:12px;color:var(--muted);padding-bottom:13px;border-bottom:1px solid var(--border)}.test-info span{display:flex;align-items:center;gap:6px}.test-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.test-action{height:33px;border-radius:5px;font-size:11px;font-weight:900;cursor:pointer}.test-action.primary{border:1px solid #111827;background:#111827;color:#fff}.test-action.secondary{border:1px solid var(--border);background:var(--panel);color:var(--text)}.test-action:disabled{opacity:.55;cursor:not-allowed}.test-badge{flex:0 0 auto;padding:5px 8px;border-radius:999px;font-size:10px;font-weight:900;text-transform:capitalize}.test-badge.missed{background:#f1f5f9;color:#64748b}.test-badge.live{background:#dcfce7;color:#15803d}.test-badge.upcoming{background:#ede9fe;color:#6d28d9}.test-badge.attempted{background:#dbeafe;color:#1d4ed8}.small-pill{padding:5px 8px;border-radius:999px;background:#e0e7ff;color:#4338ca;font-size:10px;font-weight:900}.small-btn{height:30px;border:0;border-radius:6px;background:#111827;color:#fff;padding:0 12px;font-size:10px;font-weight:900}.infinity-card img{width:100%;height:122px;object-fit:cover;border-radius:8px;background:var(--soft);margin-bottom:12px}.infinity-card p{font-size:11px;color:var(--muted);line-height:1.5}.infinity-unavailable{min-height:260px;border:1px dashed var(--border);border-radius:12px;background:linear-gradient(180deg,var(--panel2),var(--panel));display:grid;place-items:center;text-align:center;padding:30px}.infinity-unavailable-icon{width:62px;height:62px;border-radius:50%;background:#ede9fe;color:#6d28d9;display:grid;place-items:center;font-size:30px;margin:0 auto 14px}.infinity-unavailable h3{margin:0 0 8px;font-size:20px}.infinity-unavailable p{margin:0;color:var(--muted);font-size:13px;line-height:1.6}.not-available-pill{display:inline-flex;margin-top:14px;padding:6px 11px;border-radius:999px;background:#f1f5f9;color:#64748b;font-size:11px;font-weight:900}.syllabus-overlay{position:fixed;inset:0;z-index:999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:18px}.syllabus-modal{width:min(720px,100%);max-height:min(82vh,760px);overflow:hidden;border-radius:14px;background:var(--panel);border:1px solid var(--border);box-shadow:0 28px 90px rgba(0,0,0,.32);display:flex;flex-direction:column}.syllabus-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border)}.syllabus-head h3{margin:0;font-size:17px}.syllabus-close{width:34px;height:34px;border:0;border-radius:50%;background:var(--soft);color:var(--text);font-size:22px;cursor:pointer}.syllabus-body{padding:18px;overflow:auto;font-size:14px;line-height:1.7}.syllabus-body h1,.syllabus-body h2,.syllabus-body h3{font-size:16px}.syllabus-loading{display:grid;gap:10px}.announcement-page{border:1px solid var(--border);border-radius:10px;background:var(--panel);box-shadow:var(--shadow);padding:20px;min-height:360px}.announcement-page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:25px}.announcement-back{height:30px;border:0;border-radius:5px;background:#111827;color:#fff;padding:0 9px;font-size:11px;font-weight:900;cursor:pointer}.announcement-page-head h2{margin:0;font-size:18px}.announcement-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.announcement-card{border:1px solid var(--border);border-radius:14px;background:var(--panel);padding:0;box-shadow:0 5px 18px rgba(15,23,42,.07);min-width:0;overflow:hidden}.announcement-author{display:flex;align-items:center;gap:11px;padding:12px 13px;margin:0}.announcement-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--soft);border:1px solid var(--border);flex:0 0 auto}.announcement-avatar-fallback{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#f1f5f9;color:#64748b;border:1px solid var(--border);font-size:11px;font-weight:900;flex:0 0 auto}.announcement-author-copy{min-width:0;display:grid;gap:2px}.announcement-author-copy strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.announcement-date{font-size:10px;color:#64748b}.announcement-title{font-size:13px!important;margin:0!important;padding:12px 13px 0;line-height:1.4}.announcement-message{font-size:12px;line-height:1.55;color:var(--text);overflow-wrap:anywhere;margin:0;padding:9px 13px 13px}.announcement-message a{color:#2563eb;text-decoration:none}.announcement-media-grid{display:grid;grid-template-columns:1fr;gap:2px;margin:0}.announcement-media-grid.multi{grid-template-columns:repeat(2,minmax(0,1fr))}.announcement-media-button{display:block;width:100%;border:0;padding:0;background:#111827;cursor:zoom-in;overflow:hidden}.announcement-media-button img{display:block;width:100%;height:220px;object-fit:cover;background:#111827}.announcement-media-grid:not(.multi) .announcement-media-button img{height:auto;max-height:520px;object-fit:contain}.announcement-media-grid.multi .announcement-media-button img{height:120px}.announcement-image-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px}.announcement-image-modal{position:relative;width:min(620px,94vw);max-height:88vh;border:14px solid #111827;border-radius:5px;background:#111827;box-shadow:0 28px 90px rgba(0,0,0,.5)}.announcement-image-modal img{display:block;width:100%;max-height:calc(88vh - 28px);object-fit:contain;background:#111827}.announcement-image-close{position:absolute;right:-10px;top:-10px;width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:#111827;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}.announcement-load-more-wrap{display:flex;flex-direction:column;align-items:center;gap:9px;margin-top:22px}.announcement-load-more{min-width:170px;height:38px;border:0;border-radius:7px;background:#111827;color:#fff;padding:0 18px;font-size:12px;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(15,23,42,.14)}.announcement-load-more:hover{background:#1f2937}.announcement-load-more:disabled{opacity:.6;cursor:wait}.announcement-load-more-error{font-size:11px;color:#dc2626;font-weight:800;text-align:center}.batch-tab.infinity-blocked{color:#dc2626!important;border-color:#ef4444!important;background:#fef2f2!important;cursor:not-allowed!important}.batch-tab.infinity-blocked:hover{color:#dc2626!important}.infinity-unavailable{cursor:not-allowed;border-color:#fecaca!important;background:linear-gradient(180deg,#fff7f7,var(--panel))!important}.infinity-unavailable-icon{background:#fee2e2!important;color:#dc2626!important}.infinity-block-label{display:inline-flex;align-items:center;gap:7px;margin-top:14px;padding:7px 11px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:900}
 .skeleton{position:relative;overflow:hidden;background:var(--soft);border-radius:7px}.skeleton:after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:shine 1.25s infinite}@keyframes shine{to{transform:translateX(100%)}}.skeleton-line{height:14px;margin-bottom:10px}.skeleton-card{height:130px}.error-box{border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:9px;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}.retry-btn{height:32px;border:0;background:#b91c1c;color:#fff;border-radius:6px;padding:0 12px;font-size:11px;font-weight:900;display:flex;align-items:center;gap:6px}.toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:999;background:#111827;color:#fff;border-radius:8px;padding:11px 15px;font-size:12px;box-shadow:0 12px 35px rgba(0,0,0,.26)}.mobile-overlay{display:none}
 @media(max-width:1050px){.subjects-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tests-grid,.infinity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.announcement-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.pw-side{position:fixed;left:0;top:0;transform:translateX(-105%);transition:.2s;z-index:90}.pw-side.open{transform:translateX(0)}.mobile-overlay.show{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:85}.pw-mobile-menu{display:flex}.pw-head{padding:0 10px}.pw-wrap{padding:12px 9px 28px}.batch-tabs-row{align-items:flex-start;flex-direction:column;padding:0 10px 10px}.batch-actions{width:100%;justify-content:flex-end}.batch-hero{padding:20px}.batch-hero h1{font-size:22px}.subjects-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pw-user-name{max-width:105px}}
@@ -7858,47 +7817,7 @@ html[data-pw-theme="dark"] .test-action.secondary{
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
-  const links = [
-    { href: "/study", icon: "study", label: "Study" },
-    { href: "/study/batches", icon: "batches", label: "Batches", active: true },
-    { href: "/study/mybatches", icon: "cap", label: "My Batches" },
-    { href: TELEGRAM_URL, icon: "send", label: "Official Telegram", external: true },
-    { href: "/study/donate-batch", icon: "heart", label: "Donate Batch" },
-    { href: "/study/test-series", icon: "test", label: "Test Series" },
-    { href: "/contact", icon: "contact", label: "Contact Us" },
-  ];
-
-  return (
-    <>
-      <div className={open ? "mobile-overlay show" : "mobile-overlay"} onClick={close} />
-      <aside className={open ? "pw-side open" : "pw-side"}>
-        <div className="pw-brand">
-          <img src={LOGO_URL} alt="PW MAX" className="pw-logo" onError={(event) => { event.currentTarget.src = "/logo.png"; }} />
-          <span>PW MAX</span>
-          <Icon name="cap" size={21} />
-        </div>
-        <nav className="pw-nav" onClick={close}>
-          {links.map((item) =>
-            item.external ? (
-              <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" className={item.active ? "active" : ""}>
-                <Icon name={item.icon} /><span>{item.label}</span>
-              </a>
-            ) : (
-              <Link
-                key={item.label}
-                href={item.href}
-                prefetch
-                scroll={false}
-                className={item.active ? "active" : ""}
-              >
-                <Icon name={item.icon} /><span>{item.label}</span>
-              </Link>
-            )
-          )}
-        </nav>
-      </aside>
-    </>
-  );
+  return <StudySidebar open={open} onClose={close} />;
 }
 
 function Header({ openMenu }: { openMenu: () => void }) {
@@ -8613,6 +8532,7 @@ function syllabusValue(value: any): string {
 }
 
 export default function BatchDetailPage() {
+  const embeddedBatchId = useEmbeddedBatchId();
   const router = useRouter();
   const params = useParams<Record<string, string | string[]>>();
   const pathname = usePathname();
@@ -8620,6 +8540,9 @@ export default function BatchDetailPage() {
     // When this full batch experience is embedded by /study, resolve the
     // already-selected batch instead of treating the literal path segment
     // "study" as a batch id. Existing nested route behavior stays unchanged.
+    if (pathname === "/study" && embeddedBatchId) {
+      return String(embeddedBatchId).trim();
+    }
     if (pathname === "/study" && typeof window !== "undefined") {
       const selected = [
         "pwmax:selected-batch-id",
@@ -8632,7 +8555,7 @@ export default function BatchDetailPage() {
       if (selected) return selected;
     }
     return routeIdFromNavigation(params, pathname);
-  }, [params, pathname]);
+  }, [embeddedBatchId, params, pathname]);
 
   const embeddedFocus = useMemo<"" | "subjects" | "tests">(() => {
     if (pathname !== "/study" || typeof window === "undefined") return "";
@@ -8913,6 +8836,13 @@ export default function BatchDetailPage() {
   }, [routeId]);
 
   useEffect(() => {
+    if (typeof window !== "undefined" && "caches" in window) {
+      void caches.delete(LEGACY_DETAIL_RUNTIME_CACHE).catch(() => false);
+      void caches.delete(PREVIOUS_DETAIL_RUNTIME_CACHE).catch(() => false);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!routeId) {
       setBatchMetaLoading(false);
       setBatchMetaError("Batch ID was not found in the URL.");
@@ -9099,7 +9029,24 @@ export default function BatchDetailPage() {
         );
 
         if (subjectsResult.status === "fulfilled") {
-          const rows = extractArray(subjectsResult.value, ["subjects"]);
+          const subjectPayload: any = subjectsResult.value;
+          const returnedBatchId = firstText(
+            subjectPayload?.requestedId,
+            subjectPayload?.batchId
+          );
+          const allowedIds = new Set(
+            [apiBatchId, routeId, ...candidateBatchIds]
+              .map((value) => firstText(value))
+              .filter(Boolean)
+          );
+
+          if (returnedBatchId && !allowedIds.has(returnedBatchId)) {
+            // Never render another batch's cached subject payload.
+            setSubjects([]);
+            throw new Error("Subject response belonged to a different batch. Please retry.");
+          }
+
+          const rows = extractArray(subjectPayload, ["subjects"]);
           setSubjects(rows.map(normalizeSubject));
         } else {
           setSubjects([]);
@@ -9127,7 +9074,7 @@ export default function BatchDetailPage() {
       if (tab === "announcements") {
         const requestedPage = 1;
         const payload = await fetchJson(
-          `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}&limit=10`,
+          `/api/batch-announcements?batchId=${encoded}&page=${requestedPage}&limit=80`,
           controller.signal,
           bypassCache
         );
@@ -9208,7 +9155,9 @@ export default function BatchDetailPage() {
 
     // Embedded Study shortcuts fetch only the requested content. Normal batch
     // routes keep All Classes as their default.
-    void loadTab(focusedTab, true, false);
+    // The effective batch changed: never reuse a previous batch's subjects/classes
+    // from browser memory/CacheStorage on this first load.
+    void loadTab(focusedTab, true, true);
     // loadTab intentionally excluded from dependencies: it changes when batch
     // metadata/candidate IDs change, while this fetch should key only by route
     // and the effective API batch ID.
@@ -9340,7 +9289,7 @@ export default function BatchDetailPage() {
 
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encoded}` +
-            `&page=1&limit=10`,
+            `&page=1&limit=80`,
           controller.signal,
           false
         );
@@ -9546,6 +9495,7 @@ export default function BatchDetailPage() {
     );
 
     if (apiBatchId) query.set("batchId", apiBatchId);
+    query.set("routeBatchId", routeId);
     if (realSubjectId) query.set("subjectId", realSubjectId);
     if (batchSubjectId) query.set("batchSubjectId", batchSubjectId);
     if (subject.name) query.set("subjectName", subject.name);
@@ -10693,7 +10643,7 @@ export default function BatchDetailPage() {
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encodeURIComponent(
             apiBatchId
-          )}&page=${requestedPage}&limit=10`,
+          )}&page=${requestedPage}&limit=80`,
           controller.signal,
           true
         );
@@ -10743,7 +10693,7 @@ export default function BatchDetailPage() {
 
       if (!hitEmptyPage && repeatedOnly && newRows.length === 0) {
         setAnnouncementLoadMoreError(
-          "Old pages repeated cached announcements. Tap Load More again to continue further back."
+          "Older pages repeated cached announcements. Keep scrolling to continue further back."
         );
       }
     } catch (error: any) {
@@ -10768,6 +10718,22 @@ export default function BatchDetailPage() {
       setAnnouncementLoadingMore(false);
     }
   }
+
+  useEffect(() => {
+    if (activeTab !== "announcements" || !announcementHasMore || announcementLoadingMore) return;
+    const onScroll = () => {
+      const root = document.documentElement;
+      if (window.innerHeight + window.scrollY >= root.scrollHeight - 900) {
+        void loadMoreAnnouncements();
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    const timer = window.setTimeout(onScroll, 120);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, announcementHasMore, announcementLoadingMore, announcements.length]);
 
   function renderAnnouncements() {
     const state = loadStates.announcements;
@@ -10836,20 +10802,6 @@ export default function BatchDetailPage() {
                     </div>
                   </div>
 
-                  {item.title &&
-                  (!liveCopy ||
-                    item.title.trim().toLowerCase() !==
-                      liveCopy.trim().toLowerCase()) ? (
-                    <h3 className="announcement-title">{item.title}</h3>
-                  ) : null}
-
-                  {messageHtml ? (
-                    <SafeHtml
-                      className="announcement-message"
-                      html={messageHtml}
-                    />
-                  ) : null}
-
                   {images.length ? (
                     <div className={images.length > 1 ? "announcement-media-grid multi" : "announcement-media-grid"}>
                       {images.slice(0, 4).map((src, index) => (
@@ -10877,6 +10829,20 @@ export default function BatchDetailPage() {
                       ))}
                     </div>
                   ) : null}
+
+                  {item.title &&
+                  (!liveCopy ||
+                    item.title.trim().toLowerCase() !==
+                      liveCopy.trim().toLowerCase()) ? (
+                    <h3 className="announcement-title">{item.title}</h3>
+                  ) : null}
+
+                  {messageHtml ? (
+                    <SafeHtml
+                      className="announcement-message"
+                      html={messageHtml}
+                    />
+                  ) : null}
                 </article>
               );
               })}
@@ -10894,16 +10860,9 @@ export default function BatchDetailPage() {
                 ) : null}
 
                 {announcementHasMore ? (
-                  <button
-                    className="announcement-load-more"
-                    type="button"
-                    disabled={announcementLoadingMore}
-                    onClick={() => void loadMoreAnnouncements()}
-                  >
-                    {announcementLoadingMore
-                      ? "Loading 10..."
-                      : "Load 10 More"}
-                  </button>
+                  <span className="announcement-end-note">
+                    {announcementLoadingMore ? "Loading older announcements…" : "Scroll down to load older announcements"}
+                  </span>
                 ) : (
                   <span className="announcement-end-note">
                     No older announcements are available.

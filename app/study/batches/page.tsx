@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import StudySidebar from "../../../components/StudySidebar";
+import { loadBatchCatalogue } from "../../../lib/batch-catalog";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -90,7 +92,6 @@ type BannerResponse = {
 type IconProps = { size?: number; className?: string };
 
 const PAGE_SIZE = 20;
-const PUBLIC_API_BASE = "https://api.pwmax.live";
 const SELECTED_BATCH_SUMMARY_KEY = "pwmax:selected-batch-summary";
 const ENROLLED_BATCHES_KEY = "pwmax:enrolled-batches";
 const ENROLLED_BATCH_IDS_KEY = "pwmax:enrolled-batch-ids";
@@ -123,7 +124,6 @@ function getThemeIcon(theme: string) {
 
 const BATCH_CACHE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const BATCH_CACHE_REVALIDATE_MS = 14 * 24 * 60 * 60 * 1000;
-const BATCH_CLIENT_CACHE_PREFIX = "pwmax:batches-cache:v4-catalog-14d:";
 const BANNER_CLIENT_CACHE_KEY = "pwmax:banners-cache:v2-90d";
 const batchMemoryCache = new Map<string, BatchCacheEntry>();
 const batchImageWarmCache = new Set<string>();
@@ -159,81 +159,16 @@ function batchCacheKey(page: number, query: string) {
 
 function readBatchClientCache(page: number, query: string): BatchCacheEntry | null {
   const key = batchCacheKey(page, query);
-  const memory = batchMemoryCache.get(key);
-  const offline =
-    typeof navigator !== "undefined" && navigator.onLine === false;
-
-  if (memory) {
-    if (cacheWithinRetention(memory.at)) {
-      return memory;
-    }
-    batchMemoryCache.delete(key);
-  }
-
-  if (typeof window === "undefined") return null;
-
-  // Persist every normal (non-search) batch page for up to 90 days.
-  // Offline search can still use saved page 1 as a fallback.
-  const normalizedQuery = normalizeSearchText(query);
-  const storageKey = !normalizedQuery
-    ? `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(page, "")}`
-    : offline
-      ? `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(1, "")}`
-      : "";
-
-  if (!storageKey) return null;
-
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return null;
-
-    const parsed = JSON.parse(raw) as BatchCacheEntry;
-    if (!parsed || !Array.isArray(parsed.items)) return null;
-
-    if (!cacheWithinRetention(parsed.at)) {
-      window.localStorage.removeItem(storageKey);
-      return null;
-    }
-
-    if (offline && normalizedQuery) {
-      const items = rankBatchesForSearch(
-        parsed.items.filter((item) => batchSearchScore(item, normalizedQuery) > 0),
-        normalizedQuery
-      );
-      return {
-        ...parsed,
-        items,
-        page: 1,
-        total: items.length,
-        nextPage: null,
-      };
-    }
-
-    batchMemoryCache.set(key, parsed);
-    return parsed;
-  } catch {
-    return null;
-  }
+  const entry = batchMemoryCache.get(key);
+  if (entry && cacheWithinRetention(entry.at)) return entry;
+  batchMemoryCache.delete(key);
+  return null;
 }
 
 function writeBatchClientCache(page: number, query: string, entry: BatchCacheEntry) {
-  const key = batchCacheKey(page, query);
-  batchMemoryCache.set(key, entry);
-
-  // Search results stay memory-only to avoid filling localStorage with many queries.
-  // Normal batch pages persist for 90 days.
-  if (typeof window === "undefined" || normalizeSearchText(query)) {
-    return;
-  }
-
-  try {
-    window.localStorage.setItem(
-      `${BATCH_CLIENT_CACHE_PREFIX}${batchCacheKey(page, "")}`,
-      JSON.stringify(entry)
-    );
-  } catch {}
+  // Full catalogue persistence is handled by IndexedDB in loadBatchCatalogue.
+  batchMemoryCache.set(batchCacheKey(page, query), entry);
 }
-
 
 function readBannerClientCache(): BannerCacheEntry | null {
   if (typeof window === "undefined") return null;
@@ -1540,82 +1475,8 @@ function clearSelectedBatchIfNeeded(batchId: string) {
   }
 }
 
-function Sidebar({ open, onClose, logoUrl }: { open: boolean; onClose: () => void; logoUrl: string }) {
-  const items = [
-    { href: "/study", label: "Study", icon: Icons.book },
-    { href: "/study/batches", label: "Batches", icon: Icons.batches, active: true },
-    { href: "/study/mybatches", label: "My Batches", icon: Icons.cap },
-    { href: "https://t.me/pw_max", label: "Official Telegram", icon: Icons.send, external: true },
-    { href: "/study/donate-batch", label: "Donate Batch", icon: Icons.heart },
-    { href: "/study/tests", label: "Test Series", icon: Icons.clipboard },
-    { href: "/contact", label: "Contact Us", icon: Icons.contact },
-  ];
-
-  return (
-    <>
-      <button aria-label="Close navigation" className={`pwb-overlay ${open ? "open" : ""}`} onClick={onClose} />
-      <aside className={`pwb-sidebar ${open ? "open" : ""}`}>
-        <div className="pwb-brand">
-          <span className="pwb-logo-wrap">
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt="PW MAX"
-                width={40}
-                height={40}
-                className="pwb-logo"
-                style={{ width: 40, height: 40, objectFit: "cover" }}
-                onError={(event: any) => {
-                  const image = event.currentTarget as HTMLImageElement;
-                  if (!image.dataset.fallback) {
-                    image.dataset.fallback = "1";
-                    image.src = "/logo.png";
-                  } else {
-                    image.style.display = "none";
-                  }
-                }}
-              />
-            ) : (
-              <span className="pwb-logo-placeholder">P</span>
-            )}
-          </span>
-          <span className="pwb-brand-name">PW MAX</span>
-          <span className="pwb-brand-cap">{Icons.cap({ size: 18 })}</span>
-        </div>
-        <nav className="pwb-nav">
-          {items.map((item) => {
-            const IconComponent = item.icon;
-            return (
-              item.external ? (
-                <a
-                  key={item.label}
-                  href={item.href}
-                  className={`pwb-nav-item ${item.active ? "active" : ""}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onClose}
-                >
-                  <span className="pwb-nav-icon"><IconComponent size={18} /></span>
-                  <span>{item.label}</span>
-                </a>
-              ) : (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  prefetch={false}
-                  className={`pwb-nav-item ${item.active ? "active" : ""}`}
-                  onClick={onClose}
-                >
-                  <span className="pwb-nav-icon"><IconComponent size={18} /></span>
-                  <span>{item.label}</span>
-                </Link>
-              )
-            );
-          })}
-        </nav>
-      </aside>
-    </>
-  );
+function Sidebar({ open, onClose }: { open: boolean; onClose: () => void; logoUrl: string }) {
+  return <StudySidebar open={open} onClose={onClose} />;
 }
 
 function BannerSlider({ items }: { items: BannerItem[] }) {
@@ -1843,22 +1704,11 @@ export default function BatchesPage() {
     if (!catalogCached?.items?.length) setLoading(true);
     setLoadingMore(false); setError("");
 
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      if (!catalogCached?.items?.length) setError("You are offline. Connect once to save the batch catalog.");
-      setLoading(false); return;
-    }
-
     try {
-      const response = await fetch(`${PUBLIC_API_BASE}/api/batches?all=1&limit=1000`, {
-        method: "GET", credentials: "omit", cache: "default", signal: controller.signal,
-        headers: { accept: "application/json" },
-      });
-      const payload = (await response.json().catch(() => ({}))) as BatchResponse;
-      if (!response.ok || payload.success === false) throw new Error(payload.message || payload.error || `Unable to load batches (${response.status})`);
+      const payload = await loadBatchCatalogue(controller.signal);
       if (requestId !== batchRequestIdRef.current) return;
-      const incoming = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.data) ? payload.data : [];
-      const catalog = uniqueBatches(incoming);
-      const cacheEntry: BatchCacheEntry = { at: Date.now(), items: catalog, page: 1, total: catalog.length, nextPage: catalog.length > PAGE_SIZE ? 2 : null };
+      const catalog = uniqueBatches(payload.items);
+      const cacheEntry: BatchCacheEntry = { at: payload.storedAt, items: catalog, page: 1, total: catalog.length, nextPage: catalog.length > PAGE_SIZE ? 2 : null };
       writeBatchClientCache(1, "", cacheEntry);
       renderCatalog(catalog);
     } catch (caught) {

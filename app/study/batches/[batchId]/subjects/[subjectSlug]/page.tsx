@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import StudySidebar from "../../../../../../components/StudySidebar";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -45,8 +46,8 @@ const topicCache = new Map<string, CacheRow<TopicItem[]>>();
 const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
-const NOTICE_PAGE_SIZE = 20;
-const LOCAL_CACHE_PREFIX = "pwmax_subject_v12_topics6h_books24h";
+const NOTICE_PAGE_SIZE = 80;
+const LOCAL_CACHE_PREFIX = "pwmax_subject_v16_route_batch_scope";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
@@ -67,30 +68,13 @@ function cacheTtlForKey(key:string){
   return PAGE_CACHE_TTL;
 }
 
-function readPersistentCache<T>(key:string):CacheRow<T>|null{
-  if(typeof window==="undefined") return null;
-  try{
-    const storageKey=`${LOCAL_CACHE_PREFIX}:${key}`;
-    const raw=window.localStorage.getItem(storageKey);
-    if(!raw) return null;
-    const parsed=JSON.parse(raw) as CacheRow<T>;
-    const ttl=cacheTtlForKey(key);
-    if(!parsed || !Number.isFinite(Number(parsed.at)) || Date.now()-Number(parsed.at)>=ttl){
-      window.localStorage.removeItem(storageKey);
-      return null;
-    }
-    return parsed;
-  }catch{return null}
+function readPersistentCache<T>(_key:string):CacheRow<T>|null{
+  // API payloads are not persisted in localStorage. Native HTTP ETag/CDN cache owns freshness.
+  return null;
 }
 
-function writePersistentCache<T>(key:string,data:T){
-  if(typeof window==="undefined") return;
-  try{
-    window.localStorage.setItem(
-      `${LOCAL_CACHE_PREFIX}:${key}`,
-      JSON.stringify({at:Date.now(),data})
-    );
-  }catch{}
+function writePersistentCache<T>(_key:string,_data:T){
+  // Intentionally no-op: prevents stale cross-batch subject/book payloads in localStorage.
 }
 
 function firstText(...values:any[]){
@@ -242,7 +226,17 @@ function normalizeBook(raw:any,index:number):BookItem{
     title:firstText(raw?.name,raw?.title,raw?.bookName,raw?.displayName,`Digital Book ${index+1}`),
     imageUrl,
     url:firstText(raw?.url,raw?.bookUrl,raw?.pdfUrl,raw?.fileUrl,raw?.downloadUrl,raw?.onelinkUrl),
-    locked:Boolean(raw?.isPaid===true || raw?.isLocked===true || raw?.locked===true || String(raw?.access||raw?.accessStatus||raw?.status||"").toUpperCase()==="LOCKED"),
+    locked:Boolean(
+      raw?.isLocked===true ||
+      raw?.locked===true ||
+      String(raw?.access||raw?.accessStatus||raw?.status||"").toUpperCase()==="LOCKED" ||
+      (
+        raw?.isPaid===true &&
+        raw?.isPurchased!==true &&
+        raw?.isAccessible!==true &&
+        raw?.hasAccess!==true
+      )
+    ),
     raw
   };
 }
@@ -456,8 +450,27 @@ function NoticeIcon(){
 
 async function fetchJson(url:string,signal?:AbortSignal){
   const target=apiRequestUrl(url);
-  const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
+  const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:target.startsWith(`${PUBLIC_API_BASE}/`)?"no-cache":"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
   if(!r.ok) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`)); return p;
+}
+
+function clearLegacySubjectPayloadCaches(){
+  if(typeof window==="undefined") return;
+  try{
+    const marker="pwmax:subject-cache-cleanup:v17";
+    if(sessionStorage.getItem(marker)==="1") return;
+    const remove:string[]=[];
+    for(let i=0;i<localStorage.length;i+=1){
+      const key=localStorage.key(i)||"";
+      if(
+        key.startsWith("pwmax_subject_") ||
+        key.startsWith("pwmax:subject:") ||
+        key.startsWith("pwmax-subject-")
+      ) remove.push(key);
+    }
+    remove.forEach(key=>localStorage.removeItem(key));
+    sessionStorage.setItem(marker,"1");
+  }catch{}
 }
 
 function applyTheme(theme:string){
@@ -482,27 +495,7 @@ function Icon({name}:{name:string}){
 }
 
 function Sidebar({open,close}:{open:boolean;close:()=>void}){
-  const path=usePathname();
-  const items=[
-    ["/study","Study","study"],
-    ["/study/batches","Batches","batches"],
-    ["/study/mybatches","My Batches","my"],
-    ["https://t.me/pw_max","Official Telegram","telegram"],
-    ["/study/donate-batch","Donate Batch","heart"],
-    ["/study/test-series","Test Series","test"],
-    ["/contact","Contact Us","contact"]
-  ];
-  return <>
-    <button className={`backdrop ${open?"show":""}`} onClick={close} aria-label="Close menu"/>
-    <aside className={`side ${open?"open":""}`}>
-      <div className="brand"><img src={LOGO_URL} alt="PW MAX" loading="eager" decoding="async" fetchPriority="high" onError={(event)=>{const img=event.currentTarget;if(!img.dataset.fallback){img.dataset.fallback="1";img.src="/logo.png";}}}/><span className="brand-name">PW MAX</span><span className="brand-cap"><Icon name="cap"/></span></div>
-      <nav>{items.map(([href,label,icon])=>{
-        const ext=href.startsWith("http");
-        const active=!ext && (path===href || (href==="/study/batches"&&path.startsWith("/study/batches/")));
-        return ext?<a key={label} href={href} target="_blank" rel="noopener noreferrer"><span className="nav-icon"><Icon name={icon}/></span><span>{label}</span></a>:<Link key={label} href={href} className={active?"active":""} onClick={close}><span className="nav-icon"><Icon name={icon}/></span><span>{label}</span></Link>;
-      })}</nav>
-    </aside>
-  </>;
+  return <StudySidebar open={open} onClose={close}/>;
 }
 
 function Shell({children,onBack}:{children:ReactNode;onBack:()=>void}){
@@ -542,6 +535,10 @@ function TopicSkeleton(){return <div className="topic-card skeleton-card"><div c
 
 export default function SubjectPage(){
   const router=useRouter();
+
+  useEffect(()=>{
+    clearLegacySubjectPayloadCaches();
+  },[]);
   const params=useParams<Params>();
   const searchParams=useSearchParams();
 
@@ -550,10 +547,21 @@ export default function SubjectPage(){
 
   // These values come dynamically from the clicked subject card.
   // No batch ID / subject ID / subject name is fixed in this page.
-  const apiBatchId=firstText(
-    searchParams.get("batchId"),
-    routeBatchId
-  );
+  const queryBatchId=firstText(searchParams.get("batchId"));
+  const queryRouteBatchId=firstText(searchParams.get("routeBatchId"));
+
+  // Current links bind batchId to routeBatchId. Older links did not include
+  // routeBatchId, so keep accepting their batchId too. Only reject a batchId
+  // when an explicit routeBatchId is present and points at a different route.
+  const apiBatchId=useMemo(()=>{
+    if(!routeBatchId) return "";
+    // Only trust batchId when the link explicitly says it belongs to THIS route.
+    // Old/stale Batch-1 query params must never leak into Batch-2.
+    if(queryRouteBatchId===routeBatchId){
+      return firstText(queryBatchId,routeBatchId);
+    }
+    return routeBatchId;
+  },[queryBatchId,queryRouteBatchId,routeBatchId]);
 
   const subjectId=firstText(
     searchParams.get("subjectId"),
@@ -587,7 +595,6 @@ export default function SubjectPage(){
   const [topics,setTopics]=useState<TopicItem[]>([]);
   const [materials,setMaterials]=useState<TopicItem[]>([]);
   const [books,setBooks]=useState<BookItem[]>([]);
-  const [lockedBook,setLockedBook]=useState<BookItem|null>(null);
 
   const [loading,setLoading]=useState<Record<TabKey,boolean>>({
     chapters:false,
@@ -617,6 +624,8 @@ export default function SubjectPage(){
   const [noticeLoadingMore,setNoticeLoadingMore]=useState(false);
 
   const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices",AbortController>>>({});
+  const lastSubjectScopeRef=useRef("");
+  const freshSubjectIdRef=useRef("");
 
   const patch=useCallback(
     (k:TabKey,p:Partial<{loading:boolean;loaded:boolean;error:string}>)=>{
@@ -643,68 +652,124 @@ export default function SubjectPage(){
     [apiBatchId,batchSubjectId,subjectId,subjectSlug]
   );
 
+  const resolveFreshSubjectId=useCallback(async(signal?:AbortSignal)=>{
+    if(!apiBatchId) return "";
+    try{
+      const payload=await fetchJson(
+        `${PUBLIC_API_BASE}/api/batch-subjects?batchId=${encodeURIComponent(apiBatchId)}`,
+        signal
+      );
+      const rows=extractArray(payload);
+      const wantedId=firstText(batchSubjectId,subjectId);
+      const wantedSlug=String(subjectSlug||"").trim().toLowerCase();
+
+      const normalizeSubjectKey=(value:any)=>String(value||"")
+        .toLowerCase()
+        .replace(/&amp;/g,"&")
+        .replace(/[^a-z0-9]+/g," ")
+        .trim();
+
+      const wantedNameKey=normalizeSubjectKey(subjectName);
+      // Route slugs can carry a generated numeric suffix, e.g.
+      // physics-by-mr-sir-758653, while the fresh batch subject may not.
+      const wantedRouteKey=normalizeSubjectKey(
+        String(subjectSlug||"").replace(/-\d+$/,"")
+      );
+
+      const exact=rows.find((row:any)=>{
+        const nested=row?.subject||{};
+        const id=firstText(
+          row?._id,
+          row?.id,
+          row?.subjectId,
+          row?.batchSubjectId,
+          nested?._id,
+          nested?.id
+        );
+        const slug=firstText(
+          row?.slug,
+          row?.subjectSlug,
+          nested?.slug,
+          nested?.subjectSlug
+        ).toLowerCase();
+        return Boolean(
+          (wantedId && id===wantedId) ||
+          (wantedSlug && slug===wantedSlug)
+        );
+      });
+
+      const matched=exact||rows.find((row:any)=>{
+        const nested=row?.subject||{};
+        const rowNameKey=normalizeSubjectKey(firstText(
+          row?.name,
+          row?.subjectName,
+          row?.title,
+          row?.displayName,
+          nested?.name,
+          nested?.subjectName,
+          nested?.title
+        ));
+        const rowSlugKey=normalizeSubjectKey(firstText(
+          row?.slug,
+          row?.subjectSlug,
+          nested?.slug,
+          nested?.subjectSlug
+        ));
+        return Boolean(
+          (wantedNameKey && rowNameKey===wantedNameKey) ||
+          (wantedRouteKey && (
+            rowSlugKey===wantedRouteKey ||
+            rowNameKey===wantedRouteKey
+          ))
+        );
+      });
+
+      const nested=matched?.subject||{};
+      const resolved=firstText(
+        matched?._id,
+        matched?.id,
+        matched?.subjectId,
+        matched?.batchSubjectId,
+        nested?._id,
+        nested?.id
+      );
+      if(resolved) freshSubjectIdRef.current=resolved;
+      return resolved;
+    }catch{
+      return "";
+    }
+  },[
+    apiBatchId,
+    batchSubjectId,
+    subjectId,
+    subjectName,
+    subjectSlug
+  ]);
+
   const academicCacheKey=useCallback((target:TabKey)=>{
     const identity=batchSubjectId||subjectId||subjectSlug;
-    if(target==="digital-books") return `${apiBatchId}|${identity}|books-v1`;
-    return `${apiBatchId}|${identity}|${target==="study-material"?"STUDY_MATERIAL":"UNITS"}`;
-  },[apiBatchId,batchSubjectId,subjectId,subjectSlug]);
+    const batchScope=`${routeBatchId}|${apiBatchId}`;
+    if(target==="digital-books") return `${batchScope}|${identity}|books-v2`;
+    return `${batchScope}|${identity}|${target==="study-material"?"STUDY_MATERIAL":"UNITS"}`;
+  },[routeBatchId,apiBatchId,batchSubjectId,subjectId,subjectSlug]);
 
   const loadAcademicTab=useCallback(async(target:TabKey,force=false)=>{
     if(!apiBatchId || !subjectSlug) return [] as Array<TopicItem|BookItem>;
-
-    const key=academicCacheKey(target);
-
-    if(!force){
-      const memory=target==="digital-books"
-        ? bookCache.get(key)
-        : topicCache.get(key);
-
-      const targetTtl =
-        target==="digital-books"
-          ? DIGITAL_BOOK_CACHE_TTL
-          : PAGE_CACHE_TTL;
-
-      const saved=memory && Date.now()-memory.at<targetTtl
-        ? memory
-        : target==="digital-books"
-          ? readPersistentCache<BookItem[]>(`books:${key}`)
-          : readPersistentCache<TopicItem[]>(`topics:${key}`);
-
-      if(saved){
-        if(target==="digital-books"){
-          const data=saved.data as BookItem[];
-          bookCache.set(key,{at:saved.at,data});
-          setBooks(data);
-        }else{
-          const data=saved.data as TopicItem[];
-          topicCache.set(key,{at:saved.at,data});
-          if(target==="chapters") setTopics(data);
-          else setMaterials(data);
-        }
-        patch(target,{loading:false,loaded:true,error:""});
-        return saved.data as Array<TopicItem|BookItem>;
-      }
-    }
 
     ctrls.current[target]?.abort();
     const ctl=new AbortController();
     ctrls.current[target]=ctl;
     patch(target,{loading:true,loaded:false,error:""});
 
-    try{
+    const requestRows=async(freshSubjectId="")=>{
       if(target==="digital-books"){
-        // Backend /api/digital-books now maps only to engagement/digital-books/v1.
         const q=subjectQuery({page:"1",limit:"20"});
+        if(freshSubjectId){
+          q.set("subjectId",freshSubjectId);
+          q.set("batchSubjectId",freshSubjectId);
+        }
         const payload=await fetchJson(`/api/digital-books?${q}`,ctl.signal);
-        const items=extractArray(payload).map(normalizeBook);
-        if(ctl.signal.aborted) return [];
-
-        setBooks(items);
-        const row={at:Date.now(),data:items};
-        bookCache.set(key,row);
-        writePersistentCache(`books:${key}`,items);
-        patch(target,{loading:false,loaded:true,error:""});
-        return items;
+        return extractArray(payload).map(normalizeBook) as Array<BookItem>;
       }
 
       const q=subjectQuery({
@@ -712,16 +777,36 @@ export default function SubjectPage(){
         page:"1",
         limit:"100"
       });
+      if(freshSubjectId){
+        q.set("subjectId",freshSubjectId);
+        q.set("batchSubjectId",freshSubjectId);
+      }
       const payload=await fetchJson(`/api/subject-topics?${q}`,ctl.signal);
-      const items=extractArray(payload).map(normalizeTopic);
+      return extractArray(payload).map(normalizeTopic) as Array<TopicItem>;
+    };
+
+    try{
+      // Resolve against the current route batch BEFORE the first academic request.
+      // This prevents stale subject IDs from being reused even when an upstream
+      // fallback would otherwise return misleading/non-empty data.
+      const freshSubjectId=await resolveFreshSubjectId(ctl.signal);
       if(ctl.signal.aborted) return [];
 
-      if(target==="chapters") setTopics(items);
-      else setMaterials(items);
+      let items=await requestRows(freshSubjectId);
+      if(ctl.signal.aborted) return [];
 
-      const row={at:Date.now(),data:items};
-      topicCache.set(key,row);
-      writePersistentCache(`topics:${key}`,items);
+      // If subject resolution is temporarily unavailable, keep the original
+      // query as a safe fallback instead of failing the whole tab.
+      if(items.length===0 && freshSubjectId){
+        items=await requestRows("");
+      }
+
+      if(ctl.signal.aborted) return [];
+
+      if(target==="digital-books") setBooks(items as BookItem[]);
+      else if(target==="chapters") setTopics(items as TopicItem[]);
+      else setMaterials(items as TopicItem[]);
+
       patch(target,{loading:false,loaded:true,error:""});
       return items;
     }catch(e:any){
@@ -734,29 +819,20 @@ export default function SubjectPage(){
       }
       return [];
     }
-  },[academicCacheKey,apiBatchId,patch,subjectQuery,subjectSlug]);
+  },[
+    apiBatchId,
+    batchSubjectId,
+    patch,
+    resolveFreshSubjectId,
+    subjectId,
+    subjectQuery,
+    subjectSlug
+  ]);
 
   const loadInitialFeed=useCallback(async(force=false)=>{
     if(!apiBatchId) return false;
 
     const key=`notices:${apiBatchId}`;
-    const memory=noticeCache.get(key);
-    const cached=!force && memory && Date.now()-memory.at<NOTICE_CACHE_TTL
-      ? memory
-      : (!force ? readPersistentCache<NoticeCacheData>(key) : null);
-
-    if(cached){
-      noticeCache.set(key,cached);
-      setNotices(cached.data.items);
-      setNoticePage(cached.data.page);
-      setNoticeNextPage(cached.data.nextPage);
-      setNoticeHasMore(cached.data.hasMore);
-      setNoticeLoaded(true);
-      setNoticeLoading(false);
-      setNoticeError("");
-      return true;
-    }
-
     ctrls.current.detect?.abort();
     const ctl=new AbortController();
     ctrls.current.detect=ctl;
@@ -777,8 +853,6 @@ export default function SubjectPage(){
       const nextPage=Number(payload?.nextPage||2)||2;
       const data:NoticeCacheData={items,page:1,nextPage,hasMore};
 
-      noticeCache.set(key,{at:Date.now(),data});
-      writePersistentCache(key,data);
       setNotices(items);
       setNoticePage(1);
       setNoticeNextPage(nextPage);
@@ -812,7 +886,18 @@ export default function SubjectPage(){
     }
 
     setMode("academic");
-    await loadAcademicTab("chapters",force);
+    const chapterItems=await loadAcademicTab("chapters",force);
+
+    // Resource-only subjects such as Starter Kit can legitimately have no
+    // UNITS/chapters while their content lives under STUDY_MATERIAL. In that
+    // case open the first real content automatically instead of landing on an
+    // empty Chapters tab and making the subject look broken.
+    if(chapterItems.length===0){
+      const materialItems=await loadAcademicTab("study-material",force);
+      if(materialItems.length>0){
+        setTab("study-material");
+      }
+    }
   },[apiBatchId,loadAcademicTab,loadInitialFeed,subjectName,subjectSlug]);
 
   const retryAcademic=useCallback(
@@ -921,9 +1006,35 @@ export default function SubjectPage(){
   ]);
 
   useEffect(()=>{
+    if(mode!=="feed" || !noticeHasMore || noticeLoadingMore)return;
+    const onScroll=()=>{
+      const root=document.documentElement;
+      if(window.innerHeight+window.scrollY>=root.scrollHeight-850){
+        void loadOlderNotices();
+      }
+    };
+    window.addEventListener("scroll",onScroll,{passive:true});
+    const timer=window.setTimeout(onScroll,120);
+    return()=>{window.removeEventListener("scroll",onScroll);window.clearTimeout(timer)};
+  },[mode,noticeHasMore,noticeLoadingMore,notices.length,loadOlderNotices]);
+
+  useEffect(()=>{
     if(!apiBatchId || !subjectSlug)return;
 
     Object.values(ctrls.current).forEach(c=>c?.abort());
+
+    const scope=[
+      routeBatchId,
+      apiBatchId,
+      batchSubjectId || subjectId || subjectSlug
+    ].join("|");
+    const previousScope=lastSubjectScopeRef.current;
+    const batchChanged=Boolean(
+      previousScope &&
+      previousScope.split("|")[0] !== routeBatchId
+    );
+    lastSubjectScopeRef.current=scope;
+    freshSubjectIdRef.current="";
 
     setMode("detecting");
     setTab("chapters");
@@ -941,7 +1052,9 @@ export default function SubjectPage(){
     setNoticeNextPage(2);
     setNoticeHasMore(false);
 
-    void detectAndLoad(false);
+    // Switching Batch 1 -> Batch 2 must never reuse Batch 1's browser cache.
+    // Same-batch repeat opens can still use the 6h/24h local cache.
+    void detectAndLoad(batchChanged);
 
     return()=>{
       Object.values(ctrls.current).forEach(c=>c?.abort());
@@ -950,16 +1063,31 @@ export default function SubjectPage(){
     apiBatchId,
     batchSubjectId,
     detectAndLoad,
+    routeBatchId,
     subjectId,
     subjectSlug
   ]);
 
   const openTopic=(item:TopicItem)=>{
     const q=new URLSearchParams();
+    const effectiveSubjectId=firstText(
+      freshSubjectIdRef.current,
+      batchSubjectId,
+      subjectId
+    );
     if(apiBatchId) q.set("batchId",apiBatchId);
-    if(subjectId) q.set("subjectId",subjectId);
-    if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+    q.set("routeBatchId",routeBatchId);
+    if(effectiveSubjectId){
+      q.set("subjectId",effectiveSubjectId);
+      q.set("batchSubjectId",effectiveSubjectId);
+    }
     q.set("topicName",item.title);
+    q.set(
+      "initialTab",
+      tab==="study-material"
+        ? (item.notesTotal>0 ? "NOTES" : item.lectureTotal>0 ? "LECTURES" : item.dppTotal>0 ? "DPP_QUIZ" : "LECTURES")
+        : "LECTURES"
+    );
 
     router.push(
       `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}?${q.toString()}`,
@@ -968,14 +1096,30 @@ export default function SubjectPage(){
   };
 
   const openDigitalBook=(book:BookItem)=>{
-    if(book.locked){ setLockedBook(book); return; }
+    const effectiveSubjectId=firstText(
+      freshSubjectIdRef.current,
+      batchSubjectId,
+      subjectId
+    );
+    if(book.locked){
+      const portal=new URLSearchParams();
+      portal.set("source","locked-digital-book");
+      portal.set("bookName",book.title||"Digital Book");
+      if(book.imageUrl) portal.set("bookImage",book.imageUrl);
+      if(apiBatchId) portal.set("batchId",apiBatchId);
+      if(subjectName) portal.set("subjectName",subjectName);
+      router.push(`/study/books?${portal.toString()}`,{scroll:false});
+      return;
+    }
     const actualBookId=firstText(book.bookId,book.raw?.bookId,book.raw?.book_id,book.id);
     if(!actualBookId) return;
 
     const q=new URLSearchParams();
     if(apiBatchId) q.set("batchId",apiBatchId);
-    if(subjectId) q.set("subjectId",subjectId);
-    if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
+    if(effectiveSubjectId){
+      q.set("subjectId",effectiveSubjectId);
+      q.set("batchSubjectId",effectiveSubjectId);
+    }
     q.set("bookId",actualBookId);
     if(book.title) q.set("bookName",book.title);
     if(book.imageUrl) q.set("bookImage",book.imageUrl);
@@ -991,7 +1135,7 @@ export default function SubjectPage(){
             title:book.title,
             imageUrl:book.imageUrl,
             batchId:apiBatchId,
-            subjectId:batchSubjectId||subjectId||"",
+            subjectId:effectiveSubjectId,
             subjectSlug
           })
         );
@@ -1013,7 +1157,7 @@ export default function SubjectPage(){
     <Shell onBack={()=>router.back()}>
       <section
         className={`subject-page ${mode==="feed"?"feed-subject":""}`}
-        data-pw-version="subject-slug-v8-digital-books-v1"
+        data-pw-version="subject-slug-v17-self-heal"
       >
         {mode==="detecting" ? (
           <>
@@ -1141,16 +1285,9 @@ export default function SubjectPage(){
 
                   {noticeHasMore ? (
                     <div className="notice-more-wrap">
-                      <button
-                        type="button"
-                        className="notice-more"
-                        disabled={noticeLoadingMore}
-                        onClick={()=>void loadOlderNotices()}
-                      >
-                        {noticeLoadingMore
-                          ? "Loading older updates..."
-                          : "Load older updates"}
-                      </button>
+                      <span className="notice-more">
+                        {noticeLoadingMore ? "Loading older updates…" : "Scroll down for older updates"}
+                      </span>
                     </div>
                   ) : null}
                 </>
@@ -1299,18 +1436,6 @@ export default function SubjectPage(){
         )}
       </section>
 
-      {lockedBook ? (
-        <div className="book-lock-overlay" role="presentation" onClick={()=>setLockedBook(null)}>
-          <div className="book-lock-modal" role="dialog" aria-modal="true" aria-label="Locked digital book" onClick={(event)=>event.stopPropagation()}>
-            <button type="button" className="book-lock-close" onClick={()=>setLockedBook(null)} aria-label="Close">×</button>
-            <div className="book-lock-icon">🔒</div>
-            <h2>Book Locked</h2>
-            <p><strong>{lockedBook.title}</strong> locked hai. Is book ke liye Telegram channel join karo.</p>
-            <a className="book-lock-telegram" href="https://t.me/pw_max" target="_blank" rel="noopener noreferrer">Join Official Telegram</a>
-            <button type="button" className="book-lock-later" onClick={()=>setLockedBook(null)}>Maybe Later</button>
-          </div>
-        </div>
-      ) : null}
 
 <style jsx global>{`
 :root{--bg:#f6f8fc;--panel:#fff;--panel2:#f8fbff;--text:#0f172a;--muted:#64748b;--border:#d9e5f4;--soft:#f1f5f9;--active:#252a31;--activeText:#fff;--brand:#5b50f6}
@@ -1320,7 +1445,7 @@ html[data-pw-theme="dark"]{--bg:#0b1220;--panel:#111827;--panel2:#172033;--text:
 .side{width:256px;min-width:256px;height:100vh;position:fixed;left:0;top:0;z-index:40;background:var(--panel);border-right:1px solid var(--border);box-shadow:none}
 .brand{height:74px;padding:0 24px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border);background:var(--panel);font-size:16px;font-weight:500;letter-spacing:0}.brand img{width:40px;height:40px;flex:0 0 40px;border-radius:50%;object-fit:cover;background:var(--soft)}.brand-name{font-size:16px;font-weight:500}.brand-cap{margin-left:auto;display:grid;place-items:center;color:var(--text)}.brand-cap svg{width:20px;height:20px;stroke-width:1.8}
 .side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.side nav a{min-height:46px;padding:13px 16px;display:flex;align-items:center;gap:12px;border-radius:6px;color:var(--text);font-size:14px;line-height:20px;font-weight:500;transition:.15s}.side nav a:hover{background:var(--soft)}.side nav a.active{background:var(--active);color:var(--activeText);font-weight:500;box-shadow:none}.nav-icon{width:20px;min-width:20px;height:20px;display:grid;place-items:center}.nav-icon svg{width:20px;height:20px;stroke-width:1.8}
-.main{width:calc(100% - 256px);min-width:0;min-height:100vh;margin-left:256px;background:var(--bg)}
+.main{flex:1;min-width:0;min-height:100vh;margin-left:0;background:var(--bg)}
 .top{height:58px;padding:0 20px;position:sticky;top:0;z-index:35;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 96%,transparent);box-shadow:0 1px 3px rgba(15,23,42,.06);backdrop-filter:blur(10px)}.top-left{display:flex;align-items:center;gap:12px}.hamb,.back,.theme{border:0;background:transparent;cursor:pointer;color:var(--text)}.hamb{display:none;font-size:18px}.back{min-height:34px;padding:0 6px;display:flex;align-items:center;gap:8px;border-radius:8px;font-size:14px;font-weight:400}.back:hover,.theme:hover{background:var(--soft)}.back-arrow{font-size:22px;line-height:1}.right{margin-left:auto;display:flex;align-items:center;gap:14px;position:relative;font-size:14px}.theme-wrap{position:relative}.theme{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:9px;color:var(--text);font-size:27px;line-height:1;font-weight:400}.theme-menu{position:absolute;right:0;top:42px;z-index:80;width:170px;overflow:hidden;border:1px solid var(--border);border-radius:9px;background:var(--panel);box-shadow:0 10px 30px rgba(15,23,42,.18)}.theme-menu button{width:100%;height:43px;padding:0 14px;display:flex;align-items:center;gap:10px;border:0;background:var(--panel);color:var(--text);text-align:left;font-size:14px;font-weight:400;cursor:pointer}.theme-menu button:hover,.theme-menu button.selected{background:var(--soft)}
 .online{min-height:27px;padding:0 9px;display:inline-flex;align-items:center;gap:5px;border:1px solid #bbf7d0;border-radius:999px;background:#f0fdf4;color:#166534;font-size:10px;font-weight:500}.online i{width:6px;height:6px;border-radius:50%;background:#22c55e}.online.off{border-color:#fecaca;background:#fff1f2;color:#b91c1c}.online.off i{background:#ef4444}.user-name{color:var(--text);font-size:13px;font-weight:400}.avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--text);font-size:13px;font-weight:400}
 .content{min-height:calc(100vh - 58px);padding:0 16px 36px;background:var(--bg)}.subject-page{width:100%;min-height:calc(100vh - 58px);margin:0;background:var(--panel)}.subject-name{display:none}

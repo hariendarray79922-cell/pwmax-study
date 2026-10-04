@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP R2-ONLY PAGE V5 - first visit registers batch; R2 auto-retry; Preview cache is read-only.
+// PWMAX TEST/DPP PAGE V8 - UI talks only to gettestjson; backend owns actions, Preview and R2.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -101,32 +101,27 @@ function apiUrl(path: string) {
   return `${API_BASE.replace(/\/+$/, "")}${clean}`;
 }
 
-async function apiGet(path: string): Promise<ApiResult> {
-  const res = await fetch(apiUrl(path), {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-    headers: {
-      accept: "application/json, text/plain, */*",
-      "x-pwmax-client": "pwmax-testdpp-r2-v1",
-    },
-  });
-  const data = await res.json().catch(() => null);
-  return { res, data };
-}
+async function getTestJson(
+  params: URLSearchParams,
+  body?: any
+): Promise<ApiResult> {
+  // Hard rule for the Test/DPP UI: this page talks to one backend endpoint only.
+  // R2, Preview, Start/Resume/Reattempt and Submit orchestration all stay server-side.
+  const path = `/api/gettestjson?${params.toString()}`;
+  const hasBody = body !== undefined;
 
-async function apiPost(path: string, body: any): Promise<ApiResult> {
   const res = await fetch(apiUrl(path), {
-    method: "POST",
+    method: hasBody ? "POST" : "GET",
     credentials: "include",
     cache: "no-store",
     headers: {
       accept: "application/json, text/plain, */*",
-      "content-type": "application/json",
-      "x-pwmax-client": "pwmax-testdpp-r2-v1",
+      ...(hasBody ? { "content-type": "application/json" } : {}),
+      "x-pwmax-client": "pwmax-testdpp-r2-v2-single-endpoint",
     },
-    body: JSON.stringify(body ?? {}),
+    ...(hasBody ? { body: JSON.stringify(body ?? {}) } : {}),
   });
+
   const data = await res.json().catch(() => null);
   return { res, data };
 }
@@ -2471,9 +2466,8 @@ export default function UniversalTestPage() {
         return;
       }
 
-      // R2-only page needs the batch folder key to locate the assessment object.
       if (!batchId) {
-        setError("batchId missing. R2-only mode requires batchId.");
+        setError("Batch ID missing.");
         setLoading(false);
         return;
       }
@@ -2483,128 +2477,97 @@ export default function UniversalTestPage() {
       setError("");
 
       try {
-        // ONLY TWO DATA SOURCES:
-        // 1) instructions/time
-        // 2) R2 assessment JSON
-        // No status, batch-details, batch-tests, Start, Resume, Reattempt or upstream Submit here.
-        const instructionsPath =
-          `${isDpp ? "/api/dpp-instructions" : "/api/test-instructions"}?testId=${encodeURIComponent(testId)}` +
-          `&batchId=${encodeURIComponent(batchId)}&_=${Date.now()}`;
+        // SINGLE UI REQUEST:
+        // Browser asks only gettestjson. R2 lookup, Preview recovery and any
+        // upstream recovery belong to the backend. The page never calls
+        // status/instructions/start/resume/reattempt/preview directly.
+        const qs = new URLSearchParams({
+          batchid: batchId,
+          testid: testId,
+          source: isDpp ? "dpp" : "batch",
+          mode: "attempt",
+        });
 
-        const r2AttemptPath =
-          `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
-          `&testid=${encodeURIComponent(testId)}` +
-          (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
-          `&source=${isDpp ? "dpp" : "batch"}&mode=attempt&_=${Date.now()}`;
+        const exerciseId = s(search.get("exerciseId")) || testId;
+        const cohortId = s(search.get("cohortId"));
+        const mappingIdFromUrl = queryMappingId || s(search.get("mappingId"));
+        const scheduleId = batchScheduleId || s(search.get("scheduleId"));
+        const currentSubjectId = subjectId || s(search.get("subjectId"));
 
-        // First request may be the request that creates testdpp/<batchId>/_batch.json.
-        // Keep retrying the R2 read while the backend warms the newly-registered batch.
-        const instructionsPromise = apiGet(instructionsPath);
+        if (queryTitle) qs.set("testname", queryTitle);
+        if (mappingIdFromUrl) qs.set("mappingId", mappingIdFromUrl);
+        if (cohortId) qs.set("cohortId", cohortId);
 
-        let initialQuestionsResult: ApiResult | null = null;
-        const maxWarmAttempts = 16;
-
-        for (let attempt = 0; attempt < maxWarmAttempts; attempt++) {
-          initialQuestionsResult = await apiGet(r2AttemptPath);
-          if (cancelled) return;
-
-          const ready =
-            initialQuestionsResult.res.ok &&
-            initialQuestionsResult.data?.success !== false;
-
-          if (ready) break;
-
-          const retryable =
-            initialQuestionsResult.res.status === 202 ||
-            initialQuestionsResult.data?.retryable === true ||
-            initialQuestionsResult.data?.source === "r2-warming" ||
-            initialQuestionsResult.data?.metadataOnly === true;
-
-          if (!retryable) break;
-
-          // 1st user request creates _batch.json immediately. Full Test/DPP data
-          // can take a few seconds, so the page waits instead of showing a false 404.
-          await new Promise((resolve) =>
-            window.setTimeout(resolve, attempt < 4 ? 1000 : 2000)
-          );
+        const requestedAction = s(search.get("action")).toUpperCase();
+        if (/^(START|RESUME|REATTEMPT)$/.test(requestedAction)) {
+          qs.set("action", requestedAction);
         }
 
-        const instructionsResult = await instructionsPromise;
+        if (isDpp) {
+          qs.set("exerciseId", exerciseId);
+          if (scheduleId) qs.set("batchScheduleId", scheduleId);
+          if (currentSubjectId) qs.set("subjectId", currentSubjectId);
+        }
+
+        qs.set("_", String(Date.now()));
+
+        const result = await getTestJson(qs);
         if (cancelled) return;
 
-        if (
-          !initialQuestionsResult ||
-          !initialQuestionsResult.res.ok ||
-          initialQuestionsResult.data?.success === false
-        ) {
-          const backendMessage =
-            s(initialQuestionsResult?.data?.message) ||
-            `R2 assessment is still warming (${initialQuestionsResult?.res?.status || 0}).`;
-
-          throw new Error(
-            `${backendMessage} The batch folder has been registered; Retry will check R2 again.`
-          );
+        if (!result.res.ok || !result.data?.success) {
+          const message =
+            s(result.data?.message) ||
+            (result.res.status === 202
+              ? "Test is being prepared in R2. Please reopen the test."
+              : `HTTP ${result.res.status}`);
+          throw new Error(message);
         }
 
-        const instructionsPayload =
-          instructionsResult.res.ok && instructionsResult.data?.success !== false
-            ? instructionsResult.data
-            : null;
-
-        const instructionsHtml =
-          s(instructionsPayload?.instructionsHtml) ||
-          s(instructionsPayload?.instructions) ||
-          s(instructionsPayload?.data?.instructionsHtml) ||
-          (typeof instructionsPayload?.data === "string" ? s(instructionsPayload.data) : "") ||
-          deepFindString(instructionsPayload, [
-            "instructionsHtml",
-            "instructions",
-            "generalInstructions",
-          ]);
-
-        const syllabusHtml =
-          s(instructionsPayload?.syllabusHtml) ||
-          s(instructionsPayload?.data?.syllabusHtml) ||
-          deepFindString(instructionsPayload, [
-            "syllabusHtml",
-            "syllabus",
-            "testSyllabus",
-          ]);
-
-        const globalMarks = globalMarkingFromInstructions(
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          instructionsHtml
-        );
-
-        const questions = normalizeQuestions(initialQuestionsResult.data, globalMarks);
+        const payload = result.data || {};
+        const item = payload?.item || payload?.data || {};
+        const globalMarks = globalMarkingFromInstructions(item, payload);
+        const questions = normalizeQuestions(payload, globalMarks);
 
         if (!questions.length) {
-          throw new Error(
-            "R2 JSON returned successfully but q[] could not be parsed. " +
-            "The R2 object must contain real questions."
-          );
+          throw new Error("R2 JSON loaded but no renderable questions were found.");
         }
 
-        const languages = detectLanguages(
-          questions,
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          initialQuestionsResult.data
-        );
+        const resolvedMappingId =
+          s(item?.mp) ||
+          s(item?.mappingId) ||
+          s(payload?.mappingId) ||
+          mappingIdFromUrl;
 
-        // Timer/instructions are the only non-question data this page asks for.
-        const timing = timingInfo(
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          instructionsPayload,
-          instructionsHtml
-        );
+        const resolvedCohort =
+          s(item?.c) ||
+          s(item?.cohortId) ||
+          cohortId;
+
+        const resolvedSchedule =
+          s(item?.sc) ||
+          s(item?.batchScheduleId) ||
+          scheduleId;
+
+        const resolvedSubject =
+          s(item?.sj) ||
+          s(item?.subjectId) ||
+          currentSubjectId;
+
+        if (resolvedCohort) setResolvedCohortId(resolvedCohort);
+        if (resolvedSchedule) setResolvedDppScheduleId(resolvedSchedule);
+        if (resolvedSubject) setResolvedDppSubjectId(resolvedSubject);
+
+        const languages = detectLanguages(questions, item, payload);
+        const compactDurationMinutes = Number(item?.du || 0);
+        const durationSeconds =
+          Number.isFinite(compactDurationMinutes) && compactDurationMinutes > 0
+            ? Math.round(compactDurationMinutes * 60)
+            : 0;
 
         const attemptStartedAt = Date.now();
         const endAt =
-          timing.durationSeconds > 0
-            ? attemptStartedAt + timing.durationSeconds * 1000
+          durationSeconds > 0
+            ? attemptStartedAt + durationSeconds * 1000
             : 0;
 
         if (isDpp) {
@@ -2617,51 +2580,50 @@ export default function UniversalTestPage() {
           return mark.positive !== undefined || mark.negative !== undefined;
         })
           ? "question"
-          : globalMarks.positive !== undefined || globalMarks.negative !== undefined
-          ? "instructions"
           : "";
 
-        const payloadTitle = titleFromPayload(
-          initialQuestionsResult.data?.item,
-          initialQuestionsResult.data?.data,
-          initialQuestionsResult.data,
-          instructionsPayload?.raw,
-          instructionsPayload?.data,
-          instructionsPayload
-        );
-
         setState({
-          title: queryTitle || payloadTitle || (isDpp ? "DPP Quiz" : "Test"),
-          instructionsHtml,
-          syllabusHtml,
+          title:
+            queryTitle ||
+            s(item?.n) ||
+            s(payload?.title) ||
+            (isDpp ? "DPP Quiz" : "Test"),
+          instructionsHtml: "",
+          syllabusHtml: "",
           questions,
           languages,
-          mappingId: "",
-          statusText: "R2_READY",
-          durationSeconds: timing.durationSeconds,
+          mappingId: resolvedMappingId,
+          statusText: "R2",
+          durationSeconds,
           endAt,
           markingSource,
         });
 
         setSelectedLanguage((old) =>
-          languages.some((x) => x.code === old) ? old : languages[0]?.code || "en"
+          languages.some((x) => x.code === old)
+            ? old
+            : languages[0]?.code || "en"
         );
 
         setRemainingSeconds(
-          endAt > Date.now() ? Math.ceil((endAt - Date.now()) / 1000) : 0
+          endAt > Date.now()
+            ? Math.ceil((endAt - Date.now()) / 1000)
+            : 0
         );
 
         setReady(true);
       } catch (e: any) {
         if (!cancelled) {
-          setError(s(e?.message) || "R2 Test/DPP JSON could not be loaded.");
+          setError(s(e?.message) || "Test panel could not be loaded.");
           setReady(false);
         }
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
+
     void bootstrap();
+
     return () => {
       cancelled = true;
     };
@@ -2670,49 +2632,11 @@ export default function UniversalTestPage() {
     batchId,
     batchScheduleId,
     subjectId,
-    source,
     isDpp,
     queryMappingId,
     queryTitle,
-    questionsCacheKey,
-    previewCacheKey,
     search,
   ]);
-
-
-  const buildPreviewQuery = useCallback((mappingId = "") => {
-    const qs = new URLSearchParams({ testId });
-
-    if (batchId) qs.set("batchId", batchId);
-    if (resolvedCohortId) qs.set("cohortId", resolvedCohortId);
-    if (mappingId) qs.set("mappingId", mappingId);
-
-    if (isDpp) {
-      qs.set("exerciseId", s(search.get("exerciseId")) || testId);
-      if (resolvedDppScheduleId) qs.set("batchScheduleId", resolvedDppScheduleId);
-      if (resolvedDppSubjectId) qs.set("subjectId", resolvedDppSubjectId);
-      qs.set("testSource", "BATCH_QUIZ");
-    } else {
-      qs.set("testSource", source || "BATCH_TEST_SERIES");
-    }
-
-
-    if (queryTitle) qs.set("testName", queryTitle);
-    qs.set("_", String(Date.now()));
-
-    return qs;
-  }, [
-    testId,
-    batchId,
-    resolvedCohortId,
-    isDpp,
-    resolvedDppScheduleId,
-    resolvedDppSubjectId,
-    source,
-    queryTitle,
-    search,
-  ]);
-
 
 
   // Preview is not warmed in the browser. testdpp.js handles R2 background sync,
@@ -2738,9 +2662,7 @@ export default function UniversalTestPage() {
     router.back();
   }
 
-  // R2-only submit:
-  // User answers stay local. On Submit we read mode=review from the SAME R2 object,
-  // merge q[].a into the local questions and calculate the result locally.
+  // Real PW submit: user answers -> original Submit API -> Preview -> canonical R2 -> result.
   const submitWithPreview = useCallback(async (reason: "manual" | "timeout") => {
     if (submittedRef.current || submitting) return;
 
@@ -2749,12 +2671,9 @@ export default function UniversalTestPage() {
       if (!ok) return;
     }
 
-    submittedRef.current = true;
     setSubmitting(true);
-    setSubmitted(true);
-    setSubmitReason(reason);
     setResultVerified(false);
-    setResultMessage("Loading answer key from R2...");
+    setResultMessage("Submitting to PW...");
 
     let mergedQuestions = state.questions;
     let verified = false;
@@ -2762,21 +2681,76 @@ export default function UniversalTestPage() {
 
     try {
       if (!batchId) throw new Error("batchId missing.");
+      if (!state.mappingId) throw new Error("mappingId missing. Start/Resume the assessment first.");
+      if (!resolvedCohortId) throw new Error("cohortId missing.");
 
-      const reviewPath =
-        `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
-        `&testid=${encodeURIComponent(testId)}` +
-        (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
-        `&source=${isDpp ? "dpp" : "batch"}&mode=review&_=${Date.now()}`;
+      const questionsResponses = state.questions.map((question) => {
+        const selected = answers[question.id] || "";
+        return {
+          questionId: question.id,
+          timeTaken: 0,
+          attemptTime: 0,
+          status: selected ? "Attempted" : "UnAttempted",
+          markedSolutions: selected ? [selected] : [],
+        };
+      });
 
-      const preview = await apiGet(reviewPath);
+      const lastVisitedQuestionId =
+        state.questions[current]?.id ||
+        state.questions[0]?.id ||
+        "";
+
+      const submitBody: any = {
+        mappingId: state.mappingId,
+        cohortId: resolvedCohortId,
+        batchId,
+        questionsResponses,
+        lastVisitedQuestionId,
+        language: languageLabel(selectedLanguage),
+      };
+
+      if (isDpp && resolvedDppScheduleId) {
+        submitBody.batchScheduleId = resolvedDppScheduleId;
+      }
+
+      const submitParams = new URLSearchParams({
+        batchid: batchId,
+        testid: testId,
+        source: isDpp ? "dpp" : "batch",
+        mode: "review",
+        action: "submit",
+      });
+
+      if (queryTitle) submitParams.set("testname", queryTitle);
+      if (state.mappingId) submitParams.set("mappingId", state.mappingId);
+      if (resolvedCohortId) submitParams.set("cohortId", resolvedCohortId);
+
+      if (isDpp) {
+        submitParams.set("exerciseId", s(search.get("exerciseId")) || testId);
+        if (resolvedDppScheduleId) submitParams.set("batchScheduleId", resolvedDppScheduleId);
+        if (resolvedDppSubjectId) submitParams.set("subjectId", resolvedDppSubjectId);
+      }
+
+      submitBody.action = "submit";
+      submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
+      submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
+
+      const preview = await getTestJson(
+        submitParams,
+        submitBody
+      );
 
       if (!preview.res.ok || preview.data?.success === false) {
-        const backendMessage =
+        throw new Error(
           s(preview.data?.message) ||
-          `R2 review is not ready (${preview.res.status || 0}).`;
-        throw new Error(backendMessage);
+          `PW submit / R2 Preview failed (${preview.res.status || 0}).`
+        );
       }
+
+      submittedRef.current = true;
+      setSubmitted(true);
+      setSubmitReason(reason);
+      setResultMessage("Submitted. R2 Preview loaded.");
 
       const previewData = preview.data;
       const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
@@ -2793,17 +2767,21 @@ export default function UniversalTestPage() {
         exactPreview.matched > 0 ||
         mergedQuestions.some((q) => q.correctOptionIds.length > 0)
       ) {
-        // This cache is UI-only. Backend R2 remains canonical.
         writeLongCache(previewTestCacheKey, previewData);
       }
 
       message = verified
-        ? "Result verified from R2."
-        : "R2 JSON loaded, but the answer key is incomplete for one or more attempted questions.";
+        ? "Submitted to PW and result verified from R2 Preview."
+        : "Submitted to PW. R2 Preview loaded, but some answer-key data is incomplete.";
     } catch (e: any) {
-      message =
-        s(e?.message) ||
-        "R2 answer key is not available yet. No upstream submit/action was called.";
+      message = s(e?.message) || "Submit failed.";
+
+      if (!submittedRef.current) {
+        setSubmitted(false);
+        setSubmitting(false);
+        setResultMessage(message);
+        return;
+      }
     }
 
     const exactResult = resultSummary(mergedQuestions, answers);
@@ -2815,12 +2793,16 @@ export default function UniversalTestPage() {
           questionId: question.id,
           correct: question.correctOptionIds.includes(answers[question.id]),
         }));
+
       const xpAward = await awardAssessmentXp({
         contentType: isDpp ? "dpp" : "test",
         contentId: testId,
         results: xpResults,
       });
-      if (xpAward.awarded > 0) message = `${message} +${xpAward.awarded} XP earned.`;
+
+      if (xpAward.awarded > 0) {
+        message = `${message} +${xpAward.awarded} XP earned.`;
+      }
     }
 
     setState((old) => ({
@@ -2837,12 +2819,19 @@ export default function UniversalTestPage() {
     submitting,
     state.questions,
     state.instructionsHtml,
+    state.mappingId,
     testId,
     batchId,
     isDpp,
     queryTitle,
     previewTestCacheKey,
     answers,
+    current,
+    selectedLanguage,
+    resolvedCohortId,
+    resolvedDppScheduleId,
+    resolvedDppSubjectId,
+    search,
   ]);
 
   useEffect(() => {
@@ -2962,13 +2951,16 @@ export default function UniversalTestPage() {
           throw new Error("batchId missing. Review is R2-only.");
         }
 
-        const reviewPath =
-          `/api/gettestjson?batchid=${encodeURIComponent(batchId)}` +
-          `&testid=${encodeURIComponent(testId)}` +
-          (queryTitle ? `&testname=${encodeURIComponent(queryTitle)}` : "") +
-          `&source=${isDpp ? "dpp" : "batch"}&mode=review&_=${Date.now()}`;
+        const reviewParams = new URLSearchParams({
+          batchid: batchId,
+          testid: testId,
+          source: isDpp ? "dpp" : "batch",
+          mode: "review",
+          _: String(Date.now()),
+        });
+        if (queryTitle) reviewParams.set("testname", queryTitle);
 
-        const preview = await apiGet(reviewPath);
+        const preview = await getTestJson(reviewParams);
 
         if (preview.res.ok && preview.data?.success !== false) {
           previewData = preview.data;
@@ -3348,7 +3340,7 @@ export default function UniversalTestPage() {
           ) : null}
 
           {!reviewMode ? (
-            <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Checking..." : "Submit"}</button>
+            <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Submitting..." : "Submit"}</button>
           ) : (
             <>
               {result.scorable ? (
@@ -3451,24 +3443,35 @@ export default function UniversalTestPage() {
                   {question.solutionVideos?.length ? (
                     <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
                       {question.solutionVideos.map((video, index) => (
-                        <div key={`${video.url}-${index}`}>
-                          {video.title ? <div style={{ fontWeight: 700, marginBottom: 6 }}>{video.title}</div> : null}
-                          <video
-                            src={video.url}
-                            controls
-                            playsInline
-                            preload="metadata"
-                            style={{ width: "100%", maxHeight: 420, borderRadius: 12, background: "#000" }}
-                          />
-                          <a
-                            href={video.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={{ display: "inline-block", marginTop: 6, fontSize: 13 }}
-                          >
-                            Open video solution
-                          </a>
-                        </div>
+                        <button
+                          key={`${video.url}-${index}`}
+                          type="button"
+                          onClick={() => {
+                            const watch = new URLSearchParams({
+                              sourceUrl: video.url,
+                              title:
+                                video.title ||
+                                `Solution Video · Question ${current + 1}`,
+                              source: "test-solution",
+                              testId,
+                              questionId: question.id,
+                              batchId,
+                            });
+                            router.push(`/watch?${watch.toString()}`);
+                          }}
+                          style={{
+                            width: "fit-content",
+                            border: "1px solid rgba(37,99,235,.35)",
+                            borderRadius: 10,
+                            padding: "10px 14px",
+                            fontWeight: 800,
+                            cursor: "pointer",
+                            background: "rgba(37,99,235,.10)",
+                            color: "inherit",
+                          }}
+                        >
+                          ▶ Watch Video{video.title ? ` — ${video.title}` : ""}
+                        </button>
                       ))}
                     </div>
                   ) : null}
@@ -3576,6 +3579,7 @@ export default function UniversalTestPage() {
           </button>
         </div>
       </footer>
+
 
       {resultOpen ? (
         <div className="modal-backdrop">
