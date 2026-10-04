@@ -26,6 +26,25 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Detach temporary StudyElite custom domain
+        shell: node {0}
+        run: |
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+          const list = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/domains?hostname=studyelite.shop`, { headers });
+          const body = await list.json();
+          if (!list.ok || !body.success) throw new Error("Could not list Worker domains");
+          const matches = (body.result || []).filter((d) => d.hostname === "studyelite.shop" && d.service === "pwmax-study");
+          for (const d of matches) {
+            const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/domains/${d.id}`, { method: "DELETE", headers });
+            const out = await res.json();
+            if (!res.ok || !out.success) throw new Error("Could not detach temporary StudyElite domain");
+            console.log("Detached studyelite.shop from pwmax-study");
+          }
+          if (!matches.length) console.log("No pwmax-study StudyElite domain attachment found");
+
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
