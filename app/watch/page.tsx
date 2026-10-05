@@ -398,38 +398,106 @@ function WatchVideoInner() {
 
   useEffect(() => {
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
+    if (playbackKind === 'recorded' && playbackDeviceMode === 'pending') return;
+
+    const ctl = new AbortController();
     let cancelled = false;
+
     async function requestContainer(container: 'DASH' | 'HLS') {
-      const qs = new URLSearchParams({ type: params.routeStatus?.toLowerCase().includes("youtube") ? "youtube" : "BATCHES", videoContainerType: container, childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString() });
-      const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
-      const payload = await apiRes.json().catch(() => ({})); return payload;
+      const qs = new URLSearchParams({
+        type: params.routeStatus?.toLowerCase().includes("youtube") ? "youtube" : "BATCHES",
+        videoContainerType: container,
+        childId: params.childId,
+        parentId: params.parentId,
+        reqTime: Date.now().toString(),
+      });
+      const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: ctl.signal,
+      });
+      const payload = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) throw new Error(payload?.message || `Video URL request failed (${apiRes.status})`);
+      return payload;
     }
 
     async function preFetchUrl() {
       try {
-        const order: Array<'DASH' | 'HLS'> = playbackKind === 'live' ? ['HLS', 'DASH'] : ['DASH'];
+        const order: Array<'DASH' | 'HLS'> = playbackKind === 'live'
+          ? ['HLS', 'DASH']
+          : (playbackDeviceMode === 'HLS' ? ['HLS'] : ['DASH', 'HLS']);
+
         let last: any = null;
+        let lastError: any = null;
+
         for (const container of order) {
-          const payload = await requestContainer(container); last = payload;
+          let payload: any;
+          try {
+            payload = await requestContainer(container);
+          } catch (requestError: any) {
+            if (requestError?.name === 'AbortError') throw requestError;
+            lastError = requestError;
+            continue;
+          }
+
+          last = payload;
           const rawUrl = s(payload?.data?.url);
-          const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
+          const declared = lowerUrl(
+            payload?.data?.format ||
+            payload?.data?.videoContainerType ||
+            payload?.data?.containerType ||
+            payload?.data?.requestedContainerType
+          );
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
-          
+
           if (payload?.data?.isYoutube || payload?.data?.urlType === 'youtube') {
-            if (!cancelled) setVideoPayload({ ...payload, data: { ...payload.data, requestedContainerType: container } });
+            if (!cancelled) setVideoPayload({
+              ...payload,
+              data: { ...payload.data, requestedContainerType: container },
+            });
             return;
           }
 
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
-            if (!cancelled) setVideoPayload({ ...payload, data: { ...payload.data, requestedContainerType: container } });
+            if (cancelled) return;
+
+            if (playbackKind === 'recorded' && container !== playbackDeviceMode) {
+              setVideoPayload(null);
+              setError("");
+              setPlaybackDeviceMode(container);
+              return;
+            }
+
+            setVideoPayload({
+              ...payload,
+              data: { ...payload.data, requestedContainerType: container },
+            });
             return;
           }
         }
-        if (!cancelled) setVideoPayload(last || {});
-      } catch (e) { console.error("Pre-fetch failed", e); }
+
+        if (!cancelled) {
+          if (last?.success) setVideoPayload(last);
+          else if (lastError) throw lastError;
+          else throw new Error(last?.message || "No playable video stream was returned.");
+        }
+      } catch (e: any) {
+        if (e?.name === 'AbortError' || cancelled) return;
+        console.error("Pre-fetch failed", e);
+        setError(e?.message || "Failed to fetch stream URL.");
+        setLoading(false);
+      }
     }
-    setVideoPayload(null); void preFetchUrl(); return () => { cancelled = true; };
-  }, [params.parentId, params.childId, playbackKind, params.routeStatus]);
+
+    setError("");
+    setVideoPayload(null);
+    void preFetchUrl();
+
+    return () => {
+      cancelled = true;
+      ctl.abort();
+    };
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus]);
 
   useEffect(() => {
     let cancelled = false; let interval: ReturnType<typeof setInterval> | null = null;
@@ -640,28 +708,22 @@ function WatchVideoInner() {
                 proxyUrl = `${PROXY_BASE_URL}stream/${encPayload}/${urlObj.pathname.split('/').pop()}`;
             } catch(e) {}
         }
-        if (playbackDeviceMode === 'HLS' && playbackKind !== 'live') proxyUrl = proxyUrl.replace(/\.mpd/g, '.m3u8');
-
         const shaka: any = await loadShakaFromCdn(); shaka.polyfill.installAll();
         const player = new shaka.Player(); await player.attach(video); playerRef.current = player;
 
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
-            if (playbackDeviceMode === 'HLS') {
-                if (playbackKind === 'live' && type === shaka.net.NetworkingEngine.RequestType.MANIFEST && Array.isArray(request.uris)) {
-                  request.uris = request.uris.map((u: string) => (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL)) ? ensureLiveEventStart(u, effectiveLiveStartMs) : u);
-                }
-                const uri = request.uris[0] || ""; const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY || uri.includes("get-hls-key") || uri.includes("get-otp") || uri.includes("enc.key");
-                if (isKeyRequest && videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
-                    try {
-                        const hexKey = videoPayload.data.clearKeys[0].split(":")[1]?.trim();
-                        if (hexKey) {
-                            const bytes = new Uint8Array(hexKey.match(/.{1,2}/g)!.map((byte: string) => parseInt(byte, 16))); let binaryString = '';
-                            for (let i = 0; i < bytes.byteLength; i++) binaryString += String.fromCharCode(bytes[i]);
-                            request.uris = [`data:application/octet-stream;base64,${window.btoa(binaryString)}`];
-                        }
-                    } catch (err) {}
-                }
-            }
+          if (
+            playbackDeviceMode === 'HLS' &&
+            playbackKind === 'live' &&
+            type === shaka.net.NetworkingEngine.RequestType.MANIFEST &&
+            Array.isArray(request.uris)
+          ) {
+            request.uris = request.uris.map((u: string) =>
+              (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL))
+                ? ensureLiveEventStart(u, effectiveLiveStartMs)
+                : u
+            );
+          }
         });
 
         player.addEventListener('buffering', (e: any) => {
@@ -669,22 +731,50 @@ function WatchVideoInner() {
           if (e.buffering) bufferingTimerRef.current = setTimeout(() => setIsBuffering(true), 500); else setIsBuffering(false);
         });
 
-        const clearKeysConfig: Record<string, string> = {};
-        if (videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
-            for (const keyPair of videoPayload.data.clearKeys || []) { const [kid, key] = keyPair.split(":"); if (kid && key) clearKeysConfig[kid.trim()] = key.trim(); }
+        const officialLicenseUrl = String(
+          videoPayload?.data?.licenseUrl ||
+          videoPayload?.licenseUrl ||
+          ""
+        ).trim();
+
+        const drmConfig: any = {};
+        if (officialLicenseUrl && playbackDeviceMode === 'DASH') {
+          drmConfig.servers = {
+            "com.widevine.alpha": officialLicenseUrl,
+          };
         }
-        
+
         player.configure({ 
           abr: { enabled: true, defaultBandwidthEstimate: playbackKind === 'live' ? 650000 : 400000 },
           streaming: playbackKind === 'live' ? { jumpLargeGaps: true, bufferingGoal: playbackDeviceMode === 'HLS' ? 6 : 8, rebufferingGoal: playbackDeviceMode === 'HLS' ? 1.25 : 1, bufferBehind: 1800, lowLatencyMode: playbackDeviceMode === 'DASH', autoLowLatencyMode: false, liveSync: false } : { jumpLargeGaps: true, bufferingGoal: 15, rebufferingGoal: 0.1, bufferBehind: 30, lowLatencyMode: true },
           manifest: { ...(playbackKind === 'live' && playbackDeviceMode === 'DASH' ? { availabilityWindowOverride: 12 * 60 * 60 } : {}), dash: { ignoreMinBufferTime: true }, hls: { ignoreTextStreamFailures: true, ignoreManifestProgramDateTime: false, liveSegmentsDelay: 3, sequenceMode: false } },
-          drm: { clearKeys: clearKeysConfig } 
+          drm: drmConfig
         });
 
-        player.addEventListener("trackschanged", () => syncQualities(player)); player.addEventListener("adaptation", () => syncQualities(player));
-        player.addEventListener("error", (evt: any) => { console.warn('Shaka live/player error', evt?.detail?.code || evt?.detail || evt); });
+        player.addEventListener("trackschanged", () => syncQualities(player));
+        player.addEventListener("adaptation", () => syncQualities(player));
+        player.addEventListener("error", (evt: any) => {
+          const detail = evt?.detail || evt;
+          const code = Number(detail?.code || 0);
+          const httpStatus = Number(detail?.data?.[1] || 0);
+          console.warn('Shaka live/player error', code || detail);
+          if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH' && (code === 1001 || httpStatus >= 400)) {
+            setError("");
+            setLoading(true);
+            setVideoPayload(null);
+            setPlaybackDeviceMode('HLS');
+            return;
+          }
+          setIsBuffering(false);
+          setLoading(false);
+          if (code === 1001 && httpStatus) setError(`Stream request failed (HTTP ${httpStatus}).`);
+          else if (code === 6012) setError("Protected DASH stream requires an authorized DRM license.");
+          else if (code) setError(`Playback failed (Shaka ${code}).`);
+        });
 
-        if (cancelled) return; await player.load(proxyUrl); if (cancelled) return;
+        if (cancelled) return;
+        await player.load(proxyUrl);
+        if (cancelled) return;
 
         const isLive = player.isLive(); setIsLiveStream(isLive); isVODRef.current = !isLive;
         if (isLive) {
@@ -700,7 +790,25 @@ function WatchVideoInner() {
         }
         
         syncQualities(player); setLoading(false); try { await video.play(); } catch {}
-      } catch (e: any) { if (cancelled) return; setError(e?.message || "Unable to start video."); setLoading(false); }
+      } catch (e: any) {
+        if (cancelled) return;
+        const code = Number(e?.code || e?.detail?.code || 0);
+        const httpStatus = Number(e?.data?.[1] || e?.detail?.data?.[1] || 0);
+
+        if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH') {
+          setError("");
+          setLoading(true);
+          setVideoPayload(null);
+          setPlaybackDeviceMode('HLS');
+          return;
+        }
+
+        setIsBuffering(false);
+        if (code === 1001 && httpStatus) setError(`Stream request failed (HTTP ${httpStatus}).`);
+        else if (code === 6012) setError("Protected DASH stream requires an authorized DRM license.");
+        else setError(e?.message || "Unable to start video.");
+        setLoading(false);
+      }
     }
     void boot(); return () => { cancelled = true; void destroyPlayer(); };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo]);
