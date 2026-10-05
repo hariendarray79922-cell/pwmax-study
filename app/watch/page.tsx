@@ -21,6 +21,34 @@ type LiveReactionPop = { id: number; label: string; x: number };
 function s(v: unknown) { return String(v ?? "").trim(); }
 function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
 
+
+function shakaHttpDiagnostic(error: any) {
+  const detail = error?.detail || error || {};
+  const data = Array.isArray(detail?.data) ? detail.data : [];
+  const rawUrl = s(data[0]);
+  const status = Number(data[1] || 0);
+  const headers = data[3] && typeof data[3] === "object" ? data[3] : {};
+  const header = (name: string) => {
+    const wanted = name.toLowerCase();
+    for (const [key, value] of Object.entries(headers)) {
+      if (String(key).toLowerCase() === wanted) return s(value);
+    }
+    return "";
+  };
+  let resource = "";
+  try {
+    const u = new URL(rawUrl);
+    const last = u.pathname.split("/").filter(Boolean).pop() || "";
+    resource = `${u.hostname}/${last}`;
+  } catch {}
+  return {
+    status,
+    proxy: header("x-pwmax-proxy"),
+    upstream: header("x-pwmax-upstream-status"),
+    resource,
+  };
+}
+
 function parseFlexibleTimeMs(value: unknown) {
   const raw = s(value);
   if (!raw) return NaN;
@@ -756,8 +784,9 @@ function WatchVideoInner() {
         player.addEventListener("error", (evt: any) => {
           const detail = evt?.detail || evt;
           const code = Number(detail?.code || 0);
-          const httpStatus = Number(detail?.data?.[1] || 0);
-          console.warn('Shaka live/player error', code || detail);
+          const diag = shakaHttpDiagnostic(detail);
+          const httpStatus = diag.status;
+          console.warn('Shaka live/player error', code || detail, diag);
           if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH' && (code === 1001 || httpStatus >= 400)) {
             setError("");
             setLoading(true);
@@ -767,8 +796,14 @@ function WatchVideoInner() {
           }
           setIsBuffering(false);
           setLoading(false);
-          if (code === 1001 && httpStatus) setError(`Stream request failed (HTTP ${httpStatus}).`);
-          else if (code === 6012) setError("Protected DASH stream requires an authorized DRM license.");
+          if (code === 1001 && httpStatus) {
+            const extra = [
+              diag.proxy ? `proxy=${diag.proxy}` : "",
+              diag.upstream ? `upstream=${diag.upstream}` : "",
+              diag.resource ? `resource=${diag.resource}` : "",
+            ].filter(Boolean).join(", ");
+            setError(`Stream request failed (HTTP ${httpStatus}${extra ? `; ${extra}` : ""}).`);
+          } else if (code === 6012) setError("Protected DASH stream requires an authorized DRM license.");
           else if (code) setError(`Playback failed (Shaka ${code}).`);
         });
 
@@ -793,7 +828,8 @@ function WatchVideoInner() {
       } catch (e: any) {
         if (cancelled) return;
         const code = Number(e?.code || e?.detail?.code || 0);
-        const httpStatus = Number(e?.data?.[1] || e?.detail?.data?.[1] || 0);
+        const diag = shakaHttpDiagnostic(e);
+        const httpStatus = diag.status;
 
         if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH') {
           setError("");
@@ -804,8 +840,14 @@ function WatchVideoInner() {
         }
 
         setIsBuffering(false);
-        if (code === 1001 && httpStatus) setError(`Stream request failed (HTTP ${httpStatus}).`);
-        else if (code === 6012) setError("Protected DASH stream requires an authorized DRM license.");
+        if (code === 1001 && httpStatus) {
+          const extra = [
+            diag.proxy ? `proxy=${diag.proxy}` : "",
+            diag.upstream ? `upstream=${diag.upstream}` : "",
+            diag.resource ? `resource=${diag.resource}` : "",
+          ].filter(Boolean).join(", ");
+          setError(`Stream request failed (HTTP ${httpStatus}${extra ? `; ${extra}` : ""}).`);
+        } else if (code === 6012) setError("Protected DASH stream requires an authorized DRM license.");
         else setError(e?.message || "Unable to start video.");
         setLoading(false);
       }
