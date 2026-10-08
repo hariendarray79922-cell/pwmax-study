@@ -1475,25 +1475,30 @@ const teacherImageWarmSet = new Set<string>();
 
 function preloadTeacherImages(items: Lecture[]) {
   try {
+    // Keep initial bandwidth for the schedule/API and visible UI. Warming dozens
+    // of high-priority images made low-end/mobile devices feel much slower.
     const urls = Array.from(
       new Set(items.map(lectureCardImageSrc).filter(Boolean))
-    ).slice(0, 48);
+    ).slice(0, 6);
 
-    for (const url of urls) {
-      if (teacherImageWarmSet.has(url)) continue;
-      teacherImageWarmSet.add(url);
+    const warm = () => {
+      for (const url of urls) {
+        if (teacherImageWarmSet.has(url)) continue;
+        teacherImageWarmSet.add(url);
 
-      const img = new Image();
-      img.decoding = "async";
-      img.loading = "eager";
-      try {
-        (img as any).fetchPriority = "high";
-      } catch {}
-      img.src = url;
-
-      if (typeof img.decode === "function") {
-        void img.decode().catch(() => undefined);
+        const img = new Image();
+        img.decoding = "async";
+        try {
+          (img as any).fetchPriority = "low";
+        } catch {}
+        img.src = url;
       }
+    };
+
+    if (typeof window !== "undefined" && typeof (window as any).requestIdleCallback === "function") {
+      (window as any).requestIdleCallback(warm, { timeout: 2500 });
+    } else if (typeof window !== "undefined") {
+      window.setTimeout(warm, 1500);
     }
   } catch {}
 }
@@ -2297,13 +2302,14 @@ function Shell({ children }: { children: React.ReactNode }) {
       } catch {}
     };
 
-    void syncXpProfile();
+    const initialSyncTimer = window.setTimeout(() => void syncXpProfile(), 1800);
     const onOnlineOrFocus = () => void syncXpProfile();
     window.addEventListener("online", onOnlineOrFocus);
     window.addEventListener("focus", onOnlineOrFocus);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(initialSyncTimer);
       window.removeEventListener("online", onOnlineOrFocus);
       window.removeEventListener("focus", onOnlineOrFocus);
     };
@@ -2622,7 +2628,7 @@ export default function StudyPage() {
       closeTimer = window.setTimeout(() => {
         setTgPopup(false);
       }, 5000);
-    }, 2000);
+    }, 9000);
 
     return () => {
       if (openTimer) window.clearTimeout(openTimer);
@@ -2735,12 +2741,13 @@ export default function StudyPage() {
       } catch {}
     };
 
-    void refreshHead(true);
+    const initialHeadTimer = window.setTimeout(() => void refreshHead(true), 4500);
     const onFocus = () => void refreshHead(false);
     window.addEventListener("focus", onFocus);
     window.addEventListener("pageshow", onFocus);
     return () => {
       cancelled = true;
+      window.clearTimeout(initialHeadTimer);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("pageshow", onFocus);
     };
