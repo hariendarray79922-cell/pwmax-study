@@ -33,6 +33,10 @@ function Icon({ name }: { name: IconName }) {
 }
 
 function shouldShow(path: string) {
+  // /study owns its optimized sidebar already; rendering the global sidebar
+  // there duplicates navigation, CSS and logo work on the hottest route.
+  if (path === "/study") return false;
+
   // Active Test/DPP attempts and the video watch surface are full-screen.
   // Keep the global Study sidebar (and mobile hamburger) completely out.
   if (path.startsWith("/study/tests/")) return false;
