@@ -2784,7 +2784,7 @@ export default function StudyPage() {
           `/api/weekly-schedules?batchId=${encodeURIComponent(resolvedBatchId)}` +
           `&batchSubjectId=&startDate=${encodeURIComponent(requestDate)}` +
           `&endDate=${encodeURIComponent(requestDate)}` +
-          `&date=${encodeURIComponent(requestDate)}&page=1&all=1`;
+          `&date=${encodeURIComponent(requestDate)}&page=1&all=1&v=token-fallback-v2`;
 
         const { res, data } = await fastJson(path, controller.signal);
 
