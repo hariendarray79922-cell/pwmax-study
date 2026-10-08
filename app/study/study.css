@@ -1,0 +1,6366 @@
+/* CSS */
+*{box-sizing:border-box}
+body{margin:0}
+:root{
+  --bg:#f6f8fc;--panel:#fff;--panel2:#f8fbff;--text:#0f172a;--muted:#64748b;--border:#d9e5f4;
+  --soft:#f1f5f9;--active:linear-gradient(100deg,#2563eb,#1d4ed8);--activeText:#fff;--accent:#2563eb;--shadow:0 1px 3px rgba(15,23,42,.06);
+}
+html[data-pw-theme="dark"]{
+  --bg:#0b1220;--panel:#111827;--panel2:#172033;--text:#f8fafc;--muted:#94a3b8;--border:#2b3a52;
+  --soft:#1e293b;--active:linear-gradient(100deg,#3b82f6,#2563eb);--activeText:#fff;--shadow:0 2px 12px rgba(0,0,0,.30);
+}
+.pw-page{display:flex;min-height:100vh;background:radial-gradient(circle at 88% 4%,rgba(37,99,235,.09),transparent 25%),linear-gradient(180deg,var(--panel2) 0%,var(--bg) 100%);color:var(--text);font-family:Inter,Arial,system-ui,sans-serif}
+.pw-side{width:256px;min-width:256px;height:100vh;position:sticky;top:0;background:var(--panel);border-right:1px solid var(--border);box-shadow:none;z-index:40}
+.pw-brand{height:74px;display:flex;align-items:center;gap:10px;padding:0 24px;border-bottom:1px solid var(--border);font-size:16px;font-weight:800;letter-spacing:.02em}
+.pw-logo{width:40px!important;height:40px!important;border-radius:50%;object-fit:cover;background:var(--soft);box-shadow:0 5px 18px rgba(37,99,235,.14)}
+.pw-nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}
+.pw-nav a{min-height:46px;display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:6px;color:var(--text);text-decoration:none;font-size:14px;font-weight:500;transition:.15s}
+.pw-nav a:hover{background:var(--soft)}
+.pw-nav a.active{background:var(--active);color:var(--activeText);box-shadow:0 9px 22px rgba(37,99,235,.18)}
+.pw-main{flex:1;min-width:0}
+.pw-head{height:58px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--panel) 96%,transparent);display:flex;align-items:center;justify-content:space-between;padding:0 20px;position:sticky;top:0;z-index:35;box-shadow:0 1px 3px rgba(15,23,42,.06);backdrop-filter:blur(10px)}
+.pw-head-left{display:flex;align-items:center;gap:12px}
+.pw-mobile-menu{display:none;border:0;background:transparent;color:var(--text);font-size:18px;cursor:pointer}
+.pw-back{border:0;background:transparent;color:var(--text);display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.pw-right{display:flex;align-items:center;gap:14px;font-size:14px;position:relative}
+.pw-theme{border:0;background:transparent;color:var(--text);font-size:19px;cursor:pointer;width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.pw-avatar{width:34px;height:34px;border-radius:50%;border:0;background:var(--soft);color:var(--text);display:flex;align-items:center;justify-content:center;font-size:13px;cursor:pointer}
+.pw-menu{position:absolute;right:0;top:42px;width:220px;background:var(--panel);border:1px solid var(--border);border-radius:9px;box-shadow:0 10px 30px rgba(15,23,42,.18);z-index:80;overflow:hidden}
+.pw-menu.theme{right:50px;width:170px}
+.pw-menu button{width:100%;height:43px;border:0;background:var(--panel);color:var(--text);text-align:left;padding:0 14px;font-size:14px;cursor:pointer}
+.pw-menu button:hover{background:var(--soft)}
+.pw-menu button.logout{background:#ef4444;color:white;font-weight:900}
+.pw-wrap{max-width:1078px;margin:0 auto;padding:20px 16px}
+.pw-card{border:1px solid var(--border);border-radius:12px;background:var(--panel);box-shadow:var(--shadow)}
+.study-card{padding:26px 26px 24px}
+.study-top{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:28px}
+.select-box{display:grid;gap:8px}
+.select-box label{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:900;line-height:1.1}
+.select-box select{width:200px!important;min-width:200px!important;max-width:200px;height:42px;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:8px;padding:0 14px;font-weight:800}
+.date-card{width:100%;height:64px;border:1px solid var(--border);border-radius:14px;padding:0 14px;background:linear-gradient(90deg,var(--panel),var(--panel2),var(--panel));display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 2px 10px rgba(15,23,42,.05);cursor:pointer}
+.date-card input{display:none}
+.date-card input::-webkit-calendar-picker-indicator{display:none}
+.date-card:hover{border-color:#cbd5e1;box-shadow:0 3px 12px rgba(15,23,42,.07);transform:none}
+.date-card b{font-size:14px;line-height:1.1;color:var(--text);font-weight:900}
+.date-top{display:contents}
+.date-icon-btn{display:none}
+.date-icon-btn svg{width:16px;height:16px;stroke:var(--text)}
+.today-btn{display:none}
+.batch-preview{display:none}
+.batch-preview img{width:110px;height:58px;object-fit:cover;border-radius:8px;background:var(--soft)}
+.batch-preview h2{margin:0 0 5px;font-size:18px}
+.batch-preview p{margin:0;color:var(--muted);font-size:13px;font-weight:700}
+.debug-line{display:none}
+.section-title{font-size:15px;font-weight:900;margin:0 0 14px}
+.empty-schedule{height:86px;border-radius:8px;background:#e7e7e7;color:#111827;display:grid;place-items:center;font-weight:900;text-align:center;padding:12px}
+html[data-pw-theme="dark"] .empty-schedule{background:#1f2937;color:#e5e7eb}
+.lecture-row{display:flex;flex-wrap:nowrap;gap:12px;overflow-x:auto;overflow-y:hidden;padding:0 0 10px;scroll-behavior:smooth;scrollbar-width:thin}
+.lecture-card{width:176px;min-width:176px;height:168px;border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:8px 8px 10px;text-align:left;color:var(--text);cursor:pointer;overflow:hidden}
+.teacher-img{height:88px;border-radius:6px;background:#eef1f5;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;position:relative}
+.teacher-img img{width:100%;height:100%;object-fit:cover;object-position:center}
+.teacher-img span{width:42px;height:42px;border-radius:50%;background:#1f2937;color:#fff;display:grid;place-items:center;font-weight:900;font-size:18px}
+.teacher-name{display:block;margin-top:-23px;padding:7px;background:#111827;color:#fff;font-size:14px;text-align:center;position:relative;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;border-bottom:1px solid var(--border);padding-bottom:9px}
+.status-tag{display:inline-flex;padding:6px 10px;border-radius:6px;font-size:11px;font-weight:900;color:#fff}
+.status-tag.ended{background:#10b981}.status-tag.live{background:#ef4444}.status-tag.upcoming{background:#a855f7}
+.lecture-card p{height:30px;margin:7px 0 0;font-size:11px;font-weight:900;overflow:hidden;line-height:1.25}
+.lecture-card small{font-size:12px;color:var(--muted)}
+.center{display:flex;justify-content:center;margin-top:20px}
+.dark-btn{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 20px;border-radius:7px;border:0;background:#101827;color:#fff;font-size:12px;font-weight:900;text-decoration:none}
+.community{margin-top:20px;padding:22px}
+.community h2{margin:0 0 7px;font-size:20px}
+.community p{margin:0 0 17px;color:var(--muted);font-weight:700}
+.empty-enroll{min-height:180px;display:grid;place-items:center;text-align:center;padding:28px}
+.empty-enroll b{font-size:18px}
+.empty-enroll p{color:var(--muted)}
+.pw-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9999;background:#20272f;color:#fff;min-width:360px;max-width:92vw;border-radius:4px;box-shadow:0 8px 28px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 14px;font-size:14px}
+.pw-toast span:first-child{display:flex;align-items:center;gap:8px}
+.pw-toast span:first-child:before{content:"!";width:18px;height:18px;border-radius:50%;background:#fee2e2;color:#ef4444;display:grid;place-items:center;font-weight:900;font-size:12px}
+.pw-toast button{border:0;background:transparent;color:#fff;font-size:24px;line-height:1;cursor:pointer;padding:0 2px}
+
+.tg-pop-overlay{position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,.28);display:flex;align-items:center;justify-content:center;padding:18px;animation:tgFade .18s ease}
+.tg-pop{width:360px;max-width:calc(100vw - 24px);border:1px solid var(--border);border-radius:18px;background:var(--panel);box-shadow:0 24px 70px rgba(15,23,42,.28);position:relative;overflow:hidden;animation:tgPop .22s ease}
+.tg-pop-x{position:absolute;right:12px;top:10px;width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.9);color:#0f172a;font-size:22px;line-height:1;cursor:pointer;z-index:3;box-shadow:0 2px 8px rgba(15,23,42,.15)}
+.tg-pop-img{width:100%;display:block;background:#faf5ff}
+.tg-pop-body{padding:18px;text-align:center;background:linear-gradient(180deg,var(--panel),var(--panel2))}
+.tg-pop-body h2{margin:0 0 8px;font-size:22px;color:#7c3aed;font-weight:950}
+.tg-pop-body p{margin:0 0 14px;color:var(--text);font-size:13px;font-weight:800;line-height:1.45}
+.tg-pop-btn{height:42px;border-radius:999px;background:linear-gradient(90deg,#7c3aed,#9333ea);color:#fff;text-decoration:none;font-weight:950;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 10px 24px rgba(124,58,237,.32)}
+.tg-pop-btn span{font-size:18px}
+.tg-pop-body small{display:block;margin-top:10px;color:var(--muted);font-weight:800;font-size:11px}
+@keyframes tgFade{from{opacity:0}to{opacity:1}}
+@keyframes tgPop{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+
+
+@media(max-width:700px){.ai-guru-float{right:12px;bottom:12px;width:52px;height:52px}}
+.pw-mobile-overlay{display:none}
+.date-field{position:relative;width:224px;min-width:224px;height:64px}
+.date-left{display:flex;align-items:center;gap:12px;min-width:0}
+.date-icon{width:34px;height:34px;border-radius:9px;background:#e5e7eb;color:#0f172a;display:grid;place-items:center;flex:0 0 auto}
+.date-icon svg{width:16px;height:16px}
+.date-text{display:grid;gap:3px;min-width:0}
+.date-label{font-size:11px!important;text-transform:uppercase!important;letter-spacing:.04em!important;color:var(--muted)!important;font-weight:900!important;line-height:1!important;white-space:nowrap}
+.date-value{font-size:14px!important;color:var(--text)!important;font-weight:900!important;line-height:1.1!important;white-space:nowrap;text-transform:none!important;letter-spacing:0!important}
+.date-chevron{font-size:16px;color:var(--muted);line-height:1;flex:0 0 auto}
+.date-picker{position:absolute;inset:0;width:100%!important;height:100%!important;opacity:0!important;cursor:pointer!important;z-index:8;border:0!important;padding:0!important;margin:0!important;color-scheme:light}
+.date-picker::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.date-head{display:contents}
+.date-small{display:none}
+.today-btn{display:none}
+.date-ico{display:none}
+.date-arrow{display:none}
+.date-copy{display:contents}
+.lecture-card{width:176px;min-width:176px;height:168px;border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:8px 8px 10px;text-align:left;color:var(--text);cursor:pointer;overflow:hidden}
+.lecture-row{display:flex;flex-wrap:nowrap;gap:12px;overflow-x:auto;overflow-y:hidden;padding:0 0 10px;scroll-behavior:smooth;scrollbar-width:thin}
+
+@media(max-width:560px){
+  .pw-wrap{padding:12px 8px}
+  .study-card{padding:13px;border-radius:10px}
+  .study-top{gap:12px;margin-bottom:18px}
+  .select-box{width:100%}
+  .select-box select{width:100%!important;min-width:0!important;max-width:100%!important}
+  .date-field{width:100%;min-width:0;height:58px}
+  .date-card{height:58px;border-radius:12px}
+  .lecture-row{display:flex;flex-wrap:nowrap;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory}
+  .lecture-card{width:168px;min-width:168px;height:166px;padding:7px;scroll-snap-align:start}
+  .teacher-img{height:84px}
+  .teacher-name{font-size:12px;margin-top:-25px;padding:6px}
+  .status-tag{font-size:10px;padding:5px 7px}
+  .lecture-card p{font-size:12px;height:34px;margin-top:8px}
+  .lecture-card small{font-size:10px}
+}
+
+@media(max-width:900px){
+  .pw-side{position:fixed;left:0;top:0;transform:translateX(-105%);transition:.2s;z-index:90;width:256px;min-width:256px}
+  .pw-side.open{transform:translateX(0)}
+  .pw-mobile-overlay.show{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:85}
+  .pw-mobile-menu{display:block}
+  .pw-wrap{padding:14px 10px}
+  .pw-head{padding:0 10px}
+  .study-card{padding:16px}
+  .study-top{flex-direction:column}
+  .select-box select,.date-card{width:100%;min-width:0}
+  .batch-preview{align-items:flex-start}
+  .batch-preview img{width:92px;height:52px}
+  .pw-right>span{max-width:125px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pw-menu.theme{right:45px}
+  .lecture-card{width:176px;min-width:176px}
+}
+
+/* PW MAX Study final design — aligned with Batches */
+.pw-wrap{width:100%;max-width:1128px;margin:0 auto;padding:20px 16px 34px}
+.pw-card{border:1px solid var(--border)!important;border-radius:14px!important;background:var(--panel)!important;box-shadow:0 14px 38px rgba(37,99,235,.07)!important}
+.study-card{padding:22px!important;background:radial-gradient(circle at 100% 0%,rgba(96,165,250,.10),transparent 28%),var(--panel)!important}
+.study-top{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(250px,.55fr)!important;gap:16px!important;align-items:end!important}
+.select-box label,.date-label{color:var(--muted)!important;font-size:11px!important;font-weight:800!important;text-transform:uppercase!important;letter-spacing:.05em!important}
+.select-box select{height:48px!important;border:1px solid var(--border)!important;border-radius:12px!important;background:var(--panel2)!important;color:var(--text)!important;padding:0 14px!important;box-shadow:0 8px 22px rgba(37,99,235,.06)!important}
+.date-card{min-height:48px!important;border:1px solid var(--border)!important;border-radius:12px!important;background:var(--panel2)!important;box-shadow:0 8px 22px rgba(37,99,235,.06)!important}
+.date-icon{color:#2563eb!important;background:#eaf2ff!important;border-radius:10px!important}
+.section-title{margin:24px 0 14px!important;font-size:20px!important;font-weight:850!important;color:var(--text)!important}
+.empty-schedule{min-height:190px!important;border:1px dashed #bfd0e8!important;border-radius:14px!important;background:var(--panel2)!important;color:var(--muted)!important}
+.lecture-row{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:14px!important}
+.lecture-card{min-width:0!important;padding:15px!important;border:1px solid var(--border)!important;border-radius:16px!important;background:var(--panel)!important;color:var(--text)!important;box-shadow:0 8px 24px rgba(37,99,235,.06)!important;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease!important}
+.lecture-card:hover{transform:translateY(-3px)!important;border-color:#b8cdf0!important;box-shadow:0 16px 34px rgba(37,99,235,.13)!important}
+.teacher-img{width:58px!important;height:58px!important;border:3px solid #dbeafe!important;box-shadow:0 8px 20px rgba(37,99,235,.13)!important}
+.teacher-name{font-size:14px!important;color:var(--text)!important}
+.meta-row{gap:8px!important}
+.status-tag{border-radius:999px!important;padding:4px 8px!important}
+.lecture-card p{color:var(--text)!important;font-weight:700!important;line-height:1.45!important}
+.community{margin-top:18px!important;padding:26px!important;text-align:center!important;background:linear-gradient(135deg,#eff6ff,#f8fbff)!important}
+.community h2{color:#0f172a!important;font-weight:900!important}
+.community p{color:#64748b!important}
+.dark-btn{border-radius:12px!important;background:linear-gradient(100deg,#2563eb,#1d4ed8)!important;box-shadow:0 10px 24px rgba(37,99,235,.22)!important}
+.empty-enroll{min-height:220px!important;display:grid!important;place-items:center!important;text-align:center!important;background:var(--panel)!important}
+.pw-theme,.pw-avatar{border-radius:9px!important}
+.pw-greeting{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
+.pw-profile-menu{width:230px!important;padding:14px!important}
+.pw-profile-menu b{display:block;color:var(--text);font-size:14px}
+.pw-profile-menu small{display:block;margin:5px 0 10px;color:var(--muted);font-size:12px}
+.ai-guru-float{box-shadow:0 14px 34px rgba(37,99,235,.25)!important}
+
+html[data-pw-theme="dark"] .community{
+  background:linear-gradient(135deg,#132238,#111827)!important;
+}
+html[data-pw-theme="dark"] .community h2{color:var(--text)!important}
+html[data-pw-theme="dark"] .date-icon{background:#172554!important;color:#93c5fd!important}
+
+@media(max-width:980px){
+  .lecture-row{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@media(max-width:700px){
+  .pw-wrap{padding:14px 12px 28px}
+  .study-card{padding:16px 12px!important;border-radius:16px!important}
+  .study-top{grid-template-columns:1fr!important;gap:12px!important}
+  .lecture-row{grid-template-columns:1fr!important}
+  .pw-greeting{display:none}
+}
+
+/* Exact Study sidebar alignment with Batches */
+.pw-side{
+  width:256px;
+  min-width:256px;
+  background:var(--panel);
+  border-right:1px solid var(--border);
+}
+.pw-brand{
+  height:76px;
+  padding:0 22px;
+  gap:12px;
+  font-size:16px;
+  font-weight:900;
+}
+.pw-brand > span:last-child{
+  margin-left:auto;
+  color:#2563eb;
+  font-size:17px;
+}
+.pw-nav{
+  padding:16px 8px;
+  gap:4px;
+}
+.pw-nav a{
+  min-height:46px;
+  padding:0 16px;
+  gap:12px;
+  border-radius:9px;
+  font-size:14px;
+  font-weight:650;
+}
+.pw-nav a:hover{
+  background:color-mix(in srgb,#2563eb 8%,transparent);
+}
+.pw-nav a.active{
+  background:linear-gradient(100deg,#2563eb,#1d4ed8);
+  color:#fff;
+  box-shadow:0 10px 24px rgba(37,99,235,.20);
+}
+.pw-nav-icon{
+  width:20px;
+  min-width:20px;
+  display:grid;
+  place-items:center;
+}
+.pw-nav-icon svg{
+  display:block;
+}
+.pw-head{
+  height:64px;
+}
+.pw-wrap{
+  max-width:1160px;
+}
+.study-card{
+  border-radius:20px!important;
+  box-shadow:0 18px 50px rgba(37,99,235,.08)!important;
+}
+.empty-schedule{
+  min-height:160px!important;
+  background:var(--panel2)!important;
+  border:1px solid var(--border)!important;
+  color:var(--muted)!important;
+}
+.community{
+  border-radius:20px!important;
+}
+
+/* THOR-like Study content, original PW MAX sidebar preserved */
+.pw-page{
+  background:#f8fafc!important;
+}
+.pw-head{
+  height:58px!important;
+  background:rgba(255,255,255,.96)!important;
+  border-bottom:1px solid #e2e8f0!important;
+  box-shadow:0 1px 4px rgba(15,23,42,.05)!important;
+}
+.pw-wrap{
+  max-width:1400px!important;
+  padding:24px 16px!important;
+}
+.study-card{
+  padding:24px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.08)!important;
+}
+.study-top{
+  display:flex!important;
+  flex-wrap:wrap!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:16px!important;
+  margin-bottom:18px!important;
+}
+.select-box{
+  width:auto!important;
+  min-width:150px!important;
+}
+.select-box label{
+  display:none!important;
+}
+.select-box select{
+  min-width:150px!important;
+  height:42px!important;
+  padding:0 14px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  color:#0f172a!important;
+  box-shadow:none!important;
+  font-size:14px!important;
+  font-weight:600!important;
+}
+.date-card{
+  width:auto!important;
+  min-width:224px!important;
+  min-height:64px!important;
+  padding:10px 14px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:12px!important;
+  background:linear-gradient(90deg,#fff,#f8fafc,#fff)!important;
+  box-shadow:0 4px 12px rgba(15,23,42,.06)!important;
+}
+.date-icon{
+  width:36px!important;
+  height:36px!important;
+  border-radius:9px!important;
+  background:#f1f5f9!important;
+  color:#0f172a!important;
+}
+.date-label{
+  color:#64748b!important;
+  font-size:11px!important;
+  font-weight:700!important;
+  text-transform:uppercase!important;
+  letter-spacing:.04em!important;
+}
+.section-title{
+  margin:0 0 12px!important;
+  color:#0f172a!important;
+  font-size:16px!important;
+  font-weight:600!important;
+}
+.empty-schedule{
+  min-height:88px!important;
+  display:grid!important;
+  place-items:center!important;
+  border:0!important;
+  border-radius:8px!important;
+  background:#7e7e7e29!important;
+  color:#0f172a!important;
+  font-size:16px!important;
+}
+.lecture-row{
+  display:flex!important;
+  gap:16px!important;
+  overflow-x:auto!important;
+  scroll-behavior:smooth!important;
+}
+.lecture-card{
+  min-width:310px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.06)!important;
+}
+.dark-btn{
+  height:40px!important;
+  padding:0 16px!important;
+  border-radius:7px!important;
+  background:#0f172a!important;
+  box-shadow:none!important;
+}
+.community{
+  margin-top:22px!important;
+  padding:24px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.08)!important;
+  text-align:left!important;
+}
+.community h2{
+  margin:0!important;
+  color:#0f172a!important;
+  font-size:20px!important;
+  font-weight:700!important;
+}
+.community p{
+  margin:5px 0 0!important;
+  color:#64748b!important;
+}
+.community .dark-btn{
+  display:flex!important;
+  margin:18px auto 0!important;
+}
+html[data-pw-theme="dark"] .pw-page{
+  background:#020617!important;
+}
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card,
+html[data-pw-theme="dark"] .lecture-card{
+  background:#0b1220!important;
+  border-color:#243244!important;
+  color:#e5e7eb!important;
+}
+html[data-pw-theme="dark"] .section-title,
+html[data-pw-theme="dark"] .empty-schedule,
+html[data-pw-theme="dark"] .community h2{
+  color:#e5e7eb!important;
+}
+html[data-pw-theme="dark"] .empty-schedule{
+  background:#ffffff14!important;
+}
+html[data-pw-theme="dark"] .date-icon{
+  background:#111827!important;
+  color:#e5e7eb!important;
+}
+
+@media(max-width:700px){
+  .pw-wrap{padding:14px 12px!important}
+  .study-card{padding:16px 12px!important}
+  .study-top{display:grid!important;grid-template-columns:1fr!important}
+  .select-box,.select-box select,.date-card{width:100%!important;min-width:0!important}
+}
+
+/* FINAL: square schedule cards + status-aware images */
+.lecture-row{
+  gap:14px!important;
+  padding:0 0 12px!important;
+  scroll-snap-type:x proximity;
+}
+.lecture-card{
+  width:220px!important;
+  min-width:220px!important;
+  height:220px!important;
+  min-height:220px!important;
+  padding:9px!important;
+  display:flex!important;
+  flex-direction:column!important;
+  border-radius:10px!important;
+  overflow:hidden!important;
+  scroll-snap-align:start;
+}
+.teacher-img{
+  width:100%!important;
+  height:112px!important;
+  min-height:112px!important;
+  position:relative!important;
+  overflow:hidden!important;
+  display:grid!important;
+  place-items:center!important;
+  border:1px solid var(--border)!important;
+  border-radius:7px!important;
+  background:linear-gradient(135deg,#eef2f7,#e2e8f0)!important;
+  box-shadow:none!important;
+}
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:2!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:cover!important;
+  object-position:center top!important;
+}
+.teacher-fallback{
+  width:48px!important;
+  height:48px!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:999px!important;
+  background:#111827!important;
+  color:#fff!important;
+  font-size:18px!important;
+  font-weight:900!important;
+}
+.teacher-name{
+  min-height:30px!important;
+  margin:-30px 0 0!important;
+  padding:7px 8px!important;
+  position:relative!important;
+  z-index:3!important;
+  display:block!important;
+  border-radius:0 0 5px 5px!important;
+  background:rgba(10,18,32,.96)!important;
+  color:#fff!important;
+  font-size:13px!important;
+  line-height:16px!important;
+  text-align:center!important;
+}
+.meta-row{
+  min-height:34px!important;
+  margin-top:8px!important;
+  padding-bottom:7px!important;
+}
+.status-tag{
+  padding:4px 8px!important;
+  border-radius:6px!important;
+  font-size:10px!important;
+}
+.lecture-card small{
+  font-size:10px!important;
+  white-space:nowrap!important;
+}
+.lecture-card p{
+  height:auto!important;
+  min-height:32px!important;
+  margin:7px 0 0!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:2!important;
+  overflow:hidden!important;
+  color:var(--text)!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  font-weight:800!important;
+}
+.view-all-classes-button,
+.empty-batches-button{
+  gap:9px!important;
+  min-height:40px!important;
+  padding:0 18px!important;
+  cursor:pointer!important;
+}
+.view-all-classes-button span,
+.empty-batches-button span{
+  font-size:15px!important;
+}
+.empty-batches-button{
+  margin-top:16px!important;
+}
+html[data-pw-theme="dark"] .teacher-img{
+  background:linear-gradient(135deg,#172033,#111827)!important;
+}
+
+@media(max-width:700px){
+  .lecture-card{
+    width:204px!important;
+    min-width:204px!important;
+    height:204px!important;
+    min-height:204px!important;
+  }
+  .teacher-img{
+    height:100px!important;
+    min-height:100px!important;
+  }
+}
+
+/* No-enrollment state keeps the full Study layout */
+.select-box select:disabled{
+  cursor:not-allowed!important;
+  opacity:1!important;
+  color:var(--text)!important;
+  -webkit-text-fill-color:var(--text)!important;
+}
+
+/* FINAL THOR MATCH — full Study shell remains visible with zero enrollments */
+.pw-main{
+  background:#f8fafc!important;
+}
+.pw-wrap{
+  width:100%!important;
+  max-width:none!important;
+  margin:0!important;
+  padding:24px 16px!important;
+}
+.study-card{
+  width:100%!important;
+  min-height:330px!important;
+  margin:0!important;
+  padding:24px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:9px!important;
+  background:#fff!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.08)!important;
+}
+.study-top{
+  width:100%!important;
+  min-height:66px!important;
+  margin:0 0 20px!important;
+  display:flex!important;
+  align-items:flex-start!important;
+  justify-content:space-between!important;
+  gap:20px!important;
+}
+.select-box{
+  width:auto!important;
+  min-width:150px!important;
+}
+.select-box label{
+  display:none!important;
+}
+.select-box select{
+  width:150px!important;
+  min-width:150px!important;
+  max-width:220px!important;
+  height:42px!important;
+  padding:0 38px 0 16px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  color:#111827!important;
+  font-size:14px!important;
+  line-height:42px!important;
+  font-weight:650!important;
+  box-shadow:none!important;
+}
+.select-box select:disabled{
+  opacity:1!important;
+  cursor:default!important;
+  color:#111827!important;
+  -webkit-text-fill-color:#111827!important;
+}
+.date-field{
+  width:224px!important;
+  min-width:224px!important;
+}
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+  height:64px!important;
+  min-height:64px!important;
+  padding:10px 14px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:12px!important;
+  background:linear-gradient(90deg,#fff,#f8fafc,#fff)!important;
+  box-shadow:0 3px 10px rgba(15,23,42,.06)!important;
+}
+.date-icon{
+  width:36px!important;
+  height:36px!important;
+  border-radius:9px!important;
+  background:#ececec!important;
+  color:#111827!important;
+}
+.date-label{
+  color:#64748b!important;
+  font-size:11px!important;
+  line-height:14px!important;
+  font-weight:700!important;
+  letter-spacing:.04em!important;
+}
+.date-value{
+  color:#111827!important;
+  font-size:14px!important;
+  line-height:18px!important;
+  font-weight:800!important;
+}
+.section-title{
+  margin:0 0 18px!important;
+  color:#111827!important;
+  font-size:17px!important;
+  line-height:22px!important;
+  font-weight:650!important;
+}
+.empty-schedule{
+  width:calc(100% - 24px)!important;
+  min-height:88px!important;
+  height:88px!important;
+  margin:0 12px!important;
+  padding:12px!important;
+  display:grid!important;
+  place-items:center!important;
+  border:0!important;
+  border-radius:8px!important;
+  background:#7e7e7e29!important;
+  color:#111827!important;
+  font-size:16px!important;
+  line-height:22px!important;
+  font-weight:500!important;
+  text-align:center!important;
+}
+.empty-schedule small{
+  display:none!important;
+}
+.study-card > .center{
+  margin-top:28px!important;
+}
+.view-all-classes-button{
+  height:40px!important;
+  min-height:40px!important;
+  padding:0 16px!important;
+  border-radius:7px!important;
+  background:#0f172a!important;
+  color:#fff!important;
+  font-size:14px!important;
+  font-weight:650!important;
+  box-shadow:none!important;
+}
+.community{
+  width:100%!important;
+  margin:24px 0 0!important;
+  padding:24px!important;
+  border:1px solid #dbe3ee!important;
+  border-radius:9px!important;
+  background:#fff!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.08)!important;
+  text-align:left!important;
+}
+.community h2{
+  margin:0!important;
+  color:#111827!important;
+  font-size:20px!important;
+  line-height:26px!important;
+  font-weight:700!important;
+}
+.community p{
+  margin:3px 0 0!important;
+  color:#64748b!important;
+  font-size:16px!important;
+  line-height:22px!important;
+  font-weight:500!important;
+}
+.community .dark-btn{
+  width:auto!important;
+  min-width:210px!important;
+  height:40px!important;
+  margin:24px auto 0!important;
+  padding:0 16px!important;
+  border-radius:7px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  background:#0f172a!important;
+  color:#fff!important;
+  font-size:14px!important;
+  font-weight:650!important;
+}
+.lecture-row{
+  width:100%!important;
+  padding:0 12px 12px!important;
+}
+.lecture-card{
+  width:220px!important;
+  min-width:220px!important;
+  height:220px!important;
+  min-height:220px!important;
+}
+html[data-pw-theme="dark"] .pw-main{
+  background:#020617!important;
+}
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#243244!important;
+}
+html[data-pw-theme="dark"] .section-title,
+html[data-pw-theme="dark"] .date-value,
+html[data-pw-theme="dark"] .community h2,
+html[data-pw-theme="dark"] .select-box select{
+  color:#e5e7eb!important;
+  -webkit-text-fill-color:#e5e7eb!important;
+}
+html[data-pw-theme="dark"] .empty-schedule{
+  background:#ffffff14!important;
+  color:#e5e7eb!important;
+}
+html[data-pw-theme="dark"] .date-icon{
+  background:#1f2937!important;
+  color:#e5e7eb!important;
+}
+@media(max-width:700px){
+  .pw-wrap{
+    padding:14px 10px!important;
+  }
+  .study-card,
+  .community{
+    padding:16px 12px!important;
+  }
+  .study-top{
+    display:grid!important;
+    grid-template-columns:1fr!important;
+    gap:14px!important;
+  }
+  .select-box,
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+  .empty-schedule{
+    width:100%!important;
+    margin:0!important;
+  }
+}
+
+/* FINAL: THOR-style compact Telegram button */
+.pw-card.community > a.dark-btn,
+.community > a.dark-btn,
+.community .dark-btn {
+  width: 210px !important;
+  min-width: 210px !important;
+  max-width: 210px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  margin: 24px auto 0 !important;
+  padding: 0 16px !important;
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  align-self: center !important;
+  border-radius: 7px !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 460px) {
+  .pw-card.community > a.dark-btn,
+  .community > a.dark-btn,
+  .community .dark-btn {
+    width: 210px !important;
+    min-width: 210px !important;
+    max-width: calc(100% - 24px) !important;
+  }
+}
+
+/* FINAL: lecture-only THOR teacher cards */
+.lecture-row{
+  gap:14px!important;
+  padding:2px 0 12px!important;
+  scroll-snap-type:x proximity!important;
+}
+.lecture-card{
+  width:198px!important;
+  min-width:198px!important;
+  height:198px!important;
+  min-height:198px!important;
+  padding:8px!important;
+  overflow:hidden!important;
+  border-radius:14px!important;
+  border:1px solid var(--border)!important;
+  box-shadow:0 4px 14px rgba(15,23,42,.06)!important;
+  scroll-snap-align:start!important;
+}
+.teacher-img{
+  width:100%!important;
+  height:104px!important;
+  min-height:104px!important;
+  position:relative!important;
+  overflow:hidden!important;
+  display:grid!important;
+  place-items:center!important;
+  border:1px solid var(--border)!important;
+  border-radius:10px!important;
+  background:
+    radial-gradient(circle at 18% 20%,#d1d5db 0 6px,transparent 7px),
+    radial-gradient(circle at 82% 27%,#d1d5db 0 8px,transparent 9px),
+    radial-gradient(circle at 67% 68%,#d1d5db 0 5px,transparent 6px),
+    linear-gradient(135deg,#ececec,#e3e5e8)!important;
+  box-shadow:none!important;
+}
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:2!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+.teacher-fallback{
+  width:58px!important;
+  height:58px!important;
+  position:relative!important;
+  z-index:1!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:999px!important;
+  background:#111827!important;
+  color:#fff!important;
+  font-size:19px!important;
+  font-weight:900!important;
+}
+.teacher-name{
+  min-height:27px!important;
+  margin:-27px 0 0!important;
+  padding:6px 7px!important;
+  position:relative!important;
+  z-index:3!important;
+  display:block!important;
+  overflow:hidden!important;
+  border-radius:0 0 8px 8px!important;
+  background:rgba(8,15,28,.97)!important;
+  color:#fff!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  text-align:center!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  font-weight:850!important;
+}
+.meta-row{
+  min-height:31px!important;
+  margin-top:8px!important;
+  padding-bottom:7px!important;
+}
+.lecture-card p{
+  min-height:30px!important;
+  margin:7px 0 0!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  -webkit-line-clamp:2!important;
+}
+@media(max-width:700px){
+  .lecture-card{
+    width:188px!important;
+    min-width:188px!important;
+    height:194px!important;
+    min-height:194px!important;
+  }
+  .teacher-img{
+    height:100px!important;
+    min-height:100px!important;
+  }
+}
+
+/* =========================================================
+   PW MAX Study v31 — final premium responsive polish
+   ========================================================= */
+
+.pw-page{
+  background:
+    radial-gradient(circle at 86% 2%,rgba(37,99,235,.06),transparent 28%),
+    #f7f9fc!important;
+}
+
+.pw-side{
+  width:248px!important;
+  min-width:248px!important;
+  border-right:1px solid #e4eaf3!important;
+  box-shadow:4px 0 22px rgba(15,23,42,.025)!important;
+}
+
+.pw-brand{
+  height:70px!important;
+  padding:0 20px!important;
+  border-bottom:1px solid #edf1f6!important;
+}
+
+.pw-logo{
+  width:38px!important;
+  height:38px!important;
+  border-radius:12px!important;
+  object-fit:contain!important;
+  background:#fff!important;
+}
+
+.pw-nav{
+  padding:14px 10px!important;
+  gap:5px!important;
+}
+
+.pw-nav a{
+  min-height:45px!important;
+  padding:0 14px!important;
+  border-radius:12px!important;
+  color:var(--text)!important;
+  font-size:13.5px!important;
+  font-weight:650!important;
+  transition:
+    background .16s ease,
+    color .16s ease,
+    transform .16s ease,
+    box-shadow .16s ease!important;
+}
+
+.pw-nav a:hover{
+  background:#eff6ff!important;
+  color:#1d4ed8!important;
+  transform:translateX(2px)!important;
+}
+
+.pw-nav a.active{
+  background:linear-gradient(105deg,#2563eb,#1d4ed8)!important;
+  color:#fff!important;
+  box-shadow:0 9px 22px rgba(37,99,235,.18)!important;
+}
+
+.pw-head{
+  height:64px!important;
+  padding:0 22px!important;
+  border-bottom:1px solid #e5eaf2!important;
+  background:rgba(255,255,255,.94)!important;
+  box-shadow:0 3px 14px rgba(15,23,42,.035)!important;
+  backdrop-filter:blur(14px)!important;
+}
+
+.pw-back,
+.pw-theme{
+  border-radius:10px!important;
+  transition:background .15s ease!important;
+}
+
+.pw-back:hover,
+.pw-theme:hover{
+  background:#f1f5f9!important;
+}
+
+.pw-profile-static{
+  min-height:40px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  user-select:none;
+  cursor:default;
+}
+
+.pw-greeting{
+  max-width:180px!important;
+  color:var(--text)!important;
+  font-size:13px!important;
+  font-weight:700!important;
+}
+
+.pw-avatar-static{
+  width:36px;
+  height:36px;
+  display:grid;
+  place-items:center;
+  flex:0 0 36px;
+  border:1px solid #dfe7f3;
+  border-radius:12px;
+  background:linear-gradient(145deg,#f8fbff,#edf3fb);
+  color:#1e293b;
+  font-size:12px;
+  font-weight:900;
+  box-shadow:0 4px 12px rgba(15,23,42,.05);
+  cursor:default;
+}
+
+.pw-wrap{
+  width:100%!important;
+  max-width:1440px!important;
+  margin:0 auto!important;
+  padding:24px clamp(14px,2vw,28px) 38px!important;
+}
+
+.study-card,
+.community{
+  border:1px solid #e0e7f1!important;
+  border-radius:20px!important;
+  background:#fff!important;
+  box-shadow:0 10px 34px rgba(15,23,42,.055)!important;
+}
+
+.study-card{
+  padding:24px!important;
+}
+
+.study-top{
+  display:grid!important;
+  grid-template-columns:minmax(200px,1fr) 224px!important;
+  align-items:end!important;
+  gap:18px!important;
+  margin-bottom:24px!important;
+}
+
+.select-box select{
+  width:100%!important;
+  max-width:280px!important;
+  min-width:180px!important;
+  height:46px!important;
+  border:1px solid #dbe4f0!important;
+  border-radius:12px!important;
+  background:#fff!important;
+  box-shadow:0 5px 16px rgba(15,23,42,.035)!important;
+}
+
+.date-field,
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+}
+
+.date-card{
+  height:64px!important;
+  border:1px solid #dbe4f0!important;
+  border-radius:14px!important;
+  background:#fff!important;
+  box-shadow:0 5px 16px rgba(15,23,42,.035)!important;
+}
+
+.section-title{
+  margin:0 0 14px!important;
+  color:#0f172a!important;
+  font-size:17px!important;
+  line-height:1.3!important;
+  font-weight:800!important;
+}
+
+.empty-schedule{
+  min-height:112px!important;
+  border:1px solid #edf1f6!important;
+  border-radius:14px!important;
+  background:linear-gradient(135deg,#f8fafc,#f4f7fb)!important;
+  color:#64748b!important;
+  font-size:14px!important;
+  font-weight:700!important;
+}
+
+.schedule-loading{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:9px!important;
+}
+
+.loading-dot{
+  width:9px;
+  height:9px;
+  border-radius:999px;
+  background:#2563eb;
+  box-shadow:0 0 0 5px rgba(37,99,235,.10);
+  animation:pwPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pwPulse{
+  0%,100%{transform:scale(.82);opacity:.55}
+  50%{transform:scale(1);opacity:1}
+}
+
+/* Desktop: clean four-column video schedule. */
+.lecture-row{
+  width:100%!important;
+  display:grid!important;
+  grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  gap:14px!important;
+  overflow:visible!important;
+  padding:2px 0 6px!important;
+}
+
+.lecture-card{
+  width:100%!important;
+  min-width:0!important;
+  height:auto!important;
+  min-height:246px!important;
+  padding:9px!important;
+  display:flex!important;
+  flex-direction:column!important;
+  border:1px solid #e0e7f1!important;
+  border-radius:16px!important;
+  background:#fff!important;
+  color:#0f172a!important;
+  box-shadow:0 5px 18px rgba(15,23,42,.05)!important;
+  transform:translateZ(0);
+  transition:
+    transform .17s ease,
+    border-color .17s ease,
+    box-shadow .17s ease!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-3px)!important;
+  border-color:#bfdbfe!important;
+  box-shadow:0 14px 30px rgba(37,99,235,.10)!important;
+}
+
+.teacher-img{
+  width:100%!important;
+  height:132px!important;
+  min-height:132px!important;
+  border:0!important;
+  border-radius:12px!important;
+  background:
+    radial-gradient(circle at 18% 22%,#d6dbe3 0 6px,transparent 7px),
+    radial-gradient(circle at 83% 27%,#d6dbe3 0 8px,transparent 9px),
+    linear-gradient(145deg,#edf1f6,#e5e9ef)!important;
+  box-shadow:none!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.teacher-name{
+  min-height:29px!important;
+  margin:-29px 0 0!important;
+  padding:7px 8px!important;
+  border-radius:0 0 10px 10px!important;
+  background:rgba(8,15,28,.96)!important;
+  color:#fff!important;
+  font-size:11.5px!important;
+  line-height:15px!important;
+  font-weight:850!important;
+}
+
+.meta-row{
+  min-height:35px!important;
+  margin-top:9px!important;
+  padding:0 1px 8px!important;
+  border-bottom:1px solid #edf1f6!important;
+}
+
+.status-tag{
+  padding:5px 8px!important;
+  border-radius:999px!important;
+  font-size:9.5px!important;
+  line-height:1!important;
+  letter-spacing:.02em!important;
+}
+
+.status-tag.live{
+  background:#ef4444!important;
+  box-shadow:0 0 0 3px rgba(239,68,68,.08)!important;
+}
+
+.status-tag.upcoming{background:#7c3aed!important}
+.status-tag.ended{background:#64748b!important}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:10px!important;
+  font-weight:650!important;
+}
+
+.lecture-card p{
+  min-height:34px!important;
+  margin:8px 2px 1px!important;
+  color:#172033!important;
+  font-size:11.5px!important;
+  line-height:16px!important;
+  font-weight:800!important;
+  -webkit-line-clamp:2!important;
+}
+
+.community{
+  padding:24px!important;
+}
+
+/* Dark mode */
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .lecture-card,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#243044!important;
+  color:#e5e7eb!important;
+}
+
+html[data-pw-theme="dark"] .pw-page{
+  background:#020617!important;
+}
+
+html[data-pw-theme="dark"] .pw-avatar-static{
+  border-color:#263449;
+  background:#111827;
+  color:#f8fafc;
+}
+
+html[data-pw-theme="dark"] .pw-nav a:hover{
+  background:#172554!important;
+  color:#bfdbfe!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#e5e7eb!important;
+}
+
+/* Tablet */
+@media(max-width:1100px){
+  .lecture-row{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+}
+
+/* Mobile/tablet drawer + mobile video carousel */
+@media(max-width:900px){
+  .pw-side{
+    width:min(286px,84vw)!important;
+    min-width:min(286px,84vw)!important;
+    border-radius:0 18px 18px 0;
+    box-shadow:18px 0 50px rgba(15,23,42,.18)!important;
+  }
+
+  .pw-mobile-overlay.show{
+    display:block!important;
+    background:rgba(15,23,42,.48)!important;
+    backdrop-filter:blur(2px);
+  }
+
+  .pw-head{
+    height:60px!important;
+    padding:0 12px!important;
+  }
+
+  .pw-mobile-menu{
+    width:38px;
+    height:38px;
+    display:grid!important;
+    place-items:center;
+    border-radius:10px;
+    background:#f8fafc!important;
+  }
+
+  .pw-wrap{
+    padding:14px 10px 28px!important;
+  }
+
+  .study-card{
+    padding:16px 12px!important;
+    border-radius:16px!important;
+  }
+
+  .study-top{
+    grid-template-columns:1fr!important;
+    gap:12px!important;
+  }
+
+  .select-box,
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .lecture-row{
+    display:flex!important;
+    gap:12px!important;
+    overflow-x:auto!important;
+    overflow-y:hidden!important;
+    overscroll-behavior-x:contain;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+    padding:2px 2px 12px!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{display:none}
+
+  .lecture-card{
+    width:min(78vw,292px)!important;
+    min-width:min(78vw,292px)!important;
+    min-height:244px!important;
+    scroll-snap-align:start!important;
+  }
+
+  .teacher-img{
+    height:130px!important;
+    min-height:130px!important;
+  }
+}
+
+@media(max-width:620px){
+  .pw-back{
+    font-size:13px!important;
+  }
+
+  .pw-greeting{
+    display:none!important;
+  }
+
+  .pw-avatar-static{
+    width:34px;
+    height:34px;
+    flex-basis:34px;
+    border-radius:10px;
+  }
+
+  .section-title{
+    font-size:16px!important;
+  }
+
+  .lecture-card{
+    width:82vw!important;
+    min-width:82vw!important;
+    max-width:300px!important;
+  }
+
+  .community{
+    padding:18px 14px!important;
+    border-radius:16px!important;
+  }
+}
+
+@media(max-width:390px){
+  .pw-wrap{padding-inline:8px!important}
+  .study-card{padding-inline:10px!important}
+  .lecture-card{
+    width:84vw!important;
+    min-width:84vw!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v33 — premium horizontal schedule
+   ========================================================= */
+
+/* Schedule shell */
+.schedule-section{
+  position:relative!important;
+  margin-top:4px!important;
+  padding:18px!important;
+  border:1px solid #e3eaf4!important;
+  border-radius:18px!important;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.98),rgba(248,250,252,.98))!important;
+  box-shadow:0 8px 28px rgba(15,23,42,.045)!important;
+}
+
+.section-title{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:12px!important;
+  margin:0 0 14px!important;
+  color:#0f172a!important;
+  font-size:17px!important;
+  line-height:1.25!important;
+  font-weight:850!important;
+  letter-spacing:-.015em!important;
+}
+
+/* All schedule cards stay in one horizontal line on every device. */
+.lecture-row{
+  width:100%!important;
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  gap:14px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  overscroll-behavior-x:contain!important;
+  scroll-snap-type:x proximity!important;
+  scroll-padding-inline:2px!important;
+  scrollbar-width:thin!important;
+  scrollbar-color:#cbd5e1 transparent!important;
+  padding:3px 2px 12px!important;
+}
+
+.lecture-row::-webkit-scrollbar{
+  height:6px!important;
+}
+
+.lecture-row::-webkit-scrollbar-track{
+  background:transparent!important;
+}
+
+.lecture-row::-webkit-scrollbar-thumb{
+  border-radius:999px!important;
+  background:#cbd5e1!important;
+}
+
+.lecture-card{
+  width:268px!important;
+  min-width:268px!important;
+  max-width:268px!important;
+  min-height:260px!important;
+  padding:9px!important;
+  flex:0 0 268px!important;
+  scroll-snap-align:start!important;
+  border:1px solid #e1e8f1!important;
+  border-radius:17px!important;
+  background:#fff!important;
+  box-shadow:0 6px 20px rgba(15,23,42,.055)!important;
+  overflow:hidden!important;
+  transition:
+    transform .18s ease,
+    box-shadow .18s ease,
+    border-color .18s ease!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-3px)!important;
+  border-color:#c7d7ef!important;
+  box-shadow:0 14px 34px rgba(37,99,235,.09)!important;
+}
+
+/* Teacher image gets a clean framed portrait area. */
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:148px!important;
+  min-height:148px!important;
+  display:flex!important;
+  align-items:flex-end!important;
+  justify-content:center!important;
+  overflow:hidden!important;
+  border:1px solid #e5eaf1!important;
+  border-radius:13px!important;
+  background:
+    radial-gradient(circle at 14% 20%,rgba(148,163,184,.18) 0 6px,transparent 7px),
+    radial-gradient(circle at 84% 24%,rgba(148,163,184,.14) 0 8px,transparent 9px),
+    linear-gradient(145deg,#f3f6fa,#e9eef5)!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  display:block!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+/* Remove old black overlay/name plate completely. */
+.teacher-name,
+.teacher-name-clean{
+  min-height:0!important;
+  margin:10px 2px 0!important;
+  padding:0!important;
+  position:static!important;
+  z-index:auto!important;
+  display:block!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  color:#0f172a!important;
+  font-size:12px!important;
+  line-height:16px!important;
+  font-weight:850!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:32px!important;
+  margin-top:7px!important;
+  padding:0 2px 7px!important;
+  border-bottom:1px solid #edf1f6!important;
+}
+
+.status-tag{
+  border-radius:999px!important;
+  box-shadow:none!important;
+}
+
+.lecture-card p{
+  min-height:34px!important;
+  margin:8px 2px 2px!important;
+  color:#172033!important;
+  font-size:11.5px!important;
+  line-height:16px!important;
+  font-weight:800!important;
+}
+
+/* Make top controls/card cleaner */
+.study-top{
+  padding:14px!important;
+  border:1px solid #e6edf6!important;
+  border-radius:16px!important;
+  background:linear-gradient(135deg,#fbfdff,#f6f9fd)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8)!important;
+}
+
+.select-box label,
+.date-field label{
+  color:#64748b!important;
+  font-size:10px!important;
+  font-weight:850!important;
+  letter-spacing:.02em!important;
+}
+
+.select-box select,
+.date-card{
+  border-color:#dce5f0!important;
+  background:#fff!important;
+  box-shadow:0 4px 14px rgba(15,23,42,.035)!important;
+}
+
+/* Empty/loading card polish */
+.empty-schedule{
+  min-height:116px!important;
+  border:1px dashed #d7e0eb!important;
+  border-radius:16px!important;
+  background:
+    linear-gradient(135deg,#fbfdff,#f6f9fc)!important;
+  color:#64748b!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9)!important;
+}
+
+.empty-schedule > div > div{
+  color:#334155!important;
+  font-size:14px!important;
+  font-weight:800!important;
+}
+
+.empty-schedule small{
+  display:block!important;
+  margin-top:5px!important;
+  color:#94a3b8!important;
+  font-size:10.5px!important;
+  line-height:1.4!important;
+}
+
+/* Dark mode */
+html[data-pw-theme="dark"] .schedule-section,
+html[data-pw-theme="dark"] .study-top,
+html[data-pw-theme="dark"] .lecture-card{
+  background:#0b1220!important;
+  border-color:#243044!important;
+}
+
+html[data-pw-theme="dark"] .teacher-img{
+  border-color:#243044!important;
+  background:linear-gradient(145deg,#172033,#111827)!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean,
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#e5e7eb!important;
+}
+
+/* Tablet */
+@media(max-width:1100px){
+  .lecture-card{
+    width:252px!important;
+    min-width:252px!important;
+    max-width:252px!important;
+    flex-basis:252px!important;
+  }
+}
+
+/* Mobile */
+@media(max-width:900px){
+  .schedule-section{
+    padding:14px 10px!important;
+    border-radius:16px!important;
+  }
+
+  .lecture-row{
+    gap:11px!important;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+    padding-bottom:10px!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:min(82vw,286px)!important;
+    min-width:min(82vw,286px)!important;
+    max-width:min(82vw,286px)!important;
+    flex-basis:min(82vw,286px)!important;
+    min-height:254px!important;
+  }
+
+  .teacher-img{
+    height:142px!important;
+    min-height:142px!important;
+  }
+
+  .study-top{
+    padding:12px!important;
+  }
+}
+
+@media(max-width:420px){
+  .lecture-card{
+    width:84vw!important;
+    min-width:84vw!important;
+    max-width:84vw!important;
+    flex-basis:84vw!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v34 — extra round premium surfaces
+   ========================================================= */
+.study-card{
+  border-radius:26px!important;
+  padding:26px!important;
+}
+
+.study-top{
+  border-radius:22px!important;
+  padding:16px!important;
+}
+
+.schedule-section{
+  border-radius:24px!important;
+  padding:20px!important;
+}
+
+.lecture-card{
+  border-radius:22px!important;
+  padding:10px!important;
+}
+
+.teacher-img{
+  border-radius:18px!important;
+}
+
+.select-box select{
+  border-radius:16px!important;
+}
+
+.date-card{
+  border-radius:18px!important;
+}
+
+.empty-schedule{
+  border-radius:20px!important;
+}
+
+.community{
+  border-radius:24px!important;
+}
+
+.status-tag{
+  border-radius:999px!important;
+}
+
+@media(max-width:900px){
+  .study-card{
+    border-radius:20px!important;
+    padding:15px 11px!important;
+  }
+
+  .study-top{
+    border-radius:18px!important;
+  }
+
+  .schedule-section{
+    border-radius:20px!important;
+    padding:14px 10px!important;
+  }
+
+  .lecture-card{
+    border-radius:20px!important;
+  }
+
+  .teacher-img{
+    border-radius:16px!important;
+  }
+
+  .community{
+    border-radius:20px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v35 — THOR inspired compact premium layout
+   ========================================================= */
+
+.pw-page{
+  background:#f7f9fc!important;
+}
+
+/* THOR-like sidebar proportions */
+.pw-side{
+  width:222px!important;
+  min-width:222px!important;
+  border-right:1px solid #e3e8ef!important;
+  background:#fff!important;
+  box-shadow:none!important;
+}
+
+.pw-brand{
+  height:64px!important;
+  padding:0 18px!important;
+  border-bottom:1px solid #edf1f5!important;
+}
+
+.pw-brand-name{
+  font-size:16px!important;
+  font-weight:900!important;
+  letter-spacing:-.02em!important;
+}
+
+.pw-logo{
+  width:34px!important;
+  height:34px!important;
+  border-radius:10px!important;
+}
+
+.pw-nav{
+  padding:10px 7px!important;
+  gap:3px!important;
+}
+
+.pw-nav a{
+  min-height:40px!important;
+  padding:0 13px!important;
+  border-radius:8px!important;
+  font-size:12.5px!important;
+  font-weight:650!important;
+  color:#111827!important;
+  transform:none!important;
+  box-shadow:none!important;
+}
+
+.pw-nav a:hover{
+  background:#f3f4f6!important;
+  color:#111827!important;
+  transform:none!important;
+}
+
+.pw-nav a.active{
+  background:#252a30!important;
+  color:#fff!important;
+  box-shadow:none!important;
+}
+
+/* Compact THOR-style header */
+.pw-head{
+  height:64px!important;
+  padding:0 18px!important;
+  border-bottom:1px solid #e5e9ef!important;
+  background:rgba(255,255,255,.97)!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.025)!important;
+  backdrop-filter:blur(10px)!important;
+}
+
+.pw-back{
+  min-height:36px!important;
+  padding:0 9px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+}
+
+.pw-head-right{
+  gap:9px!important;
+}
+
+/* Cloudflare-like network pill */
+.pw-network-status{
+  min-height:30px;
+  padding:0 10px;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  border:1px solid #dfe5ec;
+  border-radius:999px;
+  background:#fff;
+  color:#475569;
+  font-size:10px;
+  font-weight:850;
+  user-select:none;
+}
+
+.pw-network-status.online{
+  border-color:#bbf7d0;
+  background:#f0fdf4;
+  color:#15803d;
+}
+
+.pw-network-status.offline{
+  border-color:#fecaca;
+  background:#fff7f7;
+  color:#b91c1c;
+}
+
+.pw-network-dot{
+  width:7px;
+  height:7px;
+  flex:0 0 7px;
+  border-radius:999px;
+  background:currentColor;
+  box-shadow:0 0 0 3px rgba(100,116,139,.08);
+}
+
+.pw-network-status.online .pw-network-dot{
+  box-shadow:0 0 0 3px rgba(34,197,94,.12);
+}
+
+.pw-network-status.offline .pw-network-dot{
+  box-shadow:0 0 0 3px rgba(239,68,68,.10);
+}
+
+.pw-profile-static{
+  min-height:36px!important;
+  gap:8px!important;
+}
+
+.pw-avatar-static{
+  width:34px!important;
+  height:34px!important;
+  flex-basis:34px!important;
+  border-radius:10px!important;
+  box-shadow:none!important;
+}
+
+.pw-greeting{
+  max-width:150px!important;
+  font-size:12px!important;
+}
+
+/* Content width/spacing close to THOR screenshot */
+.pw-wrap{
+  max-width:1180px!important;
+  margin:0 auto!important;
+  padding:20px 18px 32px!important;
+}
+
+/* Main card less bulbous, more THOR-like */
+.study-card{
+  padding:20px!important;
+  border:1px solid #dde5ef!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.045)!important;
+}
+
+/* Top controls as plain row, not giant nested rounded panel */
+.study-top{
+  display:grid!important;
+  grid-template-columns:minmax(180px,1fr) 216px!important;
+  align-items:center!important;
+  gap:18px!important;
+  margin:0 0 18px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+.select-box select{
+  width:100%!important;
+  max-width:210px!important;
+  height:42px!important;
+  padding:0 13px!important;
+  border:1px solid #d8e0ea!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+  font-size:12px!important;
+  font-weight:750!important;
+}
+
+.date-field,
+.date-card{
+  width:216px!important;
+  min-width:216px!important;
+}
+
+.date-card{
+  height:52px!important;
+  padding:0 12px!important;
+  border:1px solid #d8e0ea!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+}
+
+.date-card small{
+  font-size:9px!important;
+}
+
+.date-card strong{
+  font-size:12px!important;
+}
+
+/* Schedule itself, THOR clean */
+.schedule-section{
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+.section-title{
+  margin:0 0 12px!important;
+  font-size:14px!important;
+  font-weight:850!important;
+}
+
+/* Empty card close to THOR */
+.empty-schedule{
+  min-height:86px!important;
+  border:0!important;
+  border-radius:7px!important;
+  background:#ececec!important;
+  color:#111827!important;
+  box-shadow:none!important;
+  font-size:13px!important;
+  font-weight:650!important;
+}
+
+/* Horizontal lecture row stays compact */
+.lecture-row{
+  gap:12px!important;
+  padding:2px 0 10px!important;
+  scrollbar-width:thin!important;
+}
+
+.lecture-card{
+  width:236px!important;
+  min-width:236px!important;
+  max-width:236px!important;
+  flex-basis:236px!important;
+  min-height:230px!important;
+  padding:8px!important;
+  border:1px solid #dde4ed!important;
+  border-radius:8px!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.04)!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 6px 16px rgba(15,23,42,.07)!important;
+}
+
+.teacher-img{
+  height:126px!important;
+  min-height:126px!important;
+  border:0!important;
+  border-radius:6px!important;
+  background:#e8ebef!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  margin:8px 2px 0!important;
+  font-size:11px!important;
+  line-height:15px!important;
+  font-weight:800!important;
+}
+
+.meta-row{
+  min-height:30px!important;
+  margin-top:5px!important;
+  padding-bottom:6px!important;
+}
+
+.status-tag{
+  padding:4px 7px!important;
+  font-size:8.5px!important;
+}
+
+.lecture-card p{
+  min-height:30px!important;
+  margin:6px 2px 1px!important;
+  font-size:10.5px!important;
+  line-height:14px!important;
+}
+
+/* THOR-like action button */
+.view-all,
+.view-all-btn,
+.schedule-actions button{
+  min-height:36px!important;
+  padding:0 14px!important;
+  border-radius:6px!important;
+  background:#0f172a!important;
+  color:#fff!important;
+  font-size:11px!important;
+  font-weight:800!important;
+  box-shadow:none!important;
+}
+
+/* Community card less oversized */
+.community{
+  margin-top:16px!important;
+  padding:18px 20px!important;
+  border:1px solid #dde5ef!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.045)!important;
+}
+
+.community h2,
+.community h3{
+  margin:0 0 4px!important;
+  font-size:16px!important;
+}
+
+.community p{
+  font-size:12px!important;
+}
+
+.community a,
+.community button{
+  border-radius:6px!important;
+}
+
+/* Dark */
+html[data-pw-theme="dark"] .pw-side,
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .lecture-card,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#263247!important;
+}
+
+html[data-pw-theme="dark"] .pw-nav a{
+  color:#e5e7eb!important;
+}
+
+html[data-pw-theme="dark"] .pw-nav a:hover{
+  background:#111827!important;
+}
+
+html[data-pw-theme="dark"] .empty-schedule{
+  background:#1f2937!important;
+  color:#e5e7eb!important;
+}
+
+/* Tablet/mobile */
+@media(max-width:900px){
+  .pw-side{
+    width:min(270px,84vw)!important;
+    min-width:min(270px,84vw)!important;
+    border-radius:0!important;
+  }
+
+  .pw-head{
+    height:58px!important;
+    padding:0 10px!important;
+  }
+
+  .pw-wrap{
+    padding:12px 10px 24px!important;
+  }
+
+  .study-card{
+    padding:14px 11px!important;
+    border-radius:9px!important;
+  }
+
+  .study-top{
+    grid-template-columns:1fr!important;
+    gap:10px!important;
+  }
+
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    max-width:none!important;
+    min-width:0!important;
+  }
+
+  .lecture-card{
+    width:min(78vw,250px)!important;
+    min-width:min(78vw,250px)!important;
+    max-width:min(78vw,250px)!important;
+    flex-basis:min(78vw,250px)!important;
+  }
+
+  .community{
+    padding:15px 13px!important;
+    border-radius:9px!important;
+  }
+}
+
+@media(max-width:560px){
+  .pw-network-text{
+    display:none!important;
+  }
+
+  .pw-network-status{
+    width:28px;
+    min-width:28px;
+    height:28px;
+    min-height:28px;
+    justify-content:center;
+    padding:0;
+  }
+
+  .pw-greeting{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:82vw!important;
+    min-width:82vw!important;
+    max-width:260px!important;
+    flex-basis:82vw!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v37 — THOR selected-batch compact polish
+   ========================================================= */
+
+/* Match THOR's selected-batch density: compact, not oversized. */
+.study-card{
+  min-height:0!important;
+  padding:20px!important;
+  border-radius:9px!important;
+}
+
+/* Keep select/date row compact like THOR. */
+.study-top{
+  min-height:54px!important;
+  margin-bottom:16px!important;
+}
+
+.select-box select{
+  width:162px!important;
+  max-width:162px!important;
+  height:36px!important;
+  padding:0 12px!important;
+  border-radius:6px!important;
+  font-size:11px!important;
+}
+
+.date-field,
+.date-card{
+  width:182px!important;
+  min-width:182px!important;
+}
+
+.date-card{
+  height:52px!important;
+  border-radius:8px!important;
+}
+
+.section-title{
+  margin:0 0 12px!important;
+  font-size:14px!important;
+  font-weight:850!important;
+}
+
+/* Selected-batch schedule row: exact compact THOR feel. */
+.lecture-row{
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  align-items:stretch!important;
+  gap:12px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  padding:0 0 10px!important;
+  scroll-snap-type:x proximity!important;
+  scrollbar-width:thin!important;
+}
+
+/* Smaller cards: close to THOR screenshot. */
+.lecture-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  min-height:168px!important;
+  height:168px!important;
+  padding:7px!important;
+  border:1px solid #d9e1eb!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  box-shadow:0 2px 7px rgba(15,23,42,.035)!important;
+  overflow:hidden!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#c8d2df!important;
+  box-shadow:0 6px 14px rgba(15,23,42,.065)!important;
+}
+
+/* Teacher photo uses THOR proportions, but name stays below image
+   (black overlay intentionally remains removed). */
+.teacher-img{
+  width:100%!important;
+  height:88px!important;
+  min-height:88px!important;
+  border:0!important;
+  border-radius:5px!important;
+  background:#e9edf2!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  margin:5px 2px 0!important;
+  padding:0!important;
+  min-height:14px!important;
+  color:#111827!important;
+  background:transparent!important;
+  font-size:9.5px!important;
+  line-height:13px!important;
+  font-weight:850!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:23px!important;
+  margin-top:4px!important;
+  padding:0 0 4px!important;
+  gap:5px!important;
+  border-bottom:1px solid #e9edf2!important;
+}
+
+.status-tag{
+  padding:4px 6px!important;
+  border-radius:4px!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:900!important;
+}
+
+.lecture-card small{
+  font-size:8.5px!important;
+  white-space:nowrap!important;
+}
+
+.lecture-card p{
+  height:25px!important;
+  min-height:25px!important;
+  margin:4px 1px 0!important;
+  color:#111827!important;
+  font-size:9.5px!important;
+  line-height:12.5px!important;
+  font-weight:850!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:2!important;
+  overflow:hidden!important;
+}
+
+/* Don't leave a huge empty white area when only 1-2 classes exist. */
+.schedule-section{
+  min-height:0!important;
+}
+
+.center{
+  margin-top:12px!important;
+}
+
+.dark-btn{
+  min-height:34px!important;
+  padding:0 14px!important;
+  border-radius:5px!important;
+  font-size:10.5px!important;
+}
+
+/* Community card also matches THOR's compact sizing. */
+.community{
+  margin-top:16px!important;
+  padding:18px 20px!important;
+  border-radius:9px!important;
+}
+
+.community h2{
+  margin-bottom:4px!important;
+  font-size:16px!important;
+}
+
+.community p{
+  margin-bottom:14px!important;
+  font-size:11.5px!important;
+}
+
+/* Tablet/mobile retain horizontal cards without changing proportions wildly. */
+@media(max-width:900px){
+  .study-card{
+    padding:13px!important;
+  }
+
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    max-width:none!important;
+    min-width:0!important;
+  }
+
+  .lecture-row{
+    gap:10px!important;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:174px!important;
+    min-width:174px!important;
+    max-width:174px!important;
+    flex-basis:174px!important;
+    height:168px!important;
+    min-height:168px!important;
+    scroll-snap-align:start!important;
+  }
+
+  .teacher-img{
+    height:86px!important;
+    min-height:86px!important;
+  }
+}
+
+@media(max-width:480px){
+  .lecture-card{
+    width:168px!important;
+    min-width:168px!important;
+    max-width:168px!important;
+    flex-basis:168px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v38 — based on actual PW THOR page structure
+   ========================================================= */
+
+/* Sidebar: actual THOR uses w-64 = 256px */
+.pw-side{
+  width:256px!important;
+  min-width:256px!important;
+  background:#fff!important;
+  border-right:1px solid #e5e7eb!important;
+  box-shadow:0 1px 3px rgba(0,0,0,.08)!important;
+}
+
+.pw-brand{
+  height:72px!important;
+  padding:16px!important;
+  display:flex!important;
+  align-items:center!important;
+  gap:12px!important;
+  border-bottom:1px solid #e5e7eb!important;
+  background:#fff!important;
+}
+
+.pw-logo{
+  width:40px!important;
+  height:40px!important;
+  border-radius:999px!important;
+  object-fit:cover!important;
+  box-shadow:none!important;
+}
+
+.pw-brand-name{
+  font-size:15px!important;
+  font-weight:650!important;
+}
+
+.pw-nav{
+  padding:8px!important;
+  gap:8px!important;
+}
+
+.pw-nav a{
+  min-height:44px!important;
+  padding:0 16px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+  font-weight:500!important;
+  gap:12px!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+
+.pw-nav a:hover{
+  background:rgba(17,24,39,.08)!important;
+  color:#111827!important;
+}
+
+.pw-nav a.active{
+  background:rgba(17,24,39,.90)!important;
+  color:#fff!important;
+  box-shadow:none!important;
+}
+
+/* Header: THOR p-2 sm:p-4, sticky, simple border/shadow */
+.pw-head{
+  min-height:64px!important;
+  height:64px!important;
+  padding:8px 16px!important;
+  background:rgba(255,255,255,.88)!important;
+  border-bottom:1px solid #e5e7eb!important;
+  box-shadow:0 2px 8px rgba(15,23,42,.04)!important;
+  backdrop-filter:blur(10px)!important;
+}
+
+.pw-back{
+  min-height:40px!important;
+  padding:0 8px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+  font-weight:500!important;
+}
+
+.pw-head-right{
+  gap:16px!important;
+}
+
+/* Main content: actual THOR max-w-[1400px], px-4 py-6 */
+.pw-wrap{
+  width:100%!important;
+  max-width:1400px!important;
+  margin:0 auto!important;
+  padding:24px 16px!important;
+}
+
+/* Main schedule card */
+.study-card{
+  margin-bottom:24px!important;
+  padding:24px!important;
+  border:1px solid #e5e7eb!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:0 2px 10px rgba(15,23,42,.055)!important;
+}
+
+/* Actual THOR uses flex justify-between with gap-4 */
+.study-top{
+  display:flex!important;
+  flex-wrap:wrap!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:16px!important;
+  min-height:0!important;
+  margin:0 0 16px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+/* Batch button: h-10 px-4 py-2, rounded-md */
+.select-box{
+  width:auto!important;
+}
+
+.select-box select{
+  width:auto!important;
+  min-width:162px!important;
+  max-width:240px!important;
+  height:40px!important;
+  padding:0 36px 0 14px!important;
+  border:1px solid #d1d5db!important;
+  border-radius:6px!important;
+  background:#fff!important;
+  color:#111827!important;
+  font-size:12px!important;
+  font-weight:500!important;
+  box-shadow:none!important;
+}
+
+/* THOR date card: rounded-xl, ~14rem */
+.date-field,
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+}
+
+.date-card{
+  height:58px!important;
+  padding:0 14px!important;
+  border:1px solid #d8dee8!important;
+  border-radius:12px!important;
+  background:linear-gradient(90deg,#fff,#f8fafc,#fff)!important;
+  box-shadow:0 1px 3px rgba(15,23,42,.06)!important;
+}
+
+.date-card:hover{
+  transform:translateY(-1px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 5px 12px rgba(15,23,42,.08)!important;
+}
+
+.date-icon{
+  width:36px!important;
+  height:36px!important;
+  border-radius:8px!important;
+  background:#f1f5f9!important;
+  color:#111827!important;
+}
+
+.date-label{
+  font-size:10px!important;
+  font-weight:650!important;
+  text-transform:uppercase!important;
+  letter-spacing:.04em!important;
+}
+
+.date-value{
+  font-size:12px!important;
+  font-weight:650!important;
+}
+
+/* Weekly Schedule */
+.schedule-section{
+  margin:0 0 16px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+
+.section-title{
+  margin:0 0 8px!important;
+  font-size:14px!important;
+  font-weight:500!important;
+}
+
+/* THOR schedule container has inner rounded-lg p-3 */
+.lecture-row{
+  width:100%!important;
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  align-items:stretch!important;
+  gap:16px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  padding:12px!important;
+  border-radius:8px!important;
+  scroll-behavior:smooth!important;
+  scroll-snap-type:x proximity!important;
+  background:transparent!important;
+  scrollbar-width:thin!important;
+}
+
+/* Actual THOR-style teacher card: slightly roomier than v37 but still compact */
+.lecture-card{
+  width:180px!important;
+  min-width:180px!important;
+  max-width:180px!important;
+  flex:0 0 180px!important;
+  height:170px!important;
+  min-height:170px!important;
+  padding:7px!important;
+  border:1px solid #d8dee8!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:0 1px 4px rgba(15,23,42,.045)!important;
+  scroll-snap-align:start!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 5px 12px rgba(15,23,42,.075)!important;
+}
+
+.teacher-img{
+  width:100%!important;
+  height:90px!important;
+  min-height:90px!important;
+  border-radius:6px!important;
+  border:0!important;
+  background:#eef1f5!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+/* User asked black name plate removed */
+.teacher-name,
+.teacher-name-clean{
+  margin:5px 1px 0!important;
+  padding:0!important;
+  color:#111827!important;
+  background:transparent!important;
+  font-size:9.5px!important;
+  line-height:12px!important;
+  font-weight:700!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:22px!important;
+  margin-top:4px!important;
+  padding:0 0 4px!important;
+  border-bottom:1px solid #e5e7eb!important;
+}
+
+.status-tag{
+  padding:4px 6px!important;
+  border-radius:4px!important;
+  font-size:8px!important;
+  font-weight:800!important;
+}
+
+.lecture-card small{
+  font-size:8.5px!important;
+}
+
+.lecture-card p{
+  height:25px!important;
+  min-height:25px!important;
+  margin:4px 1px 0!important;
+  font-size:9.5px!important;
+  line-height:12px!important;
+  font-weight:700!important;
+  -webkit-line-clamp:2!important;
+}
+
+/* THOR empty schedule: full width neutral grey */
+.empty-schedule{
+  width:100%!important;
+  min-height:72px!important;
+  padding:24px 32px!important;
+  border:0!important;
+  border-radius:8px!important;
+  background:rgba(126,126,126,.16)!important;
+  color:#111827!important;
+  font-size:12px!important;
+  font-weight:500!important;
+  box-shadow:none!important;
+}
+
+/* View all: THOR h-10 px-4 py-2 */
+.center{
+  margin-top:12px!important;
+}
+
+.dark-btn{
+  min-height:40px!important;
+  height:40px!important;
+  padding:0 16px!important;
+  border-radius:6px!important;
+  background:#111827!important;
+  font-size:11px!important;
+  font-weight:500!important;
+  box-shadow:none!important;
+}
+
+/* Community card: actual THOR p-4 sm:p-6 */
+.community{
+  margin-top:0!important;
+  margin-bottom:24px!important;
+  padding:24px!important;
+  border:1px solid #e5e7eb!important;
+  border-radius:8px!important;
+  background:#fff!important;
+  box-shadow:0 2px 10px rgba(15,23,42,.055)!important;
+  text-align:left!important;
+}
+
+.community h2{
+  margin:0 0 4px!important;
+  font-size:20px!important;
+  font-weight:600!important;
+}
+
+.community p{
+  margin:0 0 20px!important;
+  color:#64748b!important;
+  font-size:12px!important;
+  font-weight:400!important;
+}
+
+.community .center{
+  display:flex!important;
+  justify-content:center!important;
+}
+
+/* Network status stays, but visually quieter beside THOR header */
+.pw-network-status{
+  min-height:28px!important;
+  padding:0 9px!important;
+  font-size:9.5px!important;
+}
+
+/* Profile display-only */
+.pw-profile-static{
+  cursor:default!important;
+}
+
+/* Dark mode */
+html[data-pw-theme="dark"] .pw-side,
+html[data-pw-theme="dark"] .pw-brand,
+html[data-pw-theme="dark"] .pw-head,
+html[data-pw-theme="dark"] .study-card,
+html[data-pw-theme="dark"] .community,
+html[data-pw-theme="dark"] .lecture-card,
+html[data-pw-theme="dark"] .select-box select,
+html[data-pw-theme="dark"] .date-card{
+  background:#0b1220!important;
+  border-color:#293548!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean,
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#e5e7eb!important;
+}
+
+/* Mobile = THOR drawer pattern */
+@media(max-width:1279px){
+  .pw-side{
+    position:fixed!important;
+    left:0!important;
+    top:0!important;
+    height:100vh!important;
+    transform:translateX(-105%)!important;
+    transition:transform .2s ease-in-out!important;
+    z-index:90!important;
+  }
+
+  .pw-side.open{
+    transform:translateX(0)!important;
+  }
+}
+
+@media(max-width:900px){
+  .pw-head{
+    height:58px!important;
+    min-height:58px!important;
+    padding:8px 10px!important;
+  }
+
+  .pw-wrap{
+    padding:16px 10px!important;
+  }
+
+  .study-card{
+    padding:16px!important;
+  }
+
+  .study-top{
+    flex-direction:column!important;
+    align-items:stretch!important;
+  }
+
+  .select-box,
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    max-width:none!important;
+    min-width:0!important;
+  }
+
+  .lecture-row{
+    gap:12px!important;
+    padding:10px 0!important;
+    scroll-snap-type:x mandatory!important;
+    scrollbar-width:none!important;
+  }
+
+  .lecture-row::-webkit-scrollbar{
+    display:none!important;
+  }
+
+  .lecture-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .community{
+    padding:16px!important;
+  }
+}
+
+@media(max-width:560px){
+  .pw-wrap{
+    padding:12px 8px!important;
+  }
+
+  .study-card{
+    padding:14px!important;
+  }
+
+  .lecture-card{
+    width:168px!important;
+    min-width:168px!important;
+    max-width:168px!important;
+    flex-basis:168px!important;
+  }
+
+  .teacher-img{
+    height:84px!important;
+    min-height:84px!important;
+  }
+
+  .community h2{
+    font-size:18px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v39 — teacher background + popup + card polish
+   ========================================================= */
+
+/* Teacher portrait: THOR-like soft studio/dot background. */
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:96px!important;
+  min-height:96px!important;
+  overflow:hidden!important;
+  border:1px solid #e4e8ee!important;
+  border-radius:8px!important;
+  background:
+    radial-gradient(circle at 13% 18%, rgba(148,163,184,.26) 0 5px, transparent 5.5px),
+    radial-gradient(circle at 31% 28%, rgba(148,163,184,.18) 0 4px, transparent 4.5px),
+    radial-gradient(circle at 77% 20%, rgba(148,163,184,.20) 0 6px, transparent 6.5px),
+    radial-gradient(circle at 91% 38%, rgba(148,163,184,.16) 0 4px, transparent 4.5px),
+    linear-gradient(145deg,#f2f4f7,#e7ebf0)!important;
+}
+
+.teacher-img::after{
+  content:"";
+  position:absolute;
+  inset:auto 0 0;
+  height:26%;
+  pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(15,23,42,.025));
+}
+
+.teacher-img img{
+  position:relative!important;
+  z-index:1!important;
+  width:100%!important;
+  height:100%!important;
+  display:block!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+  filter:drop-shadow(0 3px 3px rgba(15,23,42,.08));
+}
+
+/* Card balance */
+.lecture-card{
+  width:190px!important;
+  min-width:190px!important;
+  max-width:190px!important;
+  flex:0 0 190px!important;
+  height:184px!important;
+  min-height:184px!important;
+  padding:8px!important;
+  border:1px solid #dbe2ea!important;
+  border-radius:10px!important;
+  background:#fff!important;
+  box-shadow:0 2px 7px rgba(15,23,42,.045)!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-2px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 8px 20px rgba(15,23,42,.085)!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  margin:6px 2px 0!important;
+  min-height:14px!important;
+  color:#111827!important;
+  font-size:10px!important;
+  line-height:13px!important;
+  font-weight:800!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.meta-row{
+  min-height:25px!important;
+  margin-top:4px!important;
+  padding:0 1px 5px!important;
+  gap:6px!important;
+}
+
+.status-tag{
+  padding:4px 7px!important;
+  border-radius:999px!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:900!important;
+}
+
+.status-tag.upcoming{
+  background:#8b35ea!important;
+}
+
+.status-tag.live{
+  background:#ef4444!important;
+}
+
+.status-tag.ended{
+  background:#64748b!important;
+}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:8.5px!important;
+  font-weight:650!important;
+}
+
+.lecture-card p{
+  min-height:28px!important;
+  height:28px!important;
+  margin:5px 2px 0!important;
+  color:#111827!important;
+  font-size:9.5px!important;
+  line-height:13px!important;
+  font-weight:750!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:2!important;
+  overflow:hidden!important;
+}
+
+/* Telegram popup follows the promo image instead of forcing a tall card. */
+.tg-pop-overlay{
+  padding:16px!important;
+  background:rgba(15,23,42,.42)!important;
+  backdrop-filter:blur(3px)!important;
+}
+
+.tg-pop{
+  width:min(420px,calc(100vw - 28px))!important;
+  max-height:min(92vh,720px)!important;
+  display:flex!important;
+  flex-direction:column!important;
+  overflow:hidden!important;
+  border:1px solid rgba(255,255,255,.7)!important;
+  border-radius:20px!important;
+  background:#fff!important;
+  box-shadow:0 28px 80px rgba(15,23,42,.32)!important;
+}
+
+.tg-pop-x{
+  right:10px!important;
+  top:10px!important;
+  width:32px!important;
+  height:32px!important;
+  display:grid!important;
+  place-items:center!important;
+  border:1px solid rgba(148,163,184,.20)!important;
+  border-radius:999px!important;
+  background:rgba(255,255,255,.94)!important;
+  color:#111827!important;
+  font-size:21px!important;
+  box-shadow:0 5px 16px rgba(15,23,42,.14)!important;
+}
+
+.tg-pop-img{
+  width:100%!important;
+  height:auto!important;
+  max-height:min(58vh,430px)!important;
+  display:block!important;
+  flex:0 1 auto!important;
+  object-fit:contain!important;
+  object-position:center!important;
+  background:linear-gradient(145deg,#faf5ff,#f5f3ff)!important;
+}
+
+.tg-pop-body{
+  flex:0 0 auto!important;
+  padding:15px 18px 16px!important;
+  border-top:1px solid #eeeaf8!important;
+  background:#fff!important;
+  text-align:center!important;
+}
+
+.tg-pop-body h2{
+  margin:0 0 5px!important;
+  color:#7c3aed!important;
+  font-size:18px!important;
+  line-height:1.2!important;
+  font-weight:900!important;
+}
+
+.tg-pop-body p{
+  margin:0 auto 12px!important;
+  max-width:330px!important;
+  color:#334155!important;
+  font-size:11px!important;
+  line-height:1.4!important;
+  font-weight:700!important;
+}
+
+.tg-pop-btn{
+  width:100%!important;
+  height:42px!important;
+  border-radius:999px!important;
+  background:linear-gradient(90deg,#7c3aed,#9333ea)!important;
+  box-shadow:0 9px 22px rgba(124,58,237,.24)!important;
+  font-size:13px!important;
+  font-weight:900!important;
+}
+
+.tg-pop-body small{
+  margin-top:8px!important;
+  color:#94a3b8!important;
+  font-size:9px!important;
+  font-weight:700!important;
+}
+
+/* Keep popup elegant on short/small phones. */
+@media(max-width:560px){
+  .lecture-card{
+    width:178px!important;
+    min-width:178px!important;
+    max-width:178px!important;
+    flex-basis:178px!important;
+    height:178px!important;
+    min-height:178px!important;
+  }
+
+  .teacher-img{
+    height:90px!important;
+    min-height:90px!important;
+  }
+
+  .tg-pop-overlay{
+    padding:10px!important;
+    align-items:center!important;
+  }
+
+  .tg-pop{
+    width:min(390px,calc(100vw - 20px))!important;
+    max-height:92svh!important;
+    border-radius:18px!important;
+  }
+
+  .tg-pop-img{
+    max-height:55svh!important;
+  }
+
+  .tg-pop-body{
+    padding:12px 14px 13px!important;
+  }
+
+  .tg-pop-body h2{
+    font-size:17px!important;
+  }
+
+  .tg-pop-body p{
+    font-size:10.5px!important;
+    margin-bottom:10px!important;
+  }
+
+  .tg-pop-btn{
+    height:40px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .teacher-img{
+  border-color:#293548!important;
+  background:
+    radial-gradient(circle at 13% 18%, rgba(148,163,184,.20) 0 5px, transparent 5.5px),
+    radial-gradient(circle at 77% 20%, rgba(148,163,184,.15) 0 6px, transparent 6.5px),
+    linear-gradient(145deg,#1f2937,#111827)!important;
+}
+
+html[data-pw-theme="dark"] .tg-pop,
+html[data-pw-theme="dark"] .tg-pop-body{
+  background:#0b1220!important;
+  border-color:#293548!important;
+}
+
+html[data-pw-theme="dark"] .tg-pop-body p{
+  color:#cbd5e1!important;
+}
+
+
+/* =========================================================
+   PW MAX Study v40 — popup + teacher fallback final fix
+   ========================================================= */
+
+.teacher-img{
+  isolation:isolate!important;
+}
+
+.teacher-fallback{
+  position:absolute!important;
+  left:50%!important;
+  top:50%!important;
+  z-index:0!important;
+  width:42px!important;
+  height:42px!important;
+  margin:0!important;
+  display:grid;
+  place-items:center;
+  transform:translate(-50%,-44%)!important;
+  border-radius:999px!important;
+  background:#111827!important;
+  color:#fff!important;
+  font-size:16px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  box-shadow:0 5px 14px rgba(15,23,42,.15)!important;
+}
+
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:2!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  display:block!important;
+  width:100%!important;
+  min-height:14px!important;
+  margin:6px 2px 0!important;
+  padding:0!important;
+  position:static!important;
+  color:#111827!important;
+  background:transparent!important;
+  font-size:10px!important;
+  line-height:14px!important;
+  font-weight:800!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.tg-pop{
+  width:min(390px,calc(100vw - 26px))!important;
+  max-height:92vh!important;
+  border-radius:20px!important;
+}
+
+.tg-pop-image-link{
+  width:100%!important;
+  display:block!important;
+  overflow:hidden!important;
+  border-radius:20px!important;
+  background:#faf5ff!important;
+  cursor:pointer!important;
+  text-decoration:none!important;
+}
+
+.tg-pop-img{
+  width:100%!important;
+  height:auto!important;
+  max-height:90vh!important;
+  display:block!important;
+  object-fit:contain!important;
+  object-position:center!important;
+  border:0!important;
+  background:#faf5ff!important;
+  transition:transform .16s ease, filter .16s ease!important;
+}
+
+.tg-pop-image-link:hover .tg-pop-img{
+  transform:scale(1.003)!important;
+  filter:brightness(1.01)!important;
+}
+
+.tg-pop-x{
+  right:9px!important;
+  top:9px!important;
+  z-index:5!important;
+}
+
+@media(max-width:560px){
+  .tg-pop{
+    width:min(380px,calc(100vw - 18px))!important;
+    max-height:94svh!important;
+  }
+
+  .tg-pop-img{
+    max-height:92svh!important;
+  }
+
+  .teacher-fallback{
+    width:38px!important;
+    height:38px!important;
+    font-size:14px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean{
+  color:#e5e7eb!important;
+}
+
+
+/* =========================================================
+   PW MAX Study v41 — clean teacher box + hidden scrollbar
+   + THOR-like ENDED color
+   ========================================================= */
+
+/* Horizontal scrolling remains enabled, scrollbar UI is hidden. */
+.lecture-row{
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  scroll-behavior:smooth!important;
+  -webkit-overflow-scrolling:touch!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+}
+
+.lecture-row::-webkit-scrollbar{
+  width:0!important;
+  height:0!important;
+  display:none!important;
+}
+
+/* THOR/video-like completed class status. */
+.status-tag.ended{
+  background:#16a34a!important;
+  color:#fff!important;
+  border-color:#16a34a!important;
+  box-shadow:none!important;
+}
+
+/* No fallback name/initial inside teacher image area. */
+.teacher-fallback{
+  display:none!important;
+}
+
+.teacher-img{
+  position:relative!important;
+  overflow:hidden!important;
+  background:
+    radial-gradient(circle at 13% 18%,rgba(148,163,184,.22) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 31% 28%,rgba(148,163,184,.15) 0 4px,transparent 4.5px),
+    radial-gradient(circle at 77% 20%,rgba(148,163,184,.18) 0 6px,transparent 6.5px),
+    radial-gradient(circle at 91% 38%,rgba(148,163,184,.13) 0 4px,transparent 4.5px),
+    linear-gradient(145deg,#f2f4f7,#e7ebf0)!important;
+}
+
+/* Name exists only outside/below portrait. */
+.teacher-name,
+.teacher-name-clean{
+  position:static!important;
+  display:block!important;
+  background:transparent!important;
+  color:#111827!important;
+  margin:6px 2px 0!important;
+  padding:0!important;
+  border:0!important;
+  box-shadow:none!important;
+  text-align:left!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean{
+  color:#e5e7eb!important;
+}
+
+
+/* =========================================================
+   PW MAX Study v42 — popup 5 sec + mouse drag schedule
+   ========================================================= */
+
+.lecture-row{
+  cursor:grab!important;
+  user-select:none!important;
+  touch-action:pan-y!important;
+}
+
+.lecture-row.is-dragging{
+  cursor:grabbing!important;
+  scroll-snap-type:none!important;
+  scroll-behavior:auto!important;
+}
+
+.lecture-row.is-dragging .lecture-card{
+  pointer-events:none!important;
+}
+
+@media (hover:none), (pointer:coarse){
+  .lecture-row{
+    cursor:auto!important;
+    touch-action:pan-x pan-y!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v43 — bold status/title + full batch + fast feel
+   ========================================================= */
+
+/* Selected batch shows more of its real/full name. */
+.select-box{
+  width:auto!important;
+  max-width:min(420px,48vw)!important;
+}
+
+.select-box select{
+  width:auto!important;
+  min-width:220px!important;
+  max-width:min(420px,48vw)!important;
+  height:42px!important;
+  padding:0 38px 0 14px!important;
+  color:#111827!important;
+  font-size:12px!important;
+  line-height:42px!important;
+  font-weight:800!important;
+  white-space:nowrap!important;
+  text-overflow:clip!important;
+  overflow:visible!important;
+}
+
+/* Status is intentionally strong and easy to scan. */
+.status-tag{
+  min-height:20px!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  padding:4px 8px!important;
+  border-radius:999px!important;
+  color:#fff!important;
+  font-size:8.5px!important;
+  line-height:1!important;
+  font-weight:950!important;
+  letter-spacing:.025em!important;
+  text-transform:uppercase!important;
+}
+
+.status-tag.ended{
+  background:#16a34a!important;
+  border-color:#16a34a!important;
+}
+
+.status-tag.live{
+  background:#ef4444!important;
+  border-color:#ef4444!important;
+}
+
+.status-tag.upcoming{
+  background:#8b35ea!important;
+  border-color:#8b35ea!important;
+}
+
+/* Schedule/lecture title is bold but still clamps cleanly. */
+.lecture-card p{
+  color:#0f172a!important;
+  font-size:9.7px!important;
+  line-height:13px!important;
+  font-weight:900!important;
+  letter-spacing:-.005em!important;
+  -webkit-line-clamp:2!important;
+}
+
+.section-title{
+  color:#0f172a!important;
+  font-weight:900!important;
+}
+
+/* Teacher box never shows fallback letters/names. */
+.teacher-fallback{
+  display:none!important;
+}
+
+/* Fresh schedule mode: no client schedule cache. */
+.schedule-loading{
+  transition:opacity .12s ease!important;
+}
+
+@media(max-width:900px){
+  .select-box{
+    width:100%!important;
+    max-width:100%!important;
+  }
+
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+    font-size:12px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#f8fafc!important;
+}
+
+
+/* =========================================================
+   PW MAX Study v45 FINAL
+   ========================================================= */
+
+.select-box{
+  width:auto!important;
+  max-width:min(460px,52vw)!important;
+}
+
+.select-box select{
+  width:auto!important;
+  min-width:290px!important;
+  max-width:min(460px,52vw)!important;
+  height:42px!important;
+  padding:0 38px 0 14px!important;
+  border:1px solid #d6dde7!important;
+  border-radius:7px!important;
+  background:#fff!important;
+  color:#0f172a!important;
+  font-size:12px!important;
+  font-weight:900!important;
+  letter-spacing:-.005em!important;
+}
+
+.section-title{
+  color:#0f172a!important;
+  font-size:14px!important;
+  font-weight:900!important;
+}
+
+.teacher-name,
+.teacher-name-clean{
+  color:#0f172a!important;
+  font-size:10px!important;
+  line-height:14px!important;
+  font-weight:900!important;
+}
+
+.lecture-card p{
+  color:#0f172a!important;
+  font-size:9.8px!important;
+  line-height:13px!important;
+  font-weight:900!important;
+}
+
+.status-tag{
+  font-weight:950!important;
+  letter-spacing:.025em!important;
+}
+
+.status-tag.ended{background:#16a34a!important;color:#fff!important}
+.status-tag.live{background:#ef2b2b!important;color:#fff!important}
+.status-tag.upcoming{background:#8b35ea!important;color:#fff!important}
+
+.schedule-section{
+  position:relative!important;
+  min-width:0!important;
+}
+
+.lecture-row{
+  width:100%!important;
+  max-width:100%!important;
+  display:flex!important;
+  flex-wrap:nowrap!important;
+  gap:12px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  padding:4px 26px 10px 0!important;
+  scroll-snap-type:x proximity!important;
+  scroll-behavior:smooth!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+  cursor:grab!important;
+  user-select:none!important;
+  -webkit-overflow-scrolling:touch!important;
+  outline:none!important;
+}
+
+.lecture-row::-webkit-scrollbar{
+  display:none!important;
+  width:0!important;
+  height:0!important;
+}
+
+.lecture-row:focus-visible{
+  border-radius:10px!important;
+  box-shadow:0 0 0 2px rgba(37,99,235,.16)!important;
+}
+
+.lecture-row.is-dragging{
+  cursor:grabbing!important;
+  scroll-behavior:auto!important;
+  scroll-snap-type:none!important;
+}
+
+.lecture-row.is-dragging .lecture-card{
+  pointer-events:none!important;
+}
+
+.lecture-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  scroll-snap-align:start!important;
+}
+
+.schedule-section::after{
+  content:"";
+  position:absolute;
+  right:-1px;
+  top:26px;
+  bottom:10px;
+  width:24px;
+  pointer-events:none;
+  z-index:3;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.94));
+}
+
+.pw-network-toast{
+  position:fixed;
+  top:74px;
+  right:18px;
+  z-index:150;
+  min-width:220px;
+  max-width:min(330px,calc(100vw - 28px));
+  min-height:44px;
+  padding:0 14px;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  border:1px solid;
+  border-radius:9px;
+  box-shadow:0 8px 25px rgba(15,23,42,.14);
+  font-size:12px;
+  font-weight:850;
+  animation:pwNetworkToastIn .18s ease-out;
+}
+
+.pw-network-toast.offline{
+  border-color:#fecaca;
+  background:#fff1f2;
+  color:#dc2626;
+}
+
+.pw-network-toast.online{
+  border-color:#bbf7d0;
+  background:#f0fdf4;
+  color:#15803d;
+}
+
+.pw-network-toast-icon{
+  width:20px;
+  height:20px;
+  display:grid;
+  place-items:center;
+  flex:0 0 20px;
+  border-radius:999px;
+  background:currentColor;
+  color:#fff;
+  font-size:11px;
+  font-weight:950;
+}
+
+@keyframes pwNetworkToastIn{
+  from{opacity:0;transform:translateY(-7px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+html[data-pw-theme="dark"] .schedule-section::after{
+  background:linear-gradient(90deg,rgba(11,18,32,0),rgba(11,18,32,.94));
+}
+
+html[data-pw-theme="dark"] .select-box select{
+  background:#0b1220!important;
+  color:#f8fafc!important;
+  border-color:#293548!important;
+}
+
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean,
+html[data-pw-theme="dark"] .lecture-card p,
+html[data-pw-theme="dark"] .section-title{
+  color:#f8fafc!important;
+}
+
+@media(max-width:900px){
+  .select-box,
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+  }
+
+  .lecture-row{
+    padding-right:18px!important;
+    scroll-snap-type:x mandatory!important;
+    cursor:auto!important;
+    touch-action:pan-x pan-y!important;
+  }
+
+  .schedule-section::after{
+    width:16px!important;
+  }
+
+  .pw-network-toast{
+    top:66px;
+    right:10px;
+  }
+}
+
+@media(max-width:560px){
+  .pw-network-toast{
+    left:10px;
+    right:10px;
+    min-width:0;
+    max-width:none;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v46 — THOR screenshot exact-style pass
+   ========================================================= */
+
+.pw-wrap{
+  max-width:1400px!important;
+  padding:22px 16px 30px!important;
+}
+
+.study-card{
+  padding:22px 20px 20px!important;
+  border:1px solid #dfe5ec!important;
+  border-radius:8px!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.05)!important;
+}
+
+.study-top{
+  margin-bottom:20px!important;
+}
+
+.select-box select{
+  min-width:180px!important;
+  max-width:320px!important;
+  height:38px!important;
+  padding:0 34px 0 14px!important;
+  border:1px solid #d8dee8!important;
+  border-radius:6px!important;
+  color:#111827!important;
+  font-size:11px!important;
+  font-weight:800!important;
+}
+
+.date-field,
+.date-card{
+  width:202px!important;
+  min-width:202px!important;
+}
+
+.date-card{
+  height:56px!important;
+  padding:0 12px!important;
+  border:1px solid #d9e0e8!important;
+  border-radius:10px!important;
+  background:#fff!important;
+}
+
+.date-label{
+  font-size:9px!important;
+  font-weight:800!important;
+}
+
+.date-value{
+  font-size:11px!important;
+  font-weight:800!important;
+}
+
+.section-title{
+  margin-bottom:14px!important;
+  color:#111827!important;
+  font-size:14px!important;
+  font-weight:800!important;
+}
+
+/* THOR-like schedule rail */
+.lecture-row{
+  gap:12px!important;
+  padding:0 24px 10px 8px!important;
+}
+
+/* Match THOR card proportions from screenshot */
+.lecture-card{
+  width:188px!important;
+  min-width:188px!important;
+  max-width:188px!important;
+  flex:0 0 188px!important;
+  height:188px!important;
+  min-height:188px!important;
+  padding:7px!important;
+  border:1px solid #dbe2ea!important;
+  border-radius:6px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+  overflow:hidden!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-1px)!important;
+  border-color:#cbd5e1!important;
+  box-shadow:0 4px 12px rgba(15,23,42,.06)!important;
+}
+
+/* Image box + black teacher name strip like THOR */
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:100px!important;
+  min-height:100px!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:3px 3px 0 0!important;
+  background:
+    radial-gradient(circle at 12% 18%,rgba(148,163,184,.24) 0 6px,transparent 6.5px),
+    radial-gradient(circle at 32% 28%,rgba(148,163,184,.17) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 79% 20%,rgba(148,163,184,.19) 0 7px,transparent 7.5px),
+    radial-gradient(circle at 91% 39%,rgba(148,163,184,.14) 0 5px,transparent 5.5px),
+    linear-gradient(145deg,#eeeeee,#e5e7eb)!important;
+}
+
+.teacher-img img{
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+  filter:none!important;
+}
+
+/* Latest request: match THOR screenshot, so teacher name returns as black image-bottom strip */
+.teacher-name,
+.teacher-name-clean{
+  position:relative!important;
+  z-index:4!important;
+  width:100%!important;
+  min-height:25px!important;
+  margin:-25px 0 0!important;
+  padding:5px 6px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#111820!important;
+  color:#fff!important;
+  font-size:10px!important;
+  line-height:15px!important;
+  font-weight:900!important;
+  text-align:center!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  box-shadow:none!important;
+}
+
+/* Status/time row */
+.meta-row{
+  min-height:34px!important;
+  margin:0!important;
+  padding:7px 0 6px!important;
+  border-bottom:1px solid #dfe5ec!important;
+}
+
+.status-tag{
+  min-height:20px!important;
+  padding:4px 8px!important;
+  border-radius:4px!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:900!important;
+}
+
+.status-tag.ended{
+  background:#10b981!important;
+}
+
+.status-tag.live{
+  background:#ef2b2b!important;
+}
+
+.status-tag.upcoming{
+  background:#9b2be8!important;
+}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:8.5px!important;
+  font-weight:650!important;
+}
+
+/* Topic/title line like THOR */
+.lecture-card p{
+  min-height:29px!important;
+  height:29px!important;
+  margin:6px 0 0!important;
+  padding:0!important;
+  color:#111827!important;
+  font-size:10px!important;
+  line-height:13px!important;
+  font-weight:900!important;
+  -webkit-line-clamp:2!important;
+}
+
+/* Center action button */
+.center{
+  margin-top:12px!important;
+}
+
+.dark-btn{
+  min-height:38px!important;
+  height:38px!important;
+  padding:0 15px!important;
+  border-radius:5px!important;
+  background:#111827!important;
+  font-size:11px!important;
+  font-weight:650!important;
+}
+
+/* Community card */
+.community{
+  margin-top:20px!important;
+  padding:20px!important;
+  border:1px solid #dfe5ec!important;
+  border-radius:8px!important;
+  box-shadow:0 2px 9px rgba(15,23,42,.045)!important;
+}
+
+.community h2{
+  font-size:18px!important;
+  font-weight:800!important;
+}
+
+.community p{
+  font-size:12px!important;
+}
+
+/* Keep online/offline functionality but visually quiet */
+.pw-network-status{
+  min-height:26px!important;
+  padding:0 8px!important;
+  font-size:9px!important;
+}
+
+.pw-network-toast{
+  top:72px!important;
+}
+
+/* Desktop rail remains draggable/scrollable with hidden scrollbar */
+.lecture-row{
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+}
+
+.lecture-row::-webkit-scrollbar{
+  display:none!important;
+}
+
+.schedule-section::after{
+  width:18px!important;
+}
+
+/* Dark mode */
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean{
+  background:#020617!important;
+  color:#fff!important;
+}
+
+@media(max-width:900px){
+  .study-card{
+    padding:15px 12px!important;
+  }
+
+  .select-box,
+  .select-box select,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+  }
+
+  .lecture-row{
+    gap:10px!important;
+    padding-left:0!important;
+    scroll-snap-type:x mandatory!important;
+  }
+
+  .lecture-card{
+    width:182px!important;
+    min-width:182px!important;
+    max-width:182px!important;
+    flex-basis:182px!important;
+  }
+}
+
+@media(max-width:520px){
+  .lecture-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .teacher-img{
+    height:96px!important;
+    min-height:96px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v47 — final THOR teacher/topic/live-test match
+   ========================================================= */
+
+/* Card proportion: keep same compact THOR footprint. */
+.lecture-card{
+  width:178px!important;
+  min-width:178px!important;
+  max-width:178px!important;
+  flex:0 0 178px!important;
+  height:168px!important;
+  min-height:168px!important;
+  padding:6px!important;
+  border:1px solid #d9e0e8!important;
+  border-radius:6px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+  overflow:hidden!important;
+}
+
+/* Teacher portrait exact compact height. */
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:92px!important;
+  min-height:92px!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:3px 3px 0 0!important;
+  background:
+    radial-gradient(circle at 12% 18%,rgba(148,163,184,.24) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 32% 28%,rgba(148,163,184,.17) 0 4px,transparent 4.5px),
+    radial-gradient(circle at 79% 20%,rgba(148,163,184,.19) 0 6px,transparent 6.5px),
+    linear-gradient(145deg,#ededed,#e5e7eb)!important;
+}
+
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:1!important;
+  width:100%!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+  filter:none!important;
+}
+
+/* REAL overlay — teacher name is literally inside image box now. */
+.teacher-img .teacher-name{
+  position:absolute!important;
+  left:0!important;
+  right:0!important;
+  bottom:0!important;
+  z-index:5!important;
+  width:100%!important;
+  height:23px!important;
+  min-height:23px!important;
+  margin:0!important;
+  padding:4px 5px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#101820!important;
+  color:#fff!important;
+  font-size:9.5px!important;
+  line-height:15px!important;
+  font-weight:900!important;
+  text-align:center!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  box-shadow:none!important;
+}
+
+/* Status/time follows immediately after image strip. */
+.meta-row{
+  min-height:29px!important;
+  margin:0!important;
+  padding:6px 0 5px!important;
+  border-bottom:1px solid #e1e6ed!important;
+}
+
+.status-tag{
+  min-height:19px!important;
+  padding:4px 7px!important;
+  border-radius:4px!important;
+  font-size:7.8px!important;
+  font-weight:900!important;
+}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:8px!important;
+  line-height:1!important;
+  font-weight:650!important;
+}
+
+/* THOR-like SHORT topic: one bold line, cut cleanly. */
+.lecture-card .lecture-topic{
+  width:100%!important;
+  min-height:20px!important;
+  height:20px!important;
+  margin:5px 0 0!important;
+  padding:0!important;
+  display:block!important;
+  color:#111827!important;
+  font-size:9.4px!important;
+  line-height:14px!important;
+  font-weight:900!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  -webkit-line-clamp:unset!important;
+}
+
+/* Rail gap same compact feel. */
+.lecture-row{
+  gap:12px!important;
+}
+
+/* Keep selected batch readable but not oversized. */
+.select-box select{
+  min-width:180px!important;
+  max-width:340px!important;
+  font-weight:900!important;
+}
+
+html[data-pw-theme="dark"] .teacher-img .teacher-name{
+  background:#020617!important;
+  color:#fff!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
+@media(max-width:900px){
+  .lecture-card{
+    width:176px!important;
+    min-width:176px!important;
+    max-width:176px!important;
+    flex-basis:176px!important;
+  }
+
+  .teacher-img{
+    height:90px!important;
+    min-height:90px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v48 FINAL
+   Short bold topic + fast teacher images + display-only profile
+   ========================================================= */
+
+/* THOR-like topic: one compact bold line only. */
+.lecture-card .lecture-topic{
+  width:100%!important;
+  height:19px!important;
+  min-height:19px!important;
+  margin:5px 0 0!important;
+  padding:0!important;
+  display:block!important;
+  color:#0f172a!important;
+  font-size:9.7px!important;
+  line-height:14px!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  -webkit-line-clamp:unset!important;
+}
+
+/* Teacher name stays exactly THOR-like and strong. */
+.teacher-img .teacher-name{
+  font-weight:950!important;
+  letter-spacing:-.005em!important;
+}
+
+/* Avoid image-area layout movement while image is decoding. */
+.teacher-img{
+  contain:layout paint!important;
+}
+
+.teacher-img img{
+  will-change:auto!important;
+  transform:translateZ(0)!important;
+}
+
+/* Profile is intentionally visual-only: no hover/click affordance. */
+.pw-profile-static{
+  pointer-events:none!important;
+  cursor:default!important;
+  user-select:none!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
+
+/* =========================================================
+   PW MAX Study v49 FINAL POLISH
+   ========================================================= */
+
+.select-box select{
+  color:#0f172a!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+}
+
+.teacher-img .teacher-name{
+  height:24px!important;
+  min-height:24px!important;
+  padding:4px 6px!important;
+  background:#0f1720!important;
+  color:#fff!important;
+  font-size:9.8px!important;
+  line-height:16px!important;
+  font-weight:950!important;
+  letter-spacing:-.008em!important;
+}
+
+.lecture-card small{
+  color:#475569!important;
+  font-size:8.4px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  letter-spacing:-.005em!important;
+}
+
+.lecture-card .lecture-topic{
+  width:100%!important;
+  height:19px!important;
+  min-height:19px!important;
+  margin:5px 0 0!important;
+  padding:0!important;
+  display:block!important;
+  color:#0b1220!important;
+  font-size:9.9px!important;
+  line-height:14px!important;
+  font-weight:950!important;
+  letter-spacing:-.012em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+.teacher-img{
+  contain:layout paint!important;
+  content-visibility:auto!important;
+  contain-intrinsic-size:178px 92px!important;
+}
+
+.teacher-img img{
+  backface-visibility:hidden!important;
+  transform:translateZ(0)!important;
+}
+
+html[data-pw-theme="dark"] .select-box select{
+  color:#f8fafc!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card small{
+  color:#cbd5e1!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
+
+/* PW MAX Study v50 — bigger readable schedule text */
+.select-box select{
+  font-size:12.5px!important;
+  font-weight:950!important;
+}
+
+.teacher-img .teacher-name{
+  font-size:11px!important;
+  line-height:16px!important;
+  font-weight:950!important;
+}
+
+.lecture-card small{
+  font-size:9.3px!important;
+  line-height:1.1!important;
+  font-weight:900!important;
+}
+
+.lecture-card .lecture-topic{
+  font-size:11px!important;
+  line-height:15px!important;
+  height:20px!important;
+  min-height:20px!important;
+  font-weight:950!important;
+}
+
+.status-tag{
+  font-size:8.7px!important;
+  font-weight:950!important;
+}
+
+.lecture-row + .view-all-btn,
+.view-all-btn{
+  font-size:11px!important;
+}
+
+
+/* =========================================================
+   PW MAX Study v51 — MAKHAN final typography + mobile top row
+   ========================================================= */
+
+/* Selected batch */
+.select-box select{
+  font-size:13px!important;
+  line-height:42px!important;
+  font-weight:950!important;
+  letter-spacing:-.012em!important;
+}
+
+/* Teacher name */
+.teacher-img .teacher-name{
+  font-size:11.6px!important;
+  line-height:16px!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+}
+
+/* LIVE / ENDED / UPCOMING */
+.status-tag{
+  min-height:21px!important;
+  padding:4px 8px!important;
+  font-size:9.3px!important;
+  line-height:1!important;
+  font-weight:950!important;
+  letter-spacing:.015em!important;
+}
+
+/* Timing */
+.lecture-card small{
+  font-size:9.7px!important;
+  line-height:1.1!important;
+  font-weight:950!important;
+  letter-spacing:-.008em!important;
+}
+
+/* Topic — short but clearly readable */
+.lecture-card .lecture-topic{
+  height:21px!important;
+  min-height:21px!important;
+  margin-top:5px!important;
+  color:#0b1220!important;
+  font-size:11.5px!important;
+  line-height:15px!important;
+  font-weight:950!important;
+  letter-spacing:-.015em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Slightly more room so bigger text doesn't feel cramped */
+.lecture-card{
+  height:174px!important;
+  min-height:174px!important;
+}
+
+/* Mobile: Batch/Class selector LEFT + Date selector RIGHT, same row */
+@media(max-width:900px){
+  .study-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) minmax(145px,.72fr)!important;
+    align-items:center!important;
+    gap:9px!important;
+    flex-direction:unset!important;
+  }
+
+  .select-box{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:46px!important;
+    padding-left:11px!important;
+    padding-right:29px!important;
+    font-size:12px!important;
+  }
+
+  .date-field{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:46px!important;
+    padding:0 8px!important;
+  }
+
+  .date-icon{
+    width:30px!important;
+    height:30px!important;
+    flex:0 0 30px!important;
+  }
+
+  .date-label{
+    font-size:7.8px!important;
+    line-height:10px!important;
+  }
+
+  .date-value{
+    font-size:10.5px!important;
+    line-height:13px!important;
+    font-weight:900!important;
+    white-space:nowrap!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:11.2px!important;
+  }
+
+  .lecture-card small{
+    font-size:9.3px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:11.2px!important;
+  }
+}
+
+@media(max-width:480px){
+  .study-top{
+    grid-template-columns:minmax(0,1.08fr) minmax(128px,.92fr)!important;
+    gap:7px!important;
+  }
+
+  .select-box select{
+    height:44px!important;
+    font-size:11.4px!important;
+    padding-left:9px!important;
+    padding-right:25px!important;
+  }
+
+  .date-card{
+    height:44px!important;
+    padding:0 6px!important;
+    gap:6px!important;
+  }
+
+  .date-icon{
+    width:28px!important;
+    height:28px!important;
+    flex-basis:28px!important;
+  }
+
+  .date-label{
+    font-size:7px!important;
+  }
+
+  .date-value{
+    font-size:9.7px!important;
+  }
+
+  .status-tag{
+    font-size:9px!important;
+  }
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
+
+/* =========================================================
+   PW MAX Study v52 — exact requested text sizes
+   ========================================================= */
+
+/* Selected batch name */
+.select-box select{
+  font-size:14px!important;
+  font-weight:950!important;
+  letter-spacing:-.012em!important;
+}
+
+/* Teacher name */
+.teacher-img .teacher-name{
+  font-size:12.5px!important;
+  line-height:17px!important;
+  font-weight:950!important;
+  letter-spacing:-.01em!important;
+}
+
+/* LIVE / ENDED / UPCOMING */
+.status-tag{
+  min-height:22px!important;
+  padding:5px 9px!important;
+  font-size:10.2px!important;
+  line-height:1!important;
+  font-weight:950!important;
+  letter-spacing:.015em!important;
+}
+
+/* Topic */
+.lecture-card .lecture-topic{
+  height:22px!important;
+  min-height:22px!important;
+  margin-top:5px!important;
+  font-size:14px!important;
+  line-height:17px!important;
+  font-weight:950!important;
+  letter-spacing:-.015em!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+
+/* Give the larger text a little breathing room without changing layout much */
+.lecture-card{
+  height:178px!important;
+  min-height:178px!important;
+}
+
+@media(max-width:900px){
+  .select-box select{
+    font-size:13px!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:12px!important;
+  }
+
+  .status-tag{
+    font-size:9.8px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:13px!important;
+  }
+}
+
+@media(max-width:480px){
+  .select-box select{
+    font-size:12.5px!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:11.8px!important;
+  }
+
+  .status-tag{
+    font-size:9.6px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:12.5px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v53 — +0.5px everywhere, no heavy bold
+   ========================================================= */
+
+.select-box select{
+  font-size:14.5px!important;
+  font-weight:500!important;
+}
+
+.teacher-img .teacher-name{
+  font-size:13px!important;
+  line-height:17.5px!important;
+  font-weight:500!important;
+}
+
+.status-tag{
+  font-size:10.7px!important;
+  font-weight:500!important;
+}
+
+.lecture-card small{
+  font-size:10.2px!important;
+  font-weight:500!important;
+}
+
+.lecture-card .lecture-topic{
+  font-size:14.5px!important;
+  line-height:17.5px!important;
+  font-weight:500!important;
+}
+
+/* Mobile +0.5px from v52 too */
+@media(max-width:900px){
+  .select-box select{
+    font-size:13.5px!important;
+    font-weight:500!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:12.5px!important;
+    font-weight:500!important;
+  }
+
+  .status-tag{
+    font-size:10.3px!important;
+    font-weight:500!important;
+  }
+
+  .lecture-card small{
+    font-size:9.8px!important;
+    font-weight:500!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:13.5px!important;
+    font-weight:500!important;
+  }
+}
+
+@media(max-width:480px){
+  .select-box select{
+    font-size:13px!important;
+  }
+
+  .teacher-img .teacher-name{
+    font-size:12.3px!important;
+  }
+
+  .status-tag{
+    font-size:10.1px!important;
+  }
+
+  .lecture-card .lecture-topic{
+    font-size:13px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v54 — normal click + intentional drag
+   + stronger theme selector icon
+   ========================================================= */
+
+/* Row can still be dragged on desktop, but lecture cards remain normal clicks
+   until the pointer has actually moved beyond the drag threshold. */
+.lecture-row{
+  cursor:grab!important;
+}
+
+.lecture-card{
+  cursor:pointer!important;
+}
+
+.lecture-row.is-dragging{
+  cursor:grabbing!important;
+}
+
+.lecture-row.is-dragging .lecture-card{
+  cursor:grabbing!important;
+  pointer-events:none!important;
+}
+
+/* Theme selector: larger and darker for clearer visibility. */
+.pw-theme{
+  width:36px!important;
+  height:36px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border-radius:9px!important;
+  color:#0f172a!important;
+  font-size:27px!important;
+  line-height:1!important;
+  font-weight:900!important;
+  opacity:1!important;
+}
+
+.pw-theme:hover{
+  background:#eef2f7!important;
+  color:#020617!important;
+}
+
+html[data-pw-theme="dark"] .pw-theme{
+  color:#f8fafc!important;
+}
+
+html[data-pw-theme="dark"] .pw-theme:hover{
+  background:#1e293b!important;
+  color:#fff!important;
+}
+
+@media(max-width:560px){
+  .pw-theme{
+    width:32px!important;
+    height:32px!important;
+    font-size:24px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v56 — local batch id + low API + mobile date
+   ========================================================= */
+
+@media(max-width:560px){
+  .study-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) 132px!important;
+    align-items:end!important;
+    gap:8px!important;
+  }
+
+  .select-box{
+    width:100%!important;
+    min-width:0!important;
+  }
+
+  .select-box select{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:42px!important;
+  }
+
+  .date-field,
+  .date-card{
+    width:132px!important;
+    min-width:132px!important;
+    max-width:132px!important;
+  }
+
+  .date-card{
+    height:42px!important;
+    padding:0 7px!important;
+    gap:5px!important;
+    border-radius:8px!important;
+  }
+
+  .date-left{
+    gap:6px!important;
+  }
+
+  .date-icon{
+    width:27px!important;
+    height:27px!important;
+    min-width:27px!important;
+    flex:0 0 27px!important;
+    border-radius:7px!important;
+  }
+
+  .date-icon svg{
+    width:14px!important;
+    height:14px!important;
+  }
+
+  .date-label{
+    display:none!important;
+  }
+
+  .date-value{
+    font-size:10.5px!important;
+    line-height:1!important;
+    font-weight:500!important;
+  }
+
+  .date-chevron{
+    font-size:13px!important;
+  }
+}
+
+@media(max-width:380px){
+  .study-top{
+    grid-template-columns:minmax(0,1fr) 124px!important;
+    gap:6px!important;
+  }
+
+  .date-field,
+  .date-card{
+    width:124px!important;
+    min-width:124px!important;
+    max-width:124px!important;
+  }
+
+  .date-card{
+    padding:0 6px!important;
+  }
+
+  .date-icon{
+    width:25px!important;
+    height:25px!important;
+    min-width:25px!important;
+    flex-basis:25px!important;
+  }
+
+  .date-value{
+    font-size:10px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v59 — lecture attachment paperclip + panel
+   ========================================================= */
+
+.lecture-card{
+  position:relative!important;
+}
+
+.attachment-trigger{
+  position:absolute;
+  top:8px;
+  right:8px;
+  z-index:8;
+  width:34px;
+  height:34px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  border:1px solid #dbe3f3;
+  border-radius:9px;
+  background:rgba(255,255,255,.94);
+  color:#20242d;
+  box-shadow:0 5px 14px rgba(37,99,235,.10);
+  cursor:pointer;
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+
+.attachment-trigger:hover{
+  transform:translateY(-1px);
+  border-color:#c8d4ed;
+  box-shadow:0 7px 18px rgba(37,99,235,.16);
+}
+
+.attachment-trigger:active{
+  transform:scale(.96);
+}
+
+.attachment-trigger svg{
+  width:17px;
+  height:17px;
+}
+
+html[data-pw-theme="dark"] .attachment-trigger{
+  background:rgba(20,25,34,.94);
+  border-color:#354052;
+  color:#eef3ff;
+}
+
+.attachment-overlay{
+  position:fixed;
+  inset:0;
+  z-index:3000;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:18px;
+  background:rgba(15,23,42,.26);
+  backdrop-filter:blur(2px);
+}
+
+.attachment-panel{
+  width:min(360px,calc(100vw - 28px));
+  max-height:min(520px,calc(100dvh - 42px));
+  overflow:hidden;
+  border:1px solid var(--border);
+  border-radius:16px;
+  background:var(--panel);
+  color:var(--text);
+  box-shadow:0 26px 80px rgba(15,23,42,.24);
+}
+
+.attachment-panel-head{
+  min-height:68px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:14px 15px;
+  border-bottom:1px solid var(--border);
+}
+
+.attachment-panel-head>div{
+  min-width:0;
+  display:grid;
+  gap:4px;
+}
+
+.attachment-panel-head b{
+  font-size:15px;
+  line-height:1.2;
+  font-weight:800;
+}
+
+.attachment-panel-head small{
+  max-width:270px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:var(--muted);
+  font-size:11px;
+}
+
+.attachment-close{
+  width:32px;
+  height:32px;
+  flex:0 0 32px;
+  border:1px solid var(--border);
+  border-radius:9px;
+  background:var(--soft);
+  color:var(--text);
+  font-size:21px;
+  line-height:1;
+  cursor:pointer;
+}
+
+.attachment-panel-body{
+  max-height:420px;
+  overflow:auto;
+  padding:10px;
+}
+
+.attachment-loading,
+.attachment-empty{
+  min-height:86px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  padding:14px;
+  text-align:center;
+  color:var(--muted);
+  font-size:12px;
+}
+
+.attachment-spinner{
+  width:16px;
+  height:16px;
+  border:2px solid #dce5f5;
+  border-top-color:#5b6ee1;
+  border-radius:50%;
+  animation:pwAttachmentSpin .7s linear infinite;
+}
+
+@keyframes pwAttachmentSpin{
+  to{transform:rotate(360deg)}
+}
+
+.attachment-list{
+  display:grid;
+  gap:8px;
+}
+
+.attachment-item{
+  width:100%;
+  min-height:58px;
+  display:grid;
+  grid-template-columns:36px minmax(0,1fr) 20px;
+  align-items:center;
+  gap:10px;
+  padding:9px 10px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:var(--panel);
+  color:var(--text);
+  text-align:left;
+  cursor:pointer;
+}
+
+.attachment-item:hover{
+  background:var(--soft);
+}
+
+.attachment-item-icon{
+  width:34px;
+  height:34px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:9px;
+  background:var(--soft);
+  border:1px solid var(--border);
+  font-size:11px;
+  font-weight:900;
+}
+
+.attachment-item-copy{
+  min-width:0;
+  display:grid;
+  gap:3px;
+}
+
+.attachment-item-copy b{
+  font-size:12px;
+  font-weight:800;
+}
+
+.attachment-item-copy small{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:var(--muted);
+  font-size:10.5px;
+}
+
+.attachment-item-arrow{
+  justify-self:end;
+  font-size:22px;
+  color:var(--muted);
+}
+
+@media(max-width:560px){
+  .attachment-trigger{
+    width:32px;
+    height:32px;
+    top:7px;
+    right:7px;
+    border-radius:8px;
+  }
+
+  .attachment-trigger svg{
+    width:16px;
+    height:16px;
+  }
+
+  .attachment-overlay{
+    align-items:flex-end;
+    padding:10px;
+  }
+
+  .attachment-panel{
+    width:100%;
+    border-radius:16px 16px 12px 12px;
+  }
+}
+
+
+
+/* v64 attachment polish */
+.attachment-head-main{min-width:0;display:flex;align-items:center;gap:10px}
+.attachment-head-icon{width:38px;height:38px;flex:0 0 38px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:11px;background:var(--soft);font-size:16px}
+.attachment-head-copy{min-width:0;display:grid;gap:4px}
+.attachment-head-copy b{font-size:15px;font-weight:850}
+.attachment-head-copy small{max-width:290px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10.8px}
+.attachment-panel-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px 10px;color:var(--muted)}
+.attachment-panel-meta span{font-size:11px;font-weight:750}
+.attachment-panel-meta small{font-size:10px}
+.attachment-item{min-height:68px!important;grid-template-columns:42px minmax(0,1fr) 24px!important;gap:10px!important;padding:10px 11px!important;border-radius:14px!important;transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease,background .15s ease!important}
+.attachment-item:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(15,23,42,.07)}
+.attachment-item-icon{width:40px!important;height:40px!important;border-radius:11px!important}
+.attachment-item-icon svg{width:19px;height:19px}
+.attachment-item-copy{min-width:0;display:grid;gap:5px}
+.attachment-item-topline{min-width:0;display:flex;align-items:center;gap:8px}
+.attachment-item-topline b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.2px;font-weight:850}
+.attachment-item-topline em{flex:0 0 auto;margin-left:auto;padding:3px 6px;border:1px solid var(--border);border-radius:999px;background:var(--soft);color:var(--muted);font-size:8.8px;font-style:normal;font-weight:750;line-height:1}
+.attachment-item-copy>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10.5px}
+.attachment-item-dpp_pdf .attachment-item-icon{color:#7c3aed;background:color-mix(in srgb,#7c3aed 8%,var(--panel));border-color:color-mix(in srgb,#7c3aed 22%,var(--border))}
+.attachment-item-dpp_test .attachment-item-icon{color:#059669;background:color-mix(in srgb,#059669 8%,var(--panel));border-color:color-mix(in srgb,#059669 22%,var(--border))}
+.attachment-item-note .attachment-item-icon{color:#2563eb;background:color-mix(in srgb,#2563eb 8%,var(--panel));border-color:color-mix(in srgb,#2563eb 22%,var(--border))}
+@media(max-width:560px){.attachment-head-copy small{max-width:210px}.attachment-item{min-height:64px!important}}
+
+
+/* =========================================================
+   PW MAX Study v30 — resource icon + attachment groups + equal controls
+   ========================================================= */
+
+/* Select Batch + Schedule Date stay together and use the same footprint. */
+.study-top{
+  justify-content:flex-start!important;
+  align-items:flex-end!important;
+  gap:12px!important;
+}
+
+.select-box{
+  width:224px!important;
+  min-width:224px!important;
+}
+
+.select-box select{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+  height:44px!important;
+  border-radius:10px!important;
+}
+
+.date-field{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+  height:64px!important;
+}
+
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+  height:44px!important;
+  border-radius:10px!important;
+  padding:0 11px!important;
+  box-shadow:none!important;
+}
+
+.date-icon{
+  width:30px!important;
+  height:30px!important;
+  min-width:30px!important;
+  flex:0 0 30px!important;
+}
+
+.date-label{
+  font-size:9px!important;
+}
+
+.date-value{
+  font-size:12px!important;
+}
+
+/* Standalone Notes / DPP / PDF schedule cards use the supplied blue note image. */
+.resource-card-media{
+  align-items:center!important;
+  justify-content:center!important;
+  background:linear-gradient(180deg,#f5fbff 0%,#eaf6ff 100%)!important;
+}
+
+.resource-card-icon-wrap{
+  width:100%;
+  height:100%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding-bottom:20px;
+}
+
+.resource-card-media .resource-card-icon{
+  width:70px!important;
+  height:70px!important;
+  max-width:70px!important;
+  max-height:70px!important;
+  object-fit:contain!important;
+  object-position:center!important;
+  display:block!important;
+}
+
+html[data-pw-theme="dark"] .resource-card-media{
+  background:linear-gradient(180deg,#132238 0%,#0f1b2d 100%)!important;
+}
+
+/* Screenshot-style attachment dialog. */
+.attachment-overlay{
+  background:rgba(15,23,42,.38)!important;
+  backdrop-filter:blur(1px)!important;
+}
+
+.attachment-panel{
+  width:min(388px,calc(100vw - 18px))!important;
+  max-height:min(560px,calc(100dvh - 22px))!important;
+  border-radius:7px!important;
+  border:1px solid #d5d9e0!important;
+  box-shadow:0 18px 54px rgba(15,23,42,.28)!important;
+}
+
+.attachment-panel-head{
+  min-height:39px!important;
+  padding:0 12px!important;
+  border-bottom:1px solid #d9dde4!important;
+}
+
+.attachment-panel-head>b{
+  font-size:14px!important;
+  font-weight:900!important;
+}
+
+.attachment-close{
+  width:28px!important;
+  height:28px!important;
+  flex:0 0 28px!important;
+  border:0!important;
+  border-radius:6px!important;
+  background:transparent!important;
+  font-size:22px!important;
+  font-weight:400!important;
+}
+
+.attachment-panel-body{
+  max-height:500px!important;
+  padding:9px 13px 13px!important;
+}
+
+.attachment-groups{
+  display:grid;
+  gap:8px;
+}
+
+.attachment-group{
+  display:grid;
+  gap:5px;
+}
+
+.attachment-group-head{
+  height:32px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 8px;
+  color:var(--text);
+}
+
+.attachment-group-head b{
+  font-size:12px;
+  font-weight:900;
+  letter-spacing:.01em;
+}
+
+.attachment-group-head span{
+  font-size:15px;
+  line-height:1;
+  color:var(--text);
+}
+
+.attachment-group-list{
+  display:grid;
+  gap:6px;
+}
+
+.attachment-item{
+  min-height:54px!important;
+  grid-template-columns:22px minmax(0,1fr) 38px!important;
+  gap:9px!important;
+  padding:7px 9px!important;
+  border-radius:6px!important;
+  border:1px solid #dde2e9!important;
+  background:var(--panel)!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+
+.attachment-item:hover{
+  background:var(--soft)!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+
+.attachment-item-icon{
+  width:20px!important;
+  height:20px!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  color:#4b5563!important;
+}
+
+.attachment-item-icon svg{
+  width:16px!important;
+  height:16px!important;
+}
+
+.attachment-item-copy{
+  min-width:0!important;
+  display:grid!important;
+  gap:4px!important;
+}
+
+.attachment-item-copy>b{
+  min-width:0;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  white-space:normal!important;
+  text-overflow:ellipsis;
+  color:var(--text);
+  font-size:10.8px!important;
+  line-height:1.35!important;
+  font-weight:600!important;
+}
+
+.attachment-item-copy>small{
+  color:var(--muted)!important;
+  font-size:9px!important;
+  line-height:1!important;
+}
+
+.attachment-start{
+  width:34px;
+  display:grid;
+  justify-items:center;
+  gap:2px;
+  color:#6978e8;
+}
+
+.attachment-start i{
+  width:20px;
+  height:20px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  background:#7786ee;
+  color:#fff;
+  font-style:normal;
+  font-size:13px;
+  line-height:1;
+  font-weight:900;
+}
+
+.attachment-start small{
+  font-size:8px;
+  color:#6978e8;
+  font-weight:700;
+}
+
+.attachment-download{
+  width:32px;
+  height:32px;
+  display:grid;
+  place-items:center;
+  justify-self:end;
+  color:#4b5563;
+}
+
+.attachment-download svg{
+  width:18px;
+  height:18px;
+}
+
+html[data-pw-theme="dark"] .attachment-panel{
+  border-color:#364152!important;
+}
+
+html[data-pw-theme="dark"] .attachment-panel-head{
+  border-bottom-color:#364152!important;
+}
+
+html[data-pw-theme="dark"] .attachment-item{
+  border-color:#364152!important;
+}
+
+html[data-pw-theme="dark"] .attachment-item-icon,
+html[data-pw-theme="dark"] .attachment-download{
+  color:#cbd5e1!important;
+}
+
+@media(max-width:560px){
+  .study-top{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+    align-items:end!important;
+    gap:8px!important;
+  }
+
+  .select-box,
+  .date-field,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .select-box select,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:42px!important;
+  }
+
+  .date-field{
+    height:61px!important;
+  }
+
+  .date-left{
+    gap:6px!important;
+  }
+
+  .date-icon{
+    width:27px!important;
+    height:27px!important;
+    min-width:27px!important;
+    flex:0 0 27px!important;
+  }
+
+  .date-label{
+    display:none!important;
+  }
+
+  .date-value{
+    font-size:10.5px!important;
+  }
+
+  .attachment-overlay{
+    align-items:center!important;
+    padding:8px!important;
+  }
+
+  .attachment-panel{
+    width:100%!important;
+    border-radius:7px!important;
+  }
+
+  .attachment-panel-body{
+    max-height:calc(100dvh - 70px)!important;
+  }
+}
+
+
+
+/* =========================================================
+   PW MAX Study v31 — FULL resource image + exact equal controls
+   ========================================================= */
+
+/* Batch and Date: identical control geometry, side-by-side. */
+.study-top{
+  display:flex!important;
+  justify-content:flex-start!important;
+  align-items:flex-start!important;
+  gap:12px!important;
+}
+
+.select-box,
+.date-field{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+  display:grid!important;
+  grid-template-rows:auto 44px!important;
+  gap:8px!important;
+  height:auto!important;
+  align-content:start!important;
+}
+
+.select-box label,
+.date-field-label{
+  display:block!important;
+  margin:0!important;
+  padding:0!important;
+  color:var(--muted)!important;
+  font-size:11px!important;
+  font-weight:800!important;
+  line-height:1.1!important;
+  text-transform:uppercase!important;
+  letter-spacing:.05em!important;
+  white-space:nowrap!important;
+}
+
+.select-box select,
+.date-card{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+  height:44px!important;
+  min-height:44px!important;
+  max-height:44px!important;
+  box-sizing:border-box!important;
+  border-radius:10px!important;
+  margin:0!important;
+}
+
+.date-card{
+  padding:0 11px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:8px!important;
+  box-shadow:none!important;
+}
+
+.date-left{
+  min-width:0!important;
+  display:flex!important;
+  align-items:center!important;
+  gap:8px!important;
+}
+
+.date-text{
+  min-width:0!important;
+  display:flex!important;
+  align-items:center!important;
+}
+
+.date-value{
+  min-width:0!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+  font-size:12px!important;
+  line-height:1!important;
+}
+
+.date-icon{
+  width:30px!important;
+  height:30px!important;
+  min-width:30px!important;
+  flex:0 0 30px!important;
+}
+
+/* Resource card image: the supplied blue notes artwork fills the WHOLE media box. */
+.resource-card-media{
+  padding:0!important;
+  overflow:hidden!important;
+  background:#eaf6ff!important;
+}
+
+.resource-card-icon-wrap{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  padding:0!important;
+  margin:0!important;
+  display:block!important;
+}
+
+.resource-card-media .resource-card-icon{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  min-width:100%!important;
+  min-height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  margin:0!important;
+  padding:0!important;
+  object-fit:fill!important;
+  object-position:center!important;
+  display:block!important;
+}
+
+/* Keep the existing bottom title strip above the full image. */
+.resource-card-media .teacher-name{
+  position:absolute!important;
+  left:0!important;
+  right:0!important;
+  bottom:0!important;
+  z-index:5!important;
+  margin:0!important;
+}
+
+/* Mobile: exact 50/50 controls, same visual size. */
+@media(max-width:560px){
+  .study-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+    gap:8px!important;
+    align-items:start!important;
+  }
+
+  .select-box,
+  .date-field{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    grid-template-rows:auto 42px!important;
+    gap:6px!important;
+  }
+
+  .select-box select,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    height:42px!important;
+    min-height:42px!important;
+    max-height:42px!important;
+  }
+
+  .select-box label,
+  .date-field-label{
+    font-size:9.5px!important;
+  }
+
+  .date-icon{
+    width:27px!important;
+    height:27px!important;
+    min-width:27px!important;
+    flex:0 0 27px!important;
+  }
+
+  .date-value{
+    font-size:10.5px!important;
+  }
+}
+
+
+
+/* =========================================================
+   PW MAX Study v32 — generated full-fill notes image
+   ========================================================= */
+
+.study-top{
+  display:flex!important;
+  justify-content:flex-start!important;
+  align-items:flex-start!important;
+  gap:10px!important;
+}
+
+.select-box,
+.date-field{
+  width:224px!important;
+  min-width:224px!important;
+  max-width:224px!important;
+}
+
+.select-box select,
+.date-card{
+  width:224px!important;
+  height:44px!important;
+  min-height:44px!important;
+  max-height:44px!important;
+}
+
+/* Generated notes artwork fills every resource media box. */
+.resource-card-media{
+  overflow:hidden!important;
+  padding:0!important;
+}
+
+.resource-card-icon-wrap{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  padding:0!important;
+  margin:0!important;
+}
+
+.resource-card-media .resource-card-icon{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  min-width:100%!important;
+  min-height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  object-fit:cover!important;
+  object-position:center!important;
+  display:block!important;
+}
+
+@media(max-width:560px){
+  .study-top{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+    gap:8px!important;
+  }
+
+  .select-box,
+  .date-field,
+  .select-box select,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .select-box select,
+  .date-card{
+    height:42px!important;
+    min-height:42px!important;
+    max-height:42px!important;
+  }
+}
+
+
+/* =========================================================
+   PW MAX Study v33 — batch/date together + resource download
+   ========================================================= */
+
+.study-top{
+  display:grid!important;
+  grid-template-columns:200px 200px!important;
+  width:max-content!important;
+  max-width:100%!important;
+  justify-content:start!important;
+  justify-items:stretch!important;
+  align-items:end!important;
+  column-gap:10px!important;
+  row-gap:0!important;
+  margin-left:0!important;
+  margin-right:auto!important;
+}
+
+.select-box,
+.date-field{
+  width:200px!important;
+  min-width:200px!important;
+  max-width:200px!important;
+  margin:0!important;
+  padding:0!important;
+}
+
+.select-box select,
+.date-card{
+  width:200px!important;
+  min-width:200px!important;
+  max-width:200px!important;
+  height:42px!important;
+  min-height:42px!important;
+  max-height:42px!important;
+  box-sizing:border-box!important;
+  border-radius:9px!important;
+  margin:0!important;
+}
+
+/* Keep both controls visually aligned on the same baseline. */
+.select-box{
+  display:grid!important;
+  grid-template-rows:auto 42px!important;
+  gap:6px!important;
+}
+
+.date-field{
+  display:grid!important;
+  grid-template-rows:auto 42px!important;
+  gap:6px!important;
+  height:auto!important;
+  position:relative!important;
+}
+
+.select-box label,
+.date-field-label{
+  height:12px!important;
+  line-height:12px!important;
+  margin:0!important;
+}
+
+/* Standalone Notes/PDF download button. */
+.resource-download-trigger{
+  position:absolute!important;
+  top:8px!important;
+  right:8px!important;
+  z-index:12!important;
+  width:31px!important;
+  height:31px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  padding:0!important;
+  border:1px solid rgba(148,163,184,.42)!important;
+  border-radius:9px!important;
+  background:rgba(255,255,255,.92)!important;
+  color:#475569!important;
+  box-shadow:0 4px 12px rgba(15,23,42,.10)!important;
+  cursor:pointer!important;
+  backdrop-filter:blur(4px)!important;
+}
+
+.resource-download-trigger:hover{
+  background:#fff!important;
+  color:#2563eb!important;
+  border-color:#93c5fd!important;
+}
+
+.resource-download-trigger svg{
+  width:17px!important;
+  height:17px!important;
+  display:block!important;
+}
+
+html[data-pw-theme="dark"] .resource-download-trigger{
+  background:rgba(15,23,42,.88)!important;
+  color:#cbd5e1!important;
+  border-color:rgba(148,163,184,.32)!important;
+}
+
+/* Tablet/mobile: still side by side and exactly equal. */
+@media(max-width:560px){
+  .study-top{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+    width:100%!important;
+    max-width:100%!important;
+    column-gap:8px!important;
+  }
+
+  .select-box,
+  .date-field,
+  .select-box select,
+  .date-card{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+  }
+
+  .select-box,
+  .date-field{
+    grid-template-rows:auto 40px!important;
+    gap:5px!important;
+  }
+
+  .select-box select,
+  .date-card{
+    height:40px!important;
+    min-height:40px!important;
+    max-height:40px!important;
+  }
+
+  .resource-download-trigger{
+    top:6px!important;
+    right:6px!important;
+    width:29px!important;
+    height:29px!important;
+  }
+}
+
+
+/* PW MAX Study FINAL — THOR cards + dark parity + one-file offline session */
+.lecture-row{
+  gap:16px!important;
+  padding:10px 8px 12px!important;
+}
+
+.lecture-card{
+  width:220px!important;
+  min-width:220px!important;
+  max-width:220px!important;
+  flex:0 0 220px!important;
+  height:207px!important;
+  min-height:207px!important;
+  padding:8px!important;
+  border:1px solid #d8dee8!important;
+  border-radius:6px!important;
+  background:#fff!important;
+  box-shadow:none!important;
+  overflow:hidden!important;
+}
+
+.lecture-card:hover{
+  transform:translateY(-1px)!important;
+  border-color:#c7d0dc!important;
+  box-shadow:0 5px 14px rgba(15,23,42,.07)!important;
+}
+
+.teacher-img{
+  position:relative!important;
+  width:100%!important;
+  height:112px!important;
+  min-height:112px!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:2px 2px 0 0!important;
+  background:
+    radial-gradient(circle at 12% 18%,rgba(148,163,184,.25) 0 6px,transparent 6.5px),
+    radial-gradient(circle at 31% 28%,rgba(148,163,184,.17) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 78% 20%,rgba(148,163,184,.18) 0 7px,transparent 7.5px),
+    radial-gradient(circle at 92% 38%,rgba(148,163,184,.14) 0 5px,transparent 5.5px),
+    linear-gradient(145deg,#eeeeee,#e5e7eb)!important;
+}
+
+.teacher-img img{
+  position:absolute!important;
+  inset:0!important;
+  z-index:1!important;
+  width:100%!important;
+  height:100%!important;
+  display:block!important;
+  object-fit:contain!important;
+  object-position:center bottom!important;
+  filter:none!important;
+}
+
+.teacher-img .teacher-name,
+.teacher-name,
+.teacher-name-clean{
+  position:absolute!important;
+  left:0!important;
+  right:0!important;
+  bottom:0!important;
+  z-index:5!important;
+  width:100%!important;
+  height:28px!important;
+  min-height:28px!important;
+  margin:0!important;
+  padding:5px 8px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#101820!important;
+  color:#fff!important;
+  font-size:13px!important;
+  line-height:18px!important;
+  font-weight:500!important;
+  text-align:center!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  box-shadow:none!important;
+}
+
+.meta-row{
+  min-height:36px!important;
+  height:36px!important;
+  margin:0!important;
+  padding:7px 0 6px!important;
+  gap:8px!important;
+  border-bottom:1px solid #dfe5ec!important;
+}
+
+.status-tag{
+  min-height:24px!important;
+  padding:5px 9px!important;
+  border-radius:5px!important;
+  font-size:11px!important;
+  line-height:1!important;
+  font-weight:600!important;
+}
+
+.lecture-card small{
+  color:#64748b!important;
+  font-size:10.5px!important;
+  font-weight:500!important;
+  white-space:nowrap!important;
+}
+
+.lecture-card .lecture-topic{
+  width:100%!important;
+  height:31px!important;
+  min-height:31px!important;
+  margin:6px 0 0!important;
+  padding:0!important;
+  display:block!important;
+  color:#111827!important;
+  font-size:13.5px!important;
+  line-height:19px!important;
+  font-weight:600!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  -webkit-line-clamp:unset!important;
+}
+
+.attachment-trigger{
+  top:8px!important;
+  right:8px!important;
+  width:32px!important;
+  height:32px!important;
+  border-radius:9px!important;
+  background:rgba(255,255,255,.92)!important;
+  color:#111827!important;
+  box-shadow:0 3px 10px rgba(15,23,42,.09)!important;
+}
+
+/* THOR dark screenshot: dark card body, but teacher-name plate turns white. */
+html[data-pw-theme="dark"] .lecture-card{
+  background:#0c121a!important;
+  border-color:#34404d!important;
+}
+
+html[data-pw-theme="dark"] .teacher-img{
+  background:
+    radial-gradient(circle at 12% 18%,rgba(107,114,128,.24) 0 6px,transparent 6.5px),
+    radial-gradient(circle at 31% 28%,rgba(107,114,128,.17) 0 5px,transparent 5.5px),
+    radial-gradient(circle at 78% 20%,rgba(107,114,128,.18) 0 7px,transparent 7.5px),
+    linear-gradient(145deg,#e8e8e8,#dfe3e7)!important;
+}
+
+html[data-pw-theme="dark"] .teacher-img .teacher-name,
+html[data-pw-theme="dark"] .teacher-name,
+html[data-pw-theme="dark"] .teacher-name-clean{
+  background:#f8fafc!important;
+  color:#020617!important;
+}
+
+html[data-pw-theme="dark"] .meta-row{
+  border-bottom-color:#34404d!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card small{
+  color:#9db0c6!important;
+}
+
+html[data-pw-theme="dark"] .lecture-card .lecture-topic{
+  color:#f8fafc!important;
+}
+
+html[data-pw-theme="dark"] .attachment-trigger{
+  background:rgba(248,250,252,.94)!important;
+  border-color:#d7dde5!important;
+  color:#111827!important;
+}
+
+/* Desktop profile + online/offline */
+.pw-greeting{
+  max-width:220px!important;
+}
+
+.pw-greeting-prefix{
+  color:#64748b;
+  font-weight:500;
+}
+
+html[data-pw-theme="dark"] .pw-greeting-prefix{
+  color:#94a3b8;
+}
+
+.pw-mobile-session{
+  display:none;
+}
+
+/* Mobile drawer gets its own Welcome back + live network state. */
+@media(max-width:1279px){
+  .pw-mobile-session{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    margin:8px 8px 4px;
+    padding:10px 11px;
+    border:1px solid #e2e8f0;
+    border-radius:10px;
+    background:#f8fafc;
+  }
+
+  .pw-mobile-welcome{
+    min-width:0;
+    display:grid;
+    gap:2px;
+    color:#64748b;
+    font-size:10px;
+    line-height:1.15;
+  }
+
+  .pw-mobile-welcome b{
+    max-width:118px;
+    overflow:hidden;
+    color:#0f172a;
+    font-size:12px;
+    font-weight:700;
+    white-space:nowrap;
+    text-overflow:ellipsis;
+  }
+
+  .pw-mobile-network{
+    min-height:27px;
+    padding:0 8px;
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    flex:0 0 auto;
+    border:1px solid;
+    border-radius:999px;
+    font-size:9.5px;
+    font-weight:800;
+  }
+
+  .pw-mobile-network.online{
+    border-color:#bbf7d0;
+    background:#f0fdf4;
+    color:#15803d;
+  }
+
+  .pw-mobile-network.offline{
+    border-color:#fecaca;
+    background:#fff1f2;
+    color:#b91c1c;
+  }
+
+  html[data-pw-theme="dark"] .pw-mobile-session{
+    border-color:#293548;
+    background:#101826;
+  }
+
+  html[data-pw-theme="dark"] .pw-mobile-welcome{
+    color:#94a3b8;
+  }
+
+  html[data-pw-theme="dark"] .pw-mobile-welcome b{
+    color:#f8fafc;
+  }
+}
+
+@media(max-width:900px){
+  .lecture-card{
+    width:200px!important;
+    min-width:200px!important;
+    max-width:200px!important;
+    flex-basis:200px!important;
+    height:198px!important;
+    min-height:198px!important;
+  }
+
+  .teacher-img{
+    height:106px!important;
+    min-height:106px!important;
+  }
+
+  .teacher-img .teacher-name,
+  .teacher-name,
+  .teacher-name-clean{
+    height:27px!important;
+    min-height:27px!important;
+    font-size:12.5px!important;
+  }
+
+  .pw-greeting-prefix{
+    display:none;
+  }
+}
+
+@media(max-width:560px){
+  .lecture-card{
+    width:188px!important;
+    min-width:188px!important;
+    max-width:188px!important;
+    flex-basis:188px!important;
+    height:194px!important;
+    min-height:194px!important;
+  }
+
+  .teacher-img{
+    height:102px!important;
+    min-height:102px!important;
+  }
+
+  .pw-head .pw-network-status{
+    min-width:28px!important;
+    padding:0 7px!important;
+  }
+
+  .pw-head .pw-network-text{
+    display:none!important;
+  }
+
+  .pw-head .pw-greeting{
+    display:none!important;
+  }
+}
+
+
+/* Mobile navigation icon + LIVE-priority polish */
+.pw-mobile-menu svg{
+  width:20px!important;
+  height:20px!important;
+  display:block!important;
+  color:currentColor!important;
+  pointer-events:none!important;
+}
+
+@media(max-width:900px){
+  .pw-mobile-menu{
+    border:1px solid #e2e8f0!important;
+    background:#f8fafc!important;
+    color:#0f172a!important;
+    box-shadow:0 1px 2px rgba(15,23,42,.04)!important;
+  }
+
+  html[data-pw-theme="dark"] .pw-mobile-menu{
+    border-color:#334155!important;
+    background:#111827!important;
+    color:#f8fafc!important;
+    box-shadow:none!important;
+  }
+
+  html[data-pw-theme="dark"] .pw-mobile-menu:hover,
+  html[data-pw-theme="dark"] .pw-mobile-menu:focus-visible{
+    background:#172033!important;
+    border-color:#475569!important;
+  }
+}
+
+/* ================= FINAL CLEAN HEADER / NO-LINE POLISH ================= */
+
+/* Rounded floating header: no straight separator line across the page. */
+.pw-head{
+  width:calc(100% - 24px)!important;
+  height:60px!important;
+  min-height:60px!important;
+  margin:10px 12px 0!important;
+  padding:8px 14px!important;
+  top:10px!important;
+  border:0!important;
+  border-bottom:0!important;
+  border-radius:16px!important;
+  background:rgba(255,255,255,.94)!important;
+  box-shadow:0 8px 28px rgba(15,23,42,.075)!important;
+  overflow:visible!important;
+}
+
+/* Remove the thin structural separator lines the old theme kept showing. */
+.pw-side{
+  border-right:0!important;
+}
+
+.pw-brand{
+  border-bottom:0!important;
+}
+
+.meta-row{
+  border-bottom:0!important;
+}
+
+/* Cards stay visually separated with soft shadow/background, not hard lines. */
+.study-card,
+.community{
+  border-color:transparent!important;
+}
+
+.lecture-card{
+  border-color:transparent!important;
+}
+
+.select-box select,
+.date-card{
+  border-color:transparent!important;
+}
+
+/* Keep interactive controls readable without creating full-width page lines. */
+.pw-back,
+.pw-theme,
+.pw-mobile-menu,
+.pw-network-status{
+  border-color:rgba(148,163,184,.22)!important;
+}
+
+/* Dark mode floating header */
+html[data-pw-theme="dark"] .pw-head{
+  background:rgba(11,18,32,.94)!important;
+  border:0!important;
+  border-bottom:0!important;
+  box-shadow:0 10px 30px rgba(0,0,0,.24)!important;
+}
+
+/* Mobile: same rounded header, tighter outer spacing. */
+@media(max-width:900px){
+  .pw-head{
+    width:calc(100% - 16px)!important;
+    height:56px!important;
+    min-height:56px!important;
+    margin:8px 8px 0!important;
+    padding:7px 9px!important;
+    top:8px!important;
+    border-radius:14px!important;
+  }
+}
+
+/* Study announcement quick drawer */
+.study-announcement-button{height:44px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid #dbe3ee;border-radius:10px;background:#fff;color:#111827;font-size:11px;font-weight:850;cursor:pointer}.study-announcement-button svg{width:17px;height:17px}.study-announcement-button:hover{background:#f8fafc}
+.study-announcement-overlay{position:fixed;inset:0;z-index:3500;background:rgba(15,23,42,.26);display:flex;justify-content:flex-end;backdrop-filter:blur(1px)}
+.study-announcement-drawer{width:min(760px,96vw);height:100%;display:flex;flex-direction:column;background:#fff;color:#111827;box-shadow:-18px 0 55px rgba(15,23,42,.24)}
+.study-announcement-head{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid #e5e7eb}.study-announcement-head>b{font-size:15px;font-weight:850}.study-announcement-head>button{width:34px;height:34px;border:0;background:transparent;color:#111827;font-size:24px;cursor:pointer}
+.study-announcement-tools{height:64px;flex:0 0 64px;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #eef2f7}.study-announcement-tools select{min-width:150px;max-width:260px;height:36px;padding:0 30px 0 12px;border:1.5px solid #8b5cf6;border-radius:10px;background:#fff;color:#374151;font-size:10px;font-weight:750}.study-announcement-tools button{height:34px;padding:0 12px;border:1px solid #e5e7eb;border-radius:7px;background:#fff;color:#374151;font-size:9px;font-weight:750;cursor:pointer}
+.study-announcement-section-label{padding:9px 18px 7px;background:#fafafa;color:#6b7280;font-size:9px;font-weight:750;border-bottom:1px solid #f0f1f4}
+.study-announcement-body{padding:0;overflow:auto;display:block;background:#fafafa}
+.study-announcement-row{width:100%;min-height:76px;padding:10px 18px;border:0;border-bottom:1px solid #edf0f4;background:#fff;color:#111827;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;text-align:left;cursor:pointer;transition:background .12s}.study-announcement-row:hover{background:#fafbff}.study-announcement-row.unread{background:#fff}
+.study-announcement-row-icon{width:32px;height:32px;border-radius:8px;background:#fff1e8;color:#f97316;display:grid;place-items:center}.study-announcement-row-icon svg{width:18px;height:18px}
+.study-announcement-row-copy{min-width:0;display:grid;gap:4px}.study-announcement-row-title{display:flex;align-items:center;gap:5px;min-width:0}.study-announcement-row-title i{width:6px;height:6px;border-radius:50%;background:#ef4444;flex:0 0 auto}.study-announcement-row-title b{font-size:10px;font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-row-copy>small{font-size:8px;line-height:1.35;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-row-date{align-self:start;padding-top:3px;color:#6b7280;font-size:7px;white-space:nowrap}
+.study-announcement-empty{min-height:160px;display:grid;place-items:center;text-align:center;color:#6b7280;font-size:10px;background:#fff}.study-announcement-scroll-status{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;color:#6b7280;background:#fff;font-size:8px}.study-announcement-scroll-status.end{opacity:.7}.study-announcement-loadmore-wrap{padding:14px 16px 20px;background:#fff;border-top:1px solid #edf0f4;display:grid;place-items:center}.study-announcement-loadmore{min-width:150px;height:38px;padding:0 16px;border:1px solid #d8d5ff;border-radius:9px;background:#f7f5ff;color:#6d28d9;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:9px;font-weight:850;cursor:pointer}.study-announcement-loadmore:hover{background:#eeeaff}.study-announcement-loadmore:disabled{opacity:.65;cursor:wait}.study-announcement-loadmore-spin{width:13px;height:13px;border:2px solid #ddd6fe;border-top-color:#6d28d9;border-radius:50%;animation:studyAnnouncementSpin .8s linear infinite}@keyframes studyAnnouncementSpin{to{transform:rotate(360deg)}}
+.study-announcement-detail-layer{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.72)}
+.study-announcement-detail{width:min(620px,94vw);max-height:88dvh;display:flex;flex-direction:column;border-radius:8px;background:#fff;color:#111827;overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.42)}
+.study-announcement-detail-head{min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #e5e7eb}.study-announcement-detail-head>div{min-width:0;display:grid;gap:3px}.study-announcement-detail-head b{font-size:12px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.study-announcement-detail-head small{font-size:7px;color:#6b7280}.study-announcement-detail-head>button{width:30px;height:30px;border:0;background:transparent;color:#374151;font-size:22px;cursor:pointer}
+.study-announcement-detail-body{overflow:auto;padding:12px 14px 14px}.study-announcement-detail-message{margin-bottom:12px;color:#374151;font-size:10px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.study-announcement-detail-images{display:grid;gap:9px}.study-announcement-detail-images a{display:block;border-radius:4px;overflow:hidden;background:#f3f4f6}.study-announcement-detail-images img{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#f3f4f6}
+.study-announcement-detail-resources{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.study-announcement-detail-resources a{padding:7px 9px;border-radius:7px;background:#f4f3ff;color:#6941c6;text-decoration:none;font-size:8px;font-weight:800}
+@media(max-width:700px){.study-announcement-drawer{width:100vw}.study-announcement-tools{padding-inline:12px}.study-announcement-tools select{min-width:0;max-width:58vw}.study-announcement-row{padding-inline:12px}.study-announcement-detail-layer{padding:10px}.study-announcement-detail{width:100%;max-height:90dvh}}
+html[data-pw-theme="dark"] .study-announcement-button{background:#111827;border-color:#334155;color:#f8fafc}@media(max-width:900px){.study-announcement-button{width:100%;justify-content:center}}
+
+/* LAUNCH_UI_CSS */
+.pw-xp-pill{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:11px;border:1px solid #fde68a;background:linear-gradient(135deg,#fff9df,#fff1b8);color:#92400e;text-decoration:none;font-size:11px;font-weight:900;white-space:nowrap;box-shadow:0 3px 10px rgba(146,64,14,.08)}
+.pw-xp-pill svg{width:16px;height:16px;color:#d97706}.pw-xp-pill b{font-size:13px;color:#78350f}.pw-profile-static{text-decoration:none!important;color:inherit;pointer-events:auto!important;cursor:pointer!important;border:0;background:transparent;padding:0;display:flex;align-items:center;gap:8px;font:inherit}.pw-profile-menu-wrap{position:relative;display:flex;align-items:center}.pw-profile-dropdown{position:absolute;right:0;top:44px;z-index:190;width:180px;padding:6px;border:1px solid var(--border);border-radius:11px;background:var(--panel);box-shadow:0 18px 42px rgba(15,23,42,.18)}.pw-profile-dropdown a,.pw-profile-dropdown button{width:100%;min-height:40px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:var(--text);display:flex;align-items:center;text-decoration:none;text-align:left;font-size:12px;font-weight:750;cursor:pointer}.pw-profile-dropdown a:hover,.pw-profile-dropdown button:hover{background:var(--soft)}.pw-profile-dropdown .logout{color:#dc2626}.pw-profile-dropdown button:disabled{opacity:.6;cursor:wait}
+.study-offerings{margin:18px 0 22px}.study-offerings-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px}.study-offerings-head h3{margin:0;font-size:16px;font-weight:900}.study-offerings-head span{font-size:11px;color:var(--muted)}
+.study-offerings-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.study-offer{min-height:76px;border:1px solid var(--border);border-radius:13px;background:var(--panel);color:var(--text);display:flex;align-items:center;gap:12px;padding:12px;text-decoration:none;text-align:left;cursor:pointer;box-shadow:0 4px 16px rgba(15,23,42,.04);transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}.study-offer:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(15,23,42,.08);border-color:#c7d2fe}.study-offer-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto}.study-offer-icon svg{width:23px;height:23px}.study-offer-copy{min-width:0;display:grid;gap:3px}.study-offer-copy b{font-size:12.5px;font-weight:900}.study-offer-copy small{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.offer-purple{background:#ede9fe;color:#6d28d9}.offer-blue{background:#dbeafe;color:#2563eb}.offer-cyan{background:#cffafe;color:#0891b2}.offer-green{background:#dcfce7;color:#15803d}.offer-amber{background:#fef3c7;color:#d97706}.offer-rose{background:#ffe4e6;color:#e11d48}.offer-tracker{background:#ecfccb;color:#4d7c0f}
+.study-announcement-overlay{justify-content:flex-end!important;padding:0!important}.study-announcement-drawer{height:100dvh!important;max-height:none!important;width:min(760px,calc(100vw - 24px))!important;border-radius:0!important;box-shadow:-18px 0 55px rgba(15,23,42,.24)!important}.study-announcement-head{padding:0 18px!important;background:#fff!important}.study-announcement-button{border-radius:11px!important}
+html[data-pw-theme="dark"] .pw-xp-pill{background:#2b2412;border-color:#5b4611;color:#fde68a}html[data-pw-theme="dark"] .pw-xp-pill b{color:#fef3c7}
+@media(max-width:760px){.study-offerings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pw-xp-pill span{display:none}.pw-xp-pill{padding:0 8px}}
+@media(max-width:430px){.study-offer{min-height:70px;padding:10px;gap:9px}.study-offer-icon{width:38px;height:38px}.study-offer-copy b{font-size:11.5px}.study-offer-copy small{font-size:9px}}
+
+/* STUDY_ANNOUNCEMENT_POLISH_CSS */
+.pw-mobile-session{display:none!important}
+.study-top{align-items:end!important}
+.date-notification-row{
+  width:286px!important;
+  min-width:286px!important;
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) 46px!important;
+  gap:9px!important;
+  align-items:end!important;
+}
+.date-notification-row .date-field{width:100%!important;min-width:0!important}
+.date-notification-row .date-card{width:100%!important;min-width:0!important}
+.study-announcement-button{
+  width:46px!important;
+  min-width:46px!important;
+  height:46px!important;
+  padding:0!important;
+  justify-content:center!important;
+  align-self:end!important;
+  border-radius:12px!important;
+  border:1px solid #dbe3ee!important;
+  background:#fff!important;
+  color:#111827!important;
+  box-shadow:0 4px 12px rgba(15,23,42,.06)!important;
+}
+.study-announcement-button{position:relative!important}
+.study-announcement-button svg{width:18px!important;height:18px!important}
+.study-announcement-button-label{display:none!important}
+.study-announcement-dot{
+  position:absolute!important;
+  top:8px!important;
+  right:8px!important;
+  width:7px!important;
+  height:7px!important;
+  border-radius:50%!important;
+  background:#ef4444!important;
+  border:2px solid #fff!important;
+  opacity:0!important;
+  transform:scale(.65)!important;
+  transition:.15s ease!important;
+}
+.study-announcement-dot.show{opacity:1!important;transform:scale(1)!important}
+html[data-pw-theme="dark"] .study-announcement-dot{border-color:#111827!important}
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.study-announcement-row{
+  min-height:64px!important;
+  padding:8px 12px!important;
+  grid-template-columns:34px minmax(0,1fr) auto!important;
+  gap:9px!important;
+}
+.study-announcement-row-icon{
+  width:31px!important;height:31px!important;border-radius:8px!important;
+  background:#fff0e5!important;color:#f97316!important;
+}
+.study-announcement-row-title b{font-size:10px!important}.study-announcement-row-title em{font-style:normal;color:#7c3aed;font-size:9px;flex:0 0 auto}
+.study-announcement-row-copy>small{font-size:8px!important;line-height:1.35!important}
+.study-announcement-row-date{font-size:7px!important;padding-top:2px!important}
+.study-announcement-detail{width:min(620px,calc(100vw - 24px))!important;border-radius:9px!important}
+.study-announcement-detail-heading{min-width:0;display:flex;align-items:flex-start;gap:8px}.study-announcement-detail-heading>div{min-width:0;display:grid;gap:3px}.study-announcement-detail-alert{color:#ef4444;font-size:9px;line-height:18px}.study-announcement-detail-body{padding:12px 14px 15px!important}
+.study-announcement-detail-message{font-size:10px!important;margin-bottom:10px!important}
+.study-announcement-detail-images img{width:100%!important;max-height:66dvh!important;object-fit:contain!important}
+@media(max-width:900px){
+  .study-top{display:grid!important;grid-template-columns:1fr!important;gap:10px!important}
+  .select-box{width:100%!important}
+  .select-box select{width:100%!important;max-width:none!important}
+  .date-notification-row{width:100%!important;min-width:0!important;grid-template-columns:minmax(0,1fr) 46px!important}
+  .date-field{min-width:0!important;width:100%!important}
+  .date-card{width:100%!important;min-width:0!important}
+}
+html[data-pw-theme="dark"] .study-announcement-button{background:#111827!important;border-color:#334155!important;color:#f8fafc!important}
