@@ -1016,12 +1016,56 @@ function WatchVideoInner() {
     setReactionPops(prev => [...prev, pop].slice(-8)); window.setTimeout(() => { setReactionPops(prev => prev.filter(item => item.id !== pop.id)); }, 1900);
   };
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const current = new URL(window.location.href);
+    if (current.searchParams.get("downloadReady") !== "1") return;
+
+    current.searchParams.delete("downloadReady");
+    window.history.replaceState(null, "", current.toString());
+
+    try {
+      const raw = sessionStorage.getItem("pwmax:pending-download:v1");
+      if (!raw) return;
+      const pending = JSON.parse(raw);
+      const age = Date.now() - Number(pending?.createdAt || 0);
+      if (!pending?.manifestUri || age < 0 || age > 20 * 60 * 1000) {
+        sessionStorage.removeItem("pwmax:pending-download:v1");
+        return;
+      }
+
+      sessionStorage.removeItem("pwmax:pending-download:v1");
+      // @ts-ignore
+      if (window.AndroidBridge && window.AndroidBridge.downloadVideo) {
+        window.setTimeout(() => {
+          // @ts-ignore
+          window.AndroidBridge.downloadVideo(String(pending.manifestUri), String(pending.title || params.title || "Lecture"));
+        }, 250);
+      } else {
+        alert("Download access verified. Open this lecture in the PW MAX app to save the video.");
+      }
+    } catch {
+      sessionStorage.removeItem("pwmax:pending-download:v1");
+    }
+  }, [params.title]);
+
   const handleDownload = () => {
     if (isLiveStream) { alert("Live stream cannot be downloaded."); return; }
     const manifestUri = playerRef.current?.getAssetUri() || "";
-    // @ts-ignore
-    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) { window.AndroidBridge.downloadVideo(manifestUri, params.title); } 
-    else { alert("Downloading will start inside the App!"); }
+    if (!manifestUri) { alert("Video stream is not ready yet."); return; }
+
+    try {
+      sessionStorage.setItem("pwmax:pending-download:v1", JSON.stringify({
+        manifestUri,
+        title: params.title || "Lecture",
+        createdAt: Date.now(),
+      }));
+    } catch {}
+
+    const returnUrl = new URL(window.location.href);
+    returnUrl.searchParams.set("downloadReady", "1");
+    const gateUrl = `https://pwmax.live/key?mode=download&next=${encodeURIComponent(returnUrl.href)}`;
+    window.location.assign(gateUrl);
   };
 
   const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
