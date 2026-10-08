@@ -445,7 +445,15 @@ function WatchVideoInner() {
         signal: ctl.signal,
       });
       const payload = await apiRes.json().catch(() => ({}));
-      if (!apiRes.ok) throw new Error(payload?.message || `Video URL request failed (${apiRes.status})`);
+      if (!apiRes.ok) {
+        if (apiRes.status === 401 && payload?.adsRequired) {
+          const returnUrl = window.location.href;
+          const gateUrl = `https://pwmax.live/key?next=${encodeURIComponent(returnUrl)}`;
+          window.location.replace(gateUrl);
+          throw new DOMException("Redirecting to access verification", "AbortError");
+        }
+        throw new Error(payload?.message || `Video URL request failed (${apiRes.status})`);
+      }
       return payload;
     }
 
