@@ -952,6 +952,12 @@ export default function TopicPage() {
       return;
     }
 
+    const resolvedSubjectId = firstText(
+      item?.subjectId,
+      item?.raw?.resolved?.subjectId,
+      querySubjectId
+    );
+
     const query = new URLSearchParams({
       batchId: apiBatchId,
       testId,
@@ -960,12 +966,10 @@ export default function TopicPage() {
         item?.raw?.resolved?.exerciseId,
         testId
       ),
-      subjectId: firstText(
-        item?.subjectId,
-        item?.raw?.resolved?.subjectId,
-        querySubjectId
-      ),
+      subjectId: resolvedSubjectId,
+      batchSubjectId: resolvedSubjectId,
       topicId,
+      chapterId: topicId,
       source: "dpp",
       testSource: "BATCH_QUIZ",
       mode: "dpp",
@@ -1010,7 +1014,15 @@ export default function TopicPage() {
     if (batchScheduleId) query.set("batchScheduleId", batchScheduleId);
     if (cohortId) query.set("cohortId", cohortId);
     if (status) query.set("status", status);
-    if (actionTag) query.set("action", actionTag);
+
+    // PW new-dpp-list uses tag=Reattempt for an already finished DPP.
+    // Do not turn that label into an immediate reattempt action: the existing
+    // finished mapping should open its Preview/Result first.
+    const finished = /FINISHED|COMPLETED|SUBMITTED|RESULT/i.test(status);
+    if (actionTag && !(finished && /REATTEMPT/i.test(actionTag))) {
+      query.set("action", actionTag);
+    }
+
     if (title) query.set("title", title);
 
     router.push(
