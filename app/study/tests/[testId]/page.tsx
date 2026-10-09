@@ -2330,7 +2330,12 @@ export default function UniversalTestPage() {
     routeTestId;
   const batchId = s(search.get("batchId"));
   const batchScheduleId = s(search.get("batchScheduleId") || search.get("scheduleId"));
-  const subjectId = s(search.get("subjectId"));
+  const subjectId = s(search.get("subjectId") || search.get("batchSubjectId"));
+  const chapterId = s(
+    search.get("chapterId") ||
+    search.get("topicId") ||
+    search.get("tagId")
+  );
   const queryMappingId = s(search.get("mappingId"));
   const source = s(search.get("testSource") || search.get("source"));
   const queryTitle = s(search.get("testName") || search.get("title"));
@@ -2506,7 +2511,14 @@ export default function UniversalTestPage() {
         if (isDpp) {
           qs.set("exerciseId", exerciseId);
           if (scheduleId) qs.set("batchScheduleId", scheduleId);
-          if (currentSubjectId) qs.set("subjectId", currentSubjectId);
+          if (currentSubjectId) {
+            qs.set("subjectId", currentSubjectId);
+            qs.set("batchSubjectId", currentSubjectId);
+          }
+          if (chapterId) {
+            qs.set("chapterId", chapterId);
+            qs.set("topicId", chapterId);
+          }
         }
 
         qs.set("_", String(Date.now()));
@@ -2632,6 +2644,7 @@ export default function UniversalTestPage() {
     batchId,
     batchScheduleId,
     subjectId,
+    chapterId,
     isDpp,
     queryMappingId,
     queryTitle,
@@ -2728,7 +2741,14 @@ export default function UniversalTestPage() {
       if (isDpp) {
         submitParams.set("exerciseId", s(search.get("exerciseId")) || testId);
         if (resolvedDppScheduleId) submitParams.set("batchScheduleId", resolvedDppScheduleId);
-        if (resolvedDppSubjectId) submitParams.set("subjectId", resolvedDppSubjectId);
+        if (resolvedDppSubjectId) {
+          submitParams.set("subjectId", resolvedDppSubjectId);
+          submitParams.set("batchSubjectId", resolvedDppSubjectId);
+        }
+        if (chapterId) {
+          submitParams.set("chapterId", chapterId);
+          submitParams.set("topicId", chapterId);
+        }
       }
 
       submitBody.action = "submit";
@@ -2831,6 +2851,7 @@ export default function UniversalTestPage() {
     resolvedCohortId,
     resolvedDppScheduleId,
     resolvedDppSubjectId,
+    chapterId,
     search,
   ]);
 
@@ -2959,6 +2980,19 @@ export default function UniversalTestPage() {
           _: String(Date.now()),
         });
         if (queryTitle) reviewParams.set("testname", queryTitle);
+        if (isDpp) {
+          if (resolvedDppSubjectId) {
+            reviewParams.set("subjectId", resolvedDppSubjectId);
+            reviewParams.set("batchSubjectId", resolvedDppSubjectId);
+          }
+          if (resolvedDppScheduleId) {
+            reviewParams.set("batchScheduleId", resolvedDppScheduleId);
+          }
+          if (chapterId) {
+            reviewParams.set("chapterId", chapterId);
+            reviewParams.set("topicId", chapterId);
+          }
+        }
 
         const preview = await getTestJson(reviewParams);
 
