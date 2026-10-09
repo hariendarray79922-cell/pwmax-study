@@ -2523,7 +2523,16 @@ export default function UniversalTestPage() {
 
         qs.set("_", String(Date.now()));
 
-        const result = await getTestJson(qs);
+        // Instant repeat-open path: use the last canonical backend payload
+        // immediately instead of waiting on Telegram/network again.
+        const cachedPayload =
+          readLongCache(questionsCacheKey) ||
+          readLongCache(previewTestCacheKey);
+
+        const result = cachedPayload
+          ? cachedApiResult(cachedPayload)
+          : await getTestJson(qs);
+
         if (cancelled) return;
 
         if (!result.res.ok || !result.data?.success) {
@@ -2543,6 +2552,11 @@ export default function UniversalTestPage() {
         if (!questions.length) {
           throw new Error("stored JSON loaded but no renderable questions were found.");
         }
+
+        // Keep the exact successful backend payload. It may already be the
+        // canonical Preview/Result (Q + answer key + solutions), while the UI
+        // still controls when review details are visually shown.
+        writeLongCache(questionsCacheKey, payload);
 
         const resolvedMappingId =
           s(item?.mp) ||
