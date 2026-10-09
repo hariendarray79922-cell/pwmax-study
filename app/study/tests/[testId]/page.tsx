@@ -113,7 +113,7 @@ async function getTestJson(
   const res = await fetch(apiUrl(path), {
     method: hasBody ? "POST" : "GET",
     credentials: "include",
-    cache: "no-store",
+    cache: "no-cache",
     headers: {
       accept: "application/json, text/plain, */*",
       ...(hasBody ? { "content-type": "application/json" } : {}),
@@ -126,47 +126,19 @@ async function getTestJson(
   return { res, data };
 }
 
-// R2 is now the canonical long-lived cache. This browser cache is only a short
-// UI acceleration layer and uses a new namespace so old answer-key caches are ignored.
-const TEST_LONG_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const TEST_LONG_CACHE_PREFIX = "pwmax:test-r2-ui:v2:";
-
-type LongCacheEnvelope = {
-  at: number;
-  data: any;
-};
-
-function readLongCache(key: string): any | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(`${TEST_LONG_CACHE_PREFIX}${key}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as LongCacheEnvelope;
-    if (!parsed || !parsed.at || Date.now() - Number(parsed.at) >= TEST_LONG_CACHE_TTL_MS) {
-      window.localStorage.removeItem(`${TEST_LONG_CACHE_PREFIX}${key}`);
-      return null;
-    }
-    return parsed.data ?? null;
-  } catch {
-    return null;
-  }
+// No localStorage payload cache. Test/DPP content is revalidated online via
+// Cloudflare edge cache + ETag, so stale browser JSON never becomes canonical.
+function readLongCache(_key: string): any | null {
+  return null;
 }
 
-function writeLongCache(key: string, data: any) {
-  if (typeof window === "undefined" || data == null) return;
-  try {
-    window.localStorage.setItem(
-      `${TEST_LONG_CACHE_PREFIX}${key}`,
-      JSON.stringify({ at: Date.now(), data } satisfies LongCacheEnvelope)
-    );
-  } catch {
-    // Storage can be full on some browsers; test loading must still continue normally.
-  }
+function writeLongCache(_key: string, _data: any) {
+  // Intentionally disabled: no Test/DPP JSON is persisted in browser storage.
 }
 
 function cachedApiResult(data: any): ApiResult {
   return {
-    res: new Response(null, { status: 200, statusText: "LOCAL_CACHE" }),
+    res: new Response(null, { status: 200, statusText: "MEMORY_CACHE" }),
     data,
   };
 }
@@ -2525,10 +2497,8 @@ export default function UniversalTestPage() {
           }
         }
 
-        qs.set("_", String(Date.now()));
-
-        // Instant repeat-open path: use the last canonical backend payload
-        // immediately instead of waiting on Telegram/network again.
+        // Always revalidate online. Cloudflare edge cache + ETag handles repeat opens
+        // without keeping canonical Test/DPP JSON in localStorage.
         const cachedPayload =
           readLongCache(questionsCacheKey) ||
           readLongCache(previewTestCacheKey);
@@ -2557,9 +2527,8 @@ export default function UniversalTestPage() {
           throw new Error("stored JSON loaded but no renderable questions were found.");
         }
 
-        // Keep the exact successful backend payload. It may already be the
-        // canonical Preview/Result (Q + answer key + solutions), while the UI
-        // still controls when review details are visually shown.
+        // The successful backend payload may already be canonical Preview/Result
+        // (Q + answer key + solutions). Browser persistence stays disabled.
         writeLongCache(questionsCacheKey, payload);
 
         const resolvedMappingId =
@@ -3063,7 +3032,6 @@ export default function UniversalTestPage() {
           testid: testId,
           source: isDpp ? "dpp" : "batch",
           mode: "review",
-          _: String(Date.now()),
         });
         if (queryTitle) reviewParams.set("testname", queryTitle);
         if (isDpp) {
