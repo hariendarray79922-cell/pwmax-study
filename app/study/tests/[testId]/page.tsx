@@ -1156,6 +1156,10 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
   // whenever it contains a stronger real-question set.
   const topLevelRows = Array.isArray(root?.questions)
     ? root.questions
+    : Array.isArray(root?.data?.q)
+    ? root.data.q
+    : Array.isArray(root?.item?.q)
+    ? root.item.q
     : Array.isArray(root?.data) && root.data.every((x: any) => x && typeof x === "object")
     ? root.data
     : [];
