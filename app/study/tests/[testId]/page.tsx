@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP PAGE V8 - UI talks only to gettestjson; backend owns actions, Preview and R2.
+// PWMAX TEST/DPP PAGE V9 - one gettestjson request; backend owns status/actions/result storage.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -117,7 +117,7 @@ async function getTestJson(
     headers: {
       accept: "application/json, text/plain, */*",
       ...(hasBody ? { "content-type": "application/json" } : {}),
-      "x-pwmax-client": "pwmax-testdpp-r2-v2-single-endpoint",
+      "x-pwmax-client": "pwmax-testdpp-preview-storage-v3",
     },
     ...(hasBody ? { body: JSON.stringify(body ?? {}) } : {}),
   });
@@ -2541,7 +2541,7 @@ export default function UniversalTestPage() {
         const questions = normalizeQuestions(payload, globalMarks);
 
         if (!questions.length) {
-          throw new Error("R2 JSON loaded but no renderable questions were found.");
+          throw new Error("stored JSON loaded but no renderable questions were found.");
         }
 
         const resolvedMappingId =
@@ -2605,11 +2605,24 @@ export default function UniversalTestPage() {
           questions,
           languages,
           mappingId: resolvedMappingId,
-          statusText: "R2",
+          statusText: payload?.answerKeyReady ? "STORAGE_PREVIEW" : "STORAGE",
           durationSeconds,
           endAt,
           markingSource,
         });
+
+        // The backend returns the complete stored Preview/Result in the same
+        // first request when available. Keep that response locally so Submit
+        // and Review need zero additional network calls.
+        if (
+          payload?.answerKeyReady &&
+          questions.some((q) => q.correctOptionIds.length > 0)
+        ) {
+          writeLongCache(previewTestCacheKey, payload);
+          if (resolvedMappingId) {
+            writeLongCache(previewCacheKey(resolvedMappingId), payload);
+          }
+        }
 
         setSelectedLanguage((old) =>
           languages.some((x) => x.code === old)
@@ -2686,7 +2699,54 @@ export default function UniversalTestPage() {
 
     setSubmitting(true);
     setResultVerified(false);
-    setResultMessage("Submitting to PW...");
+
+    // Fastest path: the first gettestjson response already contained the
+    // canonical stored Preview (Q + correct answers + solutions). Do not call
+    // PW again when the student presses Submit; calculate the local result
+    // immediately from that stored Preview.
+    if (hasUsableAnswerKey(state.questions)) {
+      submittedRef.current = true;
+      setSubmitted(true);
+      setSubmitReason(reason);
+
+      const exactResult = resultSummary(state.questions, answers);
+      const verified = hasUsableAnswerKey(state.questions, answers);
+      let message = verified
+        ? "Result calculated instantly from stored Preview."
+        : "Stored Preview loaded, but some attempted answers could not be verified.";
+
+      if (verified) {
+        const xpResults = state.questions
+          .filter(
+            (question) =>
+              Boolean(answers[question.id]) &&
+              question.correctOptionIds.length > 0
+          )
+          .map((question) => ({
+            questionId: question.id,
+            correct: question.correctOptionIds.includes(answers[question.id]),
+          }));
+
+        const xpAward = await awardAssessmentXp({
+          contentType: isDpp ? "dpp" : "test",
+          contentId: testId,
+          results: xpResults,
+        });
+
+        if (xpAward.awarded > 0) {
+          message = `${message} +${xpAward.awarded} XP earned.`;
+        }
+      }
+
+      setResultSnapshot(exactResult);
+      setResultVerified(verified);
+      setResultMessage(message);
+      setResultOpen(true);
+      setSubmitting(false);
+      return;
+    }
+
+    setResultMessage("Submitting...");
 
     let mergedQuestions = state.questions;
     let verified = false;
@@ -2763,14 +2823,14 @@ export default function UniversalTestPage() {
       if (!preview.res.ok || preview.data?.success === false) {
         throw new Error(
           s(preview.data?.message) ||
-          `PW submit / R2 Preview failed (${preview.res.status || 0}).`
+          `PW submit / stored Preview failed (${preview.res.status || 0}).`
         );
       }
 
       submittedRef.current = true;
       setSubmitted(true);
       setSubmitReason(reason);
-      setResultMessage("Submitted. R2 Preview loaded.");
+      setResultMessage("Submitted. stored Preview loaded.");
 
       const previewData = preview.data;
       const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
@@ -2791,8 +2851,8 @@ export default function UniversalTestPage() {
       }
 
       message = verified
-        ? "Submitted to PW and result verified from R2 Preview."
-        : "Submitted to PW. R2 Preview loaded, but some answer-key data is incomplete.";
+        ? "Submitted to PW and result verified from stored Preview."
+        : "Submitted to PW. stored Preview loaded, but some answer-key data is incomplete.";
     } catch (e: any) {
       message = s(e?.message) || "Submit failed.";
 
@@ -2965,11 +3025,19 @@ export default function UniversalTestPage() {
     let loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0);
 
     try {
+      // If bootstrap already loaded the stored Preview answer key, Review is
+      // purely local: no second API request.
+      if (loaded) {
+        setReviewMode(true);
+        setReviewLoading(false);
+        return;
+      }
+
       let previewData = readLongCache(previewTestCacheKey);
 
       if (previewData == null) {
         if (!batchId) {
-          throw new Error("batchId missing. Review is R2-only.");
+          throw new Error("batchId missing. Review is storage-only.");
         }
 
         const reviewParams = new URLSearchParams({
@@ -3028,7 +3096,7 @@ export default function UniversalTestPage() {
 
       if (!loaded) {
         setReviewMessage(
-          "Preview is not available yet. The backend will keep the assessment cached in R2 after a successful submit."
+          "Preview is not available yet. The backend will keep the assessment cached in storage after a successful submit."
         );
       }
     } catch (e: any) {
