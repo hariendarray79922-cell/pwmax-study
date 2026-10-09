@@ -124,6 +124,19 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
   return `chat_${(h >>> 0).toString(36)}`;
 }
 
+function safeWatchUrl(value: unknown) {
+  try {
+    const u = new URL(String(value || ""));
+    return {
+      host: u.hostname || "",
+      path: u.pathname || "",
+      queryKeys: Array.from(u.searchParams.keys()).slice(0, 12),
+    };
+  } catch {
+    return { host: "", path: "", queryKeys: [] as string[] };
+  }
+}
+
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; 
 const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; 
@@ -217,7 +230,19 @@ function WatchVideoInner() {
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments'>('none');
+  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments' | 'debug'>('none');
+  const [debugLogs, setDebugLogs] = useState<Array<{ id: number; time: string; level: 'info' | 'ok' | 'warn' | 'error'; message: string }>>([]);
+  const debugSeqRef = useRef(0);
+
+  const addDebugLog = useCallback((message: string, level: 'info' | 'ok' | 'warn' | 'error' = 'info') => {
+    const row = {
+      id: ++debugSeqRef.current,
+      time: new Date().toLocaleTimeString([], { hour12: false }),
+      level,
+      message: String(message || "").slice(0, 700),
+    };
+    setDebugLogs(prev => [...prev, row].slice(-120));
+  }, []);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [isChatOff, setIsChatOff] = useState(false);
@@ -265,6 +290,7 @@ function WatchVideoInner() {
     setRecordedChatPage(1); setHasMoreRecordedComments(true); setIsChatOff(false);
     setChatLoading(false); setChatError(""); setUnreadChatCount(0); setShowScrollDown(false);
     setLiveReactionCounts({}); setReactionPops([]); setIsLiveStream(false);
+    setDebugLogs([]); debugSeqRef.current = 0;
     setDetectedLiveStartMs(NaN); isVODRef.current = false; liveEdgeMediaTimeRef.current = 0;
     liveEdgeWallClockRef.current = 0; liveUserRewoundRef.current = false;
     liveStartupSyncUntilRef.current = 0; liveStartupSyncAttemptsRef.current = 0;
@@ -439,14 +465,35 @@ function WatchVideoInner() {
         parentId: params.parentId,
         reqTime: Date.now().toString(),
       });
+
+      addDebugLog(`get-video-url → ${container} request start`, 'info');
+
       const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, {
         credentials: 'include',
         cache: 'no-store',
         signal: ctl.signal,
       });
       const payload = await apiRes.json().catch(() => ({}));
+
+      const media = safeWatchUrl(payload?.data?.url);
+      const debugStep = s(payload?.debug_step);
+      const debugError = s(payload?.debug_error || payload?.message);
+
+      addDebugLog(
+        `get-video-url ← HTTP ${apiRes.status} | ${container} | success=${Boolean(payload?.success)}` +
+        (debugStep ? ` | step=${debugStep}` : "") +
+        (media.host ? ` | media=${media.host}${media.path}` : "") +
+        (media.queryKeys.length ? ` | query=[${media.queryKeys.join(",")}]` : ""),
+        apiRes.ok && payload?.success ? 'ok' : 'warn'
+      );
+
+      if (debugError && (!apiRes.ok || payload?.success === false)) {
+        addDebugLog(`resolver: ${debugError}`, 'error');
+      }
+
       if (!apiRes.ok) {
         if (apiRes.status === 401 && payload?.adsRequired) {
+          addDebugLog("access verification required → redirecting", 'warn');
           const returnUrl = window.location.href;
           const gateUrl = `https://pwmax.live/key?next=${encodeURIComponent(returnUrl)}`;
           window.location.replace(gateUrl);
@@ -497,6 +544,14 @@ function WatchVideoInner() {
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
             if (cancelled) return;
 
+            const selectedMedia = safeWatchUrl(rawUrl);
+            addDebugLog(
+              `selected ${container} → ${selectedMedia.host}${selectedMedia.path}` +
+              (payload?.data?.hasClearKey ? " | clearKey=yes" : "") +
+              (payload?.data?.pssh ? " | pssh=yes" : ""),
+              'ok'
+            );
+
             if (playbackKind === 'recorded' && container !== playbackDeviceMode) {
               setVideoPayload(null);
               setError("");
@@ -520,6 +575,8 @@ function WatchVideoInner() {
       } catch (e: any) {
         if (e?.name === 'AbortError' || cancelled) return;
         console.error("Pre-fetch failed", e);
+        addDebugLog(`pre-fetch failed: ${e?.message || "unknown error"}`, 'error');
+        setActivePanel('debug');
         setError(e?.message || "Failed to fetch stream URL.");
         setLoading(false);
       }
@@ -734,6 +791,10 @@ function WatchVideoInner() {
 
         let proxyUrl = videoPayload.data.url;
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
+        {
+          const media = safeWatchUrl(proxyUrl);
+          addDebugLog(`Shaka boot → ${playbackDeviceMode} | ${media.host}${media.path}`, 'info');
+        }
 
         const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
         if (!isApp && proxyUrl.includes("cloudfront.net")) {
@@ -795,6 +856,16 @@ function WatchVideoInner() {
           const diag = shakaHttpDiagnostic(detail);
           const httpStatus = diag.status;
           console.warn('Shaka live/player error', code || detail, diag);
+          {
+            const resource = safeWatchUrl(diag.resource);
+            addDebugLog(
+              `Shaka error ${code || "?"}` +
+              (httpStatus ? ` | HTTP ${httpStatus}` : "") +
+              (resource.host ? ` | ${resource.host}${resource.path}` : ""),
+              'error'
+            );
+            setActivePanel('debug');
+          }
           if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH' && (code === 1001 || httpStatus >= 400)) {
             setError("");
             setLoading(true);
@@ -819,6 +890,8 @@ function WatchVideoInner() {
         await player.load(proxyUrl);
         if (cancelled) return;
 
+        addDebugLog(`Shaka load success | mode=${playbackDeviceMode}`, 'ok');
+
         const isLive = player.isLive(); setIsLiveStream(isLive); isVODRef.current = !isLive;
         if (isLive) {
           player.configure({ streaming: { jumpLargeGaps: true, bufferingGoal: playbackDeviceMode === 'HLS' ? 6 : 8, rebufferingGoal: playbackDeviceMode === 'HLS' ? 1.25 : 1, bufferBehind: 1800, lowLatencyMode: playbackDeviceMode === 'DASH', autoLowLatencyMode: false, liveSync: false } });
@@ -838,6 +911,19 @@ function WatchVideoInner() {
         const code = Number(e?.code || e?.detail?.code || 0);
         const diag = shakaHttpDiagnostic(e);
         const httpStatus = diag.status;
+
+        {
+          const resource = safeWatchUrl(diag.resource);
+          addDebugLog(
+            `player boot failed` +
+            (code ? ` | Shaka ${code}` : "") +
+            (httpStatus ? ` | HTTP ${httpStatus}` : "") +
+            (resource.host ? ` | ${resource.host}${resource.path}` : "") +
+            (e?.message ? ` | ${String(e.message).slice(0, 180)}` : ""),
+            'error'
+          );
+          setActivePanel('debug');
+        }
 
         if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH') {
           setError("");
@@ -1157,6 +1243,14 @@ function WatchVideoInner() {
                 <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
                 </button>
+                <button
+                  className="debug-toggle"
+                  onClick={() => setActivePanel(activePanel === 'debug' ? 'none' : 'debug')}
+                  style={{color: activePanel === 'debug' ? '#9b8cff' : 'white'}}
+                  title="Playback debug logs"
+                >
+                  LOG
+                </button>
                 {isYoutubeVideo && (
                   <button className="ctrl-btn dot-menu" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
                     <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
@@ -1233,7 +1327,7 @@ function WatchVideoInner() {
         {activePanel !== 'none' && (
           <div className="side-panel">
             <div className="panel-head">
-               <span>{activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}</span>
+               <span>{activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : activePanel === 'debug' ? 'Playback Debug' : 'Attachments'}</span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}><svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg><svg className="cut-icon-mobile" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg></div>
             </div>
 
@@ -1306,6 +1400,27 @@ function WatchVideoInner() {
               </div>
             )}
 
+            {activePanel === 'debug' && (
+              <div className="panel-body debug-body">
+                <div className="debug-toolbar">
+                  <span>{debugLogs.length} events</span>
+                  <button type="button" onClick={() => setDebugLogs([])}>Clear</button>
+                </div>
+                {debugLogs.length === 0 ? (
+                  <div className="debug-empty">Playback logs will appear here.</div>
+                ) : (
+                  <div className="debug-list">
+                    {debugLogs.map((row) => (
+                      <div key={row.id} className={`debug-row debug-${row.level}`}>
+                        <span className="debug-time">{row.time}</span>
+                        <span className="debug-message">{row.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {activePanel === 'attachments' && (
               <div className="panel-body attachments-body">
                 {loadingAttachments ? (
@@ -1334,6 +1449,18 @@ function WatchVideoInner() {
         .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
+        .debug-toggle { height:32px; min-width:44px; padding:0 9px; border:1px solid rgba(255,255,255,.35); border-radius:7px; background:rgba(0,0,0,.45); font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.5px; cursor:pointer; }
+        .debug-body { background:#090b10; color:#d7dce5; padding:0 !important; overflow:hidden !important; }
+        .debug-toolbar { height:38px; flex-shrink:0; display:flex; align-items:center; justify-content:space-between; padding:0 10px; border-bottom:1px solid #242936; background:#10131a; color:#8f98a8; font:11px ui-monospace,SFMono-Regular,Menlo,monospace; }
+        .debug-toolbar button { border:1px solid #343b4a; background:#171c26; color:#cfd6e4; border-radius:5px; padding:4px 8px; font-size:11px; cursor:pointer; }
+        .debug-list { height:100%; overflow:auto; padding:8px 9px 50px; font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+        .debug-row { display:grid; grid-template-columns:72px 1fr; gap:7px; padding:5px 0; border-bottom:1px solid rgba(255,255,255,.055); word-break:break-word; }
+        .debug-time { color:#687386; user-select:none; }
+        .debug-message { color:#cbd3df; }
+        .debug-ok .debug-message { color:#91dfac; }
+        .debug-warn .debug-message { color:#e8cb78; }
+        .debug-error .debug-message { color:#ff8e8e; }
+        .debug-empty { padding:24px 14px; color:#768194; text-align:center; font:12px ui-monospace,SFMono-Regular,Menlo,monospace; }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
