@@ -54,3 +54,5 @@ To remove this stage service manually after stopping it, disable `pwmax-study-st
 ## Cost reality
 
 CDN-to-student HTTP requests do not become zero. Target **zero *Worker invocations***, not zero network traffic. R2 cache misses, VPS bandwidth, CPU, databases, storage, and video may still cost money. Do not assert $0/month before checking those measurements.
+
+The installer waits for the local Nginx listener after reload, because systemd/nginx reloads may be asynchronous. Do not treat a single immediate connection-refused response as a permanent stage failure.
