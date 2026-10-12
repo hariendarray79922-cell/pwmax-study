@@ -43,3 +43,10 @@ test("VPS stages the Node runtime in a private path, never system-wide", () => {
   assert.match(installer, /pwmax-node-runtime/);
   assert.doesNotMatch(installer, /apt-get install nodejs/);
 });
+
+test("VPS stage retries Nginx readiness after reload rather than racing it", () => {
+  const installer=read("deploy/vps/install-study-stage.sh");
+  assert.match(installer, /stage_ready=0/);
+  assert.match(installer, /curl -fsS --max-time 2 http:\/\/127\.0\.0\.1:8812\/study/);
+  assert.match(installer, /test "\$stage_ready" = 1/);
+});

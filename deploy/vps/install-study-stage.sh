@@ -76,7 +76,16 @@ install -m 0644 "$SOURCE/nginx-study-stage.conf" /etc/nginx/conf.d/pwmax-study-s
 CREATED_NGINX=1
 nginx -t
 systemctl reload nginx
-curl -fsS --max-time 5 http://127.0.0.1:8812/study >/dev/null
+# Nginx reload is asynchronous; verify listener readiness before succeeding.
+stage_ready=0
+for i in $(seq 1 20); do
+  if curl -fsS --max-time 2 http://127.0.0.1:8812/study >/dev/null 2>&1; then
+    stage_ready=1
+    break
+  fi
+  sleep 1
+done
+test "$stage_ready" = 1
 curl -fsS --max-time 5 http://127.0.0.1:8812/profile >/dev/null
 trap - EXIT
 echo "STAGE OK: VPS Study SSR available at 127.0.0.1:8812; no Cloudflare Worker used for local HTML."
