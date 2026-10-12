@@ -1113,16 +1113,9 @@ export default function TopicPage() {
             /started|resume|reattempt|finished|complete|submitted|attempt/i.test(
               `${statusText} ${actionLabel}`
             );
-          const buttonLabel =
-            /RESUME/.test(actionLabel) || /STARTED|IN_PROGRESS/.test(statusText.toUpperCase())
-              ? "RESUME"
-              : /REATTEMPT/.test(actionLabel)
-              ? "REATTEMPT"
-              : /START/.test(actionLabel)
-              ? "START"
-              : attempted
-              ? "OPEN"
-              : "START";
+          // UI-only: all DPP quiz buttons say START regardless of progress.
+          // openDpp(item) still uses the real attempt status and backend workflow.
+          const buttonLabel = "START";
           const localStats = extractDppStats(item?.raw || item);
           const questions = Number(item?.totalQuestions || localStats.questions || 0);
           const marks = Number(item?.totalMarks || localStats.marks || 0);
