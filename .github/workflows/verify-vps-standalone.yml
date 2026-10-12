@@ -1,13 +1,6 @@
 name: Verify and package VPS-hosted Study (no Worker page invocations)
 on:
   pull_request:
-    paths:
-      - next.config.mjs
-      - app/api/[...path]/route.ts
-      - scripts/package-vps-standalone.sh
-      - deploy/vps/**
-      - tests/vps-standalone.test.mjs
-      - .github/workflows/verify-vps-standalone.yml
   workflow_dispatch:
 permissions:
   contents: read
