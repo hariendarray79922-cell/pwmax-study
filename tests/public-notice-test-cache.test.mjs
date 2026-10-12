@@ -19,10 +19,10 @@ test("Announcement head/page 1 use stable shared URLs, no timestamp cache buster
  assert.match(popup,/cache: "default"/);
 });
 
-test("Test listing and other shared metadata use direct public API while private routes stay on existing origin",()=>{
+test("Only CORS-approved public metadata goes direct; Test list remains on proxy",()=>{
  const match=batch.match(/const PUBLIC_CACHE_PATHS = new Set\(\[([\s\S]*?)\]\);/);
  assert.ok(match);
- assert.match(match[1],/\/api\/batch-tests/);
+ assert.doesNotMatch(match[1],/\/api\/batch-tests/);
  assert.match(match[1],/\/api\/batch-subjects/);
  assert.match(match[1],/\/api\/batch-announcements/);
  for(const path of ["/api/gettestjson","/api/test-status","/api/dpp-status","/api/tracker","/api/auth","/api/get-video-url"]){
