@@ -5,7 +5,7 @@ import "./study.css";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { flushXpQueue, logoutAndClearPwmax, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
+import { fetchXpProfile, logoutAndClearPwmax, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
 import { tryPublicNoticeHeadR2 } from "../../lib/public-notice-head-r2";
@@ -2253,54 +2253,21 @@ function Shell({ children }: { children: React.ReactNode }) {
 
     const syncXpProfile = async () => {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
-
-      // Recorded-video minutes are accumulated locally and flushed as one
-      // low-write XP award. The Worker stores the resulting total on this
-      // logged-in user's profiles row in D1.
-      if (pendingWatchXp() > 0) {
-        await flushXpQueue().catch(() => 0);
+      // Local XP updates immediately. One server read/write at the 72-hour
+      // checkpoint, not on every page visit or tab focus.
+      const profile = await fetchXpProfile().catch(() => null);
+      if (!profile || cancelled) return;
+      if (profile.snapshot) setXpTotal(profile.snapshot.total);
+      const nextName = safeString(profile.name || cachedName || "PW MAX User");
+      if (nextName) {
+        setProfileName(nextName);
+        cachedName = nextName;
+        cachedAt = Date.now();
+        try {
+          localStorage.setItem(PROFILE_NAME_CACHE_KEY, nextName);
+          localStorage.setItem(PROFILE_NAME_CACHE_AT_KEY, String(cachedAt));
+        } catch {}
       }
-
-      const snapshot = readXpSnapshot();
-      const profileCacheFresh =
-        Boolean(cachedName) &&
-        Number.isFinite(cachedAt) &&
-        cachedAt > 0 &&
-        Date.now() - cachedAt < PRESENT_CACHE_TTL_MS;
-      const xpCacheFresh =
-        snapshot.at > 0 && Date.now() - snapshot.at < PRESENT_CACHE_TTL_MS;
-
-      // If both pieces are fresh, the XP event emitted by flushXpQueue above
-      // already refreshed the header. No extra Worker request is needed.
-      if (profileCacheFresh && xpCacheFresh) return;
-
-      try {
-        const res = await fetch(apiUrl("/api/xp/profile"), {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
-          headers: { accept: "application/json" },
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || data?.success === false || cancelled) return;
-
-        const nextName = safeString(data?.profile?.name || cachedName || "PW MAX User");
-        const rawXp = data?.profile?.xp;
-        const nextXp = Number(rawXp);
-        if (rawXp !== undefined && rawXp !== null && Number.isFinite(nextXp) && nextXp >= 0) {
-          const snap = syncXpSnapshot(nextXp, nextName);
-          setXpTotal(snap.total);
-        }
-        if (nextName) {
-          setProfileName(nextName);
-          cachedName = nextName;
-          cachedAt = Date.now();
-          try {
-            localStorage.setItem(PROFILE_NAME_CACHE_KEY, nextName);
-            localStorage.setItem(PROFILE_NAME_CACHE_AT_KEY, String(cachedAt));
-          } catch {}
-        }
-      } catch {}
     };
 
     const initialSyncTimer = window.setTimeout(() => void syncXpProfile(), 1800);
