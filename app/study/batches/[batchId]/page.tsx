@@ -2,6 +2,7 @@
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
 import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pilot";
+import { tryDirectPublicTestIndex } from "../../../../lib/public-test-index";
 
 import React, {
   useCallback,
@@ -744,6 +745,11 @@ async function writeDetailRuntimeCache(
 }
 
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
+  if (path.split("?", 1)[0] === "/api/batch-tests") {
+    const id = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
+    const publicIndex = await tryDirectPublicTestIndex(id, signal);
+    if (publicIndex) return publicIndex;
+  }
   if (path.split("?", 1)[0] === "/api/batch-subjects") {
     const pilotId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
     const pilot = await tryPublicBatchSubjectsPilot(pilotId, signal);
