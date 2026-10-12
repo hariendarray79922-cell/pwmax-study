@@ -13,7 +13,7 @@ Environment=HOSTNAME=127.0.0.1
 Environment=PORT=8811
 # Optional once a compatible private API backend is deployed:
 # Environment=PWMAX_PRIVATE_API_ORIGIN=http://127.0.0.1:8890
-ExecStart=/usr/bin/node /opt/pwmax-study-stage/current/server.js
+ExecStart=/opt/pwmax-study-stage/node/bin/node /opt/pwmax-study-stage/current/server.js
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
