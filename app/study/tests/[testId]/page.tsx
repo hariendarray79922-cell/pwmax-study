@@ -103,7 +103,8 @@ function apiUrl(path: string) {
 
 async function getTestJson(
   params: URLSearchParams,
-  body?: any
+  body?: any,
+  reviewProof?: string
 ): Promise<ApiResult> {
   // Hard rule for the Test/DPP UI: this page talks to one backend endpoint only.
   // R2, Preview, Start/Resume/Reattempt and Submit orchestration all stay server-side.
@@ -118,6 +119,7 @@ async function getTestJson(
       accept: "application/json, text/plain, */*",
       ...(hasBody ? { "content-type": "application/json" } : {}),
       "x-pwmax-client": "pwmax-testdpp-preview-storage-v3",
+      ...(reviewProof ? { "x-pwmax-review-proof": reviewProof } : {}),
     },
     ...(hasBody ? { body: JSON.stringify(body ?? {}) } : {}),
   });
@@ -2366,6 +2368,8 @@ export default function UniversalTestPage() {
   const [resolvedDppSubjectId, setResolvedDppSubjectId] = useState(subjectId);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const submittedRef = useRef(false);
+  // Short-lived user-bound review grant, never a cached answer-key JSON.
+  const reviewProofRef = useRef("");
 
   const [state, setState] = useState<LoadState>({
     title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
@@ -2435,6 +2439,7 @@ export default function UniversalTestPage() {
     setReviewMode(false);
     setReviewMessage("");
     submittedRef.current = false;
+    reviewProofRef.current = "";
   }, [testId]);
 
   useEffect(() => {
@@ -2772,6 +2777,13 @@ export default function UniversalTestPage() {
       setResultMessage("Submitted. stored Preview loaded.");
 
       const previewData = preview.data;
+      const grantedProof = s(previewData?.reviewProof);
+      if (grantedProof) {
+        reviewProofRef.current = grantedProof;
+        try {
+          sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
+        } catch {}
+      }
       const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
       const exactPreview = mergePwPreviewExact(
         state.questions,
@@ -3000,7 +3012,12 @@ export default function UniversalTestPage() {
           }
         }
 
-        const preview = await getTestJson(reviewParams);
+        let grant = reviewProofRef.current;
+        if (!grant) {
+          try { grant = sessionStorage.getItem("pwmax:review-grant:v1:" + batchId + ":" + testId) || ""; } catch {}
+        }
+        if (!grant) throw new Error("Submit this assessment before opening its protected review.");
+        const preview = await getTestJson(reviewParams, undefined, grant);
 
         if (preview.res.ok && preview.data?.success !== false) {
           previewData = preview.data;
