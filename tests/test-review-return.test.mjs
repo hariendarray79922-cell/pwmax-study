@@ -69,4 +69,9 @@ test("returning from solution restores review without a Start/Submit POST",()=>{
   assert.match(watch,/safeTestReturnPath\(returnTo, window\.location\.origin\)/);
   assert.match(watch,/router\.replace\(safePath, \{ scroll: false \}\)/);
   assert.match(watch,/onClick=\{returnFromWatch\}>Cancel/);
+  assert.match(watch,/search\.get\("source"\) !== "test-solution"/);
+  assert.match(watch,/search\.get\("sourceUrl"\)/);
+  assert.match(watch,/url\.protocol !== "https:"/);
+  assert.match(watch,/if \(\(!params\.parentId \|\| !params\.childId\) && !isSolutionPlayback\)/);
+  assert.match(watch,/url: directSolutionUrl, requestedContainerType: mode/);
 });
