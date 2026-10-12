@@ -1,0 +1,27 @@
+name: Verify static public R2 banner index without video
+on:
+  pull_request:
+    paths:
+      - app/study/batches/page.tsx
+      - lib/public-banners-r2.ts
+      - tests/public-banners-r2.test.mjs
+      - .github/workflows/verify-public-static-banners.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-banner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: R2-only banner index and safe fallback regression tests
+        run: node --experimental-strip-types --test tests/public-banners-r2.test.mjs
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --prefer-offline
+      - name: TypeScript safety
+        run: npx tsc --noEmit
+      - name: Production build
+        run: npm run build
