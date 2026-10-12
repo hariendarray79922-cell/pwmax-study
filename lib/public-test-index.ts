@@ -19,7 +19,10 @@ export function validatePublicTestIndex(payload: unknown, batchId: string) {
   const value = payload as Record<string, any>;
   if (value.success !== true || value.batchId !== batchId || value.kind !== "tests" ||
       value.source !== "pwmax-public-test-list-r2-v1" ||
-      !Array.isArray(value.items) || value.items.length > 100 ||
+      !Array.isArray(value.items) || value.items.length >= 30 ||
+      // Current VPS test-list source requests 30 rows; 30 may be truncated.
+      // Never claim a partial public list is complete.
+
       value.count !== value.items.length || value.hasMore !== false ||
       !value.meta || value.meta.version !== 1 ||
       !/^[a-f0-9]{64}$/.test(String(value.meta.hash || ""))) return null;
