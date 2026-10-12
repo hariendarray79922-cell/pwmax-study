@@ -1,0 +1,30 @@
+name: Test embedded Test Series recovery and build
+on:
+  pull_request:
+    paths:
+      - app/study/test-series/page.tsx
+      - tests/test-series-fallback.test.mjs
+      - .github/workflows/verify-test-series-fallback.yml
+  push:
+    branches: [main]
+    paths:
+      - app/study/test-series/page.tsx
+      - tests/test-series-fallback.test.mjs
+      - .github/workflows/verify-test-series-fallback.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Check timed UI fallback
+        run: node --test tests/test-series-fallback.test.mjs
+      - name: Install, typecheck and build
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          npm run build
