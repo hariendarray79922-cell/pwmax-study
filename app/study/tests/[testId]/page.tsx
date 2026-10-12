@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { reviewReturnKey, saveReviewReturn, takeReviewReturn, type ReviewReturnSnapshot } from "../../../../lib/test-review-return";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
 import { tryApprovedAssessmentCdn } from "../../../../lib/public-assessment-cdn";
 import SafeHtml from "../../../../components/SafeHtml";
@@ -2379,6 +2380,9 @@ export default function UniversalTestPage() {
   const submittedRef = useRef(false);
   // Short-lived user-bound review grant, never a cached answer-key JSON.
   const reviewProofRef = useRef("");
+  const reviewReturnRef = useRef<ReviewReturnSnapshot | null>(null);
+  const reviewReturnScopeRef = useRef("");
+  const reviewReturnRestoredRef = useRef(false);
 
   const [state, setState] = useState<LoadState>({
     title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
@@ -2433,6 +2437,20 @@ export default function UniversalTestPage() {
   // Every visit is a fresh UI attempt. Canonical Test/DPP content lives in backend R2;
   // local browser state never carries answers/current question across a reload.
   useEffect(() => {
+    // An ordinary test visit starts fresh. Only the one-shot bookmark created
+    // immediately before a review solution video can restore Review + question.
+    const scope = batchId + ":" + testId;
+    if (reviewReturnScopeRef.current !== scope) {
+      reviewReturnScopeRef.current = scope;
+      reviewReturnRestoredRef.current = false;
+      try {
+        reviewReturnRef.current = takeReviewReturn(
+          sessionStorage, reviewReturnKey(batchId, testId)
+        );
+      } catch {
+        reviewReturnRef.current = null;
+      }
+    }
     try {
       sessionStorage.removeItem(`pwmax:test-local:v5:${testId || "unknown"}`);
       sessionStorage.removeItem(`pwmax:test-timer:v5:${testId || "unknown"}`);
@@ -2449,7 +2467,7 @@ export default function UniversalTestPage() {
     setReviewMessage("");
     submittedRef.current = false;
     reviewProofRef.current = "";
-  }, [testId]);
+  }, [testId, batchId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3081,6 +3099,31 @@ export default function UniversalTestPage() {
     setReviewMode(true);
     setReviewLoading(false);
   }
+  useEffect(() => {
+    const saved = reviewReturnRef.current;
+    if (!ready || loading || !saved || reviewReturnRestoredRef.current ||
+        !state.questions.length) return;
+    reviewReturnRestoredRef.current = true;
+    reviewReturnRef.current = null;
+    const byId = state.questions.findIndex((item) => item.id === saved.questionId);
+    const index = byId >= 0 ? byId : Math.min(saved.index, state.questions.length - 1);
+    setCurrent(index);
+    setAnswers(saved.selectedAnswers); // student selections only, never an answer key
+    if (state.languages.some((lang) => lang.code === saved.language)) {
+      setSelectedLanguage(saved.language);
+    }
+    setSubmitted(true); // review-only: never create another attempt or re-submit
+    submittedRef.current = true;
+    setResultOpen(false);
+    if (state.questions.some((item) => item.correctOptionIds.length > 0)) {
+      setReviewMode(true);
+    } else {
+      // The existing proof-gated review loader can recover from server R2.
+      // Do not send a new Start/Resume/Submit operation.
+      void enterReview();
+    }
+  }, [ready, loading, state.questions, state.languages]);
+
   if (loading) {
     return (
       <main className="thor-loading">
@@ -3598,7 +3641,20 @@ export default function UniversalTestPage() {
                           key={`${video.url}-${index}`}
                           type="button"
                           onClick={() => {
+                            try {
+                              saveReviewReturn(sessionStorage, reviewReturnKey(batchId, testId), {
+                                index: current,
+                                questionId: question.id,
+                                language: selectedLanguage,
+                                selectedAnswers: answers,
+                              });
+                            } catch {
+                              // In private browsing, navigation still works.
+                              // Review state may require reopening when storage is unavailable.
+                            }
+                            const returnTo = window.location.pathname + window.location.search;
                             const watch = new URLSearchParams({
+                              returnTo,
                               sourceUrl: video.url,
                               title:
                                 video.title ||

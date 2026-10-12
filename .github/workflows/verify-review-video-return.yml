@@ -1,0 +1,37 @@
+name: Verify DPP START and review solution video return
+on:
+  pull_request:
+    paths:
+      - app/study/tests/[testId]/page.tsx
+      - app/study/batches/[batchId]/subjects/[subjectSlug]/[topicId]/page.tsx
+      - app/watch/page.tsx
+      - lib/test-review-return.ts
+      - tests/test-review-return.test.mjs
+      - .github/workflows/verify-review-video-return.yml
+  push:
+    branches: [main]
+    paths:
+      - app/study/tests/[testId]/page.tsx
+      - app/study/batches/[batchId]/subjects/[subjectSlug]/[topicId]/page.tsx
+      - app/watch/page.tsx
+      - lib/test-review-return.ts
+      - tests/test-review-return.test.mjs
+permissions:
+  contents: read
+jobs:
+  review-return:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Functional return safety and existing Test/DPP regressions
+        run: node --experimental-strip-types --test tests/test-review-return.test.mjs tests/testdpp-explicit-submit.test.mjs
+      - name: Install and typecheck
+        run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+      - name: Build production frontend
+        run: npm run build

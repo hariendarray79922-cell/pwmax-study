@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { safeTestReturnPath } from "../../lib/test-review-return";
 import { recordActivePlayback } from "../../lib/pwmax-xp";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
@@ -166,6 +167,18 @@ function loadShakaFromCdn(): Promise<any> {
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
+  const directSolutionUrl = useMemo(() => {
+    if (search.get("source") !== "test-solution") return "";
+    const raw = search.get("sourceUrl") || "";
+    if (!raw || raw.length > 6000) return "";
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "https:" || url.username || url.password) return "";
+      return url.href;
+    } catch { return ""; }
+  }, [search]);
+  const isSolutionPlayback = Boolean(directSolutionUrl);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<any>(null);
   
@@ -450,6 +463,16 @@ function WatchVideoInner() {
     };
     window.addEventListener('popstate', handlePopState); return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  // Direct test solution videos do not have a PW lecture scheduleId. Use
+  // their server-provided HTTPS media URL; do not call the lecture streaming API.
+  useEffect(() => {
+    if (!isSolutionPlayback) return;
+    const mode = /\\.m3u8(?:$|\\?)/i.test(directSolutionUrl) ? "HLS" : "DASH";
+    setPlaybackKind("recorded");
+    setPlaybackDeviceMode(mode);
+    setVideoPayload({ success: true, data: { url: directSolutionUrl, requestedContainerType: mode } });
+  }, [directSolutionUrl, isSolutionPlayback]);
 
   useEffect(() => {
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
@@ -782,7 +805,7 @@ function WatchVideoInner() {
     let cancelled = false;
     async function boot() {
       setLoading(true); setError("");
-      if (!params.parentId || !params.childId) { setError("Missing URL parameters."); setLoading(false); return; }
+      if ((!params.parentId || !params.childId) && !isSolutionPlayback) { setError("Missing URL parameters."); setLoading(false); return; }
       if (isYoutubeVideo) { setLoading(false); return; }
       const video = videoRef.current; if (!video) return;
 
@@ -867,7 +890,7 @@ function WatchVideoInner() {
             );
             setActivePanel('debug');
           }
-          if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH' && (code === 1001 || httpStatus >= 400)) {
+          if (!isSolutionPlayback && playbackKind === 'recorded' && playbackDeviceMode === 'DASH' && (code === 1001 || httpStatus >= 400)) {
             setError("");
             setLoading(true);
             setVideoPayload(null);
@@ -926,7 +949,7 @@ function WatchVideoInner() {
           setActivePanel('debug');
         }
 
-        if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH') {
+        if (!isSolutionPlayback && playbackKind === 'recorded' && playbackDeviceMode === 'DASH') {
           setError("");
           setLoading(true);
           setVideoPayload(null);
@@ -948,7 +971,7 @@ function WatchVideoInner() {
       }
     }
     void boot(); return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, isSolutionPlayback]);
 
   useEffect(() => {
     if (isYoutubeVideo) return;
@@ -1099,12 +1122,24 @@ function WatchVideoInner() {
     if (mobile && !inFullscreen) { setActivePanel('none'); await fullscreen(); return; } setIsZoomed(prev => !prev);
   };
 
+  const returnFromWatch = () => {
+    const returnTo = search.get("returnTo") || "";
+    if (search.get("source") === "test-solution") {
+      const safePath = safeTestReturnPath(returnTo, window.location.origin);
+      if (safePath) {
+        router.replace(safePath, { scroll: false });
+        return;
+      }
+    }
+    router.back();
+  };
+
   const handleBackBtn = () => {
     if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
         if (document.exitFullscreen) document.exitFullscreen().catch(()=>{}); else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen().catch(()=>{});
         try { // @ts-ignore
             if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e){}
-    } else { router.back(); }
+    } else { returnFromWatch(); }
   };
 
   const changeVolume = (val: number) => { setVolume(val); if (videoRef.current) { videoRef.current.volume = val; videoRef.current.muted = val === 0; } };
@@ -1219,7 +1254,7 @@ function WatchVideoInner() {
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
-                <button className="device-cancel" onClick={() => router.back()}>Cancel</button>
+                <button className="device-cancel" onClick={returnFromWatch}>Cancel</button>
               </div>
             </div>
           )}
