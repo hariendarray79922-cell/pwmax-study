@@ -1,0 +1,35 @@
+name: Full non-video public production smoke QA
+on:
+  pull_request:
+    paths:
+      - scripts/nonvideo-live-smoke.mjs
+      - .github/workflows/nonvideo-live-smoke.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/nonvideo-live-smoke.mjs
+      - .github/workflows/nonvideo-live-smoke.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only functional QA (no auth, write, or video)
+        env:
+          NONVIDEO_QA_OUTPUT: nonvideo-live-qa.json
+        run: node scripts/nonvideo-live-smoke.mjs
+      - name: Upload structured QA report even on failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pwmax-nonvideo-qa
+          path: nonvideo-live-qa.json
+          if-no-files-found: warn
+          retention-days: 14
