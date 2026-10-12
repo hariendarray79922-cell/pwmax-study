@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { safeTestReturnPath } from "../../lib/test-review-return";
 import { recordActivePlayback } from "../../lib/pwmax-xp";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
@@ -1099,12 +1100,24 @@ function WatchVideoInner() {
     if (mobile && !inFullscreen) { setActivePanel('none'); await fullscreen(); return; } setIsZoomed(prev => !prev);
   };
 
+  const returnFromWatch = () => {
+    const returnTo = search.get("returnTo") || "";
+    if (search.get("source") === "test-solution") {
+      const safePath = safeTestReturnPath(returnTo, window.location.origin);
+      if (safePath) {
+        router.replace(safePath, { scroll: false });
+        return;
+      }
+    }
+    router.back();
+  };
+
   const handleBackBtn = () => {
     if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
         if (document.exitFullscreen) document.exitFullscreen().catch(()=>{}); else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen().catch(()=>{});
         try { // @ts-ignore
             if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e){}
-    } else { router.back(); }
+    } else { returnFromWatch(); }
   };
 
   const changeVolume = (val: number) => { setVolume(val); if (videoRef.current) { videoRef.current.volume = val; videoRef.current.muted = val === 0; } };
@@ -1219,7 +1232,7 @@ function WatchVideoInner() {
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
-                <button className="device-cancel" onClick={() => router.back()}>Cancel</button>
+                <button className="device-cancel" onClick={returnFromWatch}>Cancel</button>
               </div>
             </div>
           )}
