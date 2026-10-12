@@ -125,7 +125,6 @@ const PUBLIC_API_BASE = "https://api.pwmax.live";
 const PUBLIC_CACHE_PATHS = new Set([
   "/api/batch-details",
   "/api/batch-subjects",
-  "/api/batch-tests",
   "/api/weekly-schedules",
   "/api/batch-announcements",
   "/api/schedule-details",
