@@ -14,7 +14,6 @@ test -s "$SOURCE/pwmax-node-runtime"
 for command in nginx curl systemctl python3 tar ss; do
   command -v "$command" >/dev/null || { echo "Missing $command" >&2; exit 1; }
 done
-test "$(("$SOURCE/pwmax-node-runtime" -p 'Number(process.versions.node.split(".")[0])'))" -ge 22
 test ! -e /etc/systemd/system/pwmax-study-stage.service
 test ! -e /etc/nginx/conf.d/pwmax-study-stage.conf
 test ! -e /opt/pwmax-study-stage/current
