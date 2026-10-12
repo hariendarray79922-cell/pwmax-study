@@ -23,14 +23,22 @@ test("Study home removes all shortcut cards, but preserves schedule and View All
   assert.match(study,/onClick=\{openDatePicker\}/);
   assert.match(study,/openStudyAnnouncements\(\)/);
 });
-test("No shared site sidebar is mounted; page helpers do not render sidebar",()=>{
-  assert.doesNotMatch(layout,/<GlobalStudySidebar\s*\/>/);
-  assert.match(sidebar,/return null/);
+test("Study sidebar is restored while Tracker, Test Series and Digital Books remain hidden",()=>{
+  assert.match(layout,/<GlobalStudySidebar\s*\/>/);
+  assert.match(study,/<StudySidebar open=\{sideOpen\}/);
+  assert.match(sidebar,/className=\{open\?"pws-side open":"pws-side"\}/);
+  assert.match(globalSide,/className=\{open \? "gss-side open" : "gss-side"\}/);
+  assert.match(globalSide,/body\.pwmax-shared-sidebar\{margin-left:256px/);
+  assert.doesNotMatch(css,/PWMAX_NO_SITE_SIDEBARS_20261013/);
+  // Profile and Donate Batch are covered by the global sidebar.
   assert.match(shared,/return null/);
-  assert.match(globalSide,/return null/);
-  assert.match(css,/PWMAX_NO_SITE_SIDEBARS_20261013/);
-  assert.match(css,/\.app > \.main/);
-  assert.match(css,/\.pw-page \.pw-mobile-menu/);
+  for(const source of [sidebar,globalSide]){
+    const slice=source.slice(source.indexOf("const items: "),source.indexOf("  return (",source.indexOf("const items: ")));
+    for(const label of ["Study","Batches","My Batches","Join Telegram","Donate Batch","Contact Us"])
+      assert.ok(slice.includes(`label:"${label}"`)||slice.includes(`label: "${label}"`),`Missing ${label}`);
+    for(const hidden of ["Tracker","Test Series","Digital Books"])
+      assert.ok(!slice.includes(`label:"${hidden}"`)&&!slice.includes(`label: "${hidden}"`),`Hidden sidebar link returned: ${hidden}`);
+  }
 });
 test("View All Subjects opens the normal batch route, not embedded classes-only page",()=>{
   const scope=study.slice(study.indexOf("function openAllBatchClasses()"),study.indexOf("function openAllBatchTests()"));
