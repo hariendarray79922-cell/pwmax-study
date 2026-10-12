@@ -2252,13 +2252,11 @@ function Shell({ children }: { children: React.ReactNode }) {
     } catch {}
 
     const syncXpProfile = async () => {
-      if (typeof navigator !== "undefined" && !navigator.onLine) return;
-      // Local XP updates immediately. One server read/write at the 72-hour
-      // checkpoint, not on every page visit or tab focus.
+      // XP is device-local; this reads storage without contacting Worker/D1.
       const profile = await fetchXpProfile().catch(() => null);
       if (!profile || cancelled) return;
       if (profile.snapshot) setXpTotal(profile.snapshot.total);
-      const nextName = safeString(profile.name || cachedName || "PW MAX User");
+      const nextName = safeString(profile.name !== "PW MAX User" ? profile.name : cachedName || "PW MAX User");
       if (nextName) {
         setProfileName(nextName);
         cachedName = nextName;
@@ -2270,17 +2268,8 @@ function Shell({ children }: { children: React.ReactNode }) {
       }
     };
 
-    const initialSyncTimer = window.setTimeout(() => void syncXpProfile(), 1800);
-    const onOnlineOrFocus = () => void syncXpProfile();
-    window.addEventListener("online", onOnlineOrFocus);
-    window.addEventListener("focus", onOnlineOrFocus);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(initialSyncTimer);
-      window.removeEventListener("online", onOnlineOrFocus);
-      window.removeEventListener("focus", onOnlineOrFocus);
-    };
+    void syncXpProfile();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -2306,7 +2295,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     setLoggingOut(true);
     try { await logoutAndClearPwmax(); }
     catch (error) {
-      window.alert(error instanceof Error ? error.message : "XP sync failed. Retry logout when online.");
+      window.alert(error instanceof Error ? error.message : "Logout failed. Please retry.");
       setLoggingOut(false);
     }
   }

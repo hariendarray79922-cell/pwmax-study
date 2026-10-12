@@ -1,4 +1,4 @@
-name: Verify offline XP and 72-hour database sync
+name: Verify device-only XP with no server sync
 on:
   pull_request:
     paths:
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - name: Local XP, 72-hour gate, retry/idempotency regressions
+      - name: Local-only XP, legacy migration and no-request regressions
         run: node --experimental-strip-types --test tests/xp-local-72h.test.mjs
       - name: Install project dependencies
         run: npm install --no-audit --no-fund --prefer-offline

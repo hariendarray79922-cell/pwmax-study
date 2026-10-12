@@ -985,7 +985,7 @@ function WatchVideoInner() {
   }, []);
 
   // Count only real active HTML5 media playback seconds. Every full 60
-  // accumulated wall seconds is worth 2 LOCAL XP; D1 sync is 72h deferred.
+  // accumulated wall seconds is worth 2 device-only XP; no XP server sync.
   // Paused, hidden, stalled, seeking and iframe-only YouTube playback do not
   // earn unverified minutes. No extra video/API request is created here.
   useEffect(() => {

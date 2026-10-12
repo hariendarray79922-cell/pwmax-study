@@ -63,15 +63,15 @@ export default function ProfilePage() {
         <section className="profile-card">
           <div className="profile-identity">
             <div className="profile-avatar">{initials}</div>
-            <div><h1 className="profile-name">{name}</h1><div className="profile-sub">{loading ? "Syncing profile…" : "Your PW MAX learning profile"}</div></div>
+            <div><h1 className="profile-name">{name}</h1><div className="profile-sub">{loading ? "Loading local XP…" : "Your PW MAX learning profile"}</div></div>
           </div>
           <div className="xp-card">
             <div className="xp-left"><div className="xp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4.5 13H11l-1 9L19.5 11H13l0-9Z"/></svg></div><div><div className="xp-label">TOTAL XP</div><div className="xp-total">{xp.toLocaleString()}</div></div></div>
             <div className="xp-label">Learn • Practice • Grow</div>
           </div>
-          <p className="xp-note">Active video watching earns 2 XP per full minute. Verified first Test/DPP attempts earn 3 XP per correct question (reattempts: 1 XP per correct answer once). XP is saved on this device immediately and syncs to your account after 3 days when you are online. Unsynced XP is provisional.</p>
+          <p className="xp-note">Active video watching earns 2 XP per full minute. Verified first Test/DPP attempts earn 3 XP per correct question (reattempts: 1 XP per correct answer once). XP stays on this browser only. No server sync. Clearing site data or changing device permanently loses XP; it is not suitable for trusted rankings.</p>
           <div className="profile-actions"><Link href="/study" className="profile-btn primary">Continue studying</Link><button className="profile-btn danger" disabled={loggingOut} onClick={logout}>{loggingOut ? "Logging out…" : "Logout"}</button></div>
-          <div className="privacy-box">Logout clears this device’s PW MAX session, local cache, and login cookies. Your saved profile and earned XP stay preserved on the server.</div>
+          <div className="privacy-box">Logout clears session and non-XP caches. XP remains stored on this browser (including on shared devices), not on the server.</div>
         </section>
       </div>
       </main>
