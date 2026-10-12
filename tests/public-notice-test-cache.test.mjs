@@ -19,7 +19,7 @@ test("Announcement head/page 1 use stable shared URLs, no timestamp cache buster
  assert.match(popup,/cache: "default"/);
 });
 
-test("Only CORS-approved public metadata goes direct; Test list remains on proxy",()=>{
+test("Only public data uses direct R2; Test list is validated R2-first",()=>{
  const match=batch.match(/const PUBLIC_CACHE_PATHS = new Set\(\[([\s\S]*?)\]\);/);
  assert.ok(match);
  assert.doesNotMatch(match[1],/\/api\/batch-tests/);
@@ -29,6 +29,7 @@ test("Only CORS-approved public metadata goes direct; Test list remains on proxy
   assert.ok(!match[1].includes(path),"private route must stay outside public allowlist: "+path);
  }
  assert.match(batch,/cache: publicRequest \? "default" : "no-store"/);
+ assert.match(batch,/tryDirectPublicTestIndex\(id, signal\)/);
 });
 
 
