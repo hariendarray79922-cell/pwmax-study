@@ -2512,6 +2512,21 @@ export default function UniversalTestPage() {
         if (mappingIdFromUrl) qs.set("mappingId", mappingIdFromUrl);
         if (cohortId) qs.set("cohortId", cohortId);
 
+        // A solution-video return is NOT a fresh attempt. If the short-lived
+        // review grant from Submit still exists, use the protected Review GET
+        // on the very first request so we never fall onto a START/RESUME screen.
+        let returnReviewGrant = "";
+        if (reviewReturnRef.current) {
+          try {
+            returnReviewGrant =
+              sessionStorage.getItem("pwmax:review-grant:v1:" + batchId + ":" + testId) || "";
+          } catch {}
+          if (returnReviewGrant) {
+            qs.set("mode", "review");
+            reviewProofRef.current = returnReviewGrant;
+          }
+        }
+
         // GET is read-only. No URL-supplied Start/Resume action is permitted.
         if (isDpp) {
           qs.set("exerciseId", exerciseId);
@@ -2534,7 +2549,7 @@ export default function UniversalTestPage() {
 
         const result = cachedPayload
           ? cachedApiResult(cachedPayload)
-          : await getTestJson(qs);
+          : await getTestJson(qs, undefined, returnReviewGrant || undefined);
 
         if (cancelled) return;
 

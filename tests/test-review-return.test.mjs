@@ -63,6 +63,12 @@ test("returning from solution restores review without a Start/Submit POST",()=>{
   assert.match(source,/saveReviewReturn\(sessionStorage, reviewReturnKey\(batchId, testId\)/);
   assert.match(source,/returnTo,/);
   assert.match(source,/reviewReturnRestoredRef\.current = true/);
+  assert.match(source,/if \(reviewReturnRef\.current\) \{/);
+  assert.match(source,/if \(returnReviewGrant\) \{/);
+  assert.match(source,/qs\.set\("mode", "review"\)/);
+  assert.match(source,/getTestJson\(qs, undefined, returnReviewGrant \|\| undefined\)/);
+  assert.doesNotMatch(source,/getTestJson\(qs, \{ action: "START"/);
+
   assert.match(source,/setSubmitted\(true\); \/\/ review-only/);
   assert.match(source,/setReviewMode\(true\)/);
   assert.match(source,/void enterReview\(\)/);
