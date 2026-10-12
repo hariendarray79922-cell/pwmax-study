@@ -248,6 +248,17 @@ function Shell({ children }: { children: ReactNode }) {
 
 export default function TestSeriesPage() {
   const [loaded, setLoaded] = useState(false);
+  const [frameSlow, setFrameSlow] = useState(false);
+  const [frameFailed, setFrameFailed] = useState(false);
+
+  // The third-party test portal can block embedding or never fire onLoad.
+  // Never leave students staring at an infinite spinner. Keep the iframe
+  // alive for a late success, but offer first-party batch tests immediately.
+  useEffect(() => {
+    if (loaded || frameFailed) return;
+    const timer = window.setTimeout(() => setFrameSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [loaded, frameFailed]);
 
   return (
     <Shell>
@@ -256,10 +267,25 @@ export default function TestSeriesPage() {
         data-pw-version="test-series-embedded-v1"
       >
         {!loaded ? (
-          <div className="frame-loading">
-            <div className="spinner" />
-            <strong>Opening Test Series…</strong>
-            <span>Please wait a moment.</span>
+          <div className="frame-loading" role="status" aria-live="polite">
+            {!frameSlow && !frameFailed ? (
+              <>
+                <div className="spinner" />
+                <strong>Opening Test Series…</strong>
+                <span>Please wait a moment.</span>
+              </>
+            ) : (
+              <div className="test-frame-recovery">
+                <strong>Test portal is taking longer than expected</strong>
+                <span>Use batch-wise tests here, or open the portal separately.</span>
+                <div className="test-frame-recovery-actions">
+                  <Link href="/study/batches">Browse tests by batch</Link>
+                  <a href={TEST_SERIES_URL} target="_blank" rel="noopener noreferrer">
+                    Open test portal
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
         ) : null}
 
@@ -271,7 +297,7 @@ export default function TestSeriesPage() {
           allow="fullscreen; clipboard-read; clipboard-write"
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => setLoaded(true)}
-          onError={() => setLoaded(true)}
+          onError={() => { setFrameFailed(true); setFrameSlow(true); }}
         />
         <div className="test-series-fallback" role="note">
           <span>Embedded Test Series not opening?</span>
@@ -630,6 +656,35 @@ export default function TestSeriesPage() {
           text-align: center;
         }
 
+        .test-frame-recovery {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 12px;
+          max-width: 390px;
+          padding: 20px;
+        }
+        .test-frame-recovery-actions {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+        }
+        .test-frame-recovery-actions a {
+          padding: 10px 14px;
+          border-radius: 8px;
+          background: var(--soft);
+          color: var(--text);
+          border: 1px solid var(--border);
+          font-weight: 700;
+          text-decoration: none;
+        }
+        .test-frame-recovery-actions a:first-child {
+          background: var(--brand);
+          color: #fff;
+          border-color: var(--brand);
+        }
         .frame-loading strong {
           color: var(--text);
           font-size: 15px;
