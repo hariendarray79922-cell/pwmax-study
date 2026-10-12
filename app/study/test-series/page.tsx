@@ -271,7 +271,13 @@ export default function TestSeriesPage() {
           allow="fullscreen; clipboard-read; clipboard-write"
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => setLoaded(true)}
+          onError={() => setLoaded(true)}
         />
+        <div className="test-series-fallback" role="note">
+          <span>Embedded Test Series not opening?</span>
+          <Link href="/study/batches">Browse tests by batch</Link>
+          <a href={TEST_SERIES_URL} target="_blank" rel="noopener noreferrer">Open test portal</a>
+        </div>
       </section>
 
       <style jsx global>{`
@@ -562,6 +568,30 @@ export default function TestSeriesPage() {
           flex: 1;
           overflow: hidden;
           background: var(--bg);
+        }
+
+        .test-series-fallback {
+          position: absolute;
+          bottom: 16px;
+          left: 16px;
+          z-index: 4;
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 10px;
+          max-width: calc(100% - 32px);
+          padding: 10px 14px;
+          border: 1px solid var(--border);
+          border-radius: 10px;
+          background: var(--panel);
+          color: var(--text);
+          box-shadow: 0 4px 18px rgba(0, 0, 0, .12);
+          font-size: 12px;
+        }
+        .test-series-fallback a {
+          color: var(--brand);
+          font-weight: 700;
+          text-decoration: underline;
         }
 
         .test-series-page {
