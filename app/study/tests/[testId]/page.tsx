@@ -103,7 +103,8 @@ function apiUrl(path: string) {
 
 async function getTestJson(
   params: URLSearchParams,
-  body?: any
+  body?: any,
+  reviewProof?: string
 ): Promise<ApiResult> {
   // Hard rule for the Test/DPP UI: this page talks to one backend endpoint only.
   // R2, Preview, Start/Resume/Reattempt and Submit orchestration all stay server-side.
@@ -118,6 +119,7 @@ async function getTestJson(
       accept: "application/json, text/plain, */*",
       ...(hasBody ? { "content-type": "application/json" } : {}),
       "x-pwmax-client": "pwmax-testdpp-preview-storage-v3",
+      ...(reviewProof ? { "x-pwmax-review-proof": reviewProof } : {}),
     },
     ...(hasBody ? { body: JSON.stringify(body ?? {}) } : {}),
   });
@@ -2341,6 +2343,8 @@ export default function UniversalTestPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [suggestedAction, setSuggestedAction] = useState<"START" | "RESUME" | "">("");
+  const [preparing, setPreparing] = useState(false);
   const [ready, setReady] = useState(false);
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -2366,6 +2370,8 @@ export default function UniversalTestPage() {
   const [resolvedDppSubjectId, setResolvedDppSubjectId] = useState(subjectId);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const submittedRef = useRef(false);
+  // Short-lived user-bound review grant, never a cached answer-key JSON.
+  const reviewProofRef = useRef("");
 
   const [state, setState] = useState<LoadState>({
     title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
@@ -2435,6 +2441,7 @@ export default function UniversalTestPage() {
     setReviewMode(false);
     setReviewMessage("");
     submittedRef.current = false;
+    reviewProofRef.current = "";
   }, [testId]);
 
   useEffect(() => {
@@ -2456,6 +2463,7 @@ export default function UniversalTestPage() {
       setLoading(true);
       setReady(false);
       setError("");
+      setSuggestedAction("");
 
       try {
         // SINGLE UI REQUEST:
@@ -2479,11 +2487,7 @@ export default function UniversalTestPage() {
         if (mappingIdFromUrl) qs.set("mappingId", mappingIdFromUrl);
         if (cohortId) qs.set("cohortId", cohortId);
 
-        const requestedAction = s(search.get("action")).toUpperCase();
-        if (/^(START|RESUME|REATTEMPT)$/.test(requestedAction)) {
-          qs.set("action", requestedAction);
-        }
-
+        // GET is read-only. No URL-supplied Start/Resume action is permitted.
         if (isDpp) {
           qs.set("exerciseId", exerciseId);
           if (scheduleId) qs.set("batchScheduleId", scheduleId);
@@ -2510,6 +2514,9 @@ export default function UniversalTestPage() {
         if (cancelled) return;
 
         if (!result.res.ok || !result.data?.success) {
+          if (result.res.status === 202) {
+            setSuggestedAction(result.data?.suggestedAction === "RESUME" ? "RESUME" : "START");
+          }
           const message =
             s(result.data?.message) ||
             (result.res.status === 202
@@ -2687,52 +2694,8 @@ export default function UniversalTestPage() {
     setSubmitting(true);
     setResultVerified(false);
 
-    // Fastest path: the first gettestjson response already contained the
-    // canonical stored Preview (Q + correct answers + solutions). Do not call
-    // PW again when the student presses Submit; calculate the local result
-    // immediately from that stored Preview.
-    if (hasUsableAnswerKey(state.questions)) {
-      submittedRef.current = true;
-      setSubmitted(true);
-      setSubmitReason(reason);
-
-      const exactResult = resultSummary(state.questions, answers);
-      const verified = hasUsableAnswerKey(state.questions, answers);
-      let message = verified
-        ? "Result calculated instantly from stored Preview."
-        : "Stored Preview loaded, but some attempted answers could not be verified.";
-
-      if (verified) {
-        const xpResults = state.questions
-          .filter(
-            (question) =>
-              Boolean(answers[question.id]) &&
-              question.correctOptionIds.length > 0
-          )
-          .map((question) => ({
-            questionId: question.id,
-            correct: question.correctOptionIds.includes(answers[question.id]),
-          }));
-
-        const xpAward = await awardAssessmentXp({
-          contentType: isDpp ? "dpp" : "test",
-          contentId: testId,
-          results: xpResults,
-        });
-
-        if (xpAward.awarded > 0) {
-          message = `${message} +${xpAward.awarded} XP earned.`;
-        }
-      }
-
-      setResultSnapshot(exactResult);
-      setResultVerified(verified);
-      setResultMessage(message);
-      setResultOpen(true);
-      setSubmitting(false);
-      return;
-    }
-
+    // Student action must always submit to the backend; a cached Preview
+    // is never proof that this student's responses were submitted.
     setResultMessage("Submitting...");
 
     let mergedQuestions = state.questions;
@@ -2741,8 +2704,8 @@ export default function UniversalTestPage() {
 
     try {
       if (!batchId) throw new Error("batchId missing.");
-      if (!state.mappingId) throw new Error("mappingId missing. Start/Resume the assessment first.");
-      if (!resolvedCohortId) throw new Error("cohortId missing.");
+      // The backend may repair a missing mapping as part of this explicit POST.
+      // A missing cohort is resolved by the backend on the same POST.
 
       const questionsResponses = state.questions.map((question) => {
         const selected = answers[question.id] || "";
@@ -2820,6 +2783,13 @@ export default function UniversalTestPage() {
       setResultMessage("Submitted. stored Preview loaded.");
 
       const previewData = preview.data;
+      const grantedProof = s(previewData?.reviewProof);
+      if (grantedProof) {
+        reviewProofRef.current = grantedProof;
+        try {
+          sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
+        } catch {}
+      }
       const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
       const exactPreview = mergePwPreviewExact(
         state.questions,
@@ -3048,7 +3018,12 @@ export default function UniversalTestPage() {
           }
         }
 
-        const preview = await getTestJson(reviewParams);
+        let grant = reviewProofRef.current;
+        if (!grant) {
+          try { grant = sessionStorage.getItem("pwmax:review-grant:v1:" + batchId + ":" + testId) || ""; } catch {}
+        }
+        if (!grant) throw new Error("Submit this assessment before opening its protected review.");
+        const preview = await getTestJson(reviewParams, undefined, grant);
 
         if (preview.res.ok && preview.data?.success !== false) {
           previewData = preview.data;
@@ -3201,6 +3176,82 @@ export default function UniversalTestPage() {
     );
   }
 
+  // A cold read must never change upstream attempt state. Only this
+  // student-triggered button sends START/RESUME as a POST, with private/no-store
+  // response; the page is reloaded to use its normal question bootstrap.
+  async function prepareAttempt() {
+    if (!batchId || !testId || preparing || !suggestedAction) return;
+    setPreparing(true);
+    try {
+      const params = new URLSearchParams({
+        batchid: batchId, testid: testId,
+        source: isDpp ? "dpp" : "batch", mode: "attempt",
+      });
+      const scheduleId = resolvedDppScheduleId || batchScheduleId;
+      const currentSubject = resolvedDppSubjectId || subjectId;
+      const exerciseId = s(search.get("exerciseId")) || testId;
+      if (isDpp) {
+        params.set("exerciseId", exerciseId);
+        if (scheduleId) params.set("batchScheduleId", scheduleId);
+        if (currentSubject) {
+          params.set("subjectId", currentSubject);
+          params.set("batchSubjectId", currentSubject);
+        }
+        if (chapterId) params.set("chapterId", chapterId);
+      }
+      const prepared = await getTestJson(params, {
+        action: suggestedAction,
+        cohortId: resolvedCohortId || s(search.get("cohortId")),
+        subjectId: currentSubject,
+        batchScheduleId: scheduleId,
+        exerciseId,
+      });
+      if (!prepared.res.ok || prepared.data?.success !== true) {
+        throw new Error(s(prepared.data?.message) || "Could not prepare assessment.");
+      }
+      // Render this authenticated POST's transient questions in memory.
+      // No reload (which would lose the user-bound mapping), no localStorage.
+      const payload = prepared.data;
+      const item = payload?.data || {};
+      const questions = normalizeQuestions(payload, globalMarkingFromInstructions(item, payload));
+      if (!questions.length) throw new Error("No renderable questions returned for this assessment.");
+      const languages = detectLanguages(questions, item, payload);
+      const minutes = Number(item?.du || 0);
+      const durationSeconds = Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes * 60) : 0;
+      const attemptStartedAt = Date.now();
+      const endAt = durationSeconds > 0 ? attemptStartedAt + durationSeconds * 1000 : 0;
+      if (isDpp) {
+        dppTimerStartedAtRef.current = attemptStartedAt;
+        setDppElapsedSeconds(0);
+      }
+      if (payload.mappingId) setState((old) => ({...old, mappingId: s(payload.mappingId)}));
+      if (payload.cohortId) setResolvedCohortId(s(payload.cohortId));
+      if (payload.batchScheduleId) setResolvedDppScheduleId(s(payload.batchScheduleId));
+      if (payload.subjectId) setResolvedDppSubjectId(s(payload.subjectId));
+      const markingSource = questions.some(q => {
+        const mark = questionMarking(q.raw);
+        return mark.positive !== undefined || mark.negative !== undefined;
+      }) ? "question" : "";
+      setState({
+        title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
+        instructionsHtml: "", syllabusHtml: "",
+        questions, languages,
+        mappingId: s(payload.mappingId),
+        statusText: "EXPLICIT_" + suggestedAction,
+        durationSeconds, endAt, markingSource,
+      });
+      setSelectedLanguage(languages[0]?.code || "en");
+      setRemainingSeconds(durationSeconds);
+      setSuggestedAction("");
+      setError("");
+      setReady(true);
+    } catch (e: any) {
+      setError(s(e?.message) || "Could not start or resume this assessment.");
+    } finally {
+      setPreparing(false);
+    }
+  }
+
   if (!ready || error) {
     return (
       <main className="thor-loading">
@@ -3208,8 +3259,13 @@ export default function UniversalTestPage() {
         <div className="loading-copy">Unable to load test panel</div>
         <div className="load-error">{error || "Questions are not available for this test."}</div>
         <div className="error-actions">
+          {suggestedAction && (
+            <button type="button" onClick={() => void prepareAttempt()} disabled={preparing}>
+              {preparing ? "Preparing..." : suggestedAction === "RESUME" ? "Resume Test/DPP" : "Start Test/DPP"}
+            </button>
+          )}
           <button type="button" onClick={closeLocalAttempt}>Back</button>
-          <button type="button" onClick={() => window.location.reload()}>Retry</button>
+          <button type="button" onClick={() => window.location.reload()} disabled={preparing}>Retry</button>
         </div>
       </main>
     );

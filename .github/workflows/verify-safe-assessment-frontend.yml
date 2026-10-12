@@ -1,0 +1,23 @@
+name: Verify Test DPP explicit submit frontend
+on:
+  push:
+    branches: [fix/explicit-testdpp-submit-20261012]
+  pull_request:
+    paths: ["app/study/tests/**", "tests/**", ".github/workflows/verify-safe-assessment-frontend.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Safety regression tests (no deploy)
+        run: node --test tests/testdpp-explicit-submit.test.mjs
+      - name: Install build dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript compile
+        run: npx tsc --noEmit
