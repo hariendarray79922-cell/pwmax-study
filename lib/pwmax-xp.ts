@@ -106,6 +106,8 @@ export function queueWatchMinute(contentIdRaw: string, maxMinutesRaw: number) {
   batch.watch[contentId] = row;
   writeWatchQueue(queue);
   emit(readXpSnapshot());
+  // Purely local until 72-hour checkpoint; never POST per watched minute.
+  void flushXpQueue().catch(() => 0);
 }
 
 /** Count actual active playback WALL time. Seeking, stalls, hidden tab or pause
@@ -163,6 +165,8 @@ export async function awardAssessmentXp(input: {
   writeLedger(ledger);
   const display = readXpSnapshot();
   emit(display);
+  // One batched POST only when the three-day window has elapsed.
+  void flushXpQueue().catch(() => 0);
   return { awarded: gained, totalXp: display.total };
 }
 
@@ -192,7 +196,18 @@ export async function flushXpQueue(options: { force?: boolean; keepalive?: boole
     let awarded = 0;
     for (let round=0;round<20;round++) {
       const snapshot = readLedger();
-      const watch = readWatchQueue().filter(b=>!inFlightWatch.has(b.id)).slice(0,60);
+      // Server processes at most 100 watch rows. Split a large local batch
+      // without ever silently dropping entries beyond the server's limit.
+      const watch: WatchBatch[] = [];
+      let watchRows = 0;
+      for (const b of readWatchQueue()) {
+        if (inFlightWatch.has(b.id) || watchRows >= 100) break;
+        const portion = Object.entries(b.watch || {}).slice(0,100-watchRows);
+        if (portion.length) {
+          watch.push({ id:b.id, watch:Object.fromEntries(portion) });
+          watchRows += portion.length;
+        }
+      }
       const assessments = snapshot.assessments.slice(0,100);
       if (!watch.length && !assessments.length) break;
       const id = snapshot.requestId;
@@ -205,9 +220,13 @@ export async function flushXpQueue(options: { force?: boolean; keepalive?: boole
             contentType: a.contentType, contentId: a.contentId, results: a.results
           }))
         });
-        const watchedIds = new Set(watch.map(b=>b.id));
+        const watchedRows = new Map(watch.map(b=>[b.id,new Set(Object.keys(b.watch))]));
         const assessmentIds = new Set(assessments.map(a=>a.id));
-        writeWatchQueue(readWatchQueue().filter(b=>!watchedIds.has(b.id)));
+        writeWatchQueue(readWatchQueue().map(b=>{
+          const consumed = watchedRows.get(b.id);
+          return consumed ? { ...b, watch:Object.fromEntries(
+            Object.entries(b.watch).filter(([key])=>!consumed.has(key))) } : b;
+        }).filter(b=>Object.keys(b.watch).length > 0));
         const current = readLedger();
         current.assessments = current.assessments.filter(a=>!assessmentIds.has(a.id));
         current.requestId = uid();
