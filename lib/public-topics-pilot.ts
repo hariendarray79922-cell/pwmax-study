@@ -1,4 +1,14 @@
-import { subjectsPilotEnabled } from "./public-subjects-pilot";
+// Share the same opt-in toggle as the verified batch-subjects preview.
+function subjectsPilotEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const mode = new URLSearchParams(window.location.search).get("publicSubjectsPilot");
+    const key = "pwmax:public-subjects-pilot:v1";
+    if (mode === "1") window.sessionStorage.setItem(key,"1");
+    if (mode === "0") window.sessionStorage.removeItem(key);
+    return window.sessionStorage.getItem(key) === "1";
+  } catch { return false; }
+}
 
 const ID=/^[a-f0-9]{24}$/;
 const TYPES=new Set(["UNITS","STUDY_MATERIAL"]);
