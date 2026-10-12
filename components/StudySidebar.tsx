@@ -10,13 +10,10 @@ type NavKey = "study" | "tracker" | "batches" | "mybatches" | "telegram" | "dona
 
 const items: Array<{href:string;label:string;icon:NavKey;external?:boolean}> = [
   { href:"/study", label:"Study", icon:"study" },
-  { href:"/tracker", label:"Tracker", icon:"tracker" },
   { href:"/study/batches", label:"Batches", icon:"batches" },
   { href:"/study/mybatches", label:"My Batches", icon:"mybatches" },
   { href:TELEGRAM, label:"Join Telegram", icon:"telegram", external:true },
   { href:"/study/donate-batch", label:"Donate Batch", icon:"donate" },
-  { href:"/study/books", label:"Digital Books", icon:"books" },
-  { href:"/study/test-series", label:"Test Series", icon:"tests" },
   { href:"/contact", label:"Contact Us", icon:"contact" },
 ];
 
