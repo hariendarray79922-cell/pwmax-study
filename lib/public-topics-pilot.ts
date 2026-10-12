@@ -68,7 +68,7 @@ export async function tryPublicTopicsPilot(path: string, signal?: AbortSignal) {
   for(const location of locations){
     if(signal?.aborted)return null;
     try{
-      const r=await fetch(location,{signal,method:"GET",credentials:"omit",cache:"no-cache",
+      const r=await fetch(location,{signal,method:"GET",credentials:"omit",cache: "default",
         headers:{Accept:"application/json"}});
       if(!r.ok)continue;
       const payload=await r.json().catch(()=>null);
