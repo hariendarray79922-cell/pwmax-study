@@ -1,18 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import { readFileSync } from "node:fs";
 
-const code=readFileSync(new URL("../app/study/test-series/page.tsx",import.meta.url),"utf8");
+const source = readFileSync(new URL("../app/study/test-series/page.tsx", import.meta.url), "utf8");
+const publicPage = source.slice(source.indexOf("export default function TestSeriesPage()"));
 
-test("Test Series never hides third-party iframe failure under infinite spinner",()=>{
-  assert.match(code,/window\.setTimeout\(\(\) => setFrameSlow\(true\), 8000\)/);
-  assert.match(code,/window\.clearTimeout\(timer\)/);
-  assert.match(code,/onError=\{\(\) => \{ setFrameFailed\(true\); setFrameSlow\(true\); \}\}/);
-  assert.match(code,/!frameSlow && !frameFailed/);
+test("Test Series page uses first-party tests, never embeds the blocked external portal", () => {
+  assert.match(publicPage, /data-pw-version="native-batch-tests-v2"/);
+  assert.match(publicPage, /<Link className="native-test-primary" href="\/study\/batches">/);
+  assert.match(publicPage, /Select a batch, then open its/);
+  assert.match(publicPage, /All Tests/);
+  assert.doesNotMatch(publicPage, /<iframe/);
+  assert.doesNotMatch(publicPage, /Opening Test Series/);
 });
-test("First-party batch-based tests and external escape remain visibly actionable",()=>{
-  assert.match(code,/Test portal is taking longer than expected/);
-  assert.match(code,/<Link href="\/study\/batches">Browse tests by batch<\/Link>/);
-  assert.match(code,/href=\{TEST_SERIES_URL\} target="_blank" rel="noopener noreferrer"/);
-  assert.match(code,/onLoad=\{\(\) => setLoaded\(true\)\}/);
+test("External portal remains available only as an explicit new-tab choice", () => {
+  assert.match(publicPage, /href=\{TEST_SERIES_URL\} target="_blank" rel="noopener noreferrer"/);
+  assert.match(publicPage, /Open external test portal in new tab/);
+  assert.match(publicPage, /role="region" aria-label="PW MAX Test Series"/);
 });
