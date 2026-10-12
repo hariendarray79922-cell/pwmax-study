@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import { awardAssessmentXp, flushXpQueue, pendingWatchXp, readXpSnapshot,
   recordActivePlayback, syncXpSnapshot, XP_SYNC_INTERVAL_MS } from "../lib/pwmax-xp.ts";
 
-const oldWindow=globalThis.window, oldNavigator=globalThis.navigator;
+const oldWindow=globalThis.window;
 const oldFetch=globalThis.fetch, oldNow=Date.now, oldCustom=globalThis.CustomEvent;
 const rows=new Map();
 let calls=[];
@@ -15,14 +15,12 @@ function bootstrap() {
     setItem:(k,v)=>rows.set(k,String(v)),
     removeItem:k=>rows.delete(k),clear:()=>rows.clear()
   },dispatchEvent:()=>{},addEventListener:()=>{},removeEventListener:()=>{}};
-  globalThis.navigator={onLine:true};
   globalThis.CustomEvent=class {constructor(type,options){this.type=type;this.detail=options?.detail}};
   Date.now=()=>1_900_000_000_000;
   globalThis.fetch=async()=>{calls.push("unexpected");throw Error("Should not request Worker before 3 days")};
 }
 test.after(()=>{
   globalThis.window=oldWindow;
-  globalThis.navigator=oldNavigator;
   globalThis.fetch=oldFetch;
   globalThis.CustomEvent=oldCustom;
   Date.now=oldNow;
