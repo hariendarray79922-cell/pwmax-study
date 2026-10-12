@@ -1,0 +1,61 @@
+name: Build Study VPS bundle into private R2 transfer bucket
+on:
+  push:
+    branches: [feature/study-stage-private-transfer-20261013]
+    paths: [.github/workflows/study-vps-r2-build.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BUCKET: pwmax-study-vps-stage-transfer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Build and integrity-check standalone site
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          node --test tests/vps-standalone.test.mjs
+          PWMAX_DEPLOY_TARGET=vps npm run build
+          bash scripts/package-vps-standalone.sh "$RUNNER_TEMP/pwmax-study-stage.tgz"
+          cp -L "$(command -v node)" "$RUNNER_TEMP/pwmax-node-runtime"
+          test "$("$RUNNER_TEMP/pwmax-node-runtime" -p 'Number(process.versions.node.split(".")[0])')" = 22
+          python3 - "$RUNNER_TEMP/pwmax-study-stage.tgz" <<'PY'
+          import tarfile,sys
+          with tarfile.open(sys.argv[1],"r:gz") as t:
+            ms=t.getmembers()
+            assert 0<len(ms)<200000
+            assert any(m.name.removeprefix("./")=="server.js" for m in ms)
+            assert all(not m.name.startswith("/") and ".." not in m.name.split("/") and
+              not(m.issym() or m.islnk() or m.isdev()) for m in ms)
+          PY
+          cp deploy/vps/install-study-stage.sh "$RUNNER_TEMP/"
+          cp deploy/vps/pwmax-study-stage.service "$RUNNER_TEMP/"
+          cp deploy/vps/nginx-study-stage.conf "$RUNNER_TEMP/"
+          (cd "$RUNNER_TEMP" && sha256sum pwmax-study-stage.tgz pwmax-node-runtime install-study-stage.sh pwmax-study-stage.service nginx-study-stage.conf > manifest.sha256)
+      - name: Create a private, non-public R2 transfer bucket if absent
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx wrangler r2 bucket list > "$RUNNER_TEMP/bucket-list.txt"
+          if ! grep -Fq "$BUCKET" "$RUNNER_TEMP/bucket-list.txt"; then
+            npx wrangler r2 bucket create "$BUCKET"
+          fi
+          # New R2 buckets are private by default. Never add a public hostname.
+      - name: Upload versioned private files via Cloudflare R2 API (never publish publicly)
+        run: |
+          set -euo pipefail
+          PREFIX="vps/study/${GITHUB_SHA}"
+          for name in pwmax-study-stage.tgz pwmax-node-runtime install-study-stage.sh pwmax-study-stage.service nginx-study-stage.conf manifest.sha256; do
+            npx wrangler r2 object put "$BUCKET/$PREFIX/$name" --file "$RUNNER_TEMP/$name" --remote --force >/dev/null
+          done
+          echo "Private Study stage artifact uploaded: ${GITHUB_SHA}"
+          (cd "$RUNNER_TEMP" && sha256sum pwmax-study-stage.tgz pwmax-node-runtime)
