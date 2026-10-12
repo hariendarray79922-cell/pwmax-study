@@ -2733,8 +2733,8 @@ export default function StudyPage() {
       if (!force && now - lastCheck < 5 * 60 * 1000) return;
       lastCheck = now;
       try {
-        const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=1&limit=1&_ts=${now}`;
-        const response = await fetch(url, { method: "GET", credentials: "omit", cache: "no-store", headers: { accept: "application/json" } });
+        const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=1&limit=1`;
+        const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
         if (!response.ok || cancelled) return;
         const payload = await response.json().catch(() => null);
         updateFromItems(normalizeStudyAnnouncements(payload));
@@ -2868,8 +2868,8 @@ export default function StudyPage() {
     });
 
     try {
-      const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(cleanBatchId)}&page=1&limit=80&_ts=${Date.now()}`;
-      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "no-store", headers: { accept: "application/json" } });
+      const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(cleanBatchId)}&page=1&limit=80`;
+      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
       const payload = await response.json().catch(() => null);
       const fresh = response.ok ? normalizeStudyAnnouncements(payload) : [];
       const items = fresh.length ? fresh : (cached || []);
@@ -2924,7 +2924,7 @@ export default function StudyPage() {
 
     try {
       const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=${nextPage}&limit=80`;
-      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "no-cache", headers: { accept: "application/json" } });
+      const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
       const payload = await response.json().catch(() => null);
       const incoming = response.ok ? normalizeStudyAnnouncements(payload) : [];
 

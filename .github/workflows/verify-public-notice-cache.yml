@@ -1,0 +1,38 @@
+name: Verify public notification CDN cache (no video)
+on:
+  pull_request:
+    paths:
+      - "app/study/page.tsx"
+      - "app/study/batches/[batchId]/page.tsx"
+      - "tests/public-notice-test-cache.test.mjs"
+      - ".github/workflows/verify-public-notice-cache.yml"
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Check private/public routing and timestamp behavior
+        run: node --test tests/public-notice-test-cache.test.mjs
+      - name: Validate public announcement browser CORS
+        run: |
+          node <<'NODE'
+          const origin="https://study.pwmax.live";
+          const url="https://api.pwmax.live/api/batch-announcements?batchId=6779346f920e596fe7f0e247&page=1&limit=5";
+          const r=await fetch(url,{headers:{Origin:origin,Accept:"application/json"},signal:AbortSignal.timeout(30000)});
+          const allow=r.headers.get("access-control-allow-origin");
+          const doc=await r.json().catch(()=>null);
+          const items=Array.isArray(doc?.items)?doc.items:doc?.data;
+          console.log(JSON.stringify({http:r.status,cors:allow,notices:items?.length,cache:r.headers.get("cache-control")}));
+          if(r.status!==200 || doc?.success!==true || !Array.isArray(items) || items.length===0 || !(allow==="*"||allow===origin))
+           throw Error("Public announcement CORS not ready");
+          NODE
+      - name: Build production study website without deploying
+        run: |
+          npm install --no-audit --no-fund --prefer-offline
+          npx tsc --noEmit
+          npm run build

@@ -776,7 +776,7 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
   const response = await fetch(targetUrl, {
     method: "GET",
     credentials: publicRequest ? "omit" : "include",
-    cache: publicRequest ? "no-cache" : "no-store",
+    cache: publicRequest ? "default" : "no-store",
     signal,
     headers: publicRequest
       ? { accept: "application/json, text/plain, */*" }
