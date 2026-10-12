@@ -2,11 +2,28 @@ import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const API_ORIGIN = "https://pwmax.live";
+/**
+ * This switch is used only after a compatible *private* API backend is
+ * deployed to the VPS. Until then, the existing live API stays untouched.
+ * Never send authenticated requests to an arbitrary host.
+ */
+function privateApiOrigin(): string {
+  const configured = process.env.PWMAX_PRIVATE_API_ORIGIN || "https://pwmax.live";
+  const url = new URL(configured);
+  const host = url.hostname.toLowerCase();
+  const loopback = host === "127.0.0.1" || host === "localhost";
+  const allowedDomain = host === "pwmax.live" || host.endsWith(".pwmax.live");
+  if ((loopback && !["http:", "https:"].includes(url.protocol)) ||
+      (!loopback && (!allowedDomain || url.protocol !== "https:")) ||
+      url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    throw new Error("Unsafe PWMAX_PRIVATE_API_ORIGIN; private APIs require loopback or HTTPS under pwmax.live");
+  }
+  return url.origin;
+}
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
-  const target = new URL(`/api/${(path || []).map(encodeURIComponent).join("/")}`, API_ORIGIN);
+  const target = new URL(`/api/${(path || []).map(encodeURIComponent).join("/")}`, privateApiOrigin());
   for (const [key, value] of request.nextUrl.searchParams) target.searchParams.append(key, value);
 
   const headers = new Headers(request.headers);

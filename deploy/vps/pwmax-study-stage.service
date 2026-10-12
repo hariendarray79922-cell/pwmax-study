@@ -1,0 +1,34 @@
+[Unit]
+Description=PW Max Study VPS stage - standalone Next.js (no Cloudflare Worker)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pwmaxstudy
+Group=pwmaxstudy
+WorkingDirectory=/opt/pwmax-study-stage/current
+Environment=NODE_ENV=production
+Environment=HOSTNAME=127.0.0.1
+Environment=PORT=8811
+# Optional once a compatible private API backend is deployed:
+# Environment=PWMAX_PRIVATE_API_ORIGIN=http://127.0.0.1:8890
+ExecStart=/usr/bin/node /opt/pwmax-study-stage/current/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=768M
+TasksMax=150
+
+[Install]
+WantedBy=multi-user.target
