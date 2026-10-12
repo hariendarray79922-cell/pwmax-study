@@ -1,0 +1,29 @@
+name: Verify offline XP and 72-hour database sync
+on:
+  pull_request:
+    paths:
+      - lib/pwmax-xp.ts
+      - app/watch/page.tsx
+      - app/study/page.tsx
+      - app/profile/page.tsx
+      - tests/xp-local-72h.test.mjs
+      - .github/workflows/verify-xp-local-72h.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  xp-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Local XP, 72-hour gate, retry/idempotency regressions
+        run: node --experimental-strip-types --test tests/xp-local-72h.test.mjs
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund --prefer-offline
+      - name: TypeScript check
+        run: npx tsc --noEmit
+      - name: Next production build
+        run: npm run build
