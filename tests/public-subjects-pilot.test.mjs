@@ -54,7 +54,7 @@ test("R2 first, strips all private upstream metadata",async()=>{
   assert.equal(state.size,1);
 });
 
-test("R2 404 falls back to VPS public bridge",async()=>{
+test("R2 404 returns null for safe API fallback; never touches VPS",async()=>{
   fakeWindow("?publicSubjectsPilot=1");
   let calls=[];
   globalThis.fetch=async(uri)=>{
@@ -64,9 +64,9 @@ test("R2 404 falls back to VPS public bridge",async()=>{
       :mockResponse(200,{success:true,batchId:BATCH,items:[{id:SUBJECT,name:"Zoology"}]});
   };
   const out=await tryPublicBatchSubjectsPilot(BATCH);
-  assert.equal(out.items[0].name,"Zoology");
-  assert.equal(calls.length,2);
-  assert.match(calls[1],/^https:\/\/stage-data\.pwmax\.live\//);
+  assert.equal(out,null);
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/^https:\/\/stage-r2\.pwmax\.live\//);
 });
 
 test("Both data stores fail => return null, preserve legacy fallback",async()=>{
@@ -123,7 +123,7 @@ test("Live batch switch uses batch-scoped requests even for the same subject ID"
   assert.ok(calls[1].includes("/"+batchTwo+".json"));
 });
 
-test("Wrong-batch cached R2 response is rejected; VPS fallback must match new batch",async()=>{
+test("Wrong-batch cached R2 response rejected without contacting VPS",async()=>{
   fakeWindow("");
   const batchTwo="c".repeat(24);
   const calls=[];
@@ -134,10 +134,10 @@ test("Wrong-batch cached R2 response is rejected; VPS fallback must match new ba
       items:[{id:SUBJECT,name:expected===BATCH?"Wrong stale subject":"Correct fresh subject"}]});
   };
   const fresh=await tryPublicBatchSubjectsPilot(batchTwo);
-  assert.equal(fresh.batchId,batchTwo);
-  assert.equal(fresh.items[0].name,"Correct fresh subject");
-  assert.equal(calls.length,2);
+  assert.equal(fresh,null);
+  assert.equal(calls.length,1);
   assert.ok(calls.every(u=>u.includes(batchTwo)));
+  assert.ok(calls.every(u=>!u.includes("stage-data")));
 });
 
 test("Subject page cache keys, fallback IDs and state reset are batch-scoped",()=>{

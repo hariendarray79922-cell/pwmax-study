@@ -61,7 +61,6 @@ export async function tryPublicBatchSubjectsPilot(batchId: string, signal?: Abor
   // A missing prewarmed R2 object is a normal situation, not an error.
   const locations = [
     `https://stage-r2.pwmax.live/public/batch-subjects/${batchId}.json`,
-    `https://stage-data.pwmax.live/v1/subjects/${batchId}.json`,
   ];
   for (const location of locations) {
     if (signal?.aborted) return null;
