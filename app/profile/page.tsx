@@ -44,7 +44,11 @@ export default function ProfilePage() {
   async function logout() {
     if (loggingOut) return;
     setLoggingOut(true);
-    await logoutAndClearPwmax();
+    try { await logoutAndClearPwmax(); }
+    catch (error) {
+      window.alert(error instanceof Error ? error.message : "XP sync failed. Retry logout when online.");
+      setLoggingOut(false);
+    }
   }
 
   return (
@@ -65,7 +69,7 @@ export default function ProfilePage() {
             <div className="xp-left"><div className="xp-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4.5 13H11l-1 9L19.5 11H13l0-9Z"/></svg></div><div><div className="xp-label">TOTAL XP</div><div className="xp-total">{xp.toLocaleString()}</div></div></div>
             <div className="xp-label">Learn • Practice • Grow</div>
           </div>
-          <p className="xp-note">Recorded class watch time earns 2 XP per active minute. First Test/DPP attempt gives 3 XP for each correct question; a later reattempt gives 1 XP per correct question once.</p>
+          <p className="xp-note">Active video watching earns 2 XP per full minute. Verified first Test/DPP attempts earn 3 XP per correct question (reattempts: 1 XP per correct answer once). XP is saved on this device immediately and syncs to your account after 3 days when you are online. Unsynced XP is provisional.</p>
           <div className="profile-actions"><Link href="/study" className="profile-btn primary">Continue studying</Link><button className="profile-btn danger" disabled={loggingOut} onClick={logout}>{loggingOut ? "Logging out…" : "Logout"}</button></div>
           <div className="privacy-box">Logout clears this device’s PW MAX session, local cache, and login cookies. Your saved profile and earned XP stay preserved on the server.</div>
         </section>
