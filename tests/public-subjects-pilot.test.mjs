@@ -23,7 +23,7 @@ function mockResponse(status,payload) {
 }
 test.after(()=>{globalThis.fetch=savedFetch;globalThis.window=savedWindow});
 
-test("pilot off by default",async()=>{
+test("SSR without window does not fetch public snapshots",async()=>{
   delete globalThis.window;
   let count=0;
   globalThis.fetch=async()=>{count++;throw Error("should not fetch")};
@@ -82,7 +82,16 @@ test("Invalid batch IDs and disabled preview never reach staging origins",async(
   assert.equal(requests,0);
   globalThis.window.location.search="?publicSubjectsPilot=0";
   assert.equal(subjectsPilotEnabled(),false);
-  assert.equal(state.size,0);
+  assert.equal(state.get("pwmax:public-subjects-pilot:v1"),"0");
   assert.equal(await tryPublicBatchSubjectsPilot(BATCH),null);
   assert.equal(requests,0);
+});
+
+test("Browser public-subjects CDN is enabled by default",async()=>{
+  fakeWindow("");
+  let called=0;
+  globalThis.fetch=async()=>{called++;return mockResponse(200,{success:true,batchId:BATCH,items:[{id:SUBJECT,name:"Physics"}]});};
+  assert.equal(subjectsPilotEnabled(),true);
+  assert.equal((await tryPublicBatchSubjectsPilot(BATCH)).items.length,1);
+  assert.equal(called,1);
 });

@@ -1,12 +1,11 @@
-// Share the same opt-in toggle as the verified batch-subjects preview.
+// Public chapter index follows the default-on public-subjects CDN setting.
 function subjectsPilotEnabled(): boolean {
   if (typeof window === "undefined") return false;
   try {
     const mode = new URLSearchParams(window.location.search).get("publicSubjectsPilot");
     const key = "pwmax:public-subjects-pilot:v1";
-    if (mode === "1") window.sessionStorage.setItem(key,"1");
-    if (mode === "0") window.sessionStorage.removeItem(key);
-    return window.sessionStorage.getItem(key) === "1";
+    if (mode === "1" || mode === "0") window.sessionStorage.setItem(key, mode);
+    return window.sessionStorage.getItem(key) !== "0";
   } catch { return false; }
 }
 

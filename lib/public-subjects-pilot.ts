@@ -1,5 +1,4 @@
-// Explicit, opt-in pilot only. Normal PW Max students stay on existing API.
-// Enable with ?publicSubjectsPilot=1 in the study tab, disable with =0.
+// Default-on public metadata CDN with existing API fallback. Disable via ?publicSubjectsPilot=0.
 // Never read, expose, or cache login data, Test/DPP answers, or user profiles.
 const PILOT_KEY = "pwmax:public-subjects-pilot:v1";
 const VALID_ID = /^[a-f0-9]{24}$/;
@@ -8,9 +7,11 @@ export function subjectsPilotEnabled(): boolean {
   if (typeof window === "undefined") return false;
   try {
     const mode = new URLSearchParams(window.location.search).get("publicSubjectsPilot");
-    if (mode === "1") window.sessionStorage.setItem(PILOT_KEY, "1");
-    if (mode === "0") window.sessionStorage.removeItem(PILOT_KEY);
-    return window.sessionStorage.getItem(PILOT_KEY) === "1";
+    // Public-only R2/VPS read is on by default; explicit opt-out persists for
+    // this browser session. Any cache miss, CORS or schema problem falls back
+    // to the existing PW Max API without moving protected content.
+    if (mode === "1" || mode === "0") window.sessionStorage.setItem(PILOT_KEY, mode);
+    return window.sessionStorage.getItem(PILOT_KEY) !== "0";
   } catch {
     return false;
   }

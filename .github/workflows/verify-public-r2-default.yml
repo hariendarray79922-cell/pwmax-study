@@ -1,0 +1,43 @@
+name: Validate public R2 default-on with secure API fallback
+on:
+  push:
+    branches: [feature/public-r2-default-with-fallback-20261012]
+  pull_request:
+    paths:
+      - "lib/public-subjects-pilot.ts"
+      - "lib/public-topics-pilot.ts"
+      - "tests/public-*.test.mjs"
+      - ".github/workflows/verify-public-r2-default.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Validate public metadata strict sanitizers and fallback
+        run: |
+          node --experimental-strip-types --test tests/public-subjects-pilot.test.mjs
+          node --experimental-strip-types --test tests/public-topics-pilot.test.mjs
+          node --experimental-strip-types --test tests/batch-catalog.test.mjs
+      - name: Verify R2 read-only cross-origin CORS for real study frontend
+        run: |
+          node <<'NODE'
+          const origin="https://study.pwmax.live";
+          const url="https://stage-r2.pwmax.live/public/batch-subjects/6779346f920e596fe7f0e247.json";
+          const r=await fetch(url,{headers:{Origin:origin,Accept:"application/json"},signal:AbortSignal.timeout(20000)});
+          const allowed=r.headers.get("access-control-allow-origin");
+          const doc=await r.json().catch(()=>null);
+          const ok=r.ok&&allowed===origin&&doc?.success===true&&Array.isArray(doc.items)&&doc.items.length>0;
+          console.log(JSON.stringify({status:r.status,cors:allowed,valid:ok,cfCache:r.headers.get("cf-cache-status")}));
+          if(!ok)throw Error("Public R2 not ready for study browser");
+          NODE
+      - name: Production TypeScript check and Next build (no deployment)
+        run: |
+          npm install --no-audit --no-fund --prefer-offline
+          npx tsc --noEmit
+          npm run build
