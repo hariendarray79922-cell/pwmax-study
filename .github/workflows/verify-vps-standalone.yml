@@ -1,0 +1,58 @@
+name: Verify and package VPS-hosted Study (no Worker page invocations)
+on:
+  pull_request:
+    paths:
+      - next.config.mjs
+      - app/api/[...path]/route.ts
+      - scripts/package-vps-standalone.sh
+      - deploy/vps/**
+      - tests/vps-standalone.test.mjs
+      - .github/workflows/verify-vps-standalone.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check routing protection and staging-only ingress
+        run: node --test tests/vps-standalone.test.mjs
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Build native Node standalone app for VPS
+        env:
+          PWMAX_DEPLOY_TARGET: vps
+        run: npm run build
+      - name: Package standalone server and static files
+        run: bash scripts/package-vps-standalone.sh /tmp/pwmax-study-stage.tgz
+      - name: Smoke test actual standalone server without changing DNS
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd .next/standalone && HOSTNAME=127.0.0.1 PORT=8811 NODE_ENV=production node server.js) >/tmp/stage-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ok=0
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 5 http://127.0.0.1:8811/study > /tmp/study.html; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" != 1 ]; then tail -80 /tmp/stage-server.log; exit 1; fi
+          curl -fsS --max-time 5 http://127.0.0.1:8811/profile > /tmp/profile.html
+          grep -qi html /tmp/study.html
+          grep -qi html /tmp/profile.html
+          echo 'Local VPS Next SSR OK; no Cloudflare Worker needed for Study pages.'
+      - name: Upload manual staging artifact (no production deployment)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pwmax-study-vps-stage
+          path: /tmp/pwmax-study-stage.tgz
+          retention-days: 3
