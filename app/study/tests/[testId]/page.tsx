@@ -2343,6 +2343,8 @@ export default function UniversalTestPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [suggestedAction, setSuggestedAction] = useState<"START" | "RESUME" | "">("");
+  const [preparing, setPreparing] = useState(false);
   const [ready, setReady] = useState(false);
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -2461,6 +2463,7 @@ export default function UniversalTestPage() {
       setLoading(true);
       setReady(false);
       setError("");
+      setSuggestedAction("");
 
       try {
         // SINGLE UI REQUEST:
@@ -2511,6 +2514,9 @@ export default function UniversalTestPage() {
         if (cancelled) return;
 
         if (!result.res.ok || !result.data?.success) {
+          if (result.res.status === 202) {
+            setSuggestedAction(result.data?.suggestedAction === "RESUME" ? "RESUME" : "START");
+          }
           const message =
             s(result.data?.message) ||
             (result.res.status === 202
@@ -3170,6 +3176,47 @@ export default function UniversalTestPage() {
     );
   }
 
+  // A cold read must never change upstream attempt state. Only this
+  // student-triggered button sends START/RESUME as a POST, with private/no-store
+  // response; the page is reloaded to use its normal question bootstrap.
+  async function prepareAttempt() {
+    if (!batchId || !testId || preparing || !suggestedAction) return;
+    setPreparing(true);
+    try {
+      const params = new URLSearchParams({
+        batchid: batchId, testid: testId,
+        source: isDpp ? "dpp" : "batch", mode: "attempt",
+      });
+      const scheduleId = resolvedDppScheduleId || batchScheduleId;
+      const currentSubject = resolvedDppSubjectId || subjectId;
+      const exerciseId = s(search.get("exerciseId")) || testId;
+      if (isDpp) {
+        params.set("exerciseId", exerciseId);
+        if (scheduleId) params.set("batchScheduleId", scheduleId);
+        if (currentSubject) {
+          params.set("subjectId", currentSubject);
+          params.set("batchSubjectId", currentSubject);
+        }
+        if (chapterId) params.set("chapterId", chapterId);
+      }
+      const prepared = await getTestJson(params, {
+        action: suggestedAction,
+        cohortId: resolvedCohortId || s(search.get("cohortId")),
+        subjectId: currentSubject,
+        batchScheduleId: scheduleId,
+        exerciseId,
+      });
+      if (!prepared.res.ok || prepared.data?.success !== true) {
+        throw new Error(s(prepared.data?.message) || "Could not prepare assessment.");
+      }
+      window.location.reload();
+    } catch (e: any) {
+      setError(s(e?.message) || "Could not start or resume this assessment.");
+    } finally {
+      setPreparing(false);
+    }
+  }
+
   if (!ready || error) {
     return (
       <main className="thor-loading">
@@ -3177,8 +3224,13 @@ export default function UniversalTestPage() {
         <div className="loading-copy">Unable to load test panel</div>
         <div className="load-error">{error || "Questions are not available for this test."}</div>
         <div className="error-actions">
+          {suggestedAction && (
+            <button type="button" onClick={() => void prepareAttempt()} disabled={preparing}>
+              {preparing ? "Preparing..." : suggestedAction === "RESUME" ? "Resume Test/DPP" : "Start Test/DPP"}
+            </button>
+          )}
           <button type="button" onClick={closeLocalAttempt}>Back</button>
-          <button type="button" onClick={() => window.location.reload()}>Retry</button>
+          <button type="button" onClick={() => window.location.reload()} disabled={preparing}>Retry</button>
         </div>
       </main>
     );
