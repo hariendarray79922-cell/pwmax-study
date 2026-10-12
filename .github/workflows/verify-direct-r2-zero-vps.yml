@@ -25,6 +25,27 @@ jobs:
       - name: Test public R2 routing, batch isolation and safe fallback
         run: |
           node --experimental-strip-types --test tests/public-test-index.test.mjs tests/public-subjects-pilot.test.mjs tests/public-topics-pilot.test.mjs tests/public-notice-test-cache.test.mjs tests/direct-public-api-routing.test.mjs
+      - name: Live R2 public Test-list CDN traffic and CORS verification (12 GETs only)
+        run: |
+          node <<'NODE'
+          const batch='6779346f920e596fe7f0e247';
+          const url='https://stage-r2.pwmax.live/public/metadata/'+batch+'/tests.json';
+          let hits=0,success=0;
+          for(let i=0;i<12;i++){
+            const r=await fetch(url,{headers:{Origin:'https://study.pwmax.live',Accept:'application/json'},signal:AbortSignal.timeout(12000)});
+            const body=await r.json().catch(()=>null);
+            const valid=r.status===200&&body?.success===true&&body.batchId===batch&&
+              body.kind==='tests'&&body.meta?.version===1&&body.hasMore===false&&
+              Array.isArray(body.items)&&body.items.length>0&&body.items.length<30&&
+              r.headers.get('access-control-allow-origin')==='https://study.pwmax.live';
+            if(!valid)throw Error('R2 public Test list incomplete/CORS unavailable HTTP '+r.status);
+            success++;if(r.headers.get('cf-cache-status')==='HIT')hits++;
+            console.log('testListDirectCdn',JSON.stringify({number:i+1,http:r.status,cache:r.headers.get('cf-cache-status')}));
+          }
+          const proof={requests:success,cfCacheHit:hits,workerRoute:'direct R2 custom domain',vpsUserReads:0};
+          console.log('PWMAX_PUBLIC_TEST_LIST_CDN_PROOF',JSON.stringify(proof));
+          if(hits===0)throw Error('No CDN HIT observed');
+          NODE
       - name: Install dependencies and verify frontend
         run: |
           npm install --no-audit --no-fund --prefer-offline
