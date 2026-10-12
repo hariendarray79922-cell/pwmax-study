@@ -1,0 +1,34 @@
+name: Verify tracker public R2 routing and VPS byte reduction
+on:
+  pull_request:
+    paths:
+      - lib/pwmax-tracker.ts
+      - tests/tracker-r2-first.test.mjs
+      - deploy/vps/nginx-study-stage.conf
+      - .github/workflows/verify-tracker-r2-zero-worker.yml
+  push:
+    branches: [main]
+    paths:
+      - lib/pwmax-tracker.ts
+      - tests/tracker-r2-first.test.mjs
+      - deploy/vps/nginx-study-stage.conf
+      - .github/workflows/verify-tracker-r2-zero-worker.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Test tracker public-CDN reads and private routing regression
+        run: |
+          node --experimental-strip-types --experimental-loader ./tests/resolve-ts-loader.mjs --test tests/tracker-r2-first.test.mjs tests/public-test-list-r2.test.mjs tests/public-topics-pilot.test.mjs tests/public-subjects-pilot.test.mjs
+      - name: Install and typecheck
+        run: |
+          npm install --no-audit --no-fund --prefer-offline
+          npx tsc --noEmit
+      - name: Test Next production build
+        run: npm run build
