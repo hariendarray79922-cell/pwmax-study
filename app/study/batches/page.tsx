@@ -3,6 +3,7 @@
 import Link from "next/link";
 import StudySidebar from "../../../components/StudySidebar";
 import { loadBatchCatalogue } from "../../../lib/batch-catalog";
+import { tryStaticBannerIndex } from "../../../lib/public-banners-r2";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -1740,15 +1741,21 @@ export default function BatchesPage() {
       }
 
       try {
-        const response = await fetch("/api/banners", {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
-          signal: controller.signal,
-          headers: { accept: "application/json" },
-        });
-        const payload = (await response.json().catch(() => ({}))) as BannerResponse;
-        if (!response.ok || payload.success === false) return;
+        // R2 static image index is shared by every student: CDN HIT costs
+        // no Worker quota and never downloads data from VPS.
+        let payload = await tryStaticBannerIndex(controller.signal) as BannerResponse | null;
+        if (!payload) {
+          // Fail safe if R2 is not yet published; never break the gallery.
+          const response = await fetch("/api/banners", {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal,
+            headers: { accept: "application/json" },
+          });
+          payload = (await response.json().catch(() => ({}))) as BannerResponse;
+          if (!response.ok || payload?.success === false) return;
+        }
         const items = Array.isArray(payload.items)
           ? payload.items
           : Array.isArray(payload.data)
