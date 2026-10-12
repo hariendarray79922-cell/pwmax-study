@@ -30,3 +30,13 @@ test("Only CORS-approved public metadata goes direct; Test list remains on proxy
  }
  assert.match(batch,/cache: publicRequest \? "default" : "no-store"/);
 });
+
+
+test("Test Series external iframe never strands students without first-party navigation",()=>{
+ const source=readFileSync(new URL("../app/study/test-series/page.tsx",import.meta.url),"utf8");
+ assert.match(source,/<iframe/);
+ assert.match(source,/href="\/study\/batches"/);
+ assert.match(source,/Browse tests by batch/);
+ assert.match(source,/className="test-series-fallback"/);
+ assert.match(source,/onError=\{\(\) => setLoaded\(true\)\}/);
+});
