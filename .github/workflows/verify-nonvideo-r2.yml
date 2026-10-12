@@ -1,0 +1,28 @@
+name: Verify non-video public R2 first and private API fallback
+on:
+  pull_request:
+    paths:
+      - app/study/page.tsx
+      - app/study/books/page.tsx
+      - lib/public-notice-head-r2.ts
+      - tests/public-notice-head-r2.test.mjs
+      - .github/workflows/verify-nonvideo-r2.yml
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Public notice privacy and public-read no-VPS regression
+        run: |
+          node --experimental-strip-types --test tests/public-notice-head-r2.test.mjs tests/public-notice-test-cache.test.mjs tests/public-subjects-pilot.test.mjs tests/public-test-list-r2.test.mjs
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --prefer-offline
+      - name: Check TypeScript
+        run: npx tsc --noEmit
+      - name: Build frontend
+        run: npm run build
