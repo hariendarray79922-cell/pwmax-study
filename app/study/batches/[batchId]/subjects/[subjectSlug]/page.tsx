@@ -58,7 +58,15 @@ const PUBLIC_API_BASE = "https://api.pwmax.live";
 function apiRequestUrl(path:string){
   const clean=path.startsWith("/")?path:`/${path}`;
   const pathname=clean.split("?",1)[0];
-  if(pathname==="/api/subject-topics" || pathname==="/api/digital-books"){
+  // These routes contain shared public metadata, not user-specific state.
+  // Bypass the study Worker proxy (which forces no-store) and let the API
+  // hostname's browser/Cloudflare caching policy handle them directly.
+  if([
+    "/api/batch-subjects",
+    "/api/subject-topics",
+    "/api/digital-books",
+    "/api/batch-announcements",
+  ].includes(pathname)){
     return `${PUBLIC_API_BASE}${clean}`;
   }
   return clean;
@@ -459,7 +467,7 @@ async function fetchJson(url:string,signal?:AbortSignal){
   const chapterPilot = await tryPublicTopicsPilot(url, signal);
   if (chapterPilot) return chapterPilot;
   const target=apiRequestUrl(url);
-  const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:target.startsWith(`${PUBLIC_API_BASE}/`)?"no-cache":"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
+  const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:target.startsWith(`${PUBLIC_API_BASE}/`)?"default":"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
   if(!r.ok) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`)); return p;
 }
 
