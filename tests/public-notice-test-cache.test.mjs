@@ -6,7 +6,7 @@ const study=readFileSync(new URL("../app/study/page.tsx",import.meta.url),"utf8"
 const batch=readFileSync(new URL("../app/study/batches/[batchId]/page.tsx",import.meta.url),"utf8");
 
 test("Announcement head/page 1 use stable shared URLs, no timestamp cache busters",()=>{
- const notificationUrls=study.split("\\n").filter(line=>line.includes("/api/batch-announcements?batchId="));
+ const notificationUrls=study.split("\n").filter(line=>line.includes("/api/batch-announcements?batchId="));
  const head=notificationUrls.find(line=>line.includes("&page=1&limit=1"));
  const page=notificationUrls.find(line=>line.includes("&page=1&limit=80"));
  assert.ok(head&&page,"notification head/page URLs found");
