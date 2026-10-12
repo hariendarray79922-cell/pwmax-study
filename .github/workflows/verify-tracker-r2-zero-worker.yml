@@ -25,7 +25,7 @@ jobs:
         with: { node-version: '22' }
       - name: Test tracker public-CDN reads and private routing regression
         run: |
-          node --experimental-strip-types --test tests/tracker-r2-first.test.mjs tests/public-test-list-r2.test.mjs tests/public-topics-pilot.test.mjs tests/public-subjects-pilot.test.mjs
+          node --experimental-strip-types --experimental-loader ./tests/resolve-ts-loader.mjs --test tests/tracker-r2-first.test.mjs tests/public-test-list-r2.test.mjs tests/public-topics-pilot.test.mjs tests/public-subjects-pilot.test.mjs
       - name: Install and typecheck
         run: |
           npm install --no-audit --no-fund --prefer-offline
