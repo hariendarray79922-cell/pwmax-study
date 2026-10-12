@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import StudySidebar from "../../../../../../components/StudySidebar";
+import { tryPublicBatchSubjectsPilot } from "../../../../../../lib/public-subjects-pilot";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -449,6 +450,11 @@ function NoticeIcon(){
 }
 
 async function fetchJson(url:string,signal?:AbortSignal){
+  const path = new URL(url, "https://pwmax.local");
+  if (path.pathname === "/api/batch-subjects") {
+    const pilot = await tryPublicBatchSubjectsPilot(path.searchParams.get("batchId") || "", signal);
+    if (pilot) return pilot;
+  }
   const target=apiRequestUrl(url);
   const r=await fetch(target,{credentials:target.startsWith(`${PUBLIC_API_BASE}/`)?"omit":"include",cache:target.startsWith(`${PUBLIC_API_BASE}/`)?"no-cache":"no-store",signal}); let p:any=null; try{p=await r.json()}catch{}
   if(!r.ok) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`)); return p;
