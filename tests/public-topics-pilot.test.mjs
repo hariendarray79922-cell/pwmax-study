@@ -71,3 +71,37 @@ test("Public topics CDN on by default, while retaining explicit opt-out",async()
   assert.equal((await tryPublicTopicsPilot(base)).items.length,1);
   assert.equal(called,1);
 });
+
+
+test("Changing batches never serves first batch chapters, even if R2 returns stale data",async()=>{
+  windowMock();
+  const otherBatch="d".repeat(24), otherSubject="e".repeat(24), otherTopic="f".repeat(24);
+  const otherPath=base.replace(B,otherBatch).replace(S,otherSubject);
+  const calls=[];
+  globalThis.fetch=async(uri)=>{
+    const url=String(uri); calls.push(url);
+    const isR2=url.includes("stage-r2");
+    const p=isR2?payload():{
+      success:true,batchId:otherBatch,subjectId:otherSubject,
+      batchTagType:"UNITS",hasMore:false,
+      items:[{_id:otherTopic,name:"New batch chapter"}]
+    };
+    return {ok:true,json:async()=>p};
+  };
+  const fresh=await tryPublicTopicsPilot(otherPath);
+  assert.equal(fresh.batchId,otherBatch);
+  assert.equal(fresh.subjectId,otherSubject);
+  assert.equal(fresh.items[0].id,otherTopic);
+  assert.equal(fresh.items[0].name,"New batch chapter");
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(uri=>uri.includes("/"+otherBatch+"/"+otherSubject+"/UNITS.json")));
+});
+
+test("No valid content for a new batch returns null, not the previous batch's chapters",async()=>{
+  windowMock();
+  const otherPath=base.replace(B,"d".repeat(24)).replace(S,"e".repeat(24));
+  let count=0;
+  globalThis.fetch=async()=>{count++;return {ok:true,json:async()=>payload()};};
+  assert.equal(await tryPublicTopicsPilot(otherPath),null);
+  assert.equal(count,2);
+});
