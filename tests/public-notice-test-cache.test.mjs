@@ -10,9 +10,9 @@ test("Announcement head/page 1 use stable shared URLs, no timestamp cache buster
  const head=notificationUrls.find(line=>line.includes("&page=1&limit=1"));
  const page=notificationUrls.find(line=>line.includes("&page=1&limit=80"));
  assert.ok(head&&page,"notification head/page URLs found");
- assert.ok(!head[0].includes("_ts=")&&!page[0].includes("_ts="));
- assert.match(head[0],/page=1/);
- assert.match(page[0],/page=1/);
+ assert.ok(!head.includes("_ts=")&&!page.includes("_ts="));
+ assert.match(head,/page=1/);
+ assert.match(page,/page=1/);
  const window=study.slice(study.indexOf("const refreshHead = async"),study.indexOf("const initialHeadTimer"));
  assert.match(window,/cache: "default"/);
  const popup=study.slice(study.indexOf("const cached = readStudyAnnouncementCache(cleanBatchId)"),study.indexOf("const items = fresh.length"));
