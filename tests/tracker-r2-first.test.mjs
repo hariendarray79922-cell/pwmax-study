@@ -77,3 +77,16 @@ test("Tracker does not send protected lecture contents, student results or XP to
   assert.match(text, /url.pathname === "\/api\/batch-tests"/);
   assert.doesNotMatch(text, /url.pathname === "\/api\/topic-contents"\)\s*\{\s*return tryPublic/);
 });
+
+test("VPS only compresses text and caches immutable Next assets, not private Test/DPP or profile responses",async()=>{
+  const fs=await import("node:fs");
+  const nginx=fs.readFileSync(new URL("../deploy/vps/nginx-study-stage.conf",import.meta.url),"utf8");
+  assert.match(nginx,/gzip on;/);
+  assert.match(nginx,/location \^~ \/_next\/static\//);
+  assert.match(nginx,/max-age=31536000, immutable/);
+  const immutableLocation=nginx.split("location ^~ /_next/static/")[1].split("location /")[0];
+  assert.ok(immutableLocation.includes("Cache-Control"));
+  const dynamicLocation=nginx.split("location / {")[1];
+  assert.ok(dynamicLocation);
+  assert.doesNotMatch(dynamicLocation,/immutable|max-age=31536000/);
+});
