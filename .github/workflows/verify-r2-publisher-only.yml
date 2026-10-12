@@ -1,0 +1,32 @@
+name: Verify R2-only public metadata and Worker fallback safety
+on:
+  pull_request:
+    paths:
+      - lib/public-subjects-pilot.ts
+      - lib/public-topics-pilot.ts
+      - lib/public-test-list-r2.ts
+      - app/study/batches/[batchId]/page.tsx
+      - tests/public-test-list-r2.test.mjs
+      - tests/public-subjects-pilot.test.mjs
+      - tests/public-topics-pilot.test.mjs
+      - .github/workflows/verify-r2-publisher-only.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify browser never fetches metadata directly from VPS, and private fallback survives
+        run: |
+          node --experimental-strip-types --test tests/public-subjects-pilot.test.mjs tests/public-topics-pilot.test.mjs tests/public-test-list-r2.test.mjs tests/direct-public-api-routing.test.mjs
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund --prefer-offline
+      - name: Verify TypeScript
+        run: npx tsc --noEmit
+      - name: Verify Next production build
+        run: npm run build
