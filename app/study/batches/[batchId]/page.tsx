@@ -125,6 +125,7 @@ const PUBLIC_API_BASE = "https://api.pwmax.live";
 const PUBLIC_CACHE_PATHS = new Set([
   "/api/batch-details",
   "/api/batch-subjects",
+  "/api/batch-tests",
   "/api/weekly-schedules",
   "/api/batch-announcements",
   "/api/schedule-details",
@@ -776,7 +777,7 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
   const response = await fetch(targetUrl, {
     method: "GET",
     credentials: publicRequest ? "omit" : "include",
-    cache: publicRequest ? "no-cache" : "no-store",
+    cache: publicRequest ? "default" : "no-store",
     signal,
     headers: publicRequest
       ? { accept: "application/json, text/plain, */*" }
