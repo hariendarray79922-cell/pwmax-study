@@ -3209,7 +3209,42 @@ export default function UniversalTestPage() {
       if (!prepared.res.ok || prepared.data?.success !== true) {
         throw new Error(s(prepared.data?.message) || "Could not prepare assessment.");
       }
-      window.location.reload();
+      // Render this authenticated POST's transient questions in memory.
+      // No reload (which would lose the user-bound mapping), no localStorage.
+      const payload = prepared.data;
+      const item = payload?.data || {};
+      const questions = normalizeQuestions(payload, globalMarkingFromInstructions(item, payload));
+      if (!questions.length) throw new Error("No renderable questions returned for this assessment.");
+      const languages = detectLanguages(questions, item, payload);
+      const minutes = Number(item?.du || 0);
+      const durationSeconds = Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes * 60) : 0;
+      const attemptStartedAt = Date.now();
+      const endAt = durationSeconds > 0 ? attemptStartedAt + durationSeconds * 1000 : 0;
+      if (isDpp) {
+        dppTimerStartedAtRef.current = attemptStartedAt;
+        setDppElapsedSeconds(0);
+      }
+      if (payload.mappingId) setState((old) => ({...old, mappingId: s(payload.mappingId)}));
+      if (payload.cohortId) setResolvedCohortId(s(payload.cohortId));
+      if (payload.batchScheduleId) setResolvedDppScheduleId(s(payload.batchScheduleId));
+      if (payload.subjectId) setResolvedDppSubjectId(s(payload.subjectId));
+      const markingSource = questions.some(q => {
+        const mark = questionMarking(q.raw);
+        return mark.positive !== undefined || mark.negative !== undefined;
+      }) ? "question" : "";
+      setState({
+        title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
+        instructionsHtml: "", syllabusHtml: "",
+        questions, languages,
+        mappingId: s(payload.mappingId),
+        statusText: "EXPLICIT_" + suggestedAction,
+        durationSeconds, endAt, markingSource,
+      });
+      setSelectedLanguage(languages[0]?.code || "en");
+      setRemainingSeconds(durationSeconds);
+      setSuggestedAction("");
+      setError("");
+      setReady(true);
     } catch (e: any) {
       setError(s(e?.message) || "Could not start or resume this assessment.");
     } finally {
