@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import StudySidebar from "../../../components/StudySidebar";
+import { loadBatchCatalogue } from "../../../lib/batch-catalog";
+import { publicCatalogueEnrolledBatch } from "../../../lib/public-enrolled-batch";
 import {
   type ReactNode,
   useCallback,
@@ -1787,10 +1789,16 @@ export default function MyBatchesPage() {
   const hydrateEnrolledDetails = useCallback(async (localItems: Batch[]) => {
     if (typeof window === "undefined" || !navigator.onLine || !localItems.length) return;
 
+    // Public batch names/images are already in the static catalogue (IndexedDB
+    // backed). Fetch it once, not N per-batch /api/db-batch Worker calls.
+    const catalogue = await loadBatchCatalogue().catch(() => null);
     const enriched = await Promise.all(
       localItems.map(async (batch) => {
         const id = batchIdOf(batch);
         if (!id) return batch;
+        const staticDetails = publicCatalogueEnrolledBatch(catalogue?.items, id);
+        if (staticDetails) return { ...batch, ...staticDetails } as Batch;
+        // Only unknown, ambiguous or missing public batches use legacy API.
         try {
           const response = await fetch(`/api/db-batch?batchId=${encodeURIComponent(id)}`, {
             method: "GET",
