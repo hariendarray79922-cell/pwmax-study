@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import StudySidebar from "../../../components/StudySidebar";
+import { tryPublicBatchSubjectsPilot } from "../../../lib/public-subjects-pilot";
 
 const PUBLIC_API_BASE = "https://api.pwmax.live";
 
@@ -217,13 +218,16 @@ export default function NativeDigitalBooksPage() {
     }
 
     try {
-      const subjectResponse = await fetch(
-        `${PUBLIC_API_BASE}/api/batch-subjects?batchId=${encodeURIComponent(current.apiBatchId)}`,
-        { credentials: "omit", cache: "no-cache" }
-      );
-      const subjectPayload = await subjectResponse.json().catch(() => null);
-      if (!subjectResponse.ok) {
-        throw new Error(firstText(subjectPayload?.message, subjectPayload?.error, "Could not load subjects."));
+      let subjectPayload: any = await tryPublicBatchSubjectsPilot(current.apiBatchId);
+      if (!subjectPayload) {
+        const subjectResponse = await fetch(
+          `${PUBLIC_API_BASE}/api/batch-subjects?batchId=${encodeURIComponent(current.apiBatchId)}`,
+          { credentials: "omit", cache: "default" }
+        );
+        subjectPayload = await subjectResponse.json().catch(() => null);
+        if (!subjectResponse.ok) {
+          throw new Error(firstText(subjectPayload?.message, subjectPayload?.error, "Could not load subjects."));
+        }
       }
 
       const subjects = extractArray(subjectPayload).filter((row) => subjectIdOf(row));
