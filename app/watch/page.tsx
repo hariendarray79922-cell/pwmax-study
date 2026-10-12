@@ -167,6 +167,18 @@ function loadShakaFromCdn(): Promise<any> {
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
+  const directSolutionUrl = useMemo(() => {
+    if (search.get("source") !== "test-solution") return "";
+    const raw = search.get("sourceUrl") || "";
+    if (!raw || raw.length > 6000) return "";
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "https:" || url.username || url.password) return "";
+      return url.href;
+    } catch { return ""; }
+  }, [search]);
+  const isSolutionPlayback = Boolean(directSolutionUrl);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<any>(null);
   
@@ -451,6 +463,16 @@ function WatchVideoInner() {
     };
     window.addEventListener('popstate', handlePopState); return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  // Direct test solution videos do not have a PW lecture scheduleId. Use
+  // their server-provided HTTPS media URL; do not call the lecture streaming API.
+  useEffect(() => {
+    if (!isSolutionPlayback) return;
+    const mode = /\\.m3u8(?:$|\\?)/i.test(directSolutionUrl) ? "HLS" : "DASH";
+    setPlaybackKind("recorded");
+    setPlaybackDeviceMode(mode);
+    setVideoPayload({ success: true, data: { url: directSolutionUrl, requestedContainerType: mode } });
+  }, [directSolutionUrl, isSolutionPlayback]);
 
   useEffect(() => {
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
@@ -783,7 +805,7 @@ function WatchVideoInner() {
     let cancelled = false;
     async function boot() {
       setLoading(true); setError("");
-      if (!params.parentId || !params.childId) { setError("Missing URL parameters."); setLoading(false); return; }
+      if ((!params.parentId || !params.childId) && !isSolutionPlayback) { setError("Missing URL parameters."); setLoading(false); return; }
       if (isYoutubeVideo) { setLoading(false); return; }
       const video = videoRef.current; if (!video) return;
 
@@ -868,7 +890,7 @@ function WatchVideoInner() {
             );
             setActivePanel('debug');
           }
-          if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH' && (code === 1001 || httpStatus >= 400)) {
+          if (!isSolutionPlayback && playbackKind === 'recorded' && playbackDeviceMode === 'DASH' && (code === 1001 || httpStatus >= 400)) {
             setError("");
             setLoading(true);
             setVideoPayload(null);
@@ -927,7 +949,7 @@ function WatchVideoInner() {
           setActivePanel('debug');
         }
 
-        if (playbackKind === 'recorded' && playbackDeviceMode === 'DASH') {
+        if (!isSolutionPlayback && playbackKind === 'recorded' && playbackDeviceMode === 'DASH') {
           setError("");
           setLoading(true);
           setVideoPayload(null);
@@ -949,7 +971,7 @@ function WatchVideoInner() {
       }
     }
     void boot(); return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, isSolutionPlayback]);
 
   useEffect(() => {
     if (isYoutubeVideo) return;
