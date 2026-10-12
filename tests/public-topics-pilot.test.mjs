@@ -40,14 +40,14 @@ test("Reject unsafe source rows containing hidden answer or media links",async()
     return {ok:true,json:async()=>({...payload(),items:[{...payload().items[0],answerKey:"PRIVATE"}]})};
   };
   assert.equal(await tryPublicTopicsPilot(base),null);
-  assert.equal(calls,2);
+  assert.equal(calls,1);
 });
-test("R2 404 or unsafe -> VPS, then existing API fallback",async()=>{
+test("R2 404 or unsafe -> direct API fallback, never VPS",async()=>{
   windowMock();
   let i=0;
   globalThis.fetch=async()=>++i===1?{ok:false,status:404}:{ok:true,json:async()=>payload()};
-  assert.equal((await tryPublicTopicsPilot(base)).items.length,1);
-  assert.equal(i,2);
+  assert.equal(await tryPublicTopicsPilot(base),null);
+  assert.equal(i,1);
   i=0;
   globalThis.fetch=async()=>({ok:false,status:503});
   assert.equal(await tryPublicTopicsPilot(base),null);
@@ -56,11 +56,11 @@ test("Reject truncation, wrong batch, wrong topic tag and pagination",async()=>{
   windowMock();let count=0;
   globalThis.fetch=async()=>{count++;return {ok:true,json:async()=>({...payload(),hasMore:true})}};
   assert.equal(await tryPublicTopicsPilot(base),null);
-  assert.equal(count,2);
+  assert.equal(count,1);
   assert.equal(await tryPublicTopicsPilot(base.replace("page=1","page=2")),null);
   assert.equal(await tryPublicTopicsPilot(base.replace("limit=100","limit=30")),null);
   assert.equal(await tryPublicTopicsPilot(base.replace(B,"not-a-batch")),null);
-  assert.equal(count,2);
+  assert.equal(count,1);
 });
 
 test("Public topics CDN on by default, while retaining explicit opt-out",async()=>{
@@ -89,12 +89,10 @@ test("Changing batches never serves first batch chapters, even if R2 returns sta
     return {ok:true,json:async()=>p};
   };
   const fresh=await tryPublicTopicsPilot(otherPath);
-  assert.equal(fresh.batchId,otherBatch);
-  assert.equal(fresh.subjectId,otherSubject);
-  assert.equal(fresh.items[0].id,otherTopic);
-  assert.equal(fresh.items[0].name,"New batch chapter");
-  assert.equal(calls.length,2);
+  assert.equal(fresh,null);
+  assert.equal(calls.length,1);
   assert.ok(calls.every(uri=>uri.includes("/"+otherBatch+"/"+otherSubject+"/UNITS.json")));
+  assert.ok(calls.every(uri=>!uri.includes("stage-data")));
 });
 
 test("No valid content for a new batch returns null, not the previous batch's chapters",async()=>{
@@ -103,5 +101,5 @@ test("No valid content for a new batch returns null, not the previous batch's ch
   let count=0;
   globalThis.fetch=async()=>{count++;return {ok:true,json:async()=>payload()};};
   assert.equal(await tryPublicTopicsPilot(otherPath),null);
-  assert.equal(count,2);
+  assert.equal(count,1);
 });
