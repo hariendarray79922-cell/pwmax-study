@@ -12,7 +12,7 @@ function windowMock(enabled=true) {
 }
 function payload(){
  return {success:true,batchId:B,subjectId:S,batchTagType:"UNITS",hasMore:false,
-  items:[{_id:T,name:"Electric Charges",notes:33,exercises:11,videos:22,lectureVideos:22,answerKey:"PRIVATE",fileUrl:"https://hidden.example/private"}]};
+  items:[{_id:T,name:"Electric Charges",notes:33,exercises:11,videos:22,lectureVideos:22}]};
 }
 test.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow});
 test("preview off: use existing API without staging call",async()=>{
@@ -32,6 +32,15 @@ test("R2 first public topics, sensitive keys discarded",async()=>{
   assert.equal(r.items[0].fileUrl,undefined);
   assert.equal(calls.length,1);
   assert.match(calls[0],/stage-r2\.pwmax\.live/);
+});
+test("Reject unsafe source rows containing hidden answer or media links",async()=>{
+  windowMock();let calls=0;
+  globalThis.fetch=async()=>{
+    calls++;
+    return {ok:true,json:async()=>({...payload(),items:[{...payload().items[0],answerKey:"PRIVATE"}]})};
+  };
+  assert.equal(await tryPublicTopicsPilot(base),null);
+  assert.equal(calls,2);
 });
 test("R2 404 or unsafe -> VPS, then existing API fallback",async()=>{
   windowMock();
