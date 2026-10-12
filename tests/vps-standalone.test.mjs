@@ -35,3 +35,11 @@ test("bundle includes server and immutable static assets", () => {
   assert.match(script, /cp -a \.next\/static/);
   assert.match(script, /tar -C \.next\/standalone -czf/);
 });
+
+test("VPS stages the Node runtime in a private path, never system-wide", () => {
+  const service = read("deploy/vps/pwmax-study-stage.service");
+  const installer = read("deploy/vps/install-study-stage.sh");
+  assert.match(service, /ExecStart=\/opt\/pwmax-study-stage\/node\/bin\/node/);
+  assert.match(installer, /pwmax-node-runtime/);
+  assert.doesNotMatch(installer, /apt-get install nodejs/);
+});
