@@ -1,0 +1,40 @@
+name: Verify screenshot Study minimal launch
+on:
+  pull_request:
+    paths:
+      - app/study/page.tsx
+      - app/study/study.css
+      - app/tracker/page.tsx
+      - app/study/test-series/page.tsx
+      - components/StudySidebar.tsx
+      - components/FeatureComingSoon.tsx
+      - tests/study-minimal-launch.test.mjs
+      - .github/workflows/verify-study-minimal.yml
+  push:
+    branches: [main]
+    paths:
+      - app/study/page.tsx
+      - app/study/study.css
+      - app/tracker/page.tsx
+      - app/study/test-series/page.tsx
+      - components/StudySidebar.tsx
+      - components/FeatureComingSoon.tsx
+      - tests/study-minimal-launch.test.mjs
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Homepage, sidebar, date/bell, Coming Soon regression
+        run: node --test tests/study-minimal-launch.test.mjs tests/test-series-fallback.test.mjs
+      - name: Install and typecheck
+        run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+      - name: Build Next.js Study
+        run: npm run build
