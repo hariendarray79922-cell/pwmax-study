@@ -20,3 +20,14 @@ test("explicit user submit may repair missing mapping or cohort on backend",()=>
  assert.ok(!source.includes('throw new Error("mappingId missing. Start/Resume the assessment first.")'));
  assert.ok(!source.includes('throw new Error("cohortId missing.")'));
 });
+
+test("Protected review grant is forwarded only to Review GET",()=>{
+ const signature=source.slice(source.indexOf("async function getTestJson("),source.indexOf("// No localStorage payload cache."));
+ assert.match(signature,/reviewProof\?: string/);
+ assert.match(signature,/x-pwmax-review-proof/);
+ const submitting=source.slice(source.indexOf("const submitWithPreview = useCallback("),source.indexOf("  useEffect(() => {\n    if (!isDpp || !ready || submitted)"));
+ assert.match(submitting,/const grantedProof = s\(previewData\?\.reviewProof\)/);
+ const review=source.slice(source.indexOf("async function enterReview("),source.indexOf("  if \(loading\)",source.indexOf("async function enterReview(")));
+ assert.match(review,/getTestJson\(reviewParams, undefined, grant\)/);
+ assert.match(review,/if \(!grant\) throw new Error/);
+});
