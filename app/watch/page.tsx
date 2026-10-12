@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { recordActivePlayback } from "../../lib/pwmax-xp";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -982,6 +983,37 @@ function WatchVideoInner() {
     video.addEventListener("play", onPlay); video.addEventListener("pause", onPause);
     return () => { video.removeEventListener("play", onPlay); video.removeEventListener("pause", onPause); };
   }, []);
+
+  // Count only real active HTML5 media playback seconds. Every full 60
+  // accumulated wall seconds is worth 2 LOCAL XP; D1 sync is 72h deferred.
+  // Paused, hidden, stalled, seeking and iframe-only YouTube playback do not
+  // earn unverified minutes. No extra video/API request is created here.
+  useEffect(() => {
+    if (isYoutubeVideo) return;
+    const contentId = ["video", params.parentId, params.childId, params.videoId]
+      .filter(Boolean).join(":");
+    if (!params.videoId && !params.childId) return;
+    let previousAt = Date.now();
+    let previousMedia = Number(videoRef.current?.currentTime || 0);
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const elapsed = Math.max(0, Math.min(6, (now - previousAt) / 1000));
+      previousAt = now;
+      const video = videoRef.current;
+      const current = Number(video?.currentTime || 0);
+      const progress = current - previousMedia;
+      previousMedia = current;
+      if (!video || document.visibilityState !== "visible" ||
+          video.paused || video.ended || video.seeking ||
+          video.readyState < 2 || elapsed <= 0 ||
+          !Number.isFinite(progress) || progress <= 0.1 ||
+          progress > elapsed * 3.1 + 1.5) return;
+      const durationMinutes = Number.isFinite(video.duration) && video.duration > 0
+        ? Math.ceil(video.duration / 60) : 240;
+      recordActivePlayback(contentId, elapsed, durationMinutes);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [params.parentId, params.childId, params.videoId, isYoutubeVideo]);
 
   const handleMouseMove = () => { setShowControls(true); if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current); controlsTimerRef.current = setTimeout(() => setShowControls(false), 3000); };
   useEffect(() => () => { if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current); if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current); if (slidePopupTimerRef.current) clearTimeout(slidePopupTimerRef.current); if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current); }, []);
