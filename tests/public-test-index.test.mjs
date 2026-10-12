@@ -25,6 +25,10 @@ test("Public Test List is sanitized and scoped to exact batch", () => {
   assert.equal(validatePublicTestIndex({...sample(),source:"unexpected"},BATCH),null);
   assert.equal(validatePublicTestIndex({...sample(),items:[]},BATCH),null);
   assert.equal(validatePublicTestIndex({...sample(),meta:{version:1,hash:"oops"}},BATCH),null);
+  const potentiallyTruncated=sample();
+  potentiallyTruncated.items=Array.from({length:30},(_,i)=>({...sample().items[0],id:i.toString(16).padStart(24,"0"),_id:i.toString(16).padStart(24,"0")}));
+  potentiallyTruncated.count=30;
+  assert.equal(validatePublicTestIndex(potentiallyTruncated,BATCH),null);
 });
 test("Reject all student, result, and answer metadata",()=>{
   const first=sample();
