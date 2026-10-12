@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { flushXpQueue, logoutAndClearPwmax, pendingWatchXp, readXpSnapshot, syncXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
+import { tryPublicNoticeHeadR2 } from "../../lib/public-notice-head-r2";
 
 const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
 const BatchDetailPage = dynamic(() => import("./batches/[batchId]/page"), {
@@ -2733,6 +2734,11 @@ export default function StudyPage() {
       if (!force && now - lastCheck < 5 * 60 * 1000) return;
       lastCheck = now;
       try {
+        const publicHead = await tryPublicNoticeHeadR2(batchId);
+        if (publicHead) {
+          updateFromItems([{ id: publicHead.latestId } as StudyAnnouncement]);
+          return;
+        }
         const url = `${PUBLIC_SCHEDULE_API_BASE}/api/batch-announcements?batchId=${encodeURIComponent(batchId)}&page=1&limit=1`;
         const response = await fetch(url, { method: "GET", credentials: "omit", cache: "default", headers: { accept: "application/json" } });
         if (!response.ok || cancelled) return;
