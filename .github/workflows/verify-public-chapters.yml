@@ -1,0 +1,27 @@
+name: Test public chapters R2/VPS pilot (no deploy)
+on:
+  push:
+    branches: [feature/public-chapter-index-pilot-20261012]
+    paths: [.github/workflows/verify-public-chapters.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run all public-data privacy and fallback tests
+        run: |
+          node --experimental-strip-types --test tests/public-topics-pilot.test.mjs
+          node --experimental-strip-types --test tests/public-subjects-pilot.test.mjs
+          node --experimental-strip-types --test tests/batch-catalog.test.mjs
+      - name: Install Next dependencies and typecheck without deployment
+        run: |
+          npm install --no-audit --no-fund --prefer-offline
+          npx tsc --noEmit
+          npm run build
