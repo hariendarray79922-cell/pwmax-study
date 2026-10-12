@@ -62,8 +62,7 @@ export async function tryPublicTopicsPilot(path: string, signal?: AbortSignal) {
   if(Number(url.searchParams.get("limit")||100)<100)return null;
   const suffix=batch+"/"+subject+"/"+kind+".json";
   const locations=[
-    "https://stage-r2.pwmax.live/public/topics/"+suffix,
-    "https://stage-data.pwmax.live/v1/topics/"+suffix
+    "https://stage-r2.pwmax.live/public/topics/"+suffix
   ];
   for(const location of locations){
     if(signal?.aborted)return null;

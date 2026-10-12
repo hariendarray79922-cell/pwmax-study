@@ -1,4 +1,4 @@
-// Default-on public metadata CDN with existing API fallback. Disable via ?publicSubjectsPilot=0.
+// Default-on R2 public CDN with existing API fallback. VPS is publishing-only, never a browser origin.
 // Never read, expose, or cache login data, Test/DPP answers, or user profiles.
 const PILOT_KEY = "pwmax:public-subjects-pilot:v1";
 const VALID_ID = /^[a-f0-9]{24}$/;
@@ -61,7 +61,6 @@ export async function tryPublicBatchSubjectsPilot(batchId: string, signal?: Abor
   // A missing prewarmed R2 object is a normal situation, not an error.
   const locations = [
     `https://stage-r2.pwmax.live/public/batch-subjects/${batchId}.json`,
-    `https://stage-data.pwmax.live/v1/subjects/${batchId}.json`,
   ];
   for (const location of locations) {
     if (signal?.aborted) return null;
