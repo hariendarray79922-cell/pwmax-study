@@ -1,0 +1,32 @@
+name: Verify My Batches no Worker when public static catalogue is sufficient
+on:
+  pull_request:
+    paths:
+      - app/study/mybatches/page.tsx
+      - lib/public-enrolled-batch.ts
+      - tests/public-enrolled-batch.test.mjs
+      - lib/public-batch-description.ts
+      - app/study/batches/[batchId]/page.tsx
+      - tests/public-batch-description.test.mjs
+      - .github/workflows/verify-enrolled-batch-static.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-enrollment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify exact IDs, private-field exclusion and fallback
+        run: |
+          node --experimental-strip-types --test tests/public-enrolled-batch.test.mjs tests/public-batch-description.test.mjs
+          node --experimental-strip-types --test tests/batch-catalog.test.mjs
+      - name: Install frontend
+        run: npm install --no-audit --no-fund --prefer-offline
+      - name: TypeScript check
+        run: npx tsc --noEmit
+      - name: Next production build
+        run: npm run build

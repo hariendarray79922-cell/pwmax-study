@@ -3,6 +3,8 @@
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
 import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pilot";
 import { tryPublicBatchTestsR2 } from "../../../../lib/public-test-list-r2";
+import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
+import { staticBatchDescription } from "../../../../lib/public-batch-description";
 
 import React, {
   useCallback,
@@ -745,6 +747,16 @@ async function writeDetailRuntimeCache(
 }
 
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
+  // Public description is already in the static catalogue. Exact batch-ID
+  // matching avoids another Worker execution and never contacts the VPS.
+  if (!force && path.split("?", 1)[0] === "/api/batch-details") {
+    const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
+    try {
+      const catalogue = await loadBatchCatalogue(signal);
+      const description = staticBatchDescription(catalogue.items, batchId);
+      if (description) return description;
+    } catch { /* Missing/public-catalog failure uses the original API. */ }
+  }
   // Public list metadata only. CDN 200 HIT => no Worker invocation or VPS download.
   // Fallback preserves the old API for missing/incomplete (>29) or invalid snapshots.
   if (!force && path.split("?", 1)[0] === "/api/batch-tests") {
