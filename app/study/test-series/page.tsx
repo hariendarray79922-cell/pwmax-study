@@ -247,62 +247,29 @@ function Shell({ children }: { children: ReactNode }) {
 }
 
 export default function TestSeriesPage() {
-  const [loaded, setLoaded] = useState(false);
-  const [frameSlow, setFrameSlow] = useState(false);
-  const [frameFailed, setFrameFailed] = useState(false);
-
-  // The third-party test portal can block embedding or never fire onLoad.
-  // Never leave students staring at an infinite spinner. Keep the iframe
-  // alive for a late success, but offer first-party batch tests immediately.
-  useEffect(() => {
-    if (loaded || frameFailed) return;
-    const timer = window.setTimeout(() => setFrameSlow(true), 8000);
-    return () => window.clearTimeout(timer);
-  }, [loaded, frameFailed]);
-
   return (
     <Shell>
-      <section
-        className="test-series-page"
-        data-pw-version="test-series-embedded-v1"
-      >
-        {!loaded ? (
-          <div className="frame-loading" role="status" aria-live="polite">
-            {!frameSlow && !frameFailed ? (
-              <>
-                <div className="spinner" />
-                <strong>Opening Test Series…</strong>
-                <span>Please wait a moment.</span>
-              </>
-            ) : (
-              <div className="test-frame-recovery">
-                <strong>Test portal is taking longer than expected</strong>
-                <span>Use batch-wise tests here, or open the portal separately.</span>
-                <div className="test-frame-recovery-actions">
-                  <Link href="/study/batches">Browse tests by batch</Link>
-                  <a href={TEST_SERIES_URL} target="_blank" rel="noopener noreferrer">
-                    Open test portal
-                  </a>
-                </div>
-              </div>
-            )}
+      <section className="test-series-page native-tests" data-pw-version="native-batch-tests-v2">
+        <div className="native-test-center">
+          <div className="native-test-hero" role="region" aria-label="PW MAX Test Series">
+            <div className="native-test-icon" aria-hidden="true">✓</div>
+            <h1>PW MAX Test Series</h1>
+            <p>Choose your batch to open its tests and DPPs inside PW MAX.</p>
+            <Link className="native-test-primary" href="/study/batches">
+              Browse tests by batch
+            </Link>
+            <p className="native-test-hint">
+              Select a batch, then open its <strong>All Tests</strong> section.
+              Your tests and submissions remain on the PW MAX platform.
+            </p>
           </div>
-        ) : null}
-
-        <iframe
-          className={`test-frame ${loaded ? "loaded" : ""}`}
-          src={TEST_SERIES_URL}
-          title="PW MAX Test Series"
-          loading="eager"
-          allow="fullscreen; clipboard-read; clipboard-write"
-          referrerPolicy="strict-origin-when-cross-origin"
-          onLoad={() => setLoaded(true)}
-          onError={() => { setFrameFailed(true); setFrameSlow(true); }}
-        />
-        <div className="test-series-fallback" role="note">
-          <span>Embedded Test Series not opening?</span>
-          <Link href="/study/batches">Browse tests by batch</Link>
-          <a href={TEST_SERIES_URL} target="_blank" rel="noopener noreferrer">Open test portal</a>
+          <div className="native-test-external">
+            Need the separate test portal?
+            <a href={TEST_SERIES_URL} target="_blank" rel="noopener noreferrer">
+              Open external test portal in new tab
+            </a>
+            <span>External portal availability is managed separately.</span>
+          </div>
         </div>
       </section>
 
@@ -624,8 +591,83 @@ export default function TestSeriesPage() {
           width: 100%;
           height: 100%;
           position: relative;
-          overflow: hidden;
-          background: #ffffff;
+          overflow: auto;
+          background: var(--bg);
+        }
+        .native-test-center {
+          min-height: 100%;
+          padding: clamp(20px, 5vw, 54px);
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          gap: 24px;
+        }
+        .native-test-hero {
+          display: flex;
+          width: min(100%, 580px);
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          padding: clamp(24px, 5vw, 52px);
+          background: var(--panel);
+          border: 1px solid var(--border);
+          border-radius: 22px;
+          box-shadow: 0 12px 30px rgba(15, 23, 42, .06);
+        }
+        .native-test-icon {
+          display: grid;
+          place-items: center;
+          width: 58px;
+          height: 58px;
+          font-size: 27px;
+          font-weight: 800;
+          border-radius: 17px;
+          color: #fff;
+          background: var(--brand);
+        }
+        .native-test-hero h1 {
+          margin: 18px 0 5px;
+          font-size: clamp(24px, 4vw, 32px);
+          letter-spacing: -.02em;
+        }
+        .native-test-hero > p {
+          margin: 6px 0 0;
+          line-height: 1.55;
+          color: var(--muted);
+          font-size: 14px;
+        }
+        .native-test-primary {
+          display: inline-flex;
+          justify-content: center;
+          margin-top: 22px;
+          width: min(100%, 300px);
+          border-radius: 10px;
+          background: var(--brand);
+          color: #fff !important;
+          padding: 14px 18px;
+          font-weight: 750;
+          text-decoration: none;
+        }
+        .native-test-primary:hover { filter: brightness(1.09); }
+        .native-test-external {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 5px;
+          text-align: center;
+          color: var(--muted);
+          font-size: 12px;
+        }
+        .native-test-external a {
+          color: var(--brand);
+          font-weight: 700;
+          text-decoration: underline;
+          padding: 6px;
+        }
+        .native-test-external span { font-size: 11px; }
+        @media (prefers-reduced-motion: reduce) {
+          .native-test-primary { transition: none; }
         }
 
         .test-frame {
