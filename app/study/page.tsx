@@ -3189,7 +3189,17 @@ export default function StudyPage() {
   }
 
   function openAllBatchClasses() {
-    openBatchFocus("subjects");
+    const batch = selectedBatch || batches[0];
+    const batchId = batch ? scheduleId(batch) : "";
+    if (!batchId) {
+      router.push("/study/batches", { scroll: false });
+      return;
+    }
+    writeSelected(batch);
+    // Direct batch route exposes Description, All Classes, Tests and Infinity.
+    // Do not use the old embedded all-classes-only shortcut.
+    try { sessionStorage.removeItem(BATCH_FOCUS_KEY); } catch {}
+    router.push(`/study/batches/${encodeURIComponent(batchId)}`, { scroll: false });
   }
 
   function openAllBatchTests() {
@@ -3562,14 +3572,6 @@ export default function StudyPage() {
                   </button>
                 </div>
               </div>
-
-              <section className="study-offerings" aria-label="Batch offerings">
-                <div className="study-offerings-head"><h3>Batch Offerings</h3><span>Quick access</span></div>
-                <div className="study-offerings-grid">
-                  <button type="button" className="study-offer" onPointerEnter={() => void import("./batches/[batchId]/page")} onFocus={() => void import("./batches/[batchId]/page")} onClick={openAllBatchClasses}><span className="study-offer-icon offer-purple"><StudyOfferingIcon type="classes" /></span><span className="study-offer-copy"><b>Subjects</b><small>Open batch subjects</small></span></button>
-                  <Link className="study-offer" href="/study/books"><span className="study-offer-icon offer-blue"><StudyOfferingIcon type="books" /></span><span className="study-offer-copy"><b>Digital Books</b><small>Open book library</small></span></Link>
-                </div>
-              </section>
 
               <h3 className="section-title">Weekly Schedule</h3>
 

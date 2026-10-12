@@ -8592,7 +8592,7 @@ export default function BatchDetailPage() {
       return "";
     }
   }, [pathname]);
-  const focusedTab: TabKey = embeddedFocus === "tests" ? "tests" : "classes";
+  const focusedTab: TabKey = embeddedFocus === "tests" ? "tests" : embeddedFocus === "subjects" ? "classes" : "description";
 
   const [sideOpen, setSideOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>(focusedTab);
@@ -9179,8 +9179,8 @@ export default function BatchDetailPage() {
   useEffect(() => {
     if (!routeId || !apiBatchId) return;
 
-    // Embedded Study shortcuts fetch only the requested content. Normal batch
-    // routes keep All Classes as their default.
+    // Embedded shortcuts may focus classes/tests. Normal batch navigation
+    // starts on Description, with All Classes, Tests and Infinity tabs available.
     // The effective batch changed: never reuse a previous batch's subjects/classes
     // from browser memory/CacheStorage on this first load.
     void loadTab(focusedTab, true, true);

@@ -35,7 +35,7 @@ export default function FeatureComingSoon({
       </div>
       <style jsx>{`
         .cs-root { display:flex; min-height:100vh; background:var(--bg,#f8fafc); color:var(--text,#0f172a); }
-        .cs-main { margin-left:256px; flex:1; min-width:0; min-height:100vh; display:flex; flex-direction:column; }
+        .cs-main { margin-left:0; flex:1; min-width:0; min-height:100vh; display:flex; flex-direction:column; }
         .cs-top { display:flex; align-items:center; gap:16px; min-height:62px; padding:12px 24px; border-bottom:1px solid var(--border,#e2e8f0); background:var(--panel,#fff); }
         .cs-back { color:var(--muted,#475569); font-size:14px; text-decoration:none; font-weight:650; }
         .cs-page-name { margin-left:auto; font-size:14px; font-weight:800; }
@@ -48,7 +48,7 @@ export default function FeatureComingSoon({
         .cs-pill { padding:7px 15px; border-radius:999px; color:#5147dc; background:#eeedff; font-weight:800; font-size:13px; }
         p { margin:0 0 7px; max-width:390px; color:var(--muted,#64748b); line-height:1.65; font-size:14px; }
         .cs-return { display:inline-flex; align-items:center; justify-content:center; padding:12px 24px; border-radius:10px; background:#2859ed; text-decoration:none; font-weight:750; color:#fff; }
-        @media(max-width:900px) { .cs-main { margin-left:0; } .cs-hamb { display:block; } }
+        @media(max-width:900px) { .cs-main { margin-left:0; } .cs-hamb { display:none; } }
         @media(max-width:560px) { .cs-card { padding:38px 16px; } .cs-top { padding:10px 14px; } .cs-page-name { font-size:12px; } }
       `}</style>
     </div>
