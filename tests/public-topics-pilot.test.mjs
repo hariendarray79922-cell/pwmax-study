@@ -7,7 +7,7 @@ const base="/api/subject-topics?batchId="+B+"&batchSubjectId="+S+"&batchTagType=
 const oldFetch=globalThis.fetch,oldWindow=globalThis.window;
 function windowMock(enabled=true) {
   const session=new Map();
-  globalThis.window={location:{search:enabled?"?publicSubjectsPilot=1":""},
+  globalThis.window={location:{search:enabled?"?publicSubjectsPilot=1":"?publicSubjectsPilot=0"},
     sessionStorage:{getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)}};
 }
 function payload(){
@@ -15,7 +15,7 @@ function payload(){
   items:[{_id:T,name:"Electric Charges",notes:33,exercises:11,videos:22,lectureVideos:22}]};
 }
 test.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow});
-test("preview off: use existing API without staging call",async()=>{
+test("explicit opt-out: use existing API without staging call",async()=>{
   windowMock(false);
   let calls=0;globalThis.fetch=async()=>{calls++;throw Error("unexpected")};
   assert.equal(await tryPublicTopicsPilot(base),null);
@@ -61,4 +61,13 @@ test("Reject truncation, wrong batch, wrong topic tag and pagination",async()=>{
   assert.equal(await tryPublicTopicsPilot(base.replace("limit=100","limit=30")),null);
   assert.equal(await tryPublicTopicsPilot(base.replace(B,"not-a-batch")),null);
   assert.equal(count,2);
+});
+
+test("Public topics CDN on by default, while retaining explicit opt-out",async()=>{
+  windowMock();
+  globalThis.window.location.search="";
+  let called=0;
+  globalThis.fetch=async()=>{called++;return {ok:true,json:async()=>payload()};};
+  assert.equal((await tryPublicTopicsPilot(base)).items.length,1);
+  assert.equal(called,1);
 });
