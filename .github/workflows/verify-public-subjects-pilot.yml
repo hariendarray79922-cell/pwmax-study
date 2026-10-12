@@ -1,0 +1,25 @@
+name: Verify R2 VPS public subjects pilot (no deploy)
+on:
+  push:
+    branches: [feature/public-subjects-r2-vps-pilot-20261012]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test isolated public-only three-tier fallback and opt-in
+        run: |
+          node --experimental-strip-types --test tests/public-subjects-pilot.test.mjs
+          node --experimental-strip-types --test tests/batch-catalog.test.mjs
+      - name: Install website dependencies
+        run: npm install --no-audit --no-fund --prefer-offline
+      - name: Production TypeScript and Next.js build (no deploy)
+        run: npm run build
