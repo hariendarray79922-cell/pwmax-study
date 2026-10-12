@@ -2304,7 +2304,11 @@ function Shell({ children }: { children: React.ReactNode }) {
   async function logout() {
     if (loggingOut) return;
     setLoggingOut(true);
-    await logoutAndClearPwmax();
+    try { await logoutAndClearPwmax(); }
+    catch (error) {
+      window.alert(error instanceof Error ? error.message : "XP sync failed. Retry logout when online.");
+      setLoggingOut(false);
+    }
   }
 
   return (
