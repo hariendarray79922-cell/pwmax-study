@@ -2479,11 +2479,7 @@ export default function UniversalTestPage() {
         if (mappingIdFromUrl) qs.set("mappingId", mappingIdFromUrl);
         if (cohortId) qs.set("cohortId", cohortId);
 
-        const requestedAction = s(search.get("action")).toUpperCase();
-        if (/^(START|RESUME|REATTEMPT)$/.test(requestedAction)) {
-          qs.set("action", requestedAction);
-        }
-
+        // GET is read-only. No URL-supplied Start/Resume action is permitted.
         if (isDpp) {
           qs.set("exerciseId", exerciseId);
           if (scheduleId) qs.set("batchScheduleId", scheduleId);
@@ -2687,52 +2683,8 @@ export default function UniversalTestPage() {
     setSubmitting(true);
     setResultVerified(false);
 
-    // Fastest path: the first gettestjson response already contained the
-    // canonical stored Preview (Q + correct answers + solutions). Do not call
-    // PW again when the student presses Submit; calculate the local result
-    // immediately from that stored Preview.
-    if (hasUsableAnswerKey(state.questions)) {
-      submittedRef.current = true;
-      setSubmitted(true);
-      setSubmitReason(reason);
-
-      const exactResult = resultSummary(state.questions, answers);
-      const verified = hasUsableAnswerKey(state.questions, answers);
-      let message = verified
-        ? "Result calculated instantly from stored Preview."
-        : "Stored Preview loaded, but some attempted answers could not be verified.";
-
-      if (verified) {
-        const xpResults = state.questions
-          .filter(
-            (question) =>
-              Boolean(answers[question.id]) &&
-              question.correctOptionIds.length > 0
-          )
-          .map((question) => ({
-            questionId: question.id,
-            correct: question.correctOptionIds.includes(answers[question.id]),
-          }));
-
-        const xpAward = await awardAssessmentXp({
-          contentType: isDpp ? "dpp" : "test",
-          contentId: testId,
-          results: xpResults,
-        });
-
-        if (xpAward.awarded > 0) {
-          message = `${message} +${xpAward.awarded} XP earned.`;
-        }
-      }
-
-      setResultSnapshot(exactResult);
-      setResultVerified(verified);
-      setResultMessage(message);
-      setResultOpen(true);
-      setSubmitting(false);
-      return;
-    }
-
+    // Student action must always submit to the backend; a cached Preview
+    // is never proof that this student's responses were submitted.
     setResultMessage("Submitting...");
 
     let mergedQuestions = state.questions;
@@ -2741,8 +2693,8 @@ export default function UniversalTestPage() {
 
     try {
       if (!batchId) throw new Error("batchId missing.");
-      if (!state.mappingId) throw new Error("mappingId missing. Start/Resume the assessment first.");
-      if (!resolvedCohortId) throw new Error("cohortId missing.");
+      // The backend may repair a missing mapping as part of this explicit POST.
+      // A missing cohort is resolved by the backend on the same POST.
 
       const questionsResponses = state.questions.map((question) => {
         const selected = answers[question.id] || "";
