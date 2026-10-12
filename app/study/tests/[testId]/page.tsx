@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
+import { tryApprovedAssessmentCdn } from "../../../../lib/public-assessment-cdn";
 import SafeHtml from "../../../../components/SafeHtml";
 
 type LocalizedText = Record<string, string>;
@@ -108,6 +109,12 @@ async function getTestJson(
 ): Promise<ApiResult> {
   // Hard rule for the Test/DPP UI: this page talks to one backend endpoint only.
   // R2, Preview, Start/Resume/Reattempt and Submit orchestration all stay server-side.
+  // Public, operator-approved no-answer questions bypass BOTH Workers and VPS.
+  // All private START / RESUME / SUBMIT / REVIEW requests stay on the API.
+  if (body === undefined && !reviewProof) {
+    const publicAsset = await tryApprovedAssessmentCdn(params);
+    if (publicAsset) return publicAsset;
+  }
   const path = `/api/gettestjson?${params.toString()}`;
   const hasBody = body !== undefined;
 
