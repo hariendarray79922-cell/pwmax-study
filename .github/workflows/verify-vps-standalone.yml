@@ -1,6 +1,15 @@
 name: Verify and package VPS-hosted Study (no Worker page invocations)
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - next.config.mjs
+      - app/api/**
+      - scripts/package-vps-standalone.sh
+      - deploy/vps/**
+      - tests/vps-standalone.test.mjs
+      - .github/workflows/verify-vps-standalone.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,7 +52,7 @@ jobs:
           grep -qi html /tmp/profile.html
           echo 'Local VPS Next SSR OK; no Cloudflare Worker needed for Study pages.'
       - name: Upload manual staging artifact (no production deployment)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: pwmax-study-vps-stage
