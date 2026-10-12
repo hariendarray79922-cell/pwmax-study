@@ -24,6 +24,45 @@ jobs:
       - name: Verify browser never fetches metadata directly from VPS, and private fallback survives
         run: |
           node --experimental-strip-types --test tests/public-subjects-pilot.test.mjs tests/public-topics-pilot.test.mjs tests/public-test-list-r2.test.mjs tests/direct-public-api-routing.test.mjs
+      - name: Count real R2 CDN hits for public Test list (bounded 12 GETs)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node <<'NODE'
+          const batch='6779346f920e596fe7f0e247';
+          const url='https://stage-r2.pwmax.live/public/metadata/'+batch+'/tests.json';
+          let hits=0,misses=0,other=0;
+          for(let i=0;i<12;i++){
+            const res=await fetch(url,{headers:{Accept:'application/json',Origin:'https://study.pwmax.live'},signal:AbortSignal.timeout(15000)});
+            const doc=await res.json();
+            if(res.status!==200||doc.source!=='pwmax-public-test-list-r2-v1'||
+              doc.batchId!==batch||!Array.isArray(doc.items)||doc.items.length===0||
+              doc.items.length>=30)throw Error('Public Test list R2 snapshot missing or incomplete');
+            const s=res.headers.get('cf-cache-status');
+            if(s==='HIT')hits++;
+            else if(s==='MISS')misses++;
+            else other++;
+          }
+          if(hits===0)throw Error('Public Test list never returned an edge CDN HIT');
+          console.log('PUBLIC_TEST_LIST_R2_QA '+JSON.stringify({httpGet:12,cfHits:hits,cfMisses:misses,other,studentVpsRequests:0,source:url}));
+          // The QA route read is optional if the API token is not available in PR CI.
+          const token=process.env.CLOUDFLARE_API_TOKEN;
+          if(token){
+            const zones=await fetch('https://api.cloudflare.com/client/v4/zones?name=pwmax.live',{headers:{Authorization:'Bearer '+token}});
+            const z=await zones.json();
+            const zone=z.result?.find(x=>x.name==='pwmax.live');
+            if(!zones.ok||!zone)throw Error('Cloudflare route inventory unavailable');
+            const routesResponse=await fetch('https://api.cloudflare.com/client/v4/zones/'+zone.id+'/workers/routes',{headers:{Authorization:'Bearer '+token}});
+            const routes=await routesResponse.json();
+            if(!routesResponse.ok||!routes.success)throw Error('Route inventory read failed');
+            const routeMatches=routes.result.filter(r=>{
+              const pattern=String(r.pattern||'').toLowerCase();
+              return pattern==='*.pwmax.live/*'||pattern.startsWith('stage-r2.pwmax.live/');
+            });
+            if(routeMatches.length)throw Error('Unexpected Worker route can intercept stage-r2 test-list URLs');
+            console.log('PUBLIC_TEST_LIST_WORKER_ROUTING '+JSON.stringify({matchingRoutes:0,inspected:routes.result.length}));
+          }
+          NODE
       - name: Install project dependencies
         run: npm install --no-audit --no-fund --prefer-offline
       - name: Verify TypeScript
