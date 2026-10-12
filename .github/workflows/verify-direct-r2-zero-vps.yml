@@ -1,0 +1,32 @@
+name: Verify direct R2 public test list and zero VPS fallback
+on:
+  pull_request:
+    paths:
+      - lib/public-test-index.ts
+      - lib/public-subjects-pilot.ts
+      - lib/public-topics-pilot.ts
+      - app/study/batches/[batchId]/page.tsx
+      - tests/public-test-index.test.mjs
+      - tests/public-subjects-pilot.test.mjs
+      - tests/public-topics-pilot.test.mjs
+      - tests/public-notice-test-cache.test.mjs
+      - .github/workflows/verify-direct-r2-zero-vps.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Test public R2 routing, batch isolation and safe fallback
+        run: |
+          node --experimental-strip-types --test tests/public-test-index.test.mjs tests/public-subjects-pilot.test.mjs tests/public-topics-pilot.test.mjs tests/public-notice-test-cache.test.mjs tests/direct-public-api-routing.test.mjs
+      - name: Install dependencies and verify frontend
+        run: |
+          npm install --no-audit --no-fund --prefer-offline
+          npx tsc --noEmit
+          npm run build
