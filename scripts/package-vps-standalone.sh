@@ -11,5 +11,6 @@ rm -rf .next/standalone/.next/static
 cp -a .next/static .next/standalone/.next/static
 if test -d public; then cp -a public .next/standalone/public; fi
 tar -C .next/standalone -czf "$OUT" .
-tar -tzf "$OUT" | grep -Eq '(^|/)server.js$'
+# Consume the full listing: grep -q exits early and makes tar SIGPIPE with pipefail.
+tar -tzf "$OUT" | awk '/(^|\\/)server\\.js$/ { found=1 } END { if (!found) exit 1 }'
 echo "Packed standalone Next.js for VPS: $OUT"
