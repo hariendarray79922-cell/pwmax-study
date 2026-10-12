@@ -1,3 +1,7 @@
+import { tryPublicBatchSubjectsPilot } from "./public-subjects-pilot";
+import { tryPublicTopicsPilot } from "./public-topics-pilot";
+import { tryPublicBatchTestsR2 } from "./public-test-list-r2";
+
 export const TRACKER_API = "https://api.pwmax.live";
 export const TRACKER_SNAPSHOT_PREFIX = "pwmax:tracker360:snapshot:v3:";
 export const TRACKER_PLAN_PREFIX = "pwmax:tracker360:plan:v3:";
@@ -250,7 +254,31 @@ function extractArray(payload: any, keys: string[] = []) {
   return [];
 }
 
+// Tracker scans shared public metadata, not private student state. Use the
+// same answer-free, schema-verified R2 snapshots as the Study pages. A missing
+// or incomplete R2 object falls back to the existing API, never an empty list.
+async function trackerPublicSnapshot(path: string, signal?: AbortSignal): Promise<any | null> {
+  if (signal?.aborted) return null;
+  const url = new URL(path, "https://pwmax.invalid");
+  const batchId = url.searchParams.get("batchId") || "";
+  if (!/^[a-f0-9]{24}$/.test(batchId)) return null;
+  if (url.pathname === "/api/batch-subjects") {
+    return tryPublicBatchSubjectsPilot(batchId, signal);
+  }
+  if (url.pathname === "/api/subject-topics") {
+    return tryPublicTopicsPilot(path, signal);
+  }
+  if (url.pathname === "/api/batch-tests") {
+    return tryPublicBatchTestsR2(batchId, signal);
+  }
+  // /api/topic-contents contains lecture URLs and potentially protected data.
+  // Do NOT republish it to public R2, even to save Worker requests.
+  return null;
+}
+
 async function getJson(path: string, signal?: AbortSignal) {
+  const publicSnapshot = await trackerPublicSnapshot(path, signal);
+  if (publicSnapshot) return publicSnapshot;
   const response = await fetch(`${TRACKER_API}${path}`, {
     credentials: "omit",
     cache: "no-cache",
