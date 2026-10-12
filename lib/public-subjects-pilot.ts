@@ -40,7 +40,7 @@ function cleanRow(input: unknown) {
 
 async function safePublicResponse(uri: string, batchId: string, signal?: AbortSignal) {
   const response = await fetch(uri, {
-    method: "GET", credentials: "omit", cache: "no-cache",
+    method: "GET", credentials: "omit", cache: "default",
     headers: { Accept: "application/json" }, signal
   });
   if (!response.ok) return null;

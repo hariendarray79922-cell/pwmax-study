@@ -1,0 +1,41 @@
+name: Verify direct public API CDN fallback (no video)
+on:
+  pull_request:
+    paths:
+      - "app/study/batches/**/page.tsx"
+      - "tests/direct-public-api-routing.test.mjs"
+      - ".github/workflows/verify-public-direct-api.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Test public/private route separation
+        run: node --test tests/direct-public-api-routing.test.mjs
+      - name: Validate direct public CORS and metadata (read-only)
+        run: |
+          node <<'NODE'
+          const origin="https://study.pwmax.live";
+          const urls=[
+            "https://api.pwmax.live/api/batch-subjects?batchId=6779346f920e596fe7f0e247",
+            "https://api.pwmax.live/api/batch-announcements?batchId=6779346f920e596fe7f0e247&page=1&limit=5"
+          ];
+          for(const url of urls){
+            const res=await fetch(url,{headers:{Origin:origin,Accept:"application/json"},signal:AbortSignal.timeout(20000)});
+            const data=await res.json().catch(()=>null);
+            const allowed=res.headers.get("access-control-allow-origin");
+            console.log(JSON.stringify({path:new URL(url).pathname,http:res.status,cors:allowed,success:data?.success===true}));
+            if(!res.ok||data?.success!==true||!(allowed==="*"||allowed===origin))throw Error("Public API CORS validation failed: "+new URL(url).pathname);
+          }
+          NODE
+      - name: Build study app (no deployment)
+        run: |
+          npm install --no-audit --no-fund --prefer-offline
+          npx tsc --noEmit
+          npm run build
