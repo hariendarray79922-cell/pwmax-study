@@ -1,0 +1,35 @@
+name: Verify safe Study key page release
+on:
+  push:
+    branches: [feature/study-key-page-safe-rollout-20261013]
+    paths: [.github/workflows/verify-study-key-page.yml, app/key/**, app/api/**, tests/study-key-page.test.mjs]
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: node --test tests/study-key-page.test.mjs tests/study-vps-ads.test.mjs
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Publish CI status
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+        run: |
+          node --input-type=module <<'JS'
+          const ok=process.env.RESULT==="success";
+          const link=process.env.GITHUB_SERVER_URL+"/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+process.env.GITHUB_RUN_ID;
+          const r=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/statuses/"+process.env.GITHUB_SHA,{
+            method:"POST",headers:{authorization:"Bearer "+process.env.GH_TOKEN,accept:"application/vnd.github+json"},
+            body:JSON.stringify({context:"study-key-safe-build",state:ok?"success":"failure",description:ok?"Study key page build passed, no route gate enabled":"Study key page build failed",target_url:link})
+          });
+          if(!r.ok)throw Error("Status update failed "+r.status);
+          JS
