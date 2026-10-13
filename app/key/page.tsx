@@ -24,12 +24,13 @@ export default function StudyAccessKey() {
   const [stage, setStage] = useState<Stage>("checking");
   const [message, setMessage] = useState("Checking your 24-hour access...");
   const [steps, setSteps] = useState(5);
+  const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
 
   const checkAccess = useCallback(async () => {
     try {
-      const r = await fetch("/api/access/verify", {
+      const r = await fetch("/api/study-access/verify", {
         method: "POST", credentials: "include", cache: "no-store"
       });
       if (!mounted.current) return false;
@@ -68,6 +69,7 @@ export default function StudyAccessKey() {
           return;
         }
         setSteps(Math.max(1, Math.min(10, Number(value.ads.requiredSteps) || 5)));
+        setHours(Math.max(1, Math.min(168, Number(value.ads.keyTtlHours) || 24)));
         const ensure = await fetch("/api/auth/ensure", {
           method: "POST", credentials: "include", cache: "no-store",
           headers: { "content-type": "application/json" }, body: "{}"
@@ -126,10 +128,10 @@ export default function StudyAccessKey() {
     <main className="access-page">
       <div className="access-wrap">
         <header className="access-brand"><span className="brand-logo">P</span><span><b>PW MAX</b><small>STUDY ACCESS</small></span><a href="https://study.pwmax.live/study">Study Home ↗</a></header>
-        <div className="access-heading"><span className="eyebrow">SECURE 24-HOUR ACCESS</span><h1>Get free study access</h1><p>Verify once through StudyElite. Study without repeating the steps for the next 24 hours.</p></div>
+        <div className="access-heading"><span className="eyebrow">SECURE 24-HOUR ACCESS</span><h1>Get free study access</h1><p>Verify once through StudyElite. Your access duration is set by the admin.</p></div>
         <section className="access-card">
           <div className="access-notice"><span>ℹ</span><p>Your study progress stays safe. Access is granted with a secure, time-limited cookie after verification.</p></div>
-          <div className="access-points"><div><b>{steps}</b><small>Reading steps</small></div><div><b>24h</b><small>Access validity</small></div><div><b>Free</b><small>No payment</small></div></div>
+          <div className="access-points"><div><b>{steps}</b><small>Reading steps</small></div><div><b>{hours}h</b><small>Access validity</small></div><div><b>Free</b><small>No payment</small></div></div>
           <div className="access-actions">
             <button type="button" className="primary" onClick={begin} disabled={busy || stage === "checking"}>
               {busy ? "Preparing secure link…" : stage === "waiting" ? "Open StudyElite again" : "Generate access key →"}
