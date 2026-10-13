@@ -1,0 +1,43 @@
+name: Verify secure 24h Study access and new-tab StudyElite gateway
+on:
+  push:
+    branches: [feature/study-access-gate-24h-20261013]
+    paths:
+      - middleware.ts
+      - app/key/**
+      - app/access-unavailable/**
+      - tests/study-access-gate.test.mjs
+      - .github/workflows/verify-study-access-24h.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Study access and existing route regressions
+        run: node --test tests/study-access-gate.test.mjs tests/study-vps-ads.test.mjs
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build Next.js
+        run: npm run build
+      - name: Publish readiness status
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASS: ${{ job.status }}
+        run: |
+          node --input-type=module <<'JS'
+          const pass=process.env.PASS==="success";
+          const url=process.env.GITHUB_SERVER_URL+"/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+process.env.GITHUB_RUN_ID;
+          const r=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/statuses/"+process.env.GITHUB_SHA,{
+            method:"POST",headers:{authorization:"Bearer "+process.env.GH_TOKEN,accept:"application/vnd.github+json"},
+            body:JSON.stringify({context:"study-access-24h-build",state:pass?"success":"failure",description:pass?"Secure Study access build and tests passed":"Study access build failed",target_url:url})
+          });
+          if(!r.ok)throw Error("GitHub status HTTP "+r.status);
+          JS
