@@ -28,7 +28,21 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
 
   const headers = new Headers(request.headers);
   headers.set("host", target.host);
-  headers.set("origin", "https://study.pwmax.live");
+  // StudyElite's session launch is protected by the PW MAX same-origin guard.
+  // Permit only an actual same-origin Study user gesture through our own
+  // server-side proxy, then identify the trusted backend origin to that guard.
+  // Never forward arbitrary browser Origin headers as a trusted origin.
+  if (target.pathname === "/api/access/start" && request.method === "POST") {
+    const browserOrigin = request.headers.get("origin");
+    if (browserOrigin !== "https://study.pwmax.live") {
+      return new Response(JSON.stringify({ message: "Study access origin not allowed" }), {
+        status: 403, headers: { "content-type": "application/json", "cache-control": "no-store" }
+      });
+    }
+    headers.set("origin", "https://pwmax.live");
+  } else {
+    headers.set("origin", "https://study.pwmax.live");
+  }
   headers.set("referer", request.nextUrl.origin + request.nextUrl.pathname);
   headers.delete("content-length");
   headers.delete("connection");
