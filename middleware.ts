@@ -35,6 +35,24 @@ export async function middleware(request: NextRequest) {
       }
     }
     status = response.status;
+    // Existing StudyElite keys issued before the VPS edge rollout had only the
+    // original signed pwmax_access cookie. Honor them until natural expiry.
+    // Missing/expired sessions never hit the main Worker, and a present but
+    // invalid new edge token cannot downgrade to legacy validation.
+    if (status === 401 && request.cookies.has("pwmax_access") &&
+        !request.cookies.has("pwmax_edge_access")) {
+      const legacy = await fetch("https://pwmax.live/api/access/verify", {
+        method: "POST",
+        headers: {cookie: request.headers.get("cookie") || "",accept:"application/json"},
+        cache:"no-store",redirect:"manual",signal:controller.signal
+      });
+      if (legacy.ok) {
+        const payload = await legacy.json().catch(() => null);
+        if (payload?.valid === true && Number(payload.expiresAt) > Date.now()) {
+          return NextResponse.next();
+        }
+      }
+    }
   } catch {
     status = 503;
   } finally {

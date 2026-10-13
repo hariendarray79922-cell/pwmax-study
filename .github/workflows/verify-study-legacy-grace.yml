@@ -1,0 +1,33 @@
+name: Validate Study VPS legacy grant grace rollout
+on:
+  push:
+    branches: [fix/study-gate-legacy-grace-20261013]
+    paths: [middleware.ts,app/api/study-access/verify/**,tests/study-vps-legacy-grace.test.mjs,.github/workflows/verify-study-legacy-grace.yml]
+  pull_request:
+    paths: [middleware.ts,app/api/study-access/verify/**,tests/study-vps-legacy-grace.test.mjs]
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: node --test tests/study-vps-legacy-grace.test.mjs
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+        run: |
+          node --input-type=module <<'JS'
+          const ok=process.env.RESULT==='success';
+          const url=process.env.GITHUB_SERVER_URL+'/'+process.env.GITHUB_REPOSITORY+'/actions/runs/'+process.env.GITHUB_RUN_ID;
+          const r=await fetch('https://api.github.com/repos/'+process.env.GITHUB_REPOSITORY+'/statuses/'+process.env.GITHUB_SHA,{method:'POST',headers:{authorization:'Bearer '+process.env.GH_TOKEN,accept:'application/vnd.github+json'},body:JSON.stringify({context:'study-gate-legacy-safe-build',state:ok?'success':'failure',description:ok?'Safe old/new key cutover and production build passed':'Study cutover checks failed',target_url:url})});
+          if(!r.ok)throw Error('status publication failed');
+          JS
