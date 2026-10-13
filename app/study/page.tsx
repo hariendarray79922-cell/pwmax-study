@@ -3491,7 +3491,7 @@ export default function StudyPage() {
         </div>
       ) : null}
 
-      <main className="pw-wrap">
+      <main className="pw-wrap" data-vps-study-ads="ready-v1">
         <section className="pw-card study-card">
               <div className="study-top">
                 <div className="select-box">
