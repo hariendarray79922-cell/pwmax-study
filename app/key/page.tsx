@@ -44,7 +44,7 @@ export default function StudyAccessKey() {
       }
       if (r.status !== 401) throw Error("Access service is temporarily unavailable.");
       setStage("ready");
-      setMessage("No active key found. Complete the reading steps once for 24 hours of access.");
+      setMessage("No active key found. Complete the reading steps once for the configured access period.");
       return false;
     } catch {
       if (mounted.current) {
