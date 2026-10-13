@@ -110,7 +110,7 @@ export default function PwmaxRuntime() {
     };
   }, []);
 
-  // PWThor-style monetization: keep the study/watch experience clean.
-  // Ads and verification are invoked only from explicit download actions.
+  // No ads or verification are injected globally. The Study homepage owns
+  // its single optional, lazy in-content banner; watch, tests and notes stay clear.
   return null;
 }

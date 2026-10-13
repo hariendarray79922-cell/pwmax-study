@@ -8,7 +8,7 @@ const study=readFileSync(new URL("../app/study/page.tsx",import.meta.url),"utf8"
 test("Study key page opens safe StudyElite verification in a new tab",()=>{
  assert.match(key,/window.open\("about:blank", "_blank"\)/);
  assert.match(key,/\/api\/access\/start/);
- assert.match(key,/\/api\/access\/verify/);
+ assert.match(key,/\/api\/study-access\/verify/);
  assert.match(key,/\/api\/access-config/);
  assert.match(key,/target.origin !== "https:\/\/studyelite.shop"/);
  assert.match(key,/target.pathname !== "\/access\/start"/);
@@ -20,7 +20,8 @@ test("API proxy accepts only true Study same-origin launch and retains saved sta
  assert.match(proxy,/out.set\("cache-control", "no-store"\)/);
  assert.doesNotMatch(proxy,/localStorage/);
 });
-test("safe rollout does not lock Study pages or inject ads",()=>{
+test("safe rollout leaves all Study learning unlocked and limits advertising to one optional home unit",()=>{
  assert.doesNotMatch(study,/StudyVpsAds/);
- assert.doesNotMatch(study,/study-vps-ad-slot/);
+ assert.match(study,/<StudyQuietSponsor \/>/);
+ assert.doesNotMatch(study,/study-vps-ad-slot|forceAdClick|interstitial/);
 });

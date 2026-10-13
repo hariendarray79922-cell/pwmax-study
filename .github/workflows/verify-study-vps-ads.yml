@@ -1,42 +1,40 @@
-name: Verify Study homepage has no advertisements
+name: Verify quiet Study homepage sponsored slot
 on:
-  push:
-    branches: [fix/remove-study-page-ads-20261013]
+  pull_request:
     paths:
-      - components/StudyVpsAds.tsx
+      - components/StudyQuietSponsor.tsx
+      - components/StudyQuietSponsor.module.css
+      - components/PwmaxRuntime.tsx
       - app/study/page.tsx
       - tests/study-vps-ads.test.mjs
+      - tests/study-key-page.test.mjs
+      - .github/workflows/verify-study-vps-ads.yml
+  push:
+    branches: [main]
+    paths:
+      - components/StudyQuietSponsor.tsx
+      - components/StudyQuietSponsor.module.css
+      - components/PwmaxRuntime.tsx
+      - app/study/page.tsx
+      - tests/study-vps-ads.test.mjs
+      - tests/study-key-page.test.mjs
       - .github/workflows/verify-study-vps-ads.yml
   workflow_dispatch:
 permissions:
   contents: read
-  statuses: write
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: {node-version: '22'}
-      - name: Verify zero Study ad placements
-        run: node --test tests/study-vps-ads.test.mjs
+        with: {node-version: "22"}
+      - name: Verify quiet home-only ad with no Watch or Test ads
+        run: node --test tests/study-vps-ads.test.mjs tests/study-key-page.test.mjs
       - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
-      - name: Build Next.js study frontend
+        run: npm ci --no-audit --no-fund
+      - name: Type check Study
+        run: npx tsc --noEmit
+      - name: Build Next.js Study
         run: npm run build
-      - name: Publish CI result
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JOB_RESULT: ${{ job.status }}
-        run: |
-          node --input-type=module <<'JS'
-          const good=process.env.JOB_RESULT==="success";
-          const target=process.env.GITHUB_SERVER_URL+"/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+process.env.GITHUB_RUN_ID;
-          const response=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/statuses/"+process.env.GITHUB_SHA,{
-            method:"POST",headers:{authorization:"Bearer "+process.env.GH_TOKEN,accept:"application/vnd.github+json"},
-            body:JSON.stringify({context:"study-ads-next-build",state:good?"success":"failure",description:good?"Study frontend builds with no Study ads":"Study ads Next build failed",target_url:target})
-          });
-          if(!response.ok)throw Error("GitHub status HTTP "+response.status);
-          JS
