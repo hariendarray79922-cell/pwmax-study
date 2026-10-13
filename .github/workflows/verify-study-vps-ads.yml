@@ -1,7 +1,7 @@
-name: Verify unobtrusive Study VPS ads and StudyElite separation
+name: Verify five compact Study VPS placements
 on:
   push:
-    branches: [feature/study-clean-ads-studyelite-24h-20261013]
+    branches: [feature/study-5-compact-vps-ads-20261013]
     paths:
       - components/StudyVpsAds.tsx
       - app/study/page.tsx
