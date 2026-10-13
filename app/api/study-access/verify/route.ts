@@ -13,7 +13,11 @@ export async function POST(req: NextRequest) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(VPS_VERIFY, {
+    // During staged rollout retain the existing valid legacy access check.
+    // Once the VPS gate is explicitly enabled, every key check is VPS-only.
+    const target = process.env.PWMAX_STUDY_GATE_ENABLED === "1"
+      ? VPS_VERIFY : "https://pwmax.live/api/access/verify";
+    const response = await fetch(target, {
       method: "POST",
       headers: {cookie:req.headers.get("cookie")||"",accept:"application/json"},
       redirect:"manual",cache:"no-store",signal:controller.signal,
