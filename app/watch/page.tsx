@@ -292,8 +292,18 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // 🔥 YOUTUBE BYPASS DETECTION 🔥
-  const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
+  // Official YouTube iframe for YouTube media; regular DASH/HLS remains Shaka.
+  const youtubeDeclared = String(videoPayload?.data?.urlType || "").toLowerCase() === "youtube" || videoPayload?.data?.isYoutube === true;
+  const youtubeSrc = youtubeEmbedUrl(videoPayload?.data?.url) ||
+    (youtubeDeclared ? youtubeEmbedUrl(videoPayload?.data?.youtubeUrl || videoPayload?.data?.videoId) : "");
+  const isYoutubeVideo = Boolean(youtubeSrc) || youtubeDeclared;
+  const isYoutubeRoute = /youtube|youtu\.be/i.test(params.routeStatus + " " + params.routeLectureType);
+
+  useEffect(() => {
+    if (isYoutubeRoute && playbackKind === "recorded" && playbackDeviceMode === "pending") {
+      setPlaybackDeviceMode("DASH"); // Resolver parameter; Shaka stays disabled for YouTube.
+    }
+  }, [isYoutubeRoute, playbackKind, playbackDeviceMode]);
 
   const chatLiveMode = isLiveStream || (playbackKind === 'live' && (loading || !playerRef.current));
 
