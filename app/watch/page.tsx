@@ -494,7 +494,7 @@ function WatchVideoInner() {
 
     async function requestContainer(container: 'DASH' | 'HLS') {
       const qs = new URLSearchParams({
-        type: params.routeStatus?.toLowerCase().includes("youtube") ? "youtube" : "BATCHES",
+        type: isYoutubeRoute ? "youtube" : "BATCHES",
         videoContainerType: container,
         childId: params.childId,
         parentId: params.parentId,
@@ -568,7 +568,7 @@ function WatchVideoInner() {
           );
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
 
-          if (payload?.data?.isYoutube || payload?.data?.urlType === 'youtube') {
+          if (payload?.data?.isYoutube || String(payload?.data?.urlType || "").toLowerCase() === "youtube" || youtubeEmbedUrl(rawUrl)) {
             if (!cancelled) setVideoPayload({
               ...payload,
               data: { ...payload.data, requestedContainerType: container },
@@ -625,7 +625,7 @@ function WatchVideoInner() {
       cancelled = true;
       ctl.abort();
     };
-  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus]);
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeRoute]);
 
   useEffect(() => {
     let cancelled = false; let interval: ReturnType<typeof setInterval> | null = null;
@@ -1253,7 +1253,7 @@ function WatchVideoInner() {
         {/* ================= VIDEO AREA ================= */}
         <div className="video-area" onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onPointerLeave={handlePointerUp} onPointerCancel={handlePointerUp}>
           
-          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeVideo && (
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeVideo && !isYoutubeRoute && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
