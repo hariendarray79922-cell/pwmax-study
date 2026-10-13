@@ -9907,6 +9907,12 @@ export default function BatchDetailPage() {
       testId: item.id,
     });
 
+    // This test button is an explicit user gesture; avoid a second START page
+    // when the read-only GET needs the authenticated Start/Resume POST.
+    try { sessionStorage.setItem(
+      `pwmax:clicked-assessment:v1:${encodeURIComponent(apiBatchId)}:${encodeURIComponent(item.id)}`,
+      String(Date.now())
+    ); } catch {}
     router.push(
       `/study/tests/${encodeURIComponent(item.id)}?${query.toString()}`,
       { scroll: false }
