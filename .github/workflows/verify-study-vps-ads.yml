@@ -21,6 +21,28 @@ jobs:
         with: {node-version: '22'}
       - name: Verify only /study renders five ad slots
         run: node --test tests/study-vps-ads.test.mjs
+      - name: Probe live VPS ad documents and study CORS (no ad scripts executed)
+        run: |
+          node --input-type=module <<'JS'
+          const base="https://stage-data.pwmax.live/v1/study-ads";
+          const origin="https://study.pwmax.live";
+          const names=["banner-top","banner-inline","native-one","native-two","mobile"];
+          const config=await fetch(base+"/config.json",{headers:{Origin:origin,Accept:"application/json"},signal:AbortSignal.timeout(15000)});
+          const cfg=await config.json().catch(()=>({}));
+          const acao=config.headers.get("access-control-allow-origin");
+          const corsOk=acao==="*"||acao===origin;
+          console.log("STUDY_ADS_CONFIG",JSON.stringify({http:config.status,enabled:cfg.enabled,placements:cfg.placements,corsOk,cacheControl:config.headers.get("cache-control"),edge:config.headers.get("cf-cache-status")}));
+          if(!config.ok||!corsOk||cfg.enabled!==true||cfg.placements!==5)throw Error("VPS Study ads config not usable by study browser");
+          for(const name of names){
+            const url=base+"/"+name+".html";
+            const r=await fetch(url,{method:"HEAD",headers:{Origin:origin},signal:AbortSignal.timeout(15000)});
+            const h={name,http:r.status,contentType:r.headers.get("content-type"),framePolicy:r.headers.get("content-security-policy"),cacheControl:r.headers.get("cache-control"),edge:r.headers.get("cf-cache-status")};
+            console.log("STUDY_ADS_DOCUMENT",JSON.stringify(h));
+            if(!r.ok||!String(h.contentType).includes("text/html"))throw Error("Ad HTML unavailable: "+name);
+            if(String(h.framePolicy||"").includes("frame-ancestors")&&!String(h.framePolicy).includes(origin))throw Error("Study embedding disallowed: "+name);
+          }
+          console.log("STUDY_ADS_DELIVERY_READY",JSON.stringify({fiveVpsDocuments:true,adNetworkImpressionsNotSimulated:true}));
+          JS
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
       - name: Build Next.js study frontend
