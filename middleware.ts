@@ -38,8 +38,11 @@ async function verifyAccessLocally(request: NextRequest): Promise<boolean> {
     const key = await crypto.subtle.importKey(
       "raw", new TextEncoder().encode(signingSecret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]
     );
+    const bytes = b64UrlBytes(signature);
+    const signatureBuffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(signatureBuffer).set(bytes);
     return await crypto.subtle.verify(
-      "HMAC", key, b64UrlBytes(signature), new TextEncoder().encode(header + "." + payload)
+      "HMAC", key, signatureBuffer, new TextEncoder().encode(header + "." + payload)
     );
   } catch {
     return false;
