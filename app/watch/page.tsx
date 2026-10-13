@@ -1270,19 +1270,26 @@ function WatchVideoInner() {
             </div>
           )}
 
-          {/* 🔥 AUTO-DETECTED YOUTUBE IFRAME 🔥 */}
+          {/* YouTube watch/live/short links use an actual official embed URL. */}
           {isYoutubeVideo ? (
-            <iframe
-              src={videoPayload?.data?.url}
-              className={`video-element ${isZoomed ? 'zoomed' : ''}`}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              style={{ border: "none", backgroundColor: "#000" }}
-            />
+            youtubeSrc ? (
+              <iframe
+                key={youtubeSrc}
+                src={youtubeSrc}
+                title={`${params.title} — YouTube video`}
+                className={`video-element youtube-video ${isZoomed ? 'zoomed' : ''}`}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+                style={{ border: "none", backgroundColor: "#000" }}
+              />
+            ) : (
+              <div role="alert" className="youtube-unavailable">YouTube video link is unavailable or invalid.</div>
+            )
           ) : (
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
-          
+
           {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
