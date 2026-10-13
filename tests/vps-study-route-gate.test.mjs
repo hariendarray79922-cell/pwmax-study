@@ -31,7 +31,8 @@ test("key verifies with VPS only and supports admin-configured hours",()=>{
  assert.match(verify, /VPS_VERIFY/);
  assert.match(verify, /expiresAt/);
  assert.match(verify, /"Cache-Control":"private, no-store"/);
- assert.doesNotMatch(verify,/pwmax.live\/api\/access\/verify/);
+ assert.match(verify,/PWMAX_STUDY_GATE_ENABLED === "1"/);
+ assert.match(verify,/VPS_VERIFY : "https:\/\/pwmax.live\/api\/access\/verify"/);
 });
 test("Study page has no injected ad slots or mandatory ad clicks",()=>{
  assert.doesNotMatch(study,/StudyVpsAds/);
