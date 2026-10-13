@@ -20,7 +20,8 @@ test("API proxy accepts only true Study same-origin launch and retains saved sta
  assert.match(proxy,/out.set\("cache-control", "no-store"\)/);
  assert.doesNotMatch(proxy,/localStorage/);
 });
-test("safe rollout does not lock Study pages or inject ads",()=>{
+test("safe rollout leaves all Study learning unlocked and limits advertising to one optional home unit",()=>{
  assert.doesNotMatch(study,/StudyVpsAds/);
- assert.doesNotMatch(study,/study-vps-ad-slot/);
+ assert.match(study,/<StudyQuietSponsor \/>/);
+ assert.doesNotMatch(study,/study-vps-ad-slot|forceAdClick|interstitial/);
 });
