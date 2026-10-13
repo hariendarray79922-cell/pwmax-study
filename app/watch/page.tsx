@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation";
 import { safeTestReturnPath } from "../../lib/test-review-return";
 import { recordActivePlayback } from "../../lib/pwmax-xp";
+import { youtubeEmbedUrl } from "../../lib/youtube-embed.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
