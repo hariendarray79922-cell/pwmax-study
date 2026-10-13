@@ -7,10 +7,10 @@ import { useEffect, useRef, useState } from "react";
 // Public ad HTML is delivered via VPS + cloudflared + scoped Cloudflare CDN cache.
 const BASE = "https://stage-data.pwmax.live/v1/study-ads";
 const DISMISSED_KEY = "pwmax:study-sponsors-dismissed:v1";
-type SlotName = "banner-top" | "native-one";
-const SLOTS: Record<"inline" | "footer", SlotName> = {
-  inline: "banner-top",
-  footer: "native-one",
+type SlotName = "banner-top" | "banner-inline" | "native-one" | "native-two" | "mobile";
+const SLOTS: Record<"inline" | "footer", SlotName[]> = {
+  inline: ["banner-top", "native-one"],
+  footer: ["banner-inline", "native-two", "mobile"],
 };
 
 let lastConfig: { enabled: boolean; expires: number } | null = null;
@@ -30,7 +30,7 @@ async function adsEnabled(): Promise<boolean> {
         });
         if (!response.ok) return false;
         const data = await response.json();
-        // VPS retains five AVAILABLE templates; the Study UI intentionally uses two.
+        // Five independent VPS ad documents. Count only genuine visible loads, never synthetic impressions.
         const enabled = data?.enabled === true && data?.placements === 5;
         lastConfig = { enabled, expires: Date.now() + (enabled ? 60_000 : 20_000) };
         return enabled;
@@ -48,8 +48,9 @@ function AdSlot({ name }: { name: SlotName }) {
   const area = useRef<HTMLElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [near, setNear] = useState(false);
-  const isBanner = name === "banner-top";
-  const initialHeight = isBanner ? 272 : 290;
+  const isBanner = name === "banner-top" || name === "banner-inline";
+  const isMobile = name === "mobile";
+  const initialHeight = isMobile ? 86 : isBanner ? 282 : 290;
 
   useEffect(() => {
     const target = area.current;
@@ -70,7 +71,7 @@ function AdSlot({ name }: { name: SlotName }) {
   }, []);
 
   useEffect(() => {
-    if (name !== "native-one") return;
+    if (name !== "native-one" && name !== "native-two") return;
     function receive(event: MessageEvent) {
       if (event.origin !== "https://stage-data.pwmax.live") return;
       if (event.source !== frame.current?.contentWindow) return;
@@ -85,7 +86,7 @@ function AdSlot({ name }: { name: SlotName }) {
   }, [name]);
 
   return (
-    <aside ref={area} className="study-sponsor-slot" aria-label="Sponsored advertisement">
+    <aside ref={area} className={"study-sponsor-slot" + (isMobile ? " compact" : "")} aria-label="Sponsored advertisement">
       <span className="study-sponsor-label">SPONSORED</span>
       {near && (
         <iframe
@@ -93,9 +94,9 @@ function AdSlot({ name }: { name: SlotName }) {
           title={"Advertisement - " + name}
           src={BASE + "/" + name + ".html?v=1"}
           loading="lazy"
-          width={isBanner ? 300 : 720}
-          height={initialHeight - 30}
-          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+          width={isMobile ? 320 : isBanner ? 300 : 720}
+          height={isMobile ? 50 : isBanner ? 250 : 240}
+          sandbox="allow-scripts allow-same-origin"
           referrerPolicy="strict-origin-when-cross-origin"
           scrolling="no"
         />
@@ -103,7 +104,7 @@ function AdSlot({ name }: { name: SlotName }) {
       <style jsx>{`
         .study-sponsor-slot{
           display:flex;flex-direction:column;align-items:center;gap:8px;
-          min-width:0;max-width:100%;width:100%;min-height:${initialHeight}px;
+          min-width:0;max-width:360px;width:100%;min-height:${initialHeight}px;
           padding:12px;border:1px solid var(--border,#d9e5f4);border-radius:12px;
           background:var(--panel,#fff);overflow:hidden;
         }
@@ -111,7 +112,8 @@ function AdSlot({ name }: { name: SlotName }) {
           color:var(--muted,#64748b);font-size:10px;font-weight:750;
           letter-spacing:.09em;line-height:1;
         }
-        iframe{display:block;max-width:100%;border:0;overflow:hidden;flex:none}
+        .study-sponsor-slot.compact{min-height:86px;justify-content:center}
+        iframe{display:block;width:${isMobile ? "min(100%, 320px)" : isBanner ? "min(100%, 300px)" : "100%"};max-width:100%;border:0;overflow:hidden;flex:none}
       `}</style>
     </aside>
   );
@@ -148,9 +150,13 @@ export default function StudyVpsAds({ area }: { area: "inline" | "footer" }) {
         <span>Sponsored content</span>
         <button type="button" onClick={hideAll} aria-label="Hide Study page ads for this tab">Hide for this tab</button>
       </div>
-      <AdSlot name={SLOTS[area]} />
+      <div className="study-sponsor-grid">
+        {SLOTS[area].map((slot) => <AdSlot key={slot} name={slot} />)}
+      </div>
       <style jsx>{`
         .study-secondary-sponsor{max-width:100%;margin:16px 0 22px}
+        .study-sponsor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;justify-items:center}
+        @media(max-width:700px){.study-sponsor-grid{grid-template-columns:minmax(0,1fr);gap:10px}}
         .study-sponsor-header{display:flex;justify-content:space-between;align-items:center;
           gap:10px;margin:0 2px 7px;color:var(--muted,#64748b);font-size:10px}
         button{background:transparent;border:0;color:var(--muted,#64748b);
