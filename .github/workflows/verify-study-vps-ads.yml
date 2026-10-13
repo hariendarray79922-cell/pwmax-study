@@ -1,0 +1,42 @@
+name: Verify five study-only VPS ad placements
+on:
+  push:
+    branches: [feature/studyelite-vps-study-ads-20261013]
+    paths:
+      - components/StudyVpsAds.tsx
+      - app/study/page.tsx
+      - tests/study-vps-ads.test.mjs
+      - .github/workflows/verify-study-vps-ads.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify only /study renders five ad slots
+        run: node --test tests/study-vps-ads.test.mjs
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build Next.js study frontend
+        run: npm run build
+      - name: Publish CI result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_RESULT: ${{ job.status }}
+        run: |
+          node --input-type=module <<'JS'
+          const good=process.env.JOB_RESULT==="success";
+          const target=process.env.GITHUB_SERVER_URL+"/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+process.env.GITHUB_RUN_ID;
+          const response=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/statuses/"+process.env.GITHUB_SHA,{
+            method:"POST",headers:{authorization:"Bearer "+process.env.GH_TOKEN,accept:"application/vnd.github+json"},
+            body:JSON.stringify({context:"study-ads-next-build",state:good?"success":"failure",description:good?"Study frontend builds with 5 safe ad slots":"Study ads Next build failed",target_url:target})
+          });
+          if(!response.ok)throw Error("GitHub status HTTP "+response.status);
+          JS
