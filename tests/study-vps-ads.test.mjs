@@ -7,12 +7,12 @@ const runtime = readFileSync(new URL("../components/PwmaxRuntime.tsx", import.me
 
 test("Study page has zero ad placements and no ad-network or VPS ad requests", () => {
   assert.doesNotMatch(study, /StudyVpsAds|study-vps-ad|study-secondary-sponsor/);
-  assert.doesNotMatch(study, /stage-data\\.pwmax\\.live\\/v1\\/study-ads/);
+  assert.equal(study.includes("stage-data.pwmax.live/v1/study-ads"), false);
   assert.doesNotMatch(study, /<iframe[^>]+Advertisement/);
   assert.equal(existsSync(new URL("../components/StudyVpsAds.tsx", import.meta.url)), false);
 });
 
 test("Study continues independently of StudyElite 24-hour access monetization", () => {
   assert.match(runtime, /Ads and verification are invoked only from explicit download actions/);
-  assert.doesNotMatch(runtime, /stage-data\\.pwmax\\.live\\/v1\\/study-ads/);
+  assert.equal(runtime.includes("stage-data.pwmax.live/v1/study-ads"), false);
 });
