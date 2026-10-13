@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { fetchXpProfile, logoutAndClearPwmax, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
+import StudyQuietSponsor from "../../components/StudyQuietSponsor";
 
 import { tryPublicNoticeHeadR2 } from "../../lib/public-notice-head-r2";
 
@@ -3759,6 +3760,9 @@ export default function StudyPage() {
             </section>
 
 
+
+        {/* One optional sponsor after classes; never interrupt lectures, notes or tests. */}
+        <StudyQuietSponsor />
 
         <section className="pw-card community">
           <h2>Join Our Community 🚀</h2>
