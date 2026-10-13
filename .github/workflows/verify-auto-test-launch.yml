@@ -1,0 +1,39 @@
+name: Verify clicked Test DPP auto launch and blue Load More
+on:
+  pull_request:
+    paths:
+      - app/study/tests/[testId]/page.tsx
+      - app/study/batches/[batchId]/page.tsx
+      - app/study/batches/[batchId]/subjects/[subjectSlug]/[topicId]/page.tsx
+      - lib/assessment-launch-intent.ts
+      - app/globals.css
+      - tests/assessment-auto-launch.test.mjs
+      - tests/testdpp-explicit-submit.test.mjs
+      - .github/workflows/verify-auto-test-launch.yml
+  push:
+    branches: [main]
+    paths:
+      - app/study/tests/[testId]/page.tsx
+      - app/study/batches/[batchId]/page.tsx
+      - app/study/batches/[batchId]/subjects/[subjectSlug]/[topicId]/page.tsx
+      - lib/assessment-launch-intent.ts
+      - app/globals.css
+      - tests/assessment-auto-launch.test.mjs
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: One-time clicked auto-launch and existing secure submit regression
+        run: node --experimental-strip-types --test tests/assessment-auto-launch.test.mjs tests/testdpp-explicit-submit.test.mjs tests/test-review-return.test.mjs
+      - name: Typecheck and build
+        run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+          npm run build
