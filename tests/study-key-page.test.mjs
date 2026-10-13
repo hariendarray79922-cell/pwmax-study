@@ -8,7 +8,7 @@ const study=readFileSync(new URL("../app/study/page.tsx",import.meta.url),"utf8"
 test("Study key page opens safe StudyElite verification in a new tab",()=>{
  assert.match(key,/window.open\("about:blank", "_blank"\)/);
  assert.match(key,/\/api\/access\/start/);
- assert.match(key,/\/api\/access\/verify/);
+ assert.match(key,/\/api\/study-access\/verify/);
  assert.match(key,/\/api\/access-config/);
  assert.match(key,/target.origin !== "https:\/\/studyelite.shop"/);
  assert.match(key,/target.pathname !== "\/access\/start"/);
