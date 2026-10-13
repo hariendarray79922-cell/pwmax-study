@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { fetchXpProfile, logoutAndClearPwmax, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
-import StudyVpsAds from "../../components/StudyVpsAds";
+
 import { tryPublicNoticeHeadR2 } from "../../lib/public-notice-head-r2";
 
 const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
@@ -3758,7 +3758,7 @@ export default function StudyPage() {
               </div>
             </section>
 
-        <StudyVpsAds area="inline" />
+
 
         <section className="pw-card community">
           <h2>Join Our Community 🚀</h2>
@@ -3767,7 +3767,7 @@ export default function StudyPage() {
             Join Telegram Channel ›
           </a>
         </section>
-        <StudyVpsAds area="footer" />
+
       </main>
     </Shell>
   );
