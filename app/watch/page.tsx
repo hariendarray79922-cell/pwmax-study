@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation";
 import { safeTestReturnPath } from "../../lib/test-review-return";
 import { recordActivePlayback } from "../../lib/pwmax-xp";
+import { youtubeEmbedUrl } from "../../lib/youtube-embed.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -291,8 +292,18 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // 🔥 YOUTUBE BYPASS DETECTION 🔥
-  const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
+  // Official YouTube iframe for YouTube media; regular DASH/HLS remains Shaka.
+  const youtubeDeclared = String(videoPayload?.data?.urlType || "").toLowerCase() === "youtube" || videoPayload?.data?.isYoutube === true;
+  const youtubeSrc = youtubeEmbedUrl(videoPayload?.data?.url) ||
+    (youtubeDeclared ? youtubeEmbedUrl(videoPayload?.data?.youtubeUrl || videoPayload?.data?.videoId) : "");
+  const isYoutubeVideo = Boolean(youtubeSrc) || youtubeDeclared;
+  const isYoutubeRoute = /youtube|youtu\.be/i.test(params.routeStatus + " " + params.routeLectureType);
+
+  useEffect(() => {
+    if (isYoutubeRoute && playbackKind === "recorded" && playbackDeviceMode === "pending") {
+      setPlaybackDeviceMode("DASH"); // Resolver parameter; Shaka stays disabled for YouTube.
+    }
+  }, [isYoutubeRoute, playbackKind, playbackDeviceMode]);
 
   const chatLiveMode = isLiveStream || (playbackKind === 'live' && (loading || !playerRef.current));
 
@@ -483,7 +494,7 @@ function WatchVideoInner() {
 
     async function requestContainer(container: 'DASH' | 'HLS') {
       const qs = new URLSearchParams({
-        type: params.routeStatus?.toLowerCase().includes("youtube") ? "youtube" : "BATCHES",
+        type: isYoutubeRoute ? "youtube" : "BATCHES",
         videoContainerType: container,
         childId: params.childId,
         parentId: params.parentId,
@@ -557,7 +568,7 @@ function WatchVideoInner() {
           );
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
 
-          if (payload?.data?.isYoutube || payload?.data?.urlType === 'youtube') {
+          if (payload?.data?.isYoutube || String(payload?.data?.urlType || "").toLowerCase() === "youtube" || youtubeEmbedUrl(rawUrl)) {
             if (!cancelled) setVideoPayload({
               ...payload,
               data: { ...payload.data, requestedContainerType: container },
@@ -614,7 +625,7 @@ function WatchVideoInner() {
       cancelled = true;
       ctl.abort();
     };
-  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus]);
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeRoute]);
 
   useEffect(() => {
     let cancelled = false; let interval: ReturnType<typeof setInterval> | null = null;
@@ -1242,7 +1253,7 @@ function WatchVideoInner() {
         {/* ================= VIDEO AREA ================= */}
         <div className="video-area" onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onPointerLeave={handlePointerUp} onPointerCancel={handlePointerUp}>
           
-          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeVideo && (
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeVideo && !isYoutubeRoute && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -1259,19 +1270,26 @@ function WatchVideoInner() {
             </div>
           )}
 
-          {/* 🔥 AUTO-DETECTED YOUTUBE IFRAME 🔥 */}
+          {/* YouTube watch/live/short links use an actual official embed URL. */}
           {isYoutubeVideo ? (
-            <iframe
-              src={videoPayload?.data?.url}
-              className={`video-element ${isZoomed ? 'zoomed' : ''}`}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              style={{ border: "none", backgroundColor: "#000" }}
-            />
+            youtubeSrc ? (
+              <iframe
+                key={youtubeSrc}
+                src={youtubeSrc}
+                title={`${params.title} — YouTube video`}
+                className={`video-element youtube-video ${isZoomed ? 'zoomed' : ''}`}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+                style={{ border: "none", backgroundColor: "#000" }}
+              />
+            ) : (
+              <div role="alert" className="youtube-unavailable">YouTube video link is unavailable or invalid.</div>
+            )
           ) : (
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
-          
+
           {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
@@ -1297,7 +1315,7 @@ function WatchVideoInner() {
           )}
 
           {/* Overlay Controls */}
-          <div className={`controls-overlay ${(showControls || !playing || isYoutubeVideo) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+          <div className={`controls-overlay ${isYoutubeVideo ? 'youtube-overlay' : ''} ${(showControls || !playing || isYoutubeVideo) && (playbackDeviceMode !== 'pending' || isYoutubeVideo) ? 'visible' : 'hidden'}`} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
             <div className="top-bar">
               <button className="back-btn" onClick={handleBackBtn}>
                  <svg viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" fill="none" style={{width:'28px', height:'28px'}}><path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" /></svg>
@@ -1514,7 +1532,9 @@ function WatchVideoInner() {
         .player-wrapper { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; transition: all 0.3s ease; background: #000; }
         .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; overflow: hidden; }
         .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
-        .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
+        .video-element.zoomed { object-fit: cover; transform: scale(1.05); }
+        .video-element.youtube-video {object-fit:contain;transform:none;}
+        .youtube-unavailable {padding:25px;text-align:center;color:#fff;font-size:14px;} 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
         .debug-toggle { height:32px; min-width:44px; padding:0 9px; border:1px solid rgba(255,255,255,.35); border-radius:7px; background:rgba(0,0,0,.45); font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.5px; cursor:pointer; }
         .debug-body { background:#090b10; color:#d7dce5; padding:0 !important; overflow:hidden !important; }
@@ -1541,6 +1561,10 @@ function WatchVideoInner() {
         .controls-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.3s; background: linear-gradient(rgba(0,0,0,0.6) 0%, transparent 20%, transparent 75%, rgba(0,0,0,0.8) 100%); z-index: 20; }
         .controls-overlay.hidden { opacity: 0; pointer-events: none; }
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
+        /* The YouTube iframe owns play/pause/seek; only our top buttons intercept clicks. */
+        .controls-overlay.youtube-overlay, .controls-overlay.youtube-overlay.visible {background:none;pointer-events:none;}
+        .controls-overlay.youtube-overlay .top-bar {pointer-events:none;}
+        .controls-overlay.youtube-overlay .top-bar button {pointer-events:auto;}
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
         .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; z-index: 50;}
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}

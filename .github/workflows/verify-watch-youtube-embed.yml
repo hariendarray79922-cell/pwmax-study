@@ -1,0 +1,43 @@
+name: Verify Watch YouTube embed and fast DASH/HLS
+on:
+  push:
+    branches: [fix/watch-youtube-embed-keep-shaka-fast-20261013]
+    paths:
+      - app/watch/page.tsx
+      - lib/youtube-embed.mjs
+      - lib/youtube-embed.d.mts
+      - tests/watch-youtube-embed.test.mjs
+      - .github/workflows/verify-watch-youtube-embed.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Test embeds and existing media player contracts
+        run: node --test tests/watch-youtube-embed.test.mjs tests/study-vps-ads.test.mjs
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Production Next.js build
+        run: npm run build
+      - name: Report verification
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+        run: |
+          node --input-type=module <<'JS'
+          const ok=process.env.RESULT==="success";
+          const url=process.env.GITHUB_SERVER_URL+"/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+process.env.GITHUB_RUN_ID;
+          const r=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/statuses/"+process.env.GITHUB_SHA,{
+            method:"POST",headers:{authorization:"Bearer "+process.env.GH_TOKEN,accept:"application/vnd.github+json"},
+            body:JSON.stringify({context:"watch-youtube-fast-stream-build",state:ok?"success":"failure",description:ok?"YouTube embed and DASH/HLS build passed":"Watch player checks failed",target_url:url})
+          });
+          if(!r.ok)throw Error("Could not set build status "+r.status);
+          JS
