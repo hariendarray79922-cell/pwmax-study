@@ -90,3 +90,21 @@ aside.side .brand>span:first-child{
     min-width:min(256px,84vw)!important;
   }
 }
+
+/* Blue Load More actions throughout PW MAX Study */
+.load-more,
+.pwb-load-more,
+.announcement-load-more,
+.study-announcement-loadmore {
+  background: #2563eb !important;
+  color: #fff !important;
+  border-color: #1d4ed8 !important;
+  font-weight: 700;
+}
+.load-more:hover:not(:disabled),
+.pwb-load-more:hover:not(:disabled),
+.announcement-load-more:hover:not(:disabled),
+.study-announcement-loadmore:hover:not(:disabled) {
+  background: #1d4ed8 !important;
+  color: #fff !important;
+}
