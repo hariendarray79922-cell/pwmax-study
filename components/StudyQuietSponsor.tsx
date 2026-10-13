@@ -31,7 +31,10 @@ export default function StudyQuietSponsor() {
         });
         if (!response.ok) return;
         const settings = await response.json();
-        if (!controller.signal.aborted) setEnabled(settings?.ads?.enabled === true);
+        if (!controller.signal.aborted) {
+          setFormat(window.matchMedia("(max-width: 640px)").matches ? "mobile" : "banner");
+          setEnabled(settings?.ads?.enabled === true);
+        }
       } catch {
         // Network and admin configuration errors never block studying.
       }
@@ -41,10 +44,7 @@ export default function StudyQuietSponsor() {
 
   useEffect(() => {
     if (!enabled || !areaRef.current) return;
-    const begin = () => {
-      setFormat(window.matchMedia("(max-width: 640px)").matches ? "mobile" : "banner");
-      setVisible(true);
-    };
+    const begin = () => setVisible(true);
     if (!("IntersectionObserver" in window)) {
       begin();
       return;
@@ -93,7 +93,7 @@ export default function StudyQuietSponsor() {
     <aside ref={areaRef} className={css.area} aria-label="Optional sponsored advertisement"
       data-study-sponsor="one-quiet-slot" data-ad-delivery={delivery}>
       <div className={css.meta}><span>SPONSORED</span><span>Optional partner message · Study access stays free</span></div>
-      <div className={css.frameHolder}>
+      <div className={css.frameHolder} style={{minHeight: format === "mobile" ? 50 : 250}}>
         {visible ? (
           <iframe key={src} ref={frameRef} src={src} title="Sponsored advertisement"
             className={format === "mobile" ? css.mobile : css.desktop}
