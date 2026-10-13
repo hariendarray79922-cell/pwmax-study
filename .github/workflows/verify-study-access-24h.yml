@@ -1,4 +1,4 @@
-name: Verify secure 24h Study access and new-tab StudyElite gateway
+name: Secure Study access launch checks
 on:
   push:
     branches: [feature/study-access-gate-24h-20261013]
