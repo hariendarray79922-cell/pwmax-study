@@ -1,8 +1,10 @@
 name: Verify safe Study key page release
 on:
+  pull_request:
+    paths: [.github/workflows/verify-study-key-page.yml, app/key/**, app/api/**, tests/study-key-page.test.mjs, tests/studyrays-inspired-access.test.mjs]
   push:
-    branches: [feature/study-key-page-safe-rollout-20261013]
-    paths: [.github/workflows/verify-study-key-page.yml, app/key/**, app/api/**, tests/study-key-page.test.mjs]
+    branches: [main]
+    paths: [.github/workflows/verify-study-key-page.yml, app/key/**, app/api/**, tests/study-key-page.test.mjs, tests/studyrays-inspired-access.test.mjs]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,11 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: "22"}
-      - run: node --test tests/study-key-page.test.mjs tests/study-vps-ads.test.mjs
+      - run: node --test tests/study-key-page.test.mjs tests/study-vps-ads.test.mjs tests/studyrays-inspired-access.test.mjs
       - run: npm install --no-audit --no-fund
       - run: npm run build
       - name: Publish CI status
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ job.status }}
