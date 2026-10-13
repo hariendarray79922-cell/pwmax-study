@@ -4,6 +4,7 @@ on:
     branches: [feature/study-access-gate-24h-20261013]
     paths:
       - middleware.ts
+      - "app/api/[...path]/route.ts"
       - app/key/**
       - app/access-unavailable/**
       - tests/study-access-gate.test.mjs
