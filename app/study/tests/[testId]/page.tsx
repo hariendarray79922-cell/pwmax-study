@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { reviewReturnKey, saveReviewReturn, takeReviewReturn, type ReviewReturnSnapshot } from "../../../../lib/test-review-return";
+import { consumeAssessmentClick } from "../../../../lib/assessment-launch-intent";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
 import { tryApprovedAssessmentCdn } from "../../../../lib/public-assessment-cdn";
 import SafeHtml from "../../../../components/SafeHtml";
@@ -2383,6 +2384,7 @@ export default function UniversalTestPage() {
   const reviewReturnRef = useRef<ReviewReturnSnapshot | null>(null);
   const reviewReturnScopeRef = useRef("");
   const reviewReturnRestoredRef = useRef(false);
+  const autoStartFromClickRef = useRef(false);
 
   const [state, setState] = useState<LoadState>({
     title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
@@ -2555,7 +2557,21 @@ export default function UniversalTestPage() {
 
         if (!result.res.ok || !result.data?.success) {
           if (result.res.status === 202) {
-            setSuggestedAction(result.data?.suggestedAction === "RESUME" ? "RESUME" : "START");
+            const neededAction = result.data?.suggestedAction === "RESUME" ? "RESUME" : "START";
+            setSuggestedAction(neededAction);
+            // The user already pressed START on the DPP/Test card.
+            // Consume that short-lived click intent once, then POST exactly once.
+            // Never auto-start on a pasted link, refresh or protected Review return.
+            if (!returnReviewGrant && !reviewReturnRef.current) {
+              if (autoStartFromClickRef.current) return;
+              let clicked = false;
+              try { clicked = consumeAssessmentClick(sessionStorage, batchId, testId); } catch {}
+              if (clicked) {
+                autoStartFromClickRef.current = true;
+                await prepareAttempt(neededAction);
+                return;
+              }
+            }
           }
           const message =
             s(result.data?.message) ||
@@ -3139,7 +3155,7 @@ export default function UniversalTestPage() {
     }
   }, [ready, loading, state.questions, state.languages]);
 
-  if (loading) {
+  if (loading || preparing) {
     return (
       <main className="thor-loading">
         <style jsx>{styles}</style>
@@ -3244,8 +3260,9 @@ export default function UniversalTestPage() {
   // A cold read must never change upstream attempt state. Only this
   // student-triggered button sends START/RESUME as a POST, with private/no-store
   // response; the page is reloaded to use its normal question bootstrap.
-  async function prepareAttempt() {
-    if (!batchId || !testId || preparing || !suggestedAction) return;
+  async function prepareAttempt(confirmedAction?: "START" | "RESUME") {
+    const requestedAction = confirmedAction || suggestedAction;
+    if (!batchId || !testId || preparing || !requestedAction) return;
     setPreparing(true);
     try {
       const params = new URLSearchParams({
@@ -3265,7 +3282,7 @@ export default function UniversalTestPage() {
         if (chapterId) params.set("chapterId", chapterId);
       }
       const prepared = await getTestJson(params, {
-        action: suggestedAction,
+        action: requestedAction,
         cohortId: resolvedCohortId || s(search.get("cohortId")),
         subjectId: currentSubject,
         batchScheduleId: scheduleId,
@@ -3302,7 +3319,7 @@ export default function UniversalTestPage() {
         instructionsHtml: "", syllabusHtml: "",
         questions, languages,
         mappingId: s(payload.mappingId),
-        statusText: "EXPLICIT_" + suggestedAction,
+        statusText: "EXPLICIT_" + requestedAction,
         durationSeconds, endAt, markingSource,
       });
       setSelectedLanguage(languages[0]?.code || "en");
