@@ -1,0 +1,38 @@
+name: Verify VPS-only study page access gate
+on:
+  push:
+    branches: [feature/vps-study-route-gate-20261013]
+    paths: [middleware.ts, app/key/**, app/access-unavailable/**, app/api/study-access/**, tests/vps-study-route-gate.test.mjs, .github/workflows/verify-vps-study-gate.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: VPS access/Study no-ads regressions
+        run: node --test tests/vps-study-route-gate.test.mjs tests/study-vps-ads.test.mjs
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Production frontend compile
+        run: npm run build
+      - name: Publish CI result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+        run: |
+          node --input-type=module <<'JS'
+          const pass=process.env.RESULT==="success";
+          const link=process.env.GITHUB_SERVER_URL+"/"+process.env.GITHUB_REPOSITORY+"/actions/runs/"+process.env.GITHUB_RUN_ID;
+          const r=await fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/statuses/"+process.env.GITHUB_SHA,{
+            method:"POST",headers:{authorization:"Bearer "+process.env.GH_TOKEN,accept:"application/vnd.github+json"},
+            body:JSON.stringify({context:"study-vps-route-gate-build",state:pass?"success":"failure",description:pass?"Study VPS-only gate compiled safely (default OFF)":"Study VPS gate build failed",target_url:link})
+          });
+          if(!r.ok)throw Error("Could not publish status");
+          JS
