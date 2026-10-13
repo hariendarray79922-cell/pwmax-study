@@ -128,20 +128,35 @@ export default function StudyAccessKey() {
     <main className="access-page">
       <div className="access-wrap">
         <header className="access-brand"><span className="brand-logo">P</span><span><b>PW MAX</b><small>STUDY ACCESS</small></span><a href="https://study.pwmax.live/study">Study Home ↗</a></header>
-        <div className="access-heading"><span className="eyebrow">SECURE 24-HOUR ACCESS</span><h1>Get free study access</h1><p>Verify once through StudyElite. Your access duration is set by the admin.</p></div>
-        <section className="access-card">
-          <div className="access-notice"><span>ℹ</span><p>Your study progress stays safe. Access is granted with a secure, time-limited cookie after verification.</p></div>
-          <div className="access-points"><div><b>{steps}</b><small>Reading steps</small></div><div><b>{hours}h</b><small>Access validity</small></div><div><b>Free</b><small>No payment</small></div></div>
+        <div className="access-heading">
+          <span className="eyebrow">GET FREE ACCESS</span>
+          <h1>Generate your study access key</h1>
+          <p>One secure verification gives you <strong>{hours} hours</strong> of access. Continue from your original study page after completion.</p>
+        </div>
+        <section className="access-card" aria-labelledby="key-title">
+          <div className="access-notice"><span aria-hidden="true">ⓘ</span><p><strong>Free study access for {hours} hours.</strong> Your access is tied to your signed-in browser and expires automatically.</p></div>
+          <div className="access-points"><div><b>{steps}</b><small>Reading steps</small></div><div><b>{hours}h</b><small>Access duration</small></div><div><b>0₹</b><small>No payment</small></div></div>
+          <h2 id="key-title" className="card-title">Get your access key</h2>
+          <p className="card-copy">Open StudyElite in a new tab, finish the guided steps, then return to Study. Your key is issued only by the server.</p>
           <div className="access-actions">
-            <button type="button" className="primary" onClick={begin} disabled={busy || stage === "checking"}>
-              {busy ? "Preparing secure link…" : stage === "waiting" ? "Open StudyElite again" : "Generate access key →"}
+            <button type="button" className="primary" onClick={begin} disabled={busy || stage === "checking" || stage === "failed"}>
+              {busy ? "Preparing secure link…" : stage === "waiting" ? "Open verification again →" : "Generate Access Key →"}
             </button>
-            <button type="button" className="secondary" onClick={() => void checkAccess()} disabled={busy}>
-              I've completed verification · Check access
+            <button type="button" className="secondary" onClick={() => void checkAccess()} disabled={busy || stage === "checking"}>
+              Check my access
             </button>
           </div>
-          <p className="status" role="status">{message}</p>
-          <p className="safe-note">Sponsored pages may contain ads. No ad clicks, purchases or Google searches are required to get access. Never share your access link with others.</p>
+          {stage === "failed" ? <button type="button" className="retry" onClick={() => window.location.reload()}>Retry connection</button> : null}
+          <p className="status" role="status" aria-live="polite">{message}</p>
+          <p className="safe-note">Sponsored content is clearly labelled. You never need to click ads, search Google, install apps, or join channels to unlock access.</p>
+        </section>
+        <section className="how-card" id="how-it-works" aria-labelledby="how-title">
+          <div className="how-header"><h2 id="how-title">How it works</h2><span>3 easy stages</span></div>
+          <ol className="how-steps">
+            <li><b>01</b><div><strong>Generate key</strong><p>Start a secure StudyElite verification session.</p></div></li>
+            <li><b>02</b><div><strong>Complete {steps} reading steps</strong><p>Follow the server countdown and use the Continue buttons. Ads are optional.</p></div></li>
+            <li><b>03</b><div><strong>Unlock for {hours} hours</strong><p>Your signed key is saved in a protected browser cookie, not localStorage.</p></div></li>
+          </ol>
         </section>
         <footer>PW MAX · Secure student access · <a href="https://studyelite.shop/">StudyElite</a></footer>
       </div>
@@ -161,10 +176,18 @@ export default function StudyAccessKey() {
         .access-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
         button{border-radius:12px;border:1px solid #176af1;padding:14px 12px;min-height:50px;font-weight:850;cursor:pointer;font:inherit}
         button:disabled{cursor:wait;opacity:.55}.primary{background:#0769f7;color:white}.secondary{background:white;color:#1765d1}
+        .card-title{font-size:20px;margin:0 0 7px;letter-spacing:-.4px}.card-copy{font-size:13px;line-height:1.6;color:#70829d;margin:0 0 21px}
+        .how-card{background:white;border:1px solid #e1e9f4;padding:24px 30px;border-radius:20px;margin-top:18px}
+        .how-header{display:flex;justify-content:space-between;align-items:center;gap:12px}.how-header h2{font-size:17px;margin:0}.how-header span{font-size:11px;color:#71819a}
+        .how-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;list-style:none;padding:0;margin:19px 0 0}
+        .how-steps li{border:1px solid #e2eaf6;background:#f7faff;border-radius:13px;padding:15px;display:flex;gap:11px;align-items:flex-start}
+        .how-steps li>b{background:#dfeaff;color:#1255ad;border-radius:8px;padding:6px;font-size:11px}
+        .how-steps strong{font-size:12px}.how-steps p{font-size:11px;line-height:1.55;color:#71819a;margin:5px 0 0}
+        .retry{width:100%;margin-top:12px;border-color:#c4d3e7;background:#f1f6fd;color:#1857a2}
         .status{font-size:12px;line-height:1.6;color:#526582;margin:18px 0 0}
         .safe-note{font-size:11px;color:#73849b;line-height:1.6;border-top:1px solid #e9eef7;padding-top:13px;margin:16px 0 0}
         footer{margin:20px 0;text-align:center;font-size:11px;color:#8794a7}footer a{color:#315fc0;text-decoration:none}
-        @media(max-width:620px){.access-card{padding:18px}.access-heading{margin:28px auto 21px}.access-actions{grid-template-columns:1fr}.access-points{gap:6px}.access-points div{padding:12px 6px}.access-points b{font-size:20px}}
+        @media(max-width:620px){.access-card,.how-card{padding:18px}.access-heading{margin:28px auto 21px}.access-actions,.how-steps{grid-template-columns:1fr}.access-points{gap:6px}.access-points div{padding:12px 6px}.access-points b{font-size:20px}}
       `}</style>
     </main>
   );
