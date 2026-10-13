@@ -22,8 +22,19 @@ export async function POST(req: NextRequest) {
       headers: {cookie:req.headers.get("cookie")||"",accept:"application/json"},
       redirect:"manual",cache:"no-store",signal:controller.signal,
     });
-    const status = response.status===200?200:response.status===401?401:503;
-    const body = status===200 ? await response.json().catch(()=>null) : null;
+    let status = response.status===200?200:response.status===401?401:503;
+    let body = status===200 ? await response.json().catch(()=>null) : null;
+    // Legacy grants remain valid through their own expiry during cutover.
+    // Only perform this compatibility call for an existing signed legacy cookie.
+    if (status === 401 && target === VPS_VERIFY &&
+        req.cookies.has("pwmax_access") && !req.cookies.has("pwmax_edge_access")) {
+      const old = await fetch("https://pwmax.live/api/access/verify", {
+        method:"POST", headers:{cookie:req.headers.get("cookie")||"",accept:"application/json"},
+        cache:"no-store",redirect:"manual",signal:controller.signal,
+      });
+      status = old.status===200?200:old.status===401?401:503;
+      body = status===200 ? await old.json().catch(()=>null) : null;
+    }
     if (status===200 && body?.valid===true && Number(body.expiresAt)>Date.now()) {
       return NextResponse.json({valid:true,expiresAt:body.expiresAt},{status:200,headers:{"Cache-Control":"private, no-store"}});
     }
