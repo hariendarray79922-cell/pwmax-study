@@ -8,7 +8,7 @@ type Placement = "batches" | "contact" | "donate";
  * One optional, clearly labelled sponsor placement on non-learning pages.
  * Nothing loads from an ad network unless the admin's public switch is ON
  * and the slot approaches the viewport. Third-party scripts stay in an
- * isolated cross-origin iframe. No forced clicks, redirects or popunders.
+ * isolated cross-origin iframe. No forced clicks or intrusive new windows.
  */
 export default function QuietSponsoredSlot({ placement }: { placement: Placement }) {
   const holder = useRef<HTMLElement | null>(null);
