@@ -1831,7 +1831,21 @@ function WatchVideoInner() {
     setDisplayCurrent(target);
     pendingSeekTargetRef.current = target;
   };
-  const seekToSlide = (timeInSec: number) => commitSeek(timeInSec, true);
+  const seekToSlide = (timeInSec: number) => {
+    if (isYoutubeVideo) {
+      const player = youtubePlayerRef.current;
+      try {
+        if (player && typeof player.seekTo === "function") {
+          player.seekTo(timeInSec, true);
+          player.playVideo?.();
+        } else {
+          setYoutubeSoundNotice("Use the video's timeline controls to seek.");
+        }
+      } catch { setYoutubeSoundNotice("Use the video's timeline controls to seek."); }
+      return;
+    }
+    commitSeek(timeInSec, true);
+  };
   const skip = (sec: number) => {
     const video = videoRef.current;
     if (!video) return;
