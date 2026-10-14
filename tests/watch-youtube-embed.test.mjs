@@ -184,3 +184,38 @@ test("YouTube Settings uses same nested DASH/HLS menu, without pretending to set
  assert.match(watch,/setYoutubeSettingsOpen\(false\)/);
  assert.match(watch,/await player\.load\(proxyUrl\)/);
 });
+
+test("YouTube documented controls=0 reduces duplicate native controls without removing attribution",()=>{
+ const url = new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID, "https://study.pwmax.live", false));
+ assert.equal(url.searchParams.get("controls"),"0");
+ assert.equal(url.searchParams.get("enablejsapi"),"1");
+ assert.equal(url.searchParams.get("autoplay"),"1");
+ assert.equal(url.searchParams.get("mute"),"1");
+ assert.equal(url.searchParams.get("origin"),"https://study.pwmax.live");
+ assert.equal(url.searchParams.get("showinfo"),null);
+ assert.equal(url.searchParams.get("modestbranding"),null);
+ assert.equal(url.hostname,"www.youtube-nocookie.com");
+ assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID)).searchParams.get("controls"),"1");
+ assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID,"",true)).searchParams.get("controls"),"1");
+});
+
+test("Turning native YouTube controls on can resume near playback timestamp",()=>{
+ const u = new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID+"?t=23s","https://study.pwmax.live",true,91.7));
+ assert.equal(u.searchParams.get("controls"),"1");
+ assert.equal(u.searchParams.get("start"),"91");
+ assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID+"?t=23s","",false,null)).searchParams.get("start"),"23");
+ assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID,"",false,-10)).searchParams.get("start"),null);
+ assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID,"",false,Infinity)).searchParams.get("start"),null);
+});
+
+test("PW MAX exposes official YouTube controls toggle and safe API fallback",()=>{
+ assert.match(watch,/youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url, youtubeOrigin, youtubeNativeControls, youtubeResumeSeconds\)/);
+ assert.match(watch,/const \[youtubeNativeControls, setYoutubeNativeControls\] = useState\(false\)/);
+ assert.match(watch,/setYoutubeResumeSeconds\(Math\.floor\(time\)\)/);
+ assert.match(watch,/setYoutubeNativeControls\(value => !value\)/);
+ assert.match(watch,/YouTube controls <span>\{youtubeNativeControls \? "On" : "Off"\}/);
+ assert.match(watch,/Show native YouTube controls/);
+ assert.match(watch,/setYoutubeNativeControls\(true\);/);
+ assert.match(watch,/src=\{youtubeIframeSrc\}/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
+});
