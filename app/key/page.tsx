@@ -27,8 +27,9 @@ export default function StudyAccessKey() {
   const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
+  const openedTab = useRef<Window | null>(null);
 
-  const checkAccess = useCallback(async () => {
+  const checkAccess = useCallback(async (quiet = false) => {
     try {
       const r = await fetch("/api/study-access/verify", {
         method: "POST", credentials: "include", cache: "no-store"
@@ -43,11 +44,13 @@ export default function StudyAccessKey() {
         }
       }
       if (r.status !== 401) throw Error("Access service is temporarily unavailable.");
-      setStage("ready");
-      setMessage("No active key found. Complete the reading steps once for the configured access period.");
+      if (!quiet) {
+        setStage("ready");
+        setMessage("No active key found. Complete the reading steps once for the configured access period.");
+      }
       return false;
     } catch {
-      if (mounted.current) {
+      if (mounted.current && !quiet) {
         setStage("failed");
         setMessage("Could not verify access right now. Please retry.");
       }
@@ -86,11 +89,29 @@ export default function StudyAccessKey() {
     return () => { mounted.current = false; };
   }, [checkAccess]);
 
+  useEffect(() => {
+    if (stage !== "waiting") return;
+    // Recheck only upon return from the verification tab, never on a timer.
+    const onReturn = () => { if (document.visibilityState === "visible") void checkAccess(true); };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [stage, checkAccess]);
+
   async function begin() {
     if (busy) return;
+    if (stage === "waiting") {
+      if (openedTab.current && !openedTab.current.closed) openedTab.current.focus();
+      setMessage("Continue in your existing StudyElite tab. When finished, return here to activate access.");
+      return;
+    }
     // Open the new tab in the direct user gesture, avoiding popup blockers.
     const tab = window.open("about:blank", "_blank");
     if (tab) {
+      openedTab.current = tab;
       tab.opener = null;
       try {
         tab.document.body.innerHTML = '<p style="font:16px system-ui;padding:40px">Preparing StudyElite verification…</p>';
@@ -128,13 +149,13 @@ export default function StudyAccessKey() {
     <main className="access-page">
       <div className="access-wrap">
         <header className="access-brand"><span className="brand-logo">P</span><span><b>PW MAX</b><small>STUDY ACCESS</small></span><a href="https://study.pwmax.live/study">Study Home ↗</a></header>
-        <div className="access-heading"><span className="eyebrow">SECURE 24-HOUR ACCESS</span><h1>Get free study access</h1><p>Verify once through StudyElite. Your access duration is set by the admin.</p></div>
+        <div className="access-heading"><span className="eyebrow">SECURE {hours}-HOUR ACCESS</span><h1>Get free study access</h1><p>Verify once through StudyElite. Your access duration is set by the admin.</p></div>
         <section className="access-card">
           <div className="access-notice"><span>ℹ</span><p>Your study progress stays safe. Access is granted with a secure, time-limited cookie after verification.</p></div>
           <div className="access-points"><div><b>{steps}</b><small>Reading steps</small></div><div><b>{hours}h</b><small>Access validity</small></div><div><b>Free</b><small>No payment</small></div></div>
           <div className="access-actions">
             <button type="button" className="primary" onClick={begin} disabled={busy || stage === "checking"}>
-              {busy ? "Preparing secure link…" : stage === "waiting" ? "Open StudyElite again" : "Generate access key →"}
+              {busy ? "Preparing secure link…" : stage === "waiting" ? "Return to StudyElite tab ↗" : "Generate access key →"}
             </button>
             <button type="button" className="secondary" onClick={() => void checkAccess()} disabled={busy}>
               I've completed verification · Check access
