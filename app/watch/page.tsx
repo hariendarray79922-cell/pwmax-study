@@ -228,6 +228,10 @@ function WatchVideoInner() {
   const [youtubeSettingsOpen, setYoutubeSettingsOpen] = useState(false);
   const [youtubeRate, setYoutubeRate] = useState(1);
   const [youtubeAvailableRates, setYoutubeAvailableRates] = useState<number[]>([1]);
+  const [youtubeIsPlaying, setYoutubeIsPlaying] = useState(false);
+  const [youtubeCurrent, setYoutubeCurrent] = useState(0);
+  const [youtubeDuration, setYoutubeDuration] = useState(0);
+  const [youtubeBuffered, setYoutubeBuffered] = useState(0);
   const playerRef = useRef<any>(null);
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
@@ -365,6 +369,24 @@ function WatchVideoInner() {
     setYoutubeSettingsOpen(false);
     setYoutubeRate(1);
     setYoutubeAvailableRates([1]);
+    setYoutubeIsPlaying(false);
+    setYoutubeCurrent(0);
+    setYoutubeDuration(0);
+    setYoutubeBuffered(0);
+
+    // Keep the PW MAX progress readout in sync with the official YouTube API.
+    const progressTimer = window.setInterval(() => {
+      const player = youtubePlayerRef.current;
+      if (!player) return;
+      try {
+        const duration = Number(player.getDuration?.() || 0);
+        const current = Number(player.getCurrentTime?.() || 0);
+        const buffered = Number(player.getVideoLoadedFraction?.() || 0);
+        if (Number.isFinite(duration) && duration >= 0) setYoutubeDuration(duration);
+        if (Number.isFinite(current) && current >= 0) setYoutubeCurrent(current);
+        if (Number.isFinite(buffered)) setYoutubeBuffered(Math.max(0, Math.min(1, buffered)));
+      } catch {}
+    }, 750);
 
     void loadYouTubeIframeApi().then(YT => {
       if (cancelled || !frame.isConnected || youtubeIframeRef.current !== frame) return;
@@ -399,6 +421,7 @@ function WatchVideoInner() {
           },
           onStateChange: (event: any) => {
             if (cancelled) return;
+            setYoutubeIsPlaying(event.data === 1);
             try { setYoutubeSoundEnabled(!event.target.isMuted()); } catch {}
           }
         }
@@ -411,6 +434,7 @@ function WatchVideoInner() {
 
     return () => {
       cancelled = true;
+      window.clearInterval(progressTimer);
       const player = youtubePlayerRef.current;
       youtubePlayerRef.current = null;
       // React owns the iframe element; destroying YT.Player would remove it.
@@ -450,6 +474,63 @@ function WatchVideoInner() {
     } catch {
       setYoutubeSoundNotice("Use the player's settings for this speed.");
     }
+  };
+
+
+  const toggleYoutubePlay = () => {
+    const player = youtubePlayerRef.current;
+    if (!player) return;
+    try {
+      if (player.getPlayerState?.() === 1) {
+        player.pauseVideo();
+        setYoutubeIsPlaying(false);
+      } else {
+        player.playVideo();
+        setYoutubeIsPlaying(true);
+      }
+    } catch {}
+  };
+
+  const youtubeSkip = (seconds: number) => {
+    const player = youtubePlayerRef.current;
+    if (!player || typeof player.seekTo !== "function") return;
+    try {
+      const duration = Number(player.getDuration?.() || 0);
+      const current = Number(player.getCurrentTime?.() || 0);
+      const target = Math.max(0, duration > 0 ? Math.min(duration, current + seconds) : current + seconds);
+      player.seekTo(target, true);
+      setYoutubeCurrent(target);
+    } catch {}
+  };
+
+  const youtubeSeek = (time: number) => {
+    const player = youtubePlayerRef.current;
+    if (!player || typeof player.seekTo !== "function" || !Number.isFinite(time)) return;
+    const target = Math.max(0, Math.min(youtubeDuration || time, time));
+    try {
+      player.seekTo(target, true);
+      setYoutubeCurrent(target);
+    } catch {}
+  };
+
+  const toggleYoutubeSound = () => {
+    const player = youtubePlayerRef.current;
+    if (!player) return;
+    try {
+      if (!player.isMuted?.()) {
+        player.mute();
+        setYoutubeSoundEnabled(false);
+      } else {
+        enableYoutubeSound();
+      }
+    } catch {}
+  };
+
+  const cycleYoutubeSpeed = () => {
+    const rates = youtubeAvailableRates.filter(value => value > 0);
+    if (!rates.length) return;
+    const index = rates.indexOf(youtubeRate);
+    setYoutubePlaybackSpeed(rates[(index + 1) % rates.length]);
   };
 
   const chatLiveMode =
