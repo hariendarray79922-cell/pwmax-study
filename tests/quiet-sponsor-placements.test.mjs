@@ -11,8 +11,8 @@ const key = read("../app/key/page.tsx");
 const watch = read("../app/watch/page.tsx");
 const study = read("../app/study/page.tsx");
 
-test("batches page replaces carousel and banner network fetch with one optional sponsor", () => {
-  assert.match(batches, /<QuietSponsoredSlot placement="batches"\s*\/>/);
+test("batches page uses one optional five-slide sponsored carousel", () => {
+  assert.match(batches, /<QuietSponsoredSlot placement="batches" variant="slider"\s*\/>/);
   assert.doesNotMatch(batches, /<BannerSlider|tryStaticBannerIndex|\/api\/banners|setBanners\(/);
 });
 
@@ -26,9 +26,9 @@ test("Contact and Donate get one sponsor below primary support controls", () => 
 test("sponsors load only if Admin ads are enabled and the placement is near viewport", () => {
   assert.match(slot, /fetch\("\/api\/access-config"/);
   assert.match(slot, /config\?\.ads\?\.enabled === true/);
-  assert.match(slot, /if \(!enabled \|\| failed\) return null/);
+  assert.match(slot, /if \(!enabled \|\| hidden\) return null/);
   assert.match(slot, /IntersectionObserver/);
-  assert.match(slot, /visible \? \(/);
+  assert.match(slot, /mounted && visible/);
   assert.match(slot, /loading="lazy"/);
   assert.match(slot, /SPONSORED · OPTIONAL/);
   assert.match(slot, /sandbox="allow-scripts allow-same-origin"/);
