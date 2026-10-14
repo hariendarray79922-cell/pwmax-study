@@ -225,6 +225,9 @@ function WatchVideoInner() {
   const [youtubeSoundEnabled, setYoutubeSoundEnabled] = useState(false);
   const [youtubeAutoplayBlocked, setYoutubeAutoplayBlocked] = useState(false);
   const [youtubeSoundNotice, setYoutubeSoundNotice] = useState("");
+  const [youtubeSettingsOpen, setYoutubeSettingsOpen] = useState(false);
+  const [youtubeRate, setYoutubeRate] = useState(1);
+  const [youtubeAvailableRates, setYoutubeAvailableRates] = useState<number[]>([1]);
   const playerRef = useRef<any>(null);
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
@@ -359,6 +362,9 @@ function WatchVideoInner() {
     setYoutubeSoundEnabled(false);
     setYoutubeAutoplayBlocked(false);
     setYoutubeSoundNotice("");
+    setYoutubeSettingsOpen(false);
+    setYoutubeRate(1);
+    setYoutubeAvailableRates([1]);
 
     void loadYouTubeIframeApi().then(YT => {
       if (cancelled || !frame.isConnected || youtubeIframeRef.current !== frame) return;
@@ -368,6 +374,13 @@ function WatchVideoInner() {
             if (cancelled) return;
             youtubePlayerRef.current = event.target;
             setYoutubeSoundReady(true);
+            try {
+              const available = event.target.getAvailablePlaybackRates?.();
+              if (Array.isArray(available) && available.length) {
+                setYoutubeAvailableRates(available.filter((r: number) => Number.isFinite(r) && r >= 0.25 && r <= 2));
+              }
+              setYoutubeRate(Number(event.target.getPlaybackRate?.() || 1));
+            } catch {}
             // The official API's mute() is reliable; mute=1 URL alone is not.
             try { event.target.mute(); } catch {}
             const rect = frame.getBoundingClientRect();
@@ -377,6 +390,9 @@ function WatchVideoInner() {
                 visibleWidth * visibleHeight >= rect.width * rect.height * 0.5) {
               try { event.target.playVideo(); } catch {}
             }
+          },
+          onPlaybackRateChange: (event: any) => {
+            if (!cancelled) setYoutubeRate(Number(event?.data || 1));
           },
           onAutoplayBlocked: () => {
             if (!cancelled) setYoutubeAutoplayBlocked(true);
@@ -417,6 +433,22 @@ function WatchVideoInner() {
       setYoutubeSoundNotice("");
     } catch {
       setYoutubeSoundNotice("Use the video's sound control.");
+    }
+  };
+
+  const setYoutubePlaybackSpeed = (value: number) => {
+    const player = youtubePlayerRef.current;
+    try {
+      const available: number[] = player?.getAvailablePlaybackRates?.() || [];
+      if (!player || typeof player.setPlaybackRate !== "function" || !available.includes(value)) {
+        setYoutubeSoundNotice("Use the player's settings for this speed.");
+        return;
+      }
+      player.setPlaybackRate(value);
+      setYoutubeRate(Number(player.getPlaybackRate?.() || value));
+      setYoutubeSoundNotice("");
+    } catch {
+      setYoutubeSoundNotice("Use the player's settings for this speed.");
     }
   };
 
@@ -1799,7 +1831,21 @@ function WatchVideoInner() {
     setDisplayCurrent(target);
     pendingSeekTargetRef.current = target;
   };
-  const seekToSlide = (timeInSec: number) => commitSeek(timeInSec, true);
+  const seekToSlide = (timeInSec: number) => {
+    if (isYoutubeVideo) {
+      const player = youtubePlayerRef.current;
+      try {
+        if (player && typeof player.seekTo === "function") {
+          player.seekTo(timeInSec, true);
+          player.playVideo?.();
+        } else {
+          setYoutubeSoundNotice("Use the video's timeline controls to seek.");
+        }
+      } catch { setYoutubeSoundNotice("Use the video's timeline controls to seek."); }
+      return;
+    }
+    commitSeek(timeInSec, true);
+  };
   const skip = (sec: number) => {
     const video = videoRef.current;
     if (!video) return;
@@ -2002,7 +2048,7 @@ function WatchVideoInner() {
         
         {/* ================= VIDEO AREA ================= */}
         <div 
-          className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""}`} 
+          className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""} ${isYoutubeVideo && youtubeSettingsOpen ? "youtube-settings-expanded" : ""}`} 
           onPointerDown={handlePointerDown} 
           onPointerUp={handlePointerUp} 
           onPointerLeave={handlePointerUp} 
@@ -2025,25 +2071,6 @@ function WatchVideoInner() {
             </div>
           )}
 
-          {isYoutubeVideo && (
-            <div className="youtube-app-header">
-              <button type="button" className="youtube-header-back" onClick={handleBackBtn} aria-label="Back to lectures">←</button>
-              <div className="youtube-app-label">
-                <strong>PW MAX Study</strong>
-                <span title={params.title}>{params.title}</span>
-              </div>
-              <div className="youtube-app-actions">
-                <span className="youtube-app-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
-                <button type="button" onClick={enableYoutubeSound}
-                  aria-label={youtubeSoundEnabled ? "Sound enabled" : "Enable sound"}>
-                  {youtubeSoundEnabled ? "Sound On" : (youtubeAutoplayBlocked ? "Play + Sound" : "Enable Sound")}
-                </button>
-                <button type="button" onClick={fetchAttachments}>Notes</button>
-                <button type="button" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}>Chat</button>
-              </div>
-              {youtubeSoundNotice && <span className="youtube-sound-note" role="status">{youtubeSoundNotice}</span>}
-            </div>
-          )}
           {isYoutubeVideo ? (
             youtubeIframeSrc ? <iframe
               ref={youtubeIframeRef}
@@ -2056,6 +2083,50 @@ function WatchVideoInner() {
             /> : <div className="video-element" aria-label="Preparing video player" />
           ) : (
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
+          )}
+          {isYoutubeVideo && (
+            <div className="youtube-watch-toolbar" role="toolbar" aria-label="PW MAX lecture tools">
+              <div className="youtube-toolbar-main">
+                <button className="youtube-toolbar-icon" type="button" onClick={handleBackBtn} aria-label="Back to lectures" title="Back">❮❮</button>
+                <span className="youtube-toolbar-title" title={params.title}>{params.title}</span>
+                <span className="youtube-toolbar-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
+                <button className="youtube-toolbar-btn" type="button" onClick={enableYoutubeSound} title="Enable lecture sound">
+                  {youtubeSoundEnabled ? "🔊" : "🔇"}<span className="youtube-toolbar-btn-label">{youtubeSoundEnabled ? "Sound On" : (youtubeAutoplayBlocked ? "Play + Sound" : "Sound")}</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button" onClick={fetchAttachments}
+                  aria-pressed={activePanel === 'attachments'} title="Attachments and notes">
+                  <span aria-hidden="true">📎</span><span className="youtube-toolbar-btn-label">Attachments</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button"
+                  onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')}
+                  aria-pressed={activePanel === 'timeline'} title="Lecture timeline">
+                  <span aria-hidden="true">☷</span><span className="youtube-toolbar-btn-label">Timeline</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button"
+                  onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
+                  aria-pressed={activePanel === 'chat'} title="Class chat">
+                  <span aria-hidden="true">▤</span><span className="youtube-toolbar-btn-label">Chat</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button"
+                  onClick={() => setYoutubeSettingsOpen(!youtubeSettingsOpen)}
+                  aria-expanded={youtubeSettingsOpen} title="Player settings">
+                  <span aria-hidden="true">⚙</span><span className="youtube-toolbar-btn-label">Settings</span>
+                </button>
+                <button className="youtube-toolbar-icon" type="button" onClick={fullscreen} aria-label="Fullscreen" title="Fullscreen">⛶</button>
+              </div>
+              {youtubeSettingsOpen && (
+                <div className="youtube-settings-inline">
+                  <span className="youtube-settings-label">Speed</span>
+                  {youtubeAvailableRates.map(speed => (
+                    <button key={speed} type="button"
+                      aria-pressed={youtubeRate === speed}
+                      onClick={() => setYoutubePlaybackSpeed(speed)}>{speed}x</button>
+                  ))}
+                  <span className="youtube-settings-hint">For quality and captions, use the video's native settings.</span>
+                </div>
+              )}
+              {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
+            </div>
           )}
           
           {!isYoutubeVideo && (playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) || (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
@@ -2430,16 +2501,23 @@ function WatchVideoInner() {
         /* PW MAX chrome occupies its own space, never obscuring the native YouTube player. */
         .video-area.youtube-video-area { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
         .youtube-video-area .video-element { flex: 1 1 auto; height: 0; min-height: 0; width: 100%; }
-        .youtube-app-header { display: flex; align-items: center; gap: 12px; flex: 0 0 52px; min-width: 0; padding: 0 14px; background: #101722; color: #fff; border-bottom: 1px solid #263344; }
-        .youtube-header-back { flex: none; border: 0; background: transparent; color: #fff; font-size: 27px; cursor: pointer; padding: 4px 8px; }
-        .youtube-app-label { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-        .youtube-app-label strong { font-size: 12px; letter-spacing: .06em; }
-        .youtube-app-label span { font-size: 12px; color: #bcc8d8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .youtube-app-actions { display: flex; align-items: center; flex: none; gap: 8px; }
-        .youtube-app-actions button { border: 1px solid #384960; border-radius: 7px; padding: 7px 10px; color: #f2f5fa; background: #192539; font-size: 12px; cursor: pointer; }
-        .youtube-app-actions button:hover { background: #283a54; }
-        .youtube-app-xp { font-size: 11px; color: #ffdc83; }
-        .youtube-sound-note { color: #f6d28f; font-size: 11px; flex: none; }
+        /* PW MAX tools sit beneath, not on top of, YouTube's official iframe. */
+        .youtube-watch-toolbar { flex: 0 0 auto; min-width: 0; width: 100%; display:flex; flex-direction:column; background:#0d111a; color:#fff; border-top:1px solid #242d3d; }
+        .youtube-toolbar-main { min-height:50px; padding:0 11px; display:flex; align-items:center; gap:7px; width:100%; }
+        .youtube-toolbar-title { flex:1; min-width:0; color:#dce5f4; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .youtube-toolbar-xp { flex:none; color:#ffc76e; font-size:11px; font-weight:700; }
+        .youtube-toolbar-icon, .youtube-toolbar-btn { flex:none; border:0; border-radius:6px; background:transparent; color:#e8eef8; min-height:36px; display:inline-flex; align-items:center; justify-content:center; gap:5px; cursor:pointer; }
+        .youtube-toolbar-icon { min-width:33px; font-size:18px; }
+        .youtube-toolbar-btn { padding:5px 9px; font-size:13px; }
+        .youtube-toolbar-btn[aria-pressed="true"], .youtube-toolbar-btn[aria-expanded="true"] { color:#c5b6ff; background:#272038; }
+        .youtube-toolbar-btn:hover, .youtube-toolbar-icon:hover { background:#222a3a; }
+        .youtube-toolbar-btn-label { font-size:11px; }
+        .youtube-settings-inline { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-height:46px; padding:7px 11px; border-top:1px solid #252d3b; background:#141b28; }
+        .youtube-settings-label { font-size:12px; color:#cdd7e8; margin-right:4px; }
+        .youtube-settings-inline button { background:#202b3c; border:1px solid #3a4a65; border-radius:5px; padding:6px 9px; color:white; cursor:pointer; font-size:12px; }
+        .youtube-settings-inline button[aria-pressed="true"] { border-color:#b6a0ff; background:#473579; }
+        .youtube-settings-hint { color:#aebfd6; font-size:11px; margin-left:8px; }
+        .youtube-toolbar-notice { display:block; padding:2px 11px 7px; color:#e9c585; font-size:11px; }
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
@@ -2785,12 +2863,16 @@ function WatchVideoInner() {
           .cut-icon-mobile { display: block; }
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
-          .video-area.youtube-video-area { display: flex; height: max(260px, calc(100vw * 9 / 16 + 52px)) !important; aspect-ratio: auto; }
+          .video-area.youtube-video-area { display: flex; height: max(280px, calc(100vw * 9 / 16 + 52px)) !important; aspect-ratio: auto; }
+          .video-area.youtube-video-area.youtube-settings-expanded { height: max(326px, calc(100vw * 9 / 16 + 112px)) !important; }
           .youtube-video-area .video-element { flex: 1 1 auto; height: 0; min-height: 200px; }
-          .youtube-app-header { padding: 0 7px; gap: 5px; }
-          .youtube-app-xp { display: none; }
-          .youtube-app-actions { gap: 5px; }
-          .youtube-app-actions button { font-size: 11px; padding: 6px; }
+          .youtube-toolbar-main { padding:0 5px; gap:2px; }
+          .youtube-toolbar-xp, .youtube-toolbar-title { display: none; }
+          .youtube-toolbar-btn { padding:5px 8px; font-size:16px; }
+          .youtube-toolbar-btn-label { display:none; }
+          .youtube-toolbar-icon { min-width:27px; }
+          .youtube-settings-hint { margin-left:0; }
+          .youtube-settings-inline { max-height:100px; overflow-y:auto; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; } 
         }

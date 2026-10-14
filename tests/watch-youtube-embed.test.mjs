@@ -58,7 +58,7 @@ test("YouTube iframe uses muted autoplay and clicks can reach the YouTube play b
  assert.match(watch,/src=\{youtubeIframeSrc\}/);
  assert.match(watch,/isYoutubeVideo \? 'youtube-overlay' : ''/);
  assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
- assert.match(watch,/className="youtube-app-header"/);
+ assert.match(watch,/className="youtube-watch-toolbar"/);
  assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; flex-direction: column;/);
  assert.match(watch,/\.youtube-video-area \.video-element \{ flex: 1 1 auto;/);
  assert.match(watch,/allow="accelerometer; autoplay;/);
@@ -74,18 +74,36 @@ test("Watch retains safe YouTube identification and normal recorded/live Shaka r
  assert.match(watch,/get-video-url/);
 });
 
-test("PW MAX header is separate from and never covers the native YouTube player",()=>{
- const header=watch.indexOf('className="youtube-app-header"');
+test("PW MAX tools appear below the native YouTube iframe without obscuring controls",()=>{
  const player=watch.indexOf('src={youtubeIframeSrc}');
+ const toolbar=watch.indexOf('className="youtube-watch-toolbar"');
  const overlay=watch.indexOf('className={\`controls-overlay');
- assert.ok(header>0 && player>header && overlay>player);
+ assert.ok(player>0 && toolbar>player && overlay>toolbar);
  assert.match(watch,/\.controls-overlay\.youtube-overlay,[\s\S]*?\.controls-overlay\.youtube-overlay\.visible \{ display: none;/);
- assert.match(watch,/\.youtube-app-header \{ display: flex;/);
- assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex;/);
- assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; height: max\(260px,/);
- assert.match(watch,/className="youtube-app-header"[\s\S]*?onClick=\{fetchAttachments\}>Notes<\/button>/);
- assert.match(watch,/className="youtube-app-header"[\s\S]*?Chat<\/button>/);
+ assert.match(watch,/\.youtube-watch-toolbar \{ flex: 0 0 auto;/);
+ assert.match(watch,/\.youtube-video-area \.video-element \{ flex: 1 1 auto;/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; height: max\(280px,/);
+ assert.doesNotMatch(watch,/className="youtube-app-header"/);
  assert.match(watch,/allowFullScreen/);
+});
+
+test("YouTube PW MAX toolbar provides the same lecture tools as recorded player",()=>{
+ assert.match(watch,/className="youtube-watch-toolbar" role="toolbar"/);
+ assert.match(watch,/onClick=\{handleBackBtn\}/);
+ assert.match(watch,/onClick=\{fetchAttachments\}/);
+ assert.match(watch,/aria-pressed=\{activePanel === 'attachments'\}/);
+ assert.match(watch,/aria-pressed=\{activePanel === 'chat'\}/);
+ assert.match(watch,/aria-pressed=\{activePanel === 'timeline'\}/);
+ assert.match(watch,/aria-expanded=\{youtubeSettingsOpen\}/);
+ assert.match(watch,/onClick=\{fullscreen\}/);
+ assert.match(watch,/player\.seekTo\(timeInSec, true\)/);
+ assert.match(watch,/commitSeek\(timeInSec, true\)/);
+ assert.match(watch,/onClick=\{enableYoutubeSound\}/);
+ assert.match(watch,/getAvailablePlaybackRates\?\.\(\)/);
+ assert.match(watch,/player\.setPlaybackRate\(value\)/);
+ assert.match(watch,/onClick=\{\(\) => setYoutubePlaybackSpeed\(speed\)\}/);
+ assert.match(watch,/For quality and captions, use the video's native settings\./);
+ assert.match(watch,/activePanel !== 'none' && \(/);
 });
 
 test("Official YouTube iframe API handles muted autoplay, browser block and explicit sound",()=>{
