@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { safeTestReturnPath } from "../../lib/test-review-return";
 import { recordActivePlayback } from "../../lib/pwmax-xp";
 import { youtubeEmbedUrl } from "../../lib/youtube-embed.mjs";
+import { firstYoutubeSource, youtubeSourceFromPayload, isYoutubePayload } from "../../lib/watch-youtube-source.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -214,6 +215,8 @@ function WatchVideoInner() {
   const [isDragging, setIsDragging] = useState(false);
 
   const [videoPayload, setVideoPayload] = useState<any>(null);
+  const [youtubeProbeDone, setYoutubeProbeDone] = useState(false);
+  const pendingDashProbeRef = useRef<{ key: string; at: number; payload: any } | null>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
@@ -288,21 +291,26 @@ function WatchVideoInner() {
       startTime: s(search.get("startTime")),
       routeStatus: s(search.get("status") || search.get("tag")),
       routeLectureType: s(search.get("lectureType")),
+      routeVideoType: s(search.get("vType") || search.get("videoType") || search.get("type") || search.get("Type")),
     };
   }, [search]);
 
-  // Official YouTube iframe for YouTube media; regular DASH/HLS remains Shaka.
-  const youtubeDeclared = String(videoPayload?.data?.urlType || "").toLowerCase() === "youtube" || videoPayload?.data?.isYoutube === true;
-  const youtubeSrc = youtubeEmbedUrl(videoPayload?.data?.url) ||
-    (youtubeDeclared ? youtubeEmbedUrl(videoPayload?.data?.youtubeUrl || videoPayload?.data?.videoId) : "");
+  // Genuine YouTube videos use the official iframe, never the device chooser.
+  const routeYoutubeSource = firstYoutubeSource(
+    search.get("youtubeUrl"), search.get("videoUrl"), search.get("VideoUrl"), search.get("sourceUrl")
+  );
+  const youtubeDeclared = isYoutubePayload(videoPayload);
+  const youtubeSrc = youtubeEmbedUrl(routeYoutubeSource) || youtubeEmbedUrl(youtubeSourceFromPayload(videoPayload));
   const isYoutubeVideo = Boolean(youtubeSrc) || youtubeDeclared;
-  const isYoutubeRoute = /youtube|youtu\.be/i.test(params.routeStatus + " " + params.routeLectureType);
+  const isYoutubeRoute = Boolean(routeYoutubeSource) ||
+    /youtube|youtu\.be/i.test([params.routeStatus, params.routeLectureType, params.routeVideoType].join(" "));
 
   useEffect(() => {
+    if (routeYoutubeSource) return; // Valid public YouTube URL needs no resolver.
     if (isYoutubeRoute && playbackKind === "recorded" && playbackDeviceMode === "pending") {
-      setPlaybackDeviceMode("DASH"); // Resolver parameter; Shaka stays disabled for YouTube.
+      setPlaybackDeviceMode("DASH"); // Resolver parameter; YouTube still uses iframe.
     }
-  }, [isYoutubeRoute, playbackKind, playbackDeviceMode]);
+  }, [routeYoutubeSource, isYoutubeRoute, playbackKind, playbackDeviceMode]);
 
   const chatLiveMode = isLiveStream || (playbackKind === 'live' && (loading || !playerRef.current));
 
