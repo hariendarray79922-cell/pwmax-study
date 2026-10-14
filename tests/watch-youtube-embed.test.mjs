@@ -101,7 +101,7 @@ test("YouTube PW MAX toolbar provides the same lecture tools as recorded player"
  assert.match(watch,/onClick=\{toggleYoutubeSound\}/);
  assert.match(watch,/getAvailablePlaybackRates\?\.\(\)/);
  assert.match(watch,/player\.setPlaybackRate\(value\)/);
- assert.match(watch,/onClick=\{\(\) => setYoutubePlaybackSpeed\(speed\)\}/);
+ assert.match(watch,/onClick=\{\(\) => \{ setYoutubePlaybackSpeed\(speed\); setYoutubeSettingsOpen\(false\);/);
  assert.match(watch,/Quality is controlled from the video's native settings\./);
  assert.match(watch,/activePanel !== 'none' && \(/);
 });
