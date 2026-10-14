@@ -22,7 +22,7 @@ function safeNext(): string {
 
 export default function StudyAccessKey() {
   const [stage, setStage] = useState<Stage>("checking");
-  const [message, setMessage] = useState("Checking your 24-hour access...");
+  const [message, setMessage] = useState("Checking your study access...");
   const [steps, setSteps] = useState(5);
   const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
