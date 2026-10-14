@@ -67,3 +67,10 @@ test("one authorized URL lookup runs before selecting route; no duplicate live r
   assert.match(watch, /await player.load\(proxyUrl\)/);
   assert.match(watch, /<iframe[\s\S]*?src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
 });
+
+test("TypeScript-safe media classification passes only live/recorded to the helper", () => {
+  const typed = /classifyWatchMedia\(payload, playbackKind === 'live' \? 'live' : 'recorded'\)/g;
+  assert.equal([...watch.matchAll(typed)].length, 2);
+  assert.doesNotMatch(watch, /classifyWatchMedia\(payload, playbackKind\)/);
+  assert.match(watch, /playbackKind === 'checking' \|\| playbackDeviceMode !== 'pending'/);
+});
