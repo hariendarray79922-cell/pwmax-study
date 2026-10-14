@@ -686,7 +686,7 @@ function WatchVideoInner() {
           return;
         }
         if (response.ok && payload?.success) {
-          const media = classifyWatchMedia(payload, playbackKind);
+          const media = classifyWatchMedia(payload, playbackKind === 'live' ? 'live' : 'recorded');
           if (media.kind === 'youtube') {
             setVideoPayload({ ...payload, data: { ...payload.data, url: media.url, isYoutube: true, urlType: 'youtube' } });
             setPlaybackDeviceMode('DASH'); // Original iframe controls work; Shaka is skipped.
@@ -780,7 +780,7 @@ function WatchVideoInner() {
           const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
           
-          const media = payload?.success ? classifyWatchMedia(payload, playbackKind) : { kind: 'other', url: '' };
+          const media = payload?.success ? classifyWatchMedia(payload, playbackKind === 'live' ? 'live' : 'recorded') : { kind: 'other', url: '' };
           if (media.kind === 'youtube') {
             if (!cancelled) setVideoPayload({
               ...payload,
