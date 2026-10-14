@@ -53,9 +53,10 @@ test("YouTube iframe uses muted autoplay and clicks can reach the YouTube play b
  assert.equal(youtubeAutoplayEmbedUrl("https://youtube.com.evil.test/watch?v="+ID),"");
  assert.match(watch,/src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
  assert.match(watch,/isYoutubeVideo \? 'youtube-overlay' : ''/);
- assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ pointer-events: none; background: transparent; \}/);
- assert.match(watch,/\.controls-overlay\.youtube-overlay \.top-bar \{ pointer-events: none; \}/);
- assert.match(watch,/\.controls-overlay\.youtube-overlay \.top-bar button \{ pointer-events: auto; \}/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
+ assert.match(watch,/className="youtube-app-header"/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; flex-direction: column;/);
+ assert.match(watch,/\.youtube-video-area \.video-element \{ flex: 1 1 auto;/);
  assert.match(watch,/allow="accelerometer; autoplay;/);
 });
 
