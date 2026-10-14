@@ -5,56 +5,68 @@ import { useEffect, useRef, useState } from "react";
 type Placement = "batches" | "contact" | "donate";
 type AgeBand = "adult" | "minor" | null;
 type Variant = "single" | "slider";
+type Format = "banner" | "mobile" | "native" | "social" | "house";
+type Slide = { label: string; format: Format };
 
 const AGE_KEY = "pwmax:optional-sponsor-age-band:v1";
 const AGE_EVENT = "pwmax:sponsor-age-updated";
 const AGE_TTL = 30 * 24 * 60 * 60 * 1000;
 const VPS_BASE = "https://stage-data.pwmax.live/v1/studyelite-ads/";
 const FALLBACK_BASE = "https://ads.studyelite.shop/";
+const SLIDE_INTERVAL_MS = 1000;
+
+// Four real ad document formats exist. Fifth is an explicitly labelled
+// first-party resource, NOT a fifth paid ad or a fabricated impression.
+const BATCH_SLIDES: Slide[] = [
+  { label: "Display banner", format: "banner" },
+  { label: "Native sponsor", format: "native" },
+  { label: "Mobile banner", format: "mobile" },
+  { label: "Social sponsor", format: "social" },
+  { label: "StudyElite resource", format: "house" },
+];
 
 function readAgeBand(): AgeBand {
   try {
     const stored = JSON.parse(window.localStorage.getItem(AGE_KEY) || "null");
     if (
       (stored?.band === "adult" || stored?.band === "minor") &&
-      Number.isFinite(stored.savedAt) &&
-      stored.savedAt > 0 &&
+      Number.isFinite(stored.savedAt) && stored.savedAt > 0 &&
       Date.now() - stored.savedAt < AGE_TTL
     ) return stored.band;
   } catch {}
   return null;
 }
 
-/** Age is self-declared, not identity verified. No ad network is requested
- * until the visitor opts in as an adult and the public admin switch is on.
- * An under-18 visitor keeps ordinary study, batch and support access.
- */
+/** Self-declared age gate, not identity verification. Under-18 users
+ * access every batch, contact and donation feature without ad requests. */
 export default function QuietSponsoredSlot({
-  placement,
-  variant = "single",
+  placement, variant = "single",
 }: {
   placement: Placement;
   variant?: Variant;
 }) {
   const holder = useRef<HTMLElement | null>(null);
-  const [enabled, setEnabled] = useState(false);
+  const pauseUntil = useRef(0);
   const [ageBand, setAgeBand] = useState<AgeBand>(null);
+  const [enabled, setEnabled] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [mobile, setMobile] = useState(false);
-  const [fallback, setFallback] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [slide, setSlide] = useState(0);
+  const [mountedSlides, setMountedSlides] = useState<number[]>([]);
+  const [fallbackBySlide, setFallbackBySlide] = useState<Record<number, boolean>>({});
+  const [failedBySlide, setFailedBySlide] = useState<Record<number, boolean>>({});
   const isSlider = variant === "slider" && placement === "batches";
+  const slides = isSlider ? BATCH_SLIDES : BATCH_SLIDES.slice(0, 1);
+  const selected = slides[isSlider ? slide : 0];
 
   useEffect(() => {
-    const update = () => setAgeBand(readAgeBand());
-    update();
-    window.addEventListener("storage", update);
-    window.addEventListener(AGE_EVENT, update);
+    const syncAge = () => setAgeBand(readAgeBand());
+    syncAge();
+    window.addEventListener("storage", syncAge);
+    window.addEventListener(AGE_EVENT, syncAge);
     return () => {
-      window.removeEventListener("storage", update);
-      window.removeEventListener(AGE_EVENT, update);
+      window.removeEventListener("storage", syncAge);
+      window.removeEventListener(AGE_EVENT, syncAge);
     };
   }, []);
 
@@ -63,22 +75,20 @@ export default function QuietSponsoredSlot({
     void (async () => {
       try {
         const response = await fetch("/api/access-config", {
-          credentials: "omit",
-          cache: "no-cache",
-          signal: controller.signal,
+          credentials: "omit", cache: "no-cache", signal: controller.signal,
         });
         if (!response.ok) return;
         const config = await response.json();
         if (!controller.signal.aborted) setEnabled(config?.ads?.enabled === true);
       } catch {
-        // Fail closed for ads. Batch discovery and support must keep working.
+        // Ads fail closed. Study and navigation continue working.
       }
     })();
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (!enabled || ageBand !== "adult" || !holder.current) return;
+    if (!enabled || ageBand !== "adult" || hidden || !holder.current) return;
     const node = holder.current;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
@@ -92,33 +102,40 @@ export default function QuietSponsoredSlot({
     }, { rootMargin: "320px 0px", threshold: 0.01 });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [enabled, ageBand]);
+  }, [enabled, ageBand, hidden]);
+
+  // Mount each iframe ONCE when that slide first becomes visible.
+  // Keeping it mounted across rotations avoids ad refresh / fake impressions.
+  useEffect(() => {
+    if (!enabled || ageBand !== "adult" || !visible || hidden) return;
+    const index = isSlider ? slide : 0;
+    setMountedSlides(previous => previous.includes(index) ? previous : [...previous, index]);
+  }, [enabled, ageBand, visible, hidden, isSlider, slide]);
 
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 640px)");
-    const update = () => {
-      setMobile(query.matches);
-      setFallback(false);
-      setFailed(false);
-    };
-    update();
-    query.addEventListener?.("change", update);
-    return () => query.removeEventListener?.("change", update);
-  }, []);
+    if (!isSlider || !enabled || ageBand !== "adult" || hidden || !visible) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || Date.now() < pauseUntil.current) return;
+      if (holder.current?.matches(":focus-within")) return;
+      if (window.matchMedia("(hover: hover)").matches && holder.current?.matches(":hover")) return;
+      setSlide(previous => (previous + 1) % BATCH_SLIDES.length);
+    }, SLIDE_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [isSlider, enabled, ageBand, hidden, visible]);
 
   function chooseAge(band: Exclude<AgeBand, null>) {
     try {
       window.localStorage.setItem(AGE_KEY, JSON.stringify({ band, savedAt: Date.now() }));
       window.dispatchEvent(new Event(AGE_EVENT));
-    } catch {
-      setAgeBand(band);
-    }
+    } catch {}
     setAgeBand(band);
+    setHidden(false);
     setVisible(false);
     setSlide(0);
-    setFailed(false);
-    setFallback(false);
-    setHidden(false);
+    setMountedSlides([]);
+    setFallbackBySlide({});
+    setFailedBySlide({});
   }
 
   function changeAge() {
@@ -128,32 +145,21 @@ export default function QuietSponsoredSlot({
     } catch {}
     setAgeBand(null);
     setVisible(false);
+    setMountedSlides([]);
     setHidden(false);
   }
 
   function changeSlide(next: number) {
-    setSlide((next + 2) % 2);
-    setFallback(false);
-    setFailed(false);
+    setSlide((next + BATCH_SLIDES.length) % BATCH_SLIDES.length);
+    pauseUntil.current = Date.now() + 10000;
   }
 
   if (!enabled || hidden) return null;
 
-  const slides = [
-    { label: "Display banner", format: mobile ? "mobile" : "banner" },
-    { label: "Native sponsor", format: "native" },
-  ];
-  const selected = isSlider ? slides[slide] : slides[0];
-  const format = selected.format;
-  const width = format === "native" ? 720 : format === "mobile" ? 320 : 300;
-  const height = format === "native" ? 320 : format === "mobile" ? 50 : 250;
-  const file = "ad-" + format + ".html";
-  const asset = (fallback ? FALLBACK_BASE : VPS_BASE) + file;
-  const outline = "1px solid var(--pwm-border, var(--border, #dbe5f1))";
   const buttonStyle = {
-    border: outline, borderRadius: 9, background: "transparent",
-    color: "inherit", padding: "7px 11px", cursor: "pointer", fontSize: 12,
-    fontWeight: 700 as const,
+    border: "1px solid #cbd5e1", borderRadius: 9, background: "#ffffff",
+    color: "#1e293b", padding: "7px 11px", cursor: "pointer",
+    fontSize: 12, fontWeight: 700 as const,
   };
 
   return (
@@ -163,29 +169,25 @@ export default function QuietSponsoredSlot({
       data-sponsor-variant={isSlider ? "slider" : "single"}
       aria-label="Optional sponsored content"
       style={{
-        display: "flex", flexDirection: "column", alignItems: "center",
-        gap: 10, width: "100%", maxWidth: "100%", margin: "18px auto",
-        padding: "14px 12px", border: outline, borderRadius: 14,
+        display: "flex", flexDirection: "column", alignItems: "center", gap: 10,
+        width: "100%", maxWidth: "100%", margin: "18px auto", padding: "14px 12px",
+        border: "1px solid #dbe5f1", borderRadius: 14,
         background: "var(--pwm-surface, var(--panel, #fff))",
-        color: "var(--pwm-text, var(--text, #334155))",
-        boxSizing: "border-box",
+        color: "var(--pwm-text, var(--text, #334155))", boxSizing: "border-box",
       }}
     >
-      <div style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-        <span style={{ fontSize: 11, letterSpacing: ".08em", fontWeight: 800 }}>
-          SPONSORED · OPTIONAL
-        </span>
+      <div style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <span style={{ fontSize: 11, letterSpacing: ".08em", fontWeight: 800 }}>SPONSORED · OPTIONAL</span>
         {ageBand !== null ? (
-          <button type="button" onClick={changeAge} style={{ ...buttonStyle, fontSize: 10 }}>
-            Change age choice
-          </button>
+          <button type="button" onClick={changeAge} style={{ ...buttonStyle, fontSize: 10 }}>Change age choice</button>
         ) : null}
       </div>
+
       {ageBand === null ? (
-        <div data-ad-age-check="pending" style={{ textAlign: "center", width: "100%", maxWidth: 460 }}>
+        <div data-ad-age-check="pending" style={{ textAlign: "center", maxWidth: 460, width: "100%" }}>
           <strong style={{ display: "block", marginBottom: 6, fontSize: 15 }}>Optional ads: age check</strong>
-          <p style={{ margin: "0 0 12px", fontSize: 12, lineHeight: 1.6 }}>
-            Are you 18 or older? Choose once to control optional sponsor ads. Study access does not depend on your choice.
+          <p style={{ fontSize: 12, lineHeight: 1.6, margin: "0 0 12px" }}>
+            Are you 18 or older? Ads are optional. Your age choice never restricts batches or support.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
             <button type="button" onClick={() => chooseAge("adult")} style={buttonStyle}>I am 18 or older</button>
@@ -194,68 +196,110 @@ export default function QuietSponsoredSlot({
         </div>
       ) : ageBand === "minor" ? (
         <p data-ad-age-check="minor" style={{ margin: 0, fontSize: 12, textAlign: "center" }}>
-          Optional third-party ads are hidden for under-18 visitors. You can continue studying normally.
+          Optional third-party ads are hidden for under-18 visitors. All study features remain available.
         </p>
       ) : (
-        <div data-ad-age-check="adult" style={{ width: "100%", display: "grid", justifyItems: "center", gap: 12 }}>
+        <div data-ad-age-check="adult" style={{ width: "100%", display: "grid", justifyItems: "center", gap: 10 }}>
           {isSlider ? (
             <div
               aria-label="Sponsored banner slider"
               aria-roledescription="carousel"
-              style={{ display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", gap: 8 }}
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, width: "100%" }}
             >
               <button type="button" aria-label="Previous sponsor" onClick={() => changeSlide(slide - 1)} style={buttonStyle}>‹</button>
-              <span style={{ fontSize: 12, fontWeight: 800 }} aria-live="polite">
-                {selected.label} · {slide + 1} / {slides.length}
+              <span aria-live="off" style={{ fontSize: 12, fontWeight: 800, textAlign: "center" }}>
+                {selected.label} · {slide + 1} / {slides.length} · auto 1s
               </span>
               <button type="button" aria-label="Next sponsor" onClick={() => changeSlide(slide + 1)} style={buttonStyle}>›</button>
             </div>
           ) : null}
-          {!failed && visible ? (
-            <iframe
-              key={format + (fallback ? "-fallback" : "-vps")}
-              title={"Sponsored " + selected.label}
-              src={asset}
-              loading="lazy"
-              width={width}
-              height={height}
-              referrerPolicy="strict-origin-when-cross-origin"
-              sandbox="allow-scripts allow-same-origin"
-              onError={() => { if (fallback) setFailed(true); else setFallback(true); }}
-              style={{
-                width: "min(" + width + "px, 100%)", maxWidth: "100%", height,
-                border: 0, display: "block", overflow: "hidden",
-              }}
-            />
-          ) : !failed ? (
-            <div aria-hidden="true" style={{ width: "min(" + width + "px, 100%)", maxWidth: "100%", height }} />
-          ) : (
-            <p style={{ fontSize: 12 }}>Sponsor is temporarily unavailable.</p>
-          )}
+
+          <div
+            data-sponsor-slide-track
+            style={{
+              position: "relative", width: "100%", minHeight: isSlider ? 285 : 276,
+              borderRadius: 12, overflow: "hidden", border: "1px solid #dbe5f1",
+              background: "linear-gradient(115deg, #eaf1ff, #f8faff 55%, #e9f4ff)",
+              display: "grid", placeItems: "center",
+            }}
+          >
+            {slides.map((item, index) => {
+              const selectedSlide = (isSlider ? slide : 0) === index;
+              const format = item.format;
+              const width = format === "native" || format === "social" ? 720 : format === "mobile" ? 320 : 300;
+              const height = format === "native" ? 250 : format === "social" ? 180 : format === "mobile" ? 50 : 250;
+              const source = (fallbackBySlide[index] ? FALLBACK_BASE : VPS_BASE) + "ad-" + format + ".html";
+              const mounted = mountedSlides.includes(index);
+              return (
+                <div
+                  key={format}
+                  data-sponsor-slide={index + 1}
+                  aria-hidden={!selectedSlide}
+                  style={{
+                    display: selectedSlide ? "flex" : "none",
+                    flexDirection: "column", alignItems: "center", justifyContent: "center",
+                    width: "100%", minHeight: isSlider ? 285 : 276,
+                    padding: "12px 8px", boxSizing: "border-box",
+                  }}
+                >
+                  {format === "house" ? (
+                    <div style={{ maxWidth: 560, padding: 16, textAlign: "center" }}>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: "#475569" }}>PW MAX · OWN RESOURCE · NOT A PAID AD</span>
+                      <h3 style={{ margin: "14px 0 8px", fontSize: 20, color: "#1e3a8a" }}>Free StudyElite guides</h3>
+                      <p style={{ fontSize: 13, lineHeight: 1.6, color: "#475569" }}>Revision, planning and study guides for your next study session.</p>
+                      <a href="https://studyelite.shop/" target="_blank" rel="noopener noreferrer"
+                        style={{ display: "inline-block", marginTop: 8, padding: "9px 15px", borderRadius: 9, background: "#2563eb", color: "#fff", fontSize: 12, fontWeight: 700 }}>Explore guides ↗</a>
+                    </div>
+                  ) : failedBySlide[index] ? (
+                    <p role="status" style={{ color: "#475569", fontSize: 12, textAlign: "center", padding: 14 }}>
+                      Sponsor unavailable in this browser. Batches will still work normally.
+                    </p>
+                  ) : mounted && visible ? (
+                    <iframe
+                      key={format + (fallbackBySlide[index] ? "-fallback" : "-vps")}
+                      title={"Sponsored " + item.label}
+                      src={source}
+                      loading="lazy"
+                      width={width}
+                      height={height}
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      sandbox="allow-scripts allow-same-origin"
+                      onError={() => {
+                        if (fallbackBySlide[index]) setFailedBySlide(previous => ({ ...previous, [index]: true }));
+                        else setFallbackBySlide(previous => ({ ...previous, [index]: true }));
+                      }}
+                      style={{ width: "min(" + width + "px, 100%)", maxWidth: "100%", height, border: 0, display: "block" }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: 12, color: "#64748b" }}>Preparing sponsor…</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
           {isSlider ? (
-            <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {slides.map((item, index) => (
                 <button
-                  key={item.label}
+                  key={item.format}
                   type="button"
                   onClick={() => changeSlide(index)}
                   aria-label={"Show " + item.label}
                   aria-current={slide === index ? "true" : undefined}
                   style={{
-                    border: 0, cursor: "pointer", borderRadius: 20,
-                    width: slide === index ? 25 : 10, height: 7,
-                    background: slide === index ? "#4f46e5" : "#a0aec0",
+                    border: 0, cursor: "pointer", borderRadius: 999,
+                    width: slide === index ? 24 : 10, height: 7,
+                    background: slide === index ? "#2563eb" : "#94a3b8",
                   }}
                 />
               ))}
             </div>
           ) : null}
-          <span style={{ fontSize: 10, opacity: 0.75, textAlign: "center" }}>
-            Ads are optional. No ad clicks are required to open batches or access support.
+          <span style={{ fontSize: 10, opacity: .75, textAlign: "center" }}>
+            Ads are optional. No ad clicks are required for batches, contact or donation.
           </span>
-          <button type="button" onClick={() => setHidden(true)} style={{ ...buttonStyle, fontSize: 11 }}>
-            Hide this sponsor
-          </button>
+          <button type="button" onClick={() => setHidden(true)} style={{ ...buttonStyle, fontSize: 11 }}>Hide this sponsor</button>
         </div>
       )}
     </aside>
