@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import StudySidebar from "../../../components/StudySidebar";
-import QuietSponsoredSlot from "../../../components/QuietSponsoredSlot";
 import { loadBatchCatalogue } from "../../../lib/batch-catalog";
 import { useRouter } from "next/navigation";
 import {
