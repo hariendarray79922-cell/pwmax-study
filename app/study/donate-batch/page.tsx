@@ -263,7 +263,7 @@ export default function ContributePage() {
         </a>
       </section>
 
-      <QuietSponsoredSlot placement="donate" />
+      <QuietSponsoredSlot placement="donate" variant="gallery" />
 
       <footer className={styles.footer}>
         <span>PW MAX • Learn without limits</span>
