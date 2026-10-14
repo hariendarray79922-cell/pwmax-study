@@ -15,6 +15,8 @@ const AGE_TTL = 30 * 24 * 60 * 60 * 1000;
 const VPS_BASE = "https://stage-data.pwmax.live/v1/studyelite-ads/";
 const FALLBACK_BASE = "https://ads.studyelite.shop/";
 const SLIDE_INTERVAL_MS = 1000;
+// Publisher scripts require a first visible dwell; do not rotate an unfilled ad after 1s.
+const FIRST_VIEW_DWELL_MS = 7000;
 
 // Four real ad document formats exist. Fifth is an explicitly labelled
 // first-party resource, NOT a fifth paid ad or a fabricated impression.
@@ -48,6 +50,7 @@ export default function QuietSponsoredSlot({
 }) {
   const holder = useRef<HTMLElement | null>(null);
   const pauseUntil = useRef(0);
+  const visitedSlides = useRef<Set<number>>(new Set());
   const [ageBand, setAgeBand] = useState<AgeBand>(null);
   const [enabled, setEnabled] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -110,6 +113,12 @@ export default function QuietSponsoredSlot({
   useEffect(() => {
     if (!enabled || ageBand !== "adult" || !visible || hidden) return;
     const index = isSlider ? slide : 0;
+    if (!visitedSlides.current.has(index)) {
+      visitedSlides.current.add(index);
+      // Ad network may need several seconds on its first real visible visit.
+      // Subsequent visits to mounted frames can rotate every second with no reload.
+      pauseUntil.current = Math.max(pauseUntil.current, Date.now() + FIRST_VIEW_DWELL_MS);
+    }
     setMountedSlides(previous => previous.includes(index) ? previous : [...previous, index]);
   }, [enabled, ageBand, visible, hidden, isSlider, slide]);
 
@@ -135,6 +144,8 @@ export default function QuietSponsoredSlot({
     setVisible(false);
     setSlide(0);
     setMountedSlides([]);
+    visitedSlides.current.clear();
+    pauseUntil.current = 0;
     setSourceBySlide({});
     setFailedBySlide({});
   }
@@ -147,6 +158,8 @@ export default function QuietSponsoredSlot({
     setAgeBand(null);
     setVisible(false);
     setMountedSlides([]);
+    visitedSlides.current.clear();
+    pauseUntil.current = 0;
     setHidden(false);
   }
 
@@ -209,7 +222,7 @@ export default function QuietSponsoredSlot({
             >
               <button type="button" aria-label="Previous sponsor" onClick={() => changeSlide(slide - 1)} style={buttonStyle}>‹</button>
               <span aria-live="off" style={{ fontSize: 12, fontWeight: 800, textAlign: "center" }}>
-                {selected.label} · {slide + 1} / {slides.length} · auto 1s
+                {selected.label} · {slide + 1} / {slides.length} · auto 1s after first load
               </span>
               <button type="button" aria-label="Next sponsor" onClick={() => changeSlide(slide + 1)} style={buttonStyle}>›</button>
             </div>
@@ -229,7 +242,7 @@ export default function QuietSponsoredSlot({
               const format = item.format;
               const width = format === "native" || format === "social" ? 720 : format === "mobile" ? 320 : 300;
               const height = format === "native" ? 250 : format === "social" ? 180 : format === "mobile" ? 50 : 250;
-              const sourceMode = sourceBySlide[index] || "direct";
+              const sourceMode = sourceBySlide[index] || "vps";
               const source = (sourceMode === "vps" ? VPS_BASE : FALLBACK_BASE) + "ad-" + format + ".html";
               const mounted = mountedSlides.includes(index);
               return (
@@ -262,14 +275,16 @@ export default function QuietSponsoredSlot({
                       title={"Sponsored " + item.label}
                       src={sourceMode === "direct" ? undefined : source}
                       srcDoc={sourceMode === "direct" ? approvedSponsorFrame(format as ApprovedFormat) : undefined}
-                      loading="lazy"
+                      loading={selectedSlide ? "eager" : "lazy"}
                       width={width}
                       height={height}
                       referrerPolicy="strict-origin-when-cross-origin"
-                      sandbox="allow-scripts"
+                      // On external origins, same-origin permission lets the approved
+                      // publisher operate normally; direct srcDoc stays opaque and isolated.
+                      sandbox={sourceMode === "direct" ? "allow-scripts" : "allow-scripts allow-same-origin"}
                       onError={() => {
-                        if (sourceMode === "worker") setFailedBySlide(previous => ({ ...previous, [index]: true }));
-                        else setSourceBySlide(previous => ({ ...previous, [index]: sourceMode === "direct" ? "vps" : "worker" }));
+                        if (sourceMode === "direct") setFailedBySlide(previous => ({ ...previous, [index]: true }));
+                        else setSourceBySlide(previous => ({ ...previous, [index]: sourceMode === "vps" ? "worker" : "direct" }));
                       }}
                       style={{ width: "min(" + width + "px, 100%)", maxWidth: "100%", height, border: 0, display: "block" }}
                     />
@@ -300,7 +315,7 @@ export default function QuietSponsoredSlot({
             </div>
           ) : null}
           <span style={{ fontSize: 10, opacity: .75, textAlign: "center" }}>
-            Ads are optional. No ad clicks are required for batches, contact or donation.
+            Ads are optional. Advertiser creatives may be blocked by your browser or may not fill. No ad clicks are required.
           </span>
           <button type="button" onClick={() => setHidden(true)} style={{ ...buttonStyle, fontSize: 11 }}>Hide this sponsor</button>
         </div>
