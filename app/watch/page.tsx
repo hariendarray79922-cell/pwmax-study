@@ -142,7 +142,6 @@ function safeWatchUrl(value: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; 
-const PROXY_BASE_URL = "https://pwmax--42e7dcf29ce411f18c391607ee4eb77e.web.val.run/"; 
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -824,21 +823,16 @@ function WatchVideoInner() {
         await destroyPlayer();
         if (!videoPayload?.success || !videoPayload?.data?.url) throw new Error(videoPayload?.message || "Failed to fetch stream URL.");
 
-        let proxyUrl = videoPayload.data.url;
-        if (playbackKind === 'live' && playbackDeviceMode === 'HLS') proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
-        {
-          const media = safeWatchUrl(proxyUrl);
-          addDebugLog(`Shaka boot → ${playbackDeviceMode} | ${media.host}${media.path}`, 'info');
+        // Restore the 2 Oct Watch transport: play the backend's authorized,
+        // freshly resolved URL directly. Do not wrap CloudFront URLs in the
+        // retired Val Town transport (it caused Shaka HTTP 1001 errors).
+        let streamUrl = String(videoPayload.data.url || "");
+        if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
+          streamUrl = ensureLiveEventStart(streamUrl, effectiveLiveStartMs);
         }
-
-        const isApp = (window as any).AndroidBridge !== undefined || (window as any).Capacitor !== undefined;
-        if (!isApp && proxyUrl.includes("cloudfront.net")) {
-            try {
-                const urlObj = new URL(proxyUrl); const basePath = urlObj.origin + urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf('/') + 1);
-                const payloadStr = `${basePath}${urlObj.search}||unknown||${Date.now() + (6 * 3600000)}`; 
-                const encPayload = btoa(payloadStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-                proxyUrl = `${PROXY_BASE_URL}stream/${encPayload}/${urlObj.pathname.split('/').pop()}`;
-            } catch(e) {}
+        {
+          const media = safeWatchUrl(streamUrl);
+          addDebugLog(`Shaka direct boot → ${playbackDeviceMode} | ${media.host}${media.path}`, 'info');
         }
         const shaka: any = await loadShakaFromCdn(); shaka.polyfill.installAll();
         const player = new shaka.Player(); await player.attach(video); playerRef.current = player;
@@ -851,7 +845,7 @@ function WatchVideoInner() {
             Array.isArray(request.uris)
           ) {
             request.uris = request.uris.map((u: string) =>
-              (/^https?:\/\//i.test(u) && !u.startsWith(PROXY_BASE_URL))
+              /^https?:\/\//i.test(u)
                 ? ensureLiveEventStart(u, effectiveLiveStartMs)
                 : u
             );
@@ -922,7 +916,7 @@ function WatchVideoInner() {
         });
 
         if (cancelled) return;
-        await player.load(proxyUrl);
+        await player.load(streamUrl);
         if (cancelled) return;
 
         addDebugLog(`Shaka load success | mode=${playbackDeviceMode}`, 'ok');
