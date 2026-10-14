@@ -218,7 +218,7 @@ function WatchVideoInner() {
   // Identify YouTube before asking a recorded-lecture user to choose DASH/HLS.
   const [mediaProbe, setMediaProbe] = useState<{ key: string; finished: boolean }>({ key: "", finished: false });
   const signedDashProbeRef = useRef<{ key: string; at: number; payload: any } | null>(null);
-  const resolvedLiveStreamRef = useRef<string>("");
+  const resolvedDirectStreamRef = useRef<string>("");
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
@@ -354,7 +354,7 @@ function WatchVideoInner() {
   useEffect(() => {
     setVideoPayload(null);
     signedDashProbeRef.current = null;
-    resolvedLiveStreamRef.current = "";
+    resolvedDirectStreamRef.current = "";
     setMediaProbe({ key: "", finished: false });
     recordedSlidesLoadedRef.current = false;
     recordedChatLoadedRef.current = false;
@@ -692,8 +692,18 @@ function WatchVideoInner() {
             setPlaybackDeviceMode('DASH'); // Original iframe controls work; Shaka is skipped.
             return;
           }
+          if (media.kind === 'owned-hls') {
+            // Only the authorized backend marks owned/licensed Cloudflare Stream assets.
+            resolvedDirectStreamRef.current = mediaKey;
+            setVideoPayload({
+              ...payload,
+              data: { ...payload.data, url: media.url, requestedContainerType: 'HLS' }
+            });
+            setPlaybackDeviceMode('HLS'); // PW MAX custom Shaka controls, no YouTube iframe.
+            return;
+          }
           if (playbackKind === 'live' && media.kind === 'live-hls') {
-            resolvedLiveStreamRef.current = mediaKey;
+            resolvedDirectStreamRef.current = mediaKey;
             setVideoPayload({
               ...payload,
               data: { ...payload.data, url: media.url, requestedContainerType: 'HLS' }
@@ -739,7 +749,7 @@ function WatchVideoInner() {
       return;
     }
 
-    if (isYoutubeVideo || (playbackKind === 'live' && resolvedLiveStreamRef.current === mediaKey)) return;
+    if (isYoutubeVideo || resolvedDirectStreamRef.current === mediaKey) return;
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
     // The shared preflight owns the first live HLS request and first recorded
     // type lookup. Do not race it with a second resolver call.
@@ -797,7 +807,7 @@ function WatchVideoInner() {
 
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
             if (!cancelled) {
-              if (playbackKind === 'live') resolvedLiveStreamRef.current = mediaKey;
+              if (playbackKind === 'live') resolvedDirectStreamRef.current = mediaKey;
               setVideoPayload({
                 ...payload,
                 data: { ...payload.data, requestedContainerType: container },
