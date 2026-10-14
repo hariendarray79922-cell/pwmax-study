@@ -279,8 +279,6 @@ export default function QuietSponsoredSlot({
                       width={width}
                       height={height}
                       referrerPolicy="strict-origin-when-cross-origin"
-                      // On external origins, same-origin permission lets the approved
-                      // publisher operate normally; direct srcDoc stays opaque and isolated.
                       sandbox={sourceMode === "direct" ? "allow-scripts" : "allow-scripts allow-same-origin"}
                       onError={() => {
                         if (sourceMode === "direct") setFailedBySlide(previous => ({ ...previous, [index]: true }));
