@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import StudySidebar from "../../../components/StudySidebar";
+import QuietSponsoredSlot from "../../../components/QuietSponsoredSlot";
 import { loadBatchCatalogue } from "../../../lib/batch-catalog";
-import { tryStaticBannerIndex } from "../../../lib/public-banners-r2";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -73,23 +73,6 @@ type BatchResponse = {
   pagination?: { page?: number; total?: number; limit?: number };
 };
 
-type BannerItem = {
-  key?: string;
-  url?: string;
-  imageUrl?: string;
-  href?: string;
-  link?: string;
-};
-
-type BannerResponse = {
-  success?: boolean;
-  items?: BannerItem[];
-  data?: BannerItem[];
-  logoUrl?: string;
-  logo?: { url?: string };
-};
-
-
 type IconProps = { size?: number; className?: string };
 
 const PAGE_SIZE = 20;
@@ -125,7 +108,6 @@ function getThemeIcon(theme: string) {
 
 const BATCH_CACHE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const BATCH_CACHE_REVALIDATE_MS = 14 * 24 * 60 * 60 * 1000;
-const BANNER_CLIENT_CACHE_KEY = "pwmax:banners-cache:v2-90d";
 const batchMemoryCache = new Map<string, BatchCacheEntry>();
 const batchImageWarmCache = new Set<string>();
 
@@ -135,11 +117,6 @@ type BatchCacheEntry = {
   page: number;
   total: number;
   nextPage: number | null;
-};
-
-type BannerCacheEntry = {
-  at: number;
-  items: BannerItem[];
 };
 
 function cacheAgeMs(at: number) {
@@ -169,48 +146,6 @@ function readBatchClientCache(page: number, query: string): BatchCacheEntry | nu
 function writeBatchClientCache(page: number, query: string, entry: BatchCacheEntry) {
   // Full catalogue persistence is handled by IndexedDB in loadBatchCatalogue.
   batchMemoryCache.set(batchCacheKey(page, query), entry);
-}
-
-function readBannerClientCache(): BannerCacheEntry | null {
-  if (typeof window === "undefined") return null;
-
-  try {
-    const raw = window.localStorage.getItem(BANNER_CLIENT_CACHE_KEY);
-    if (!raw) return null;
-
-    const parsed = JSON.parse(raw);
-
-    // Legacy array cache: display once as stale fallback, then refresh.
-    if (Array.isArray(parsed)) {
-      return { at: 0, items: parsed };
-    }
-
-    if (!parsed || !Array.isArray(parsed.items)) return null;
-
-    if (!cacheWithinRetention(Number(parsed.at || 0))) {
-      window.localStorage.removeItem(BANNER_CLIENT_CACHE_KEY);
-      return null;
-    }
-
-    return {
-      at: Number(parsed.at || 0),
-      items: parsed.items,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeBannerClientCache(items: BannerItem[]) {
-  if (typeof window === "undefined") return;
-
-  try {
-    const entry: BannerCacheEntry = {
-      at: Date.now(),
-      items,
-    };
-    window.localStorage.setItem(BANNER_CLIENT_CACHE_KEY, JSON.stringify(entry));
-  } catch {}
 }
 
 function preloadBatchImages(items: Batch[]) {
@@ -1480,55 +1415,6 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void; logoUr
   return <StudySidebar open={open} onClose={onClose} />;
 }
 
-function BannerSlider({ items }: { items: BannerItem[] }) {
-  const [active, setActive] = useState(0);
-
-  useEffect(() => {
-    if (items.length <= 1) return;
-    const timer = window.setInterval(() => setActive((current) => (current + 1) % items.length), 3500);
-    return () => window.clearInterval(timer);
-  }, [items.length]);
-
-  useEffect(() => {
-    if (active >= items.length) setActive(0);
-  }, [active, items.length]);
-
-  if (!items.length) return null;
-
-  const current = items[active];
-  const image = firstText(current?.url, current?.imageUrl);
-  const link = firstText(current?.href, current?.link);
-
-  const visual = (
-    <div className="pwb-banner">
-      {image ? (
-        <img src={image} alt="PW MAX banner" className="pwb-banner-image" loading="eager" decoding="async" fetchPriority="high" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-      ) : (
-        <div className="pwb-banner-empty">Banner unavailable</div>
-      )}
-      {items.length > 1 && (
-        <div className="pwb-dots">
-          {items.map((item, index) => (
-            <button
-              key={item.key || item.url || index}
-              type="button"
-              aria-label={`Open banner ${index + 1}`}
-              className={`pwb-dot ${index === active ? "active" : ""}`}
-              onClick={(event: any) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setActive(index);
-              }}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-
-  return link ? <a href={link} target="_blank" rel="noopener noreferrer">{visual}</a> : visual;
-}
-
 function BatchSkeleton() {
   return (
     <div className="pwb-card pwb-skeleton">
@@ -1644,9 +1530,6 @@ export default function BatchesPage() {
     typeof window !== "undefined" ? readBatchClientCache(1, "") : null;
 
   const [batches, setBatches] = useState<Batch[]>(() => (initialCache?.items || []).slice(0, PAGE_SIZE));
-  const [banners, setBanners] = useState<BannerItem[]>(() =>
-    typeof window !== "undefined" ? readBannerClientCache()?.items || [] : []
-  );
   const logoUrl = LOGO_URL;
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(() => new Set());
   const [enrollmentBusyIds, setEnrollmentBusyIds] = useState<Set<string>>(() => new Set());
@@ -1725,60 +1608,6 @@ export default function BatchesPage() {
     void loadBatches({ targetPage: 1, query: "", append: false });
     return () => batchControllerRef.current?.abort();
   }, [loadBatches]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      const cachedBannerEntry = readBannerClientCache();
-
-      if (cachedBannerEntry?.items?.length) {
-        setBanners(cachedBannerEntry.items);
-
-        // Same policy as batches: retain 90 days, check for changes once per 24h.
-        if (!cacheNeedsRevalidation(cachedBannerEntry.at)) {
-          return;
-        }
-      }
-
-      try {
-        // R2 static image index is shared by every student: CDN HIT costs
-        // no Worker quota and never downloads data from VPS.
-        let payload = await tryStaticBannerIndex(controller.signal) as BannerResponse | null;
-        if (!payload) {
-          // Fail safe if R2 is not yet published; never break the gallery.
-          const response = await fetch("/api/banners", {
-            method: "GET",
-            credentials: "include",
-            cache: "no-store",
-            signal: controller.signal,
-            headers: { accept: "application/json" },
-          });
-          payload = (await response.json().catch(() => ({}))) as BannerResponse;
-          if (!response.ok || payload?.success === false) return;
-        }
-        const items = Array.isArray(payload.items)
-          ? payload.items
-          : Array.isArray(payload.data)
-            ? payload.data
-            : [];
-
-        const visibleBanners = items.filter((item) =>
-          Boolean(firstText(item.url, item.imageUrl))
-        );
-
-        // Banner #1 intentionally removed. Keep Banner #2+ unchanged.
-        const nextBanners = visibleBanners.slice(1);
-        setBanners(nextBanners);
-        writeBannerClientCache(nextBanners);
-      } catch (caught) {
-        if (caught instanceof DOMException && caught.name === "AbortError") return;
-        // Offline: keep the last successfully saved banner instead of clearing it.
-        const cachedBanners = readBannerClientCache();
-        if (cachedBanners?.items?.length) setBanners(cachedBanners.items);
-      }
-    })();
-    return () => controller.abort();
-  }, []);
 
   useEffect(() => {
     const refreshFromStorage = () => {
@@ -2026,7 +1855,7 @@ export default function BatchesPage() {
                 <button type="submit" className="pwb-search-button" disabled={loading}>Search</button>
               </form>
 
-              <BannerSlider items={banners} />
+              <QuietSponsoredSlot placement="batches" />
 
               {error && (
                 <div className="pwb-error">
