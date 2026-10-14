@@ -82,7 +82,7 @@ test("PW MAX tools appear below the native YouTube iframe without obscuring cont
  assert.match(watch,/\.controls-overlay\.youtube-overlay,[\s\S]*?\.controls-overlay\.youtube-overlay\.visible \{ display: none;/);
  assert.match(watch,/\.youtube-watch-toolbar\.bottom-bar \{ flex:0 0 auto;/);
  assert.match(watch,/\.youtube-video-area \.video-element \{ flex: 1 1 auto;/);
- assert.match(watch,/\.video-area\.youtube-video-area \{ display:flex; height:max\(348px,/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display:flex; height:max\(390px,/);
  assert.doesNotMatch(watch,/className="youtube-app-header"/);
  assert.match(watch,/allowFullScreen/);
 });
@@ -101,8 +101,8 @@ test("YouTube PW MAX toolbar provides the same lecture tools as recorded player"
  assert.match(watch,/onClick=\{toggleYoutubeSound\}/);
  assert.match(watch,/getAvailablePlaybackRates\?\.\(\)/);
  assert.match(watch,/player\.setPlaybackRate\(value\)/);
- assert.match(watch,/onClick=\{\(\) => setYoutubePlaybackSpeed\(speed\)\}/);
- assert.match(watch,/Quality and captions: use YouTube's native settings\./);
+ assert.match(watch,/onClick=\{\(\) => \{ setYoutubePlaybackSpeed\(speed\); setYoutubeSettingsOpen\(false\);/);
+ assert.match(watch,/Quality is controlled from the video's native settings\./);
  assert.match(watch,/activePanel !== 'none' && \(/);
 });
 
@@ -115,7 +115,7 @@ test("Official YouTube iframe API handles muted autoplay, browser block and expl
  assert.match(watch,/onAutoplayBlocked: \(\) =>/);
  assert.match(watch,/visibleWidth \* visibleHeight >= rect\.width \* rect\.height \* 0\.5/);
  assert.match(watch,/player\.unMute\(\)/);
- assert.match(watch,/player\.setVolume\(100\)/);
+ assert.match(watch,/player\.setVolume\(Math\.round\(desired \* 100\)\)/);
  assert.match(watch,/onClick=\{toggleYoutubeSound\}/);
  assert.match(watch,/Use the video's sound control\./);
 });
@@ -146,4 +146,41 @@ test("YouTube playback controls match DASH/HLS structure without covering native
  assert.match(watch,/\.youtube-watch-toolbar \.youtube-progress/);
  assert.match(watch,/\.youtube-watch-toolbar \.ctrl-btn/);
  assert.doesNotMatch(watch,/className="youtube-app-header"/);
+});
+
+test("DASH/HLS parity: YouTube uses same Back top left, no duplicate XP, and volume control",()=>{
+ const nav=watch.indexOf('className="youtube-nav-row"');
+ const player=watch.indexOf('src={youtubeIframeSrc}');
+ const toolbar=watch.indexOf('className="youtube-watch-toolbar bottom-bar"');
+ assert.ok(nav>0 && nav<player && player<toolbar);
+ assert.match(watch,/className="youtube-nav-row"[\s\S]*?className="back-btn" onClick=\{handleBackBtn\}/);
+ assert.doesNotMatch(watch,/className="youtube-toolbar-xp"/);
+ assert.match(watch,/className="volume-group youtube-volume-group"/);
+ assert.match(watch,/aria-label="YouTube lecture volume"/);
+ assert.match(watch,/value=\{youtubeVolume\} disabled=\{!youtubeSoundReady\}/);
+ assert.match(watch,/onChange=\{e => changeYoutubeVolume\(Number\(e.target.value\)\)\}/);
+ assert.match(watch,/const changeYoutubeVolume = \(next: number\) =>/);
+ assert.match(watch,/player\.setVolume\(Math\.round\(level \* 100\)\)/);
+ assert.match(watch,/youtubeLastVolumeRef\.current = level/);
+ assert.match(watch,/player\.mute\(\)/);
+ assert.match(watch,/player\.unMute\(\)/);
+ assert.match(watch,/youtubeLastVolumeRef\.current = beforeMute/);
+ assert.match(watch,/\.youtube-watch-toolbar \.vol-slider \{ display:block; \}/);
+ assert.match(watch,/\.youtube-watch-toolbar \.vol-slider \{ display:block; opacity:1; width:60px; \}/);
+ assert.match(watch,/src=\{youtubeIframeSrc\}/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
+});
+
+test("YouTube Settings uses same nested DASH/HLS menu, without pretending to set native quality",()=>{
+ assert.match(watch,/className="settings-menu youtube-settings-menu"/);
+ assert.match(watch,/youtubeSettingsTab === "root"/);
+ assert.match(watch,/setYoutubeSettingsTab\("quality"\)/);
+ assert.match(watch,/setYoutubeSettingsTab\("speed"\)/);
+ assert.match(watch,/setYoutubeSettingsTab\("root"\)/);
+ assert.match(watch,/youtubeAvailableRates\.map\(speed =>/);
+ assert.match(watch,/setYoutubePlaybackSpeed\(speed\)/);
+ assert.match(watch,/Quality is controlled from the video's native settings/);
+ assert.match(watch,/\.youtube-settings-menu\.settings-menu \{ position:static;/);
+ assert.match(watch,/setYoutubeSettingsOpen\(false\)/);
+ assert.match(watch,/await player\.load\(proxyUrl\)/);
 });
