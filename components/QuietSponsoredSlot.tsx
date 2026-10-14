@@ -30,11 +30,11 @@ const BATCH_SLIDES: Slide[] = [
 // five paid impressions: the ad provider decides fill and valid counts.
 // The final native unit is a second placement, never an automatic refresh.
 const CONTACT_DONATE_SLIDES: Slide[] = [
-  { label: "Desktop sponsor", format: "banner" },
-  { label: "Native sponsor", format: "native" },
-  { label: "Mobile sponsor", format: "mobile" },
-  { label: "Social sponsor", format: "social" },
-  { label: "Additional native placement", format: "native" },
+  { label: "Native partner 1", format: "native" },
+  { label: "Social partner 1", format: "social" },
+  { label: "Native partner 2", format: "native" },
+  { label: "Social partner 2", format: "social" },
+  { label: "Native partner 3", format: "native" },
 ];
 
 function readAgeBand(): AgeBand {
