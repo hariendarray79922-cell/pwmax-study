@@ -2690,20 +2690,21 @@ function WatchVideoInner() {
         .video-area.youtube-video-area { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
         .youtube-video-area .video-element { flex: 1 1 auto; height: 0; min-height: 0; width: 100%; }
         /* Native YouTube iframe stays unobstructed; outside controls match DASH/HLS. */
+        .youtube-nav-row { flex:0 0 42px; width:100%; display:flex; align-items:center; justify-content:flex-start; padding:0 17px; background:#000; color:#fff; }
+        .youtube-nav-row .back-btn { width:38px; height:38px; }
         .youtube-watch-toolbar.bottom-bar { flex:0 0 auto; width:100%; min-width:0; display:flex; flex-direction:column; gap:7px; padding:8px 20px 13px; background:#050505; color:#fff; border-top:1px solid #262626; }
         .youtube-watch-toolbar .youtube-time-row { margin-bottom:0; padding-left:5px; display:flex; align-items:center; gap:10px; }
-        .youtube-toolbar-xp { margin-left:auto; padding:3px 9px; border-radius:9px; background:rgba(255,248,220,.96); border:1px solid rgba(245,190,70,.75); color:#92400e; font-size:11px; font-weight:800; }
         .youtube-watch-toolbar .youtube-progress { flex:0 0 22px; width:100%; cursor:pointer; }
         .youtube-watch-toolbar .progress-slider { pointer-events:auto; cursor:pointer; }
         .youtube-watch-toolbar .control-row { width:100%; }
         .youtube-watch-toolbar .ctrl-btn[aria-pressed="true"],
         .youtube-watch-toolbar .ctrl-btn[aria-expanded="true"] { color:#a88cff; }
         .youtube-watch-toolbar .ctrl-btn:hover { color:#d8caff; }
-        .youtube-settings-inline { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-height:46px; padding:7px 4px; border-top:1px solid #252d3b; background:#0b0b0b; }
-        .youtube-settings-label { font-size:12px; color:#cdd7e8; margin-right:4px; }
-        .youtube-settings-inline button { background:#20202a; border:1px solid #444252; border-radius:5px; padding:6px 9px; color:white; cursor:pointer; font-size:12px; }
-        .youtube-settings-inline button[aria-pressed="true"] { border-color:#b6a0ff; background:#473579; }
-        .youtube-settings-hint { color:#aebfd6; font-size:11px; margin-left:8px; }
+        .youtube-settings-menu.settings-menu { position:static; align-self:flex-end; margin-top:3px; margin-right:0; min-width:190px; max-height:min(230px,40vh); overflow-y:auto; background:rgba(28,28,28,.97); border:1px solid rgba(255,255,255,.13); border-radius:8px; }
+        .youtube-settings-menu .youtube-quality-note { padding:11px 15px; font-size:12px; line-height:1.5; color:#c8c8d0; max-width:270px; }
+        .youtube-watch-toolbar .youtube-volume-group { flex:0 0 auto; }
+        .youtube-watch-toolbar .youtube-volume-group .vol-slider { width:64px; }
+        .youtube-watch-toolbar .youtube-volume-group .vol-slider:disabled { opacity:.3; cursor:not-allowed; }
         .youtube-toolbar-notice { display:block; padding:2px 4px 7px; color:#e9c585; font-size:11px; }
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
@@ -3050,19 +3051,21 @@ function WatchVideoInner() {
           .cut-icon-mobile { display: block; }
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
-          .video-area.youtube-video-area { display:flex; height:max(348px, calc(100vw * 9 / 16 + 148px)) !important; aspect-ratio:auto; }
-          .video-area.youtube-video-area.youtube-settings-expanded { height:max(408px, calc(100vw * 9 / 16 + 211px)) !important; }
+          .video-area.youtube-video-area { display:flex; height:max(390px, calc(100vw * 9 / 16 + 190px)) !important; aspect-ratio:auto; }
+          .video-area.youtube-video-area.youtube-settings-expanded { height:max(480px, calc(100vw * 9 / 16 + 282px)) !important; }
           .youtube-video-area .video-element { flex:1 1 auto; height:0; min-height:200px; }
           .youtube-watch-toolbar.bottom-bar { padding:6px 6px 10px; gap:4px; }
           .youtube-watch-toolbar .left-controls, .youtube-watch-toolbar .right-controls { gap:2px; }
           .youtube-watch-toolbar .ctrl-btn { width:30px; height:30px; flex-shrink:1; }
           .youtube-watch-toolbar .ctrl-btn svg { width:20px; height:20px; }
           .youtube-watch-toolbar .control-row { gap:3px; }
-          .youtube-toolbar-xp { font-size:9px; padding:2px 6px; }
-          .youtube-settings-hint { margin-left:0; }
-          .youtube-settings-inline { max-height:100px; overflow-y:auto; }
+          .youtube-nav-row { padding:0 7px; flex-basis:40px; }
+          .youtube-watch-toolbar .youtube-volume-group { gap:2px; }
+          .youtube-watch-toolbar .youtube-volume-group .vol-slider { display:block; opacity:1; width:52px; height:12px; }
+          .youtube-settings-menu.settings-menu { max-height:160px; min-width:185px; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
-          .vol-slider { display: none; } 
+          .vol-slider { display: none; }
+          .youtube-watch-toolbar .vol-slider { display:block; }
         }
 
         @media (max-width: 900px) and (orientation: landscape) {
@@ -3075,7 +3078,8 @@ function WatchVideoInner() {
               background: rgba(255,255,255,0.95);
               box-shadow: -5px 0 20px rgba(0,0,0,0.5);
           }
-          .vol-slider { display: none; } 
+          .vol-slider { display: none; }
+          .youtube-watch-toolbar .vol-slider { display:block; opacity:1; width:60px; }
         }
       `}</style>
     </main>
