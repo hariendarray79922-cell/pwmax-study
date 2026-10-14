@@ -50,6 +50,6 @@ test("owned media opt-in uses existing Shaka controls without altering live/reco
   assert.match(watch, /setPlaybackDeviceMode\('HLS'\); \/\/ PW MAX custom Shaka controls/);
   assert.match(watch, /if \(isYoutubeVideo \|\| resolvedDirectStreamRef\.current === mediaKey\) return;/);
   assert.match(watch, /await player\.load\(proxyUrl\)/);
-  assert.match(watch, /src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
+  assert.match(watch, /src=\{youtubeIframeSrc\}/);
   assert.match(watch, /<h2>Select Playback Device<\/h2>/);
 });
