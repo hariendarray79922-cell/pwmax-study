@@ -548,6 +548,14 @@ function WatchVideoInner() {
     let cancelled = false;
 
     async function requestContainer(container: 'DASH' | 'HLS') {
+      const cached = pendingDashProbeRef.current;
+      if (container === 'DASH' && cached &&
+          cached.key === params.parentId + ':' + params.childId &&
+          Date.now() - cached.at < 45_000) {
+        pendingDashProbeRef.current = null;
+        addDebugLog('Reused initial signed DASH lookup.', 'info');
+        return cached.payload;
+      }
       const qs = new URLSearchParams({
         type: isYoutubeRoute ? "youtube" : "BATCHES",
         videoContainerType: container,
@@ -623,7 +631,7 @@ function WatchVideoInner() {
           );
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
 
-          if (payload?.data?.isYoutube || String(payload?.data?.urlType || "").toLowerCase() === "youtube" || youtubeEmbedUrl(rawUrl)) {
+          if (isYoutubePayload(payload)) {
             if (!cancelled) setVideoPayload({
               ...payload,
               data: { ...payload.data, requestedContainerType: container },
@@ -680,7 +688,7 @@ function WatchVideoInner() {
       cancelled = true;
       ctl.abort();
     };
-  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeRoute]);
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeRoute, routeYoutubeSource, isSolutionPlayback]);
 
   useEffect(() => {
     let cancelled = false; let interval: ReturnType<typeof setInterval> | null = null;
@@ -1303,7 +1311,7 @@ function WatchVideoInner() {
         {/* ================= VIDEO AREA ================= */}
         <div className="video-area" onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onPointerLeave={handlePointerUp} onPointerCancel={handlePointerUp}>
           
-          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeVideo && !isYoutubeRoute && (
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && youtubeProbeDone && !isYoutubeVideo && !isYoutubeRoute && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -1340,7 +1348,7 @@ function WatchVideoInner() {
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
 
-          {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
+          {!isYoutubeVideo && (playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending') || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeRoute && !youtubeProbeDone)) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
