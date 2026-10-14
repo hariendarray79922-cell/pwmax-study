@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { youtubeEmbedUrl } from "../lib/youtube-embed.mjs";
+import { youtubeEmbedUrl, youtubeAutoplayEmbedUrl } from "../lib/youtube-embed.mjs";
 
 const watch=readFileSync(new URL("../app/watch/page.tsx",import.meta.url),"utf8");
 const ID="dQw4w9WgXcQ";
@@ -41,19 +41,30 @@ test("rejects malicious hosts and leaves all HLS/DASH links untouched",()=>{
  ];
  for(const value of bad)assert.equal(youtubeEmbedUrl(value),"",value);
 });
-test("Watch uses YouTube iframe and preserves Shaka DASH/HLS fast streaming",()=>{
- assert.match(watch,/import \{ youtubeEmbedUrl \} from/);
- assert.match(watch,/const youtubeSrc = youtubeEmbedUrl/);
- assert.match(watch,/src=\{youtubeSrc\}/);
- assert.match(watch,/className=\{`video-element youtube-video/);
- assert.match(watch,/isYoutubeRoute && playbackKind === "recorded"/);
- assert.match(watch,/youtube-overlay\.visible \{background:none;pointer-events:none/);
- assert.match(watch,/youtube-overlay \.top-bar button \{pointer-events:auto/);
- assert.match(watch,/if \(isYoutubeVideo\) \{ setLoading\(false\); return; \}/);
- assert.match(watch,/loadShakaFromCdn\(\)/);
+test("YouTube iframe uses muted autoplay and clicks can reach the YouTube play button",()=>{
+ const url = new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID+"?t=1m30s"));
+ assert.equal(url.hostname,"www.youtube-nocookie.com");
+ assert.equal(url.pathname,"/embed/"+ID);
+ assert.equal(url.searchParams.get("autoplay"),"1");
+ assert.equal(url.searchParams.get("mute"),"1");
+ assert.equal(url.searchParams.get("playsinline"),"1");
+ assert.equal(url.searchParams.get("start"),"90");
+ assert.equal(youtubeAutoplayEmbedUrl("https://cdn.example.com/master.m3u8"),"");
+ assert.equal(youtubeAutoplayEmbedUrl("https://youtube.com.evil.test/watch?v="+ID),"");
+ assert.match(watch,/src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
+ assert.match(watch,/isYoutubeVideo \? 'youtube-overlay' : ''/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ pointer-events: none; background: transparent; \}/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay \.top-bar \{ pointer-events: none; \}/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay \.top-bar button \{ pointer-events: auto; \}/);
+ assert.match(watch,/allow="accelerometer; autoplay;/);
+});
+
+test("Watch retains safe YouTube identification and normal recorded/live Shaka routes",()=>{
+ assert.match(watch,/async function identifyVideoSource\(\)/);
+ assert.match(watch,/media.kind === 'youtube'/);
+ assert.match(watch,/media.kind === 'live-hls'/);
+ assert.match(watch,/await player\.load\(proxyUrl\)/);
+ assert.match(watch,/<h2>Select Playback Device<\/h2>/);
  assert.match(watch,/new shaka\.Player\(\)/);
  assert.match(watch,/get-video-url/);
- assert.match(watch,/\['DASH', 'HLS'\]/);
- assert.match(watch,/\.m3u8/);
- assert.doesNotMatch(watch,/src=\{videoPayload\?\.data\?\.url\}/);
 });
