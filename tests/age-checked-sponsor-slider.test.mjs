@@ -14,13 +14,13 @@ test("Batches no longer renders the five-slide ad carousel", () => {
   assert.doesNotMatch(batches, /<QuietSponsoredSlot/);
 });
 
-test("Contact and Donate get five naturally viewable ad opportunities, not forced impressions", () => {
+test("Contact and Donate display approved naturally viewable ad positions, not forced impressions", () => {
   assert.match(contact, /<QuietSponsoredSlot placement="contact" variant="gallery"\s*\/>/);
   assert.match(donate, /<QuietSponsoredSlot placement="donate" variant="gallery"\s*\/>/);
   assert.match(sponsor, /data-ad-opportunities=\{isGallery \? CONTACT_DONATE_SLIDES\.length : undefined\}/);
   assert.match(sponsor, /CONTACT_DONATE_SLIDES/);
   assert.match(sponsor, /Off-screen iframes are not preloaded/);
-  assert.match(sponsor, /Actual paid impressions depend on advertiser fill and network validation/);
+  assert.match(sponsor, /Valid paid impressions depend on advertiser fill and network validation/);
   assert.match(sponsor, /rootMargin: "80px 0px"/);
 });
 
