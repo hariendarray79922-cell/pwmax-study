@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { approvedSponsorFrame, type ApprovedFormat } from "./approvedSponsorFrame";
 
 type Placement = "batches" | "contact" | "donate";
 type AgeBand = "adult" | "minor" | null;
@@ -53,7 +54,7 @@ export default function QuietSponsoredSlot({
   const [hidden, setHidden] = useState(false);
   const [slide, setSlide] = useState(0);
   const [mountedSlides, setMountedSlides] = useState<number[]>([]);
-  const [fallbackBySlide, setFallbackBySlide] = useState<Record<number, boolean>>({});
+  const [sourceBySlide, setSourceBySlide] = useState<Record<number, "direct" | "vps" | "worker">>({});
   const [failedBySlide, setFailedBySlide] = useState<Record<number, boolean>>({});
   const isSlider = variant === "slider" && placement === "batches";
   const slides = isSlider ? BATCH_SLIDES : BATCH_SLIDES.slice(0, 1);
@@ -134,7 +135,7 @@ export default function QuietSponsoredSlot({
     setVisible(false);
     setSlide(0);
     setMountedSlides([]);
-    setFallbackBySlide({});
+    setSourceBySlide({});
     setFailedBySlide({});
   }
 
@@ -228,7 +229,8 @@ export default function QuietSponsoredSlot({
               const format = item.format;
               const width = format === "native" || format === "social" ? 720 : format === "mobile" ? 320 : 300;
               const height = format === "native" ? 250 : format === "social" ? 180 : format === "mobile" ? 50 : 250;
-              const source = (fallbackBySlide[index] ? FALLBACK_BASE : VPS_BASE) + "ad-" + format + ".html";
+              const sourceMode = sourceBySlide[index] || "direct";
+              const source = (sourceMode === "vps" ? VPS_BASE : FALLBACK_BASE) + "ad-" + format + ".html";
               const mounted = mountedSlides.includes(index);
               return (
                 <div
@@ -256,17 +258,18 @@ export default function QuietSponsoredSlot({
                     </p>
                   ) : mounted && visible ? (
                     <iframe
-                      key={format + (fallbackBySlide[index] ? "-fallback" : "-vps")}
+                      key={format + "-" + sourceMode}
                       title={"Sponsored " + item.label}
-                      src={source}
+                      src={sourceMode === "direct" ? undefined : source}
+                      srcDoc={sourceMode === "direct" ? approvedSponsorFrame(format as ApprovedFormat) : undefined}
                       loading="lazy"
                       width={width}
                       height={height}
                       referrerPolicy="strict-origin-when-cross-origin"
-                      sandbox="allow-scripts allow-same-origin"
+                      sandbox="allow-scripts"
                       onError={() => {
-                        if (fallbackBySlide[index]) setFailedBySlide(previous => ({ ...previous, [index]: true }));
-                        else setFallbackBySlide(previous => ({ ...previous, [index]: true }));
+                        if (sourceMode === "worker") setFailedBySlide(previous => ({ ...previous, [index]: true }));
+                        else setSourceBySlide(previous => ({ ...previous, [index]: sourceMode === "direct" ? "vps" : "worker" }));
                       }}
                       style={{ width: "min(" + width + "px, 100%)", maxWidth: "100%", height, border: 0, display: "block" }}
                     />
