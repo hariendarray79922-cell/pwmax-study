@@ -25,11 +25,11 @@ test("Each visible gallery unit runs in an isolated iframe once", () => {
   assert.match(slot, /setMountedSlides\(previous => Array\.from\(new Set\(\[\.\.\.previous, \.\.\.indexes\]\)\)\)/);
 });
 
-test("Five gallery positions make no promise of five paid impressions", () => {
+test("Approved gallery positions make no promise of five paid impressions", () => {
   const gallery = slot.match(/const CONTACT_DONATE_SLIDES: Slide\[\] = \[([^]*?)\];/);
   assert.ok(gallery);
-  assert.equal((gallery[1].match(/format: /g) || []).length, 5);
+  assert.equal((gallery[1].match(/format: /g) || []).length, 2);
   assert.doesNotMatch(gallery[1], /format: "(?:banner|mobile)"/);
-  assert.match(slot, /provider decides fill and valid counts/);
+  assert.match(slot, /Valid paid impressions depend on advertiser fill and network validation/);
   assert.doesNotMatch(slot, /location\.reload|document\.write/);
 });
