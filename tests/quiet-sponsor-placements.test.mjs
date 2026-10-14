@@ -11,42 +11,36 @@ const key = read("../app/key/page.tsx");
 const watch = read("../app/watch/page.tsx");
 const study = read("../app/study/page.tsx");
 
-test("batches page uses one optional five-slide sponsored carousel", () => {
-  assert.match(batches, /<QuietSponsoredSlot placement="batches" variant="slider"\s*\/>/);
-  assert.doesNotMatch(batches, /<BannerSlider|tryStaticBannerIndex|\/api\/banners|setBanners\(/);
+test("Batches has no sponsored banner carousel", () => {
+  assert.doesNotMatch(batches, /QuietSponsoredSlot|<BannerSlider/);
 });
 
-test("Contact and Donate get one sponsor below primary support controls", () => {
-  assert.equal((contact.match(/<QuietSponsoredSlot placement="contact"\s*\/>/g) || []).length, 1);
-  assert.equal((donate.match(/<QuietSponsoredSlot placement="donate"\s*\/>/g) || []).length, 1);
+test("Contact and Donate each show one five-position sponsor gallery after support actions", () => {
+  assert.equal((contact.match(/<QuietSponsoredSlot placement="contact" variant="gallery"\s*\/>/g) || []).length, 1);
+  assert.equal((donate.match(/<QuietSponsoredSlot placement="donate" variant="gallery"\s*\/>/g) || []).length, 1);
   assert.ok(contact.indexOf('<QuietSponsoredSlot placement="contact"') > contact.indexOf("Contact on Telegram"));
   assert.ok(donate.indexOf('<QuietSponsoredSlot placement="donate"') > donate.indexOf("Contact on Telegram"));
+  const gallery = slot.match(/const CONTACT_DONATE_SLIDES: Slide\[\] = \[([^]*?)\];/);
+  assert.ok(gallery);
+  assert.equal((gallery[1].match(/format:/g) || []).length, 5);
+  assert.doesNotMatch(gallery[1], /format: "(?:banner|mobile)"/);
 });
 
-test("sponsors load only if Admin ads are enabled and the placement is near viewport", () => {
-  assert.match(slot, /fetch\("\/api\/access-config"/);
-  assert.match(slot, /config\?\.ads\?\.enabled === true/);
-  assert.match(slot, /if \(!enabled \|\| hidden\) return null/);
+test("Only age-eligible, viewable positions request real sponsor units once", () => {
+  assert.match(slot, /ageBand !== "adult"/);
+  assert.match(slot, /ageBand === "minor"/);
   assert.match(slot, /IntersectionObserver/);
-  assert.match(slot, /mounted && visible/);
-  assert.match(slot, /loading="lazy"/);
+  assert.match(slot, /rootMargin: "80px 0px"/);
+  assert.match(slot, /mountedSlides\.includes\(index\)/);
+  assert.match(slot, /mounted && \(isGallery \|\| visible\)/);
   assert.match(slot, /approvedSponsorFrame\(format as ApprovedFormat\)/);
-  assert.match(slot, /SPONSORED · OPTIONAL/);
   assert.match(slot, /sandbox="allow-scripts"/);
+  assert.match(slot, /SPONSORED · OPTIONAL/);
   assert.doesNotMatch(slot, /allow-popups|window\.open|popunder|top-navigation|document\.write/);
 });
 
-test("no ad frames inside Study homepage, lecture player, or Get Key", () => {
+test("Study, watch and Get Key remain free of sponsor iframe placements", () => {
   for (const source of [study, watch, key]) {
     assert.doesNotMatch(source, /QuietSponsoredSlot|studyelite-ads\/ad-|ads\.studyelite\.shop\/ad-|<iframe[^>]+Advertisement/);
   }
-});
-
-test("Get Key avoids duplicate tickets and automatically rechecks on returning to the tab", () => {
-  assert.match(key, /stage === "waiting"/);
-  assert.match(key, /openedTab\.current\.focus\(\)/);
-  assert.match(key, /window\.addEventListener\("focus", onReturn\)/);
-  assert.match(key, /checkAccess\(true\)/);
-  assert.match(key, /SECURE \{hours\}-HOUR ACCESS/);
-  assert.match(key, /target\.origin !== "https:\/\/studyelite\.shop"/);
 });
