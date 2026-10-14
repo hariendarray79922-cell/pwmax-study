@@ -227,6 +227,8 @@ function WatchVideoInner() {
   const [youtubeSoundNotice, setYoutubeSoundNotice] = useState("");
   const [youtubeSettingsOpen, setYoutubeSettingsOpen] = useState(false);
   const [youtubeSettingsTab, setYoutubeSettingsTab] = useState<"root" | "speed" | "quality">("root");
+  const [youtubeNativeControls, setYoutubeNativeControls] = useState(false);
+  const [youtubeResumeSeconds, setYoutubeResumeSeconds] = useState<number | null>(null);
   const [youtubeVolume, setYoutubeVolume] = useState(0);
   const youtubeLastVolumeRef = useRef(1);
   const [youtubeRate, setYoutubeRate] = useState(1);
@@ -357,7 +359,7 @@ function WatchVideoInner() {
   }, []);
 
   const youtubeIframeSrc = isYoutubeVideo && youtubeOrigin
-    ? youtubeAutoplayEmbedUrl(videoPayload?.data?.url, youtubeOrigin)
+    ? youtubeAutoplayEmbedUrl(videoPayload?.data?.url, youtubeOrigin, youtubeNativeControls, youtubeResumeSeconds)
     : "";
 
   useEffect(() => {
@@ -442,7 +444,11 @@ function WatchVideoInner() {
       youtubePlayerRef.current = instance;
     }).catch(() => {
       // The original iframe and YouTube's native Play/Sound controls still work.
-      if (!cancelled) setYoutubeSoundNotice("Use the video's sound control.");
+      if (!cancelled) {
+        setYoutubeSoundNotice("Use the video's sound control.");
+        // Keep the native player usable if YouTube's IFrame JS API is blocked.
+        setYoutubeNativeControls(true);
+      }
     });
 
     return () => {
@@ -576,6 +582,19 @@ function WatchVideoInner() {
     setYoutubePlaybackSpeed(rates[(index + 1) % rates.length]);
   };
 
+  const toggleYoutubeNativeControls = () => {
+    const player = youtubePlayerRef.current;
+    // Switching the documented iframe control mode reloads the embedded player.
+    // Resume close to the prior timestamp and keep native player attribution.
+    try {
+      const time = Number(player?.getCurrentTime?.() ?? youtubeCurrent);
+      if (Number.isFinite(time) && time >= 0) setYoutubeResumeSeconds(Math.floor(time));
+    } catch {}
+    setYoutubeNativeControls(value => !value);
+    setYoutubeSettingsOpen(false);
+    setYoutubeSettingsTab("root");
+  };
+
   const chatLiveMode =
     isLiveStream ||
     (playbackKind === 'live' && (loading || !playerRef.current));
@@ -632,6 +651,8 @@ function WatchVideoInner() {
 
   useEffect(() => {
     setVideoPayload(null);
+    setYoutubeNativeControls(false);
+    setYoutubeResumeSeconds(null);
     signedDashProbeRef.current = null;
     resolvedDirectStreamRef.current = "";
     setMediaProbe({ key: "", finished: false });
@@ -2296,6 +2317,9 @@ function WatchVideoInner() {
                   {youtubeSettingsTab === "root" ? (
                     <>
                       <button type="button" onClick={() => setYoutubeSettingsTab("quality")}>Quality <span>Auto ❯</span></button>
+                      <button type="button" onClick={toggleYoutubeNativeControls}>
+                        YouTube controls <span>{youtubeNativeControls ? "On" : "Off"} ❯</span>
+                      </button>
                       <button type="button" onClick={() => setYoutubeSettingsTab("speed")}>Speed <span>{youtubeRate}x ❯</span></button>
                     </>
                   ) : youtubeSettingsTab === "speed" ? (
@@ -2309,7 +2333,14 @@ function WatchVideoInner() {
                   ) : (
                     <>
                       <button type="button" className="back-item" onClick={() => setYoutubeSettingsTab("root")}>❮ Back</button>
-                      <div className="youtube-quality-note">Quality is controlled from the video's native settings. Automatic quality remains available.</div>
+                      <div className="youtube-quality-note">
+                        Quality and captions are available through YouTube's native settings.
+                        {!youtubeNativeControls && (
+                          <button type="button" onClick={toggleYoutubeNativeControls}>
+                            Show native YouTube controls
+                          </button>
+                        )}
+                      </div>
                     </>
                   )}
                 </div>
