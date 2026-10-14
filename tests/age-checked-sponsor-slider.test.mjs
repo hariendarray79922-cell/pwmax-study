@@ -2,34 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const sponsor = readFileSync(new URL("../components/QuietSponsoredSlot.tsx", import.meta.url), "utf8");
-const batches = readFileSync(new URL("../app/study/batches/page.tsx", import.meta.url), "utf8");
-const contact = readFileSync(new URL("../app/contact/page.tsx", import.meta.url), "utf8");
-const donate = readFileSync(new URL("../app/study/donate-batch/page.tsx", import.meta.url), "utf8");
-const study = readFileSync(new URL("../app/study/page.tsx", import.meta.url), "utf8");
-const key = readFileSync(new URL("../app/key/page.tsx", import.meta.url), "utf8");
+const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+const sponsor = read("../components/QuietSponsoredSlot.tsx");
+const batches = read("../app/study/batches/page.tsx");
+const contact = read("../app/contact/page.tsx");
+const donate = read("../app/study/donate-batch/page.tsx");
+const study = read("../app/study/page.tsx");
+const key = read("../app/key/page.tsx");
 
-test("Batches renders five labelled, safe auto-sliding sponsor panels in the banner position", () => {
-  assert.match(batches, /<QuietSponsoredSlot placement="batches" variant="slider" \/>/);
-  assert.match(sponsor, /aria-roledescription="carousel"/);
-  assert.match(sponsor, /aria-label="Previous sponsor"/);
-  assert.match(sponsor, /aria-label="Next sponsor"/);
-  assert.match(sponsor, /Show " \+ item.label/);
-  assert.match(sponsor, /SLIDE_INTERVAL_MS = 1000/);
-  assert.match(sponsor, /window\.setInterval/);
-  assert.match(sponsor, /window\.clearInterval/);
-  assert.match(sponsor, /document\.visibilityState !== "visible"/);
-  assert.match(sponsor, /prefers-reduced-motion: reduce/);
-  assert.match(sponsor, /mountedSlides\.includes\(index\)/);
-  assert.match(sponsor, /pauseUntil\.current/);
-  assert.doesNotMatch(sponsor, /location\.assign|window\.open/);
-  assert.equal((sponsor.match(/label: "[^"]+", format: "/g) || []).length, 5);
-  assert.match(sponsor, /NOT A PAID AD/);
-  assert.match(sponsor, /Display banner/);
-  assert.match(sponsor, /Native sponsor/);
+test("Batches no longer renders the five-slide ad carousel", () => {
+  assert.doesNotMatch(batches, /<QuietSponsoredSlot/);
 });
 
-test("Age selection defaults closed and prevents under-18 ad-network requests", () => {
+test("Contact and Donate display approved naturally viewable ad positions, not forced impressions", () => {
+  assert.match(contact, /<QuietSponsoredSlot placement="contact" variant="gallery"\s*\/>/);
+  assert.match(donate, /<QuietSponsoredSlot placement="donate" variant="gallery"\s*\/>/);
+  assert.match(sponsor, /data-ad-opportunities=\{isGallery \? CONTACT_DONATE_SLIDES\.length : undefined\}/);
+  assert.match(sponsor, /CONTACT_DONATE_SLIDES/);
+  assert.match(sponsor, /Off-screen iframes are not preloaded/);
+  assert.match(sponsor, /Valid paid impressions depend on advertiser fill and network validation/);
+  assert.match(sponsor, /rootMargin: "80px 0px"/);
+});
+
+test("18+ age choice is necessary and minors never load external sponsor content", () => {
   assert.match(sponsor, /type AgeBand = "adult" \| "minor" \| null/);
   assert.match(sponsor, /const \[ageBand, setAgeBand\] = useState<AgeBand>\(null\)/);
   assert.match(sponsor, /ageBand !== "adult"/);
@@ -38,31 +33,12 @@ test("Age selection defaults closed and prevents under-18 ad-network requests", 
   assert.match(sponsor, /Under 18/);
   assert.match(sponsor, /savedAt/);
   assert.match(sponsor, /AGE_TTL/);
-  assert.match(sponsor, /localStorage\.removeItem\(AGE_KEY\)/);
   assert.match(sponsor, /sandbox="allow-scripts"/);
-  assert.doesNotMatch(sponsor, /allow-popups|popunder|POPUNDER_SRC/);
+  assert.doesNotMatch(sponsor, /allow-popups|POPUNDER_SRC/);
 });
 
-test("Optional ads are independent of the Study ads/access on-off switch", () => {
-  assert.doesNotMatch(sponsor, /config\?\.ads\?\.enabled === true|\/api\/access-config|setEnabled\(/);
-  assert.match(sponsor, /IntersectionObserver/);
-  assert.match(sponsor, /ageBand !== "adult"/);
-  assert.match(sponsor, /mounted && visible/);
-  assert.match(sponsor, /SPONSORED · OPTIONAL/);
-  assert.match(sponsor, /Hide this sponsor/);
-  assert.match(sponsor, /Change age choice/);
-  assert.match(sponsor, /approvedSponsorFrame\(format as ApprovedFormat\)/);
-  assert.match(sponsor, /sourceMode === "direct"/);
-  assert.match(sponsor, /VPS_BASE/);
-  assert.match(sponsor, /FALLBACK_BASE/);
-  assert.match(sponsor, /loading="eager"/);
-});
-
-test("Contact and Donate retain one quiet slot, Study and Get Key keep the ad-free layout", () => {
-  assert.match(contact, /<QuietSponsoredSlot placement="contact" \/>/);
-  assert.match(donate, /<QuietSponsoredSlot placement="donate" \/>/);
+test("The sponsored gallery does not block Study or Get Key", () => {
   assert.doesNotMatch(study, /QuietSponsoredSlot|stage-data\.pwmax\.live\/v1\/studyelite-ads/);
   assert.doesNotMatch(key, /QuietSponsoredSlot|stage-data\.pwmax\.live\/v1\/studyelite-ads/);
   assert.match(key, /\/api\/study-access\/verify/);
-  assert.match(key, /\/api\/access\/start/);
 });

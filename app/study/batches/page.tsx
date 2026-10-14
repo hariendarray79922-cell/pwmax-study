@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import StudySidebar from "../../../components/StudySidebar";
-import QuietSponsoredSlot from "../../../components/QuietSponsoredSlot";
 import { loadBatchCatalogue } from "../../../lib/batch-catalog";
 import { useRouter } from "next/navigation";
 import {
@@ -1855,7 +1854,6 @@ export default function BatchesPage() {
                 <button type="submit" className="pwb-search-button" disabled={loading}>Search</button>
               </form>
 
-              <QuietSponsoredSlot placement="batches" variant="slider" />
 
               {error && (
                 <div className="pwb-error">

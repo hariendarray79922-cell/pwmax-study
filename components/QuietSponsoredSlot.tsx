@@ -5,7 +5,7 @@ import { approvedSponsorFrame, type ApprovedFormat } from "./approvedSponsorFram
 
 type Placement = "batches" | "contact" | "donate";
 type AgeBand = "adult" | "minor" | null;
-type Variant = "single" | "slider";
+type Variant = "single" | "slider" | "gallery";
 type Format = "banner" | "mobile" | "native" | "social" | "house";
 type Slide = { label: string; format: Format };
 
@@ -24,6 +24,14 @@ const BATCH_SLIDES: Slide[] = [
   { label: "Mobile banner", format: "mobile" },
   { label: "Social sponsor", format: "social" },
   { label: "StudyElite resource", format: "house" },
+];
+
+// The existing publisher account has two non-banner ad formats.
+// Do not duplicate ad scripts to inflate counts. Additional formats/units
+// must be authorised by the ad network before adding up to five real slots.
+const CONTACT_DONATE_SLIDES: Slide[] = [
+  { label: "Native sponsor", format: "native" },
+  { label: "Social sponsor", format: "social" },
 ];
 
 function readAgeBand(): AgeBand {
@@ -56,7 +64,8 @@ export default function QuietSponsoredSlot({
   const [sourceBySlide, setSourceBySlide] = useState<Record<number, "direct" | "vps" | "worker">>({});
   const [failedBySlide, setFailedBySlide] = useState<Record<number, boolean>>({});
   const isSlider = variant === "slider" && placement === "batches";
-  const slides = isSlider ? BATCH_SLIDES : BATCH_SLIDES.slice(0, 1);
+  const isGallery = variant === "gallery" && (placement === "contact" || placement === "donate");
+  const slides = isGallery ? CONTACT_DONATE_SLIDES : isSlider ? BATCH_SLIDES : BATCH_SLIDES.slice(0, 1);
   const selected = slides[isSlider ? slide : 0];
 
   useEffect(() => {
@@ -94,10 +103,29 @@ export default function QuietSponsoredSlot({
   // Mount each iframe ONCE when that slide first becomes visible.
   // Keeping it mounted across rotations avoids ad refresh / fake impressions.
   useEffect(() => {
-    if (ageBand !== "adult" || !visible || hidden) return;
+    if (isGallery || ageBand !== "adult" || !visible || hidden) return;
     const index = isSlider ? slide : 0;
     setMountedSlides(previous => previous.includes(index) ? previous : [...previous, index]);
-  }, [ageBand, visible, hidden, isSlider, slide]);
+  }, [ageBand, visible, hidden, isSlider, isGallery, slide]);
+
+  // Gallery ads load at most once, only when their OWN visible position
+  // approaches the viewport. Off-screen iframes are not preloaded to
+  // manufacture impressions.
+  useEffect(() => {
+    if (!isGallery || ageBand !== "adult" || hidden || !holder.current) return;
+    const nodes = Array.from(holder.current.querySelectorAll<HTMLElement>("[data-sponsor-slide]"));
+    if (!nodes.length) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      const indexes = entries
+        .filter(entry => entry.isIntersecting)
+        .map(entry => Number((entry.target as HTMLElement).dataset.sponsorSlide) - 1)
+        .filter(index => Number.isInteger(index) && index >= 0 && index < CONTACT_DONATE_SLIDES.length);
+      if (indexes.length) setMountedSlides(previous => Array.from(new Set([...previous, ...indexes])));
+    }, { rootMargin: "80px 0px", threshold: 0.1 });
+    nodes.forEach(node => observer.observe(node));
+    return () => observer.disconnect();
+  }, [ageBand, hidden, isGallery]);
 
   useEffect(() => {
     if (!isSlider || ageBand !== "adult" || hidden || !visible) return;
@@ -203,15 +231,19 @@ export default function QuietSponsoredSlot({
 
           <div
             data-sponsor-slide-track
+            data-ad-opportunities={isGallery ? CONTACT_DONATE_SLIDES.length : undefined}
             style={{
               position: "relative", width: "100%", minHeight: isSlider ? 285 : 276,
               borderRadius: 12, overflow: "hidden", border: "1px solid #dbe5f1",
               background: "linear-gradient(115deg, #eaf1ff, #f8faff 55%, #e9f4ff)",
               display: "grid", placeItems: "center",
+              gridTemplateColumns: isGallery ? "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" : undefined,
+              gap: isGallery ? 14 : undefined,
+              padding: isGallery ? 12 : undefined,
             }}
           >
             {slides.map((item, index) => {
-              const selectedSlide = (isSlider ? slide : 0) === index;
+              const selectedSlide = isGallery || (isSlider ? slide : 0) === index;
               const format = item.format;
               const width = format === "native" || format === "social" ? 720 : format === "mobile" ? 320 : 300;
               const height = format === "native" ? 250 : format === "social" ? 180 : format === "mobile" ? 50 : 250;
@@ -220,13 +252,13 @@ export default function QuietSponsoredSlot({
               const mounted = mountedSlides.includes(index);
               return (
                 <div
-                  key={format}
+                  key={format + "-" + index}
                   data-sponsor-slide={index + 1}
                   aria-hidden={!selectedSlide}
                   style={{
                     display: selectedSlide ? "flex" : "none",
                     flexDirection: "column", alignItems: "center", justifyContent: "center",
-                    width: "100%", minHeight: isSlider ? 285 : 276,
+                    width: "100%", minHeight: isGallery ? 295 : isSlider ? 285 : 276,
                     padding: "12px 8px", boxSizing: "border-box",
                   }}
                 >
@@ -242,7 +274,7 @@ export default function QuietSponsoredSlot({
                     <p role="status" style={{ color: "#475569", fontSize: 12, textAlign: "center", padding: 14 }}>
                       Sponsor unavailable in this browser. Batches will still work normally.
                     </p>
-                  ) : mounted && visible ? (
+                  ) : mounted && (isGallery || visible) ? (
                     <iframe
                       key={format + "-" + sourceMode}
                       title={"Sponsored " + item.label}
@@ -284,6 +316,11 @@ export default function QuietSponsoredSlot({
                 />
               ))}
             </div>
+          ) : null}
+          {isGallery ? (
+            <span style={{ fontSize: 11, opacity: .85, textAlign: "center" }}>
+              Sponsored placements appear as you scroll. Valid paid impressions depend on advertiser fill and network validation.
+            </span>
           ) : null}
           <span style={{ fontSize: 10, opacity: .75, textAlign: "center" }}>
             Ads are optional. No ad clicks are required for batches, contact or donation.
