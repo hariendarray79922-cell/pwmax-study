@@ -2319,8 +2319,6 @@ function WatchVideoInner() {
            intercepted its red Play button even though the player had loaded. */
         .controls-overlay.youtube-overlay,
         .controls-overlay.youtube-overlay.visible { display: none; pointer-events: none; background: transparent; }
-        .controls-overlay.youtube-overlay .top-bar { pointer-events: none; }
-        .controls-overlay.youtube-overlay .top-bar button { pointer-events: auto; }
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
         .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; z-index: 50;}
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
