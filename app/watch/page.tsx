@@ -664,6 +664,7 @@ function WatchVideoInner() {
     if (params.sourceUrl || playbackKind !== 'recorded' || playbackDeviceMode !== 'pending' ||
         mediaProbeReady || !params.parentId || !params.childId) return;
     let cancelled = false;
+    let redirecting = false;
     const controller = new AbortController();
     async function identifyVideoSource() {
       try {
@@ -677,6 +678,7 @@ function WatchVideoInner() {
         const payload = await response.json().catch(() => ({}));
         if (cancelled) return;
         if (response.status === 401 && payload?.adsRequired) {
+          redirecting = true;
           window.location.replace('https://pwmax.live/key?next=' + encodeURIComponent(window.location.href));
           return;
         }
@@ -695,7 +697,7 @@ function WatchVideoInner() {
       } catch (err: any) {
         if (!cancelled && err?.name !== 'AbortError') console.warn('Video type lookup unavailable', err);
       } finally {
-        if (!cancelled) setMediaProbe({ key: mediaKey, finished: true });
+        if (!cancelled && !redirecting) setMediaProbe({ key: mediaKey, finished: true });
       }
     }
     void identifyVideoSource();
@@ -1847,7 +1849,7 @@ function WatchVideoInner() {
           onPointerLeave={handlePointerUp} 
           onPointerCancel={handlePointerUp}
         >
-          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && mediaProbeReady && !isYoutubeVideo && (
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !params.childId) && !isYoutubeVideo && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -1876,7 +1878,7 @@ function WatchVideoInner() {
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
           
-          {(playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl) || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
+          {(playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
