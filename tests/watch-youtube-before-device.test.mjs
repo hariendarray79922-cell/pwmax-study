@@ -55,7 +55,7 @@ test("recorded non-YouTube media keeps the manual DASH/HLS choice", () => {
 test("one authorized URL lookup runs before selecting route; no duplicate live request", () => {
   assert.match(watch, /const requestedContainer = playbackKind === 'live' \? 'HLS' : 'DASH'/);
   assert.match(watch, /credentials: 'include', cache: 'no-store', signal: controller.signal/);
-  assert.match(watch, /const media = classifyWatchMedia\(payload, playbackKind\)/);
+  assert.match(watch, /const media = classifyWatchMedia\(payload, playbackKind === 'live' \? 'live' : 'recorded'\)/);
   assert.match(watch, /media.kind === 'youtube'/);
   assert.match(watch, /playbackKind === 'live' && media.kind === 'live-hls'/);
   assert.match(watch, /setPlaybackDeviceMode\('HLS'\); \/\/ Live starts immediately/);
