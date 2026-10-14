@@ -397,6 +397,14 @@ function WatchVideoInner() {
     if (!isYoutubeVideo || !youtubeIframeSrc || !frame) return;
     let cancelled = false;
     let instance: any = null;
+    let playerReady = false;
+    // Don't leave fake 00:00 controls enabled if YouTube never completes
+    // its API handshake. Return to the provider's usable native controls.
+    const readyWatchdog = window.setTimeout(() => {
+      if (cancelled || playerReady || youtubeNativeControls) return;
+      setYoutubeSoundNotice("Player controls unavailable. Use the video controls.");
+      setYoutubeNativeControls(true);
+    }, 12000);
     setYoutubeSoundReady(false);
     setYoutubeSoundEnabled(false);
     setYoutubeAutoplayBlocked(false);
@@ -422,6 +430,7 @@ function WatchVideoInner() {
         if (Number.isFinite(duration) && duration >= 0) setYoutubeDuration(duration);
         if (Number.isFinite(current) && current >= 0) setYoutubeCurrent(current);
         if (Number.isFinite(buffered)) setYoutubeBuffered(Math.max(0, Math.min(1, buffered)));
+        setYoutubeIsPlaying(Number(player.getPlayerState?.()) === 1);
       } catch {}
     }, 750);
 
@@ -431,8 +440,16 @@ function WatchVideoInner() {
         events: {
           onReady: (event: any) => {
             if (cancelled) return;
+            playerReady = true;
+            window.clearTimeout(readyWatchdog);
             youtubePlayerRef.current = event.target;
             setYoutubeSoundReady(true);
+            setYoutubeSoundNotice("");
+            try {
+              const duration = Number(event.target.getDuration?.() || 0);
+              if (Number.isFinite(duration) && duration > 0) setYoutubeDuration(duration);
+              setYoutubeIsPlaying(Number(event.target.getPlayerState?.()) === 1);
+            } catch {}
             try {
               const available = event.target.getAvailablePlaybackRates?.();
               if (Array.isArray(available) && available.length) {
@@ -473,23 +490,25 @@ function WatchVideoInner() {
       });
       youtubePlayerRef.current = instance;
     }).catch(() => {
-      // The original iframe and YouTube's native Play/Sound controls still work.
+      // Native YouTube controls remain the supported fallback if the API
+      // script is filtered by a browser extension or connectivity fails.
       if (!cancelled) {
-        setYoutubeSoundNotice("Use the video's sound control.");
-        // Keep the native player usable if YouTube's IFrame JS API is blocked.
-        setYoutubeNativeControls(true);
+        window.clearTimeout(readyWatchdog);
+        setYoutubeSoundNotice("Player controls unavailable. Use the video controls.");
+        if (!youtubeNativeControls) setYoutubeNativeControls(true);
       }
     });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(readyWatchdog);
       window.clearInterval(progressTimer);
       const player = youtubePlayerRef.current;
       youtubePlayerRef.current = null;
       // React owns the iframe element; destroying YT.Player would remove it.
       try { player?.pauseVideo?.(); } catch {}
     };
-  }, [isYoutubeVideo, youtubeIframeSrc]);
+  }, [isYoutubeVideo, youtubeIframeSrc, youtubeNativeControls]);
 
   const enableYoutubeSound = () => {
     const player = youtubePlayerRef.current;
