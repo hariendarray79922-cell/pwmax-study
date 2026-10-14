@@ -14,8 +14,9 @@ test("a recorded lecture must inspect authorized media before offering a device 
   assert.match(watch, /const youtubeSource = youtubeSourceFromPayload\(payload\)/);
   assert.match(watch, /const embedUrl = youtubeEmbedUrl\(youtubeSource\)/);
   assert.match(watch, /setVideoPayload\(\{ \.\.\.payload, data: \{ \.\.\.payload\.data, url: embedUrl, isYoutube: true, urlType: 'youtube' \} \}\)/);
-  assert.match(watch, /playbackDeviceMode === 'pending' && mediaProbeReady && !isYoutubeVideo/);
+  assert.match(watch, /playbackDeviceMode === 'pending' && \(mediaProbeReady \|\| !params\.parentId \|\| !params\.childId\) && !isYoutubeVideo/);
   assert.match(watch, /playbackDeviceMode === 'pending' && !mediaProbeReady && !params\.sourceUrl/);
+  assert.match(watch, /!redirecting\) setMediaProbe/);
 });
 
 test("YouTube resolver response embeds directly, DASH/HLS stay regular streaming", () => {
