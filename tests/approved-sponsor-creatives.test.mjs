@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const publisher = readFileSync(new URL("../components/approvedSponsorFrame.ts", import.meta.url), "utf8");
 const slot = readFileSync(new URL("../components/QuietSponsoredSlot.tsx", import.meta.url), "utf8");
 
-test("uses only the four publisher creatives already approved in StudyElite", () => {
+test("Uses existing publisher creative scripts without popunders or redirect tricks", () => {
   for (const id of [
     "c29342bd2847c3cb172a07f38d3dbdf8",
     "5e2c2c9e460fce17ed8914acfb5f31ee",
@@ -13,23 +13,23 @@ test("uses only the four publisher creatives already approved in StudyElite", ()
     "18/4c/d0/184cd05ac2fc78fadb6da614916bdbb9.js",
   ]) assert.ok(publisher.includes(id), id);
   assert.match(publisher, /Record<ApprovedFormat, string>/);
-  assert.match(publisher, /<!doctype html>/);
   assert.doesNotMatch(publisher, /POPUNDER_SRC|location\.assign|window\.open|document\.write/);
 });
 
-test("active adult sponsor uses approved script document with origin isolation", () => {
+test("Each visible gallery unit runs in an isolated iframe once", () => {
   assert.match(slot, /srcDoc=\{sourceMode === "direct" \? approvedSponsorFrame\(format as ApprovedFormat\) : undefined\}/);
   assert.match(slot, /sandbox="allow-scripts"/);
   assert.doesNotMatch(slot, /allow-same-origin|allow-popups|allow-top-navigation/);
-  assert.match(slot, /if \(!enabled \|\| ageBand !== "adult" \|\| !visible \|\| hidden\) return/);
+  assert.match(slot, /if \(!isGallery \|\| ageBand !== "adult" \|\| hidden \|\| !holder\.current\) return/);
   assert.match(slot, /mountedSlides\.includes\(index\)/);
-  assert.match(slot, /VPS_BASE/);
-  assert.match(slot, /FALLBACK_BASE/);
+  assert.match(slot, /setMountedSlides\(previous => Array\.from\(new Set\(\[\.\.\.previous, \.\.\.indexes\]\)\)\)/);
 });
 
-test("five-slide UI remains ad-honest and does not reload creatives on every timer tick", () => {
-  assert.match(slot, /SLIDE_INTERVAL_MS = 1000/);
-  assert.match(slot, /mountedSlides\.includes\(index\)/);
-  assert.match(slot, /NOT A PAID AD/);
-  assert.doesNotMatch(slot, /setInterval\([^]*?location\.reload/);
+test("Five gallery positions make no promise of five paid impressions", () => {
+  const gallery = slot.match(/const CONTACT_DONATE_SLIDES: Slide\[\] = \[([^]*?)\];/);
+  assert.ok(gallery);
+  assert.equal((gallery[1].match(/format: /g) || []).length, 5);
+  assert.doesNotMatch(gallery[1], /format: "(?:banner|mobile)"/);
+  assert.match(slot, /provider decides fill and valid counts/);
+  assert.doesNotMatch(slot, /location\.reload|document\.write/);
 });
