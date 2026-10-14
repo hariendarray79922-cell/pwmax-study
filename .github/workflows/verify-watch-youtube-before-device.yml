@@ -4,6 +4,8 @@ on:
     paths:
       - app/watch/page.tsx
       - lib/watch-youtube-source.mjs
+      - lib/watch-media-routing.mjs
+      - lib/watch-media-routing.d.mts
       - lib/youtube-embed.mjs
       - tests/watch-youtube-before-device.test.mjs
       - .github/workflows/verify-watch-youtube-before-device.yml
@@ -12,6 +14,8 @@ on:
     paths:
       - app/watch/page.tsx
       - lib/watch-youtube-source.mjs
+      - lib/watch-media-routing.mjs
+      - lib/watch-media-routing.d.mts
       - lib/youtube-embed.mjs
       - tests/watch-youtube-before-device.test.mjs
       - .github/workflows/verify-watch-youtube-before-device.yml
