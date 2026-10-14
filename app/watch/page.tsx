@@ -3,7 +3,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, pendingWatchXp, queueWatchMinute, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
-import { youtubeEmbedUrl } from "../../lib/youtube-embed.mjs";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
