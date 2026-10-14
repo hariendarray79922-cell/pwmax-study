@@ -180,7 +180,7 @@ test("YouTube Settings uses same nested DASH/HLS menu, without pretending to set
  assert.match(watch,/youtubeAvailableRates\.map\(speed =>/);
  assert.match(watch,/setYoutubePlaybackSpeed\(speed\)/);
  assert.match(watch,/Quality and captions are available through YouTube's native settings/);
- assert.match(watch,/\.youtube-settings-menu\.settings-menu \{ position:static;/);
+ assert.match(watch,/\.youtube-settings-anchor \.youtube-settings-menu\.settings-menu \{\s*position:absolute; bottom:calc\(100% \+ 10px\)/);
  assert.match(watch,/setYoutubeSettingsOpen\(false\)/);
  assert.match(watch,/await player\.load\(proxyUrl\)/);
 });
@@ -218,4 +218,33 @@ test("PW MAX exposes official YouTube controls toggle and safe API fallback",()=
  assert.match(watch,/setYoutubeNativeControls\(true\);/);
  assert.match(watch,/src=\{youtubeIframeSrc\}/);
  assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
+});
+
+test("YouTube Settings is an anchored popup above the gear, not an expanding row",()=>{
+ const gear=watch.indexOf('className="youtube-settings-anchor" ref={youtubeSettingsAnchorRef}');
+ const menu=watch.indexOf('id="youtube-settings-popup"');
+ const fullscreen=watch.indexOf('onClick={fullscreen}',gear);
+ assert.ok(gear>0 && menu>gear && fullscreen>menu);
+ assert.match(watch,/aria-expanded=\{youtubeSettingsOpen\} aria-haspopup="true" aria-controls="youtube-settings-popup"/);
+ assert.match(watch,/\.youtube-watch-toolbar\.bottom-bar \{ position:relative; z-index:40; overflow:visible; \}/);
+ assert.match(watch,/\.youtube-settings-anchor \{ position:relative; display:inline-flex;/);
+ assert.match(watch,/position:absolute; bottom:calc\(100% \+ 10px\); top:auto; right:0; left:auto;/);
+ assert.match(watch,/max-height:min\(280px, calc\(100dvh - 130px\)\); overflow-y:auto/);
+ assert.doesNotMatch(watch,/youtube-settings-expanded/);
+ assert.match(watch,/\.youtube-settings-anchor \.youtube-settings-menu\.settings-menu \{ max-height:min\(200px, 36dvh\)/);
+});
+
+test("YouTube Settings dismisses with Escape or outside tap and preserves nested quality/speed",()=>{
+ assert.match(watch,/youtubeSettingsAnchorRef = useRef<HTMLDivElement \| null>\(null\)/);
+ assert.match(watch,/youtubeSettingsAnchorRef\.current\?\.contains\(event\.target as Node\)/);
+ assert.match(watch,/event\.key === "Escape"/);
+ assert.match(watch,/document\.addEventListener\("pointerdown", handleOutside\)/);
+ assert.match(watch,/document\.removeEventListener\("pointerdown", handleOutside\)/);
+ assert.match(watch,/document\.addEventListener\("keydown", handleEscape\)/);
+ assert.match(watch,/document\.removeEventListener\("keydown", handleEscape\)/);
+ assert.match(watch,/setYoutubeSettingsTab\("quality"\)/);
+ assert.match(watch,/setYoutubeSettingsTab\("speed"\)/);
+ assert.match(watch,/Show native YouTube controls/);
+ assert.match(watch,/src=\{youtubeIframeSrc\}/);
+ assert.match(watch,/await player\.load\(proxyUrl\)/);
 });
