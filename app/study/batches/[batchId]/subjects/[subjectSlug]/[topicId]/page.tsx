@@ -871,11 +871,6 @@ export default function TopicPage() {
 
   function openLecture(item: ContentItem) {
     const scheduleId = scheduleIdForLecture(item);
-    if (!scheduleId) {
-      setToast("Lecture ID is not available.");
-      window.setTimeout(() => setToast(""), 2500);
-      return;
-    }
     const subjectId = subjectIdForItem(item, querySubjectId);
     const { raw, data } = rawLectureData(item);
     // A genuine YouTube source opens straight in the official Watch iframe.
@@ -888,6 +883,12 @@ export default function TopicPage() {
     const youtubeDeclared = [item?.videoType, item?.lectureType, item?.sourceType,
       data?.videoType, data?.lectureType, data?.sourceType, raw?.videoType]
       .some(value => /^(youtube|youtubevideo|yt)$/i.test(String(value || "").trim()));
+    // Public YouTube links can play even without an upstream schedule ID.
+    if (!scheduleId && !youtubeUrl) {
+      setToast("Lecture ID is not available.");
+      window.setTimeout(() => setToast(""), 2500);
+      return;
+    }
     const query = new URLSearchParams({
       batchId: apiBatchId,
       SubjectId: subjectId,
