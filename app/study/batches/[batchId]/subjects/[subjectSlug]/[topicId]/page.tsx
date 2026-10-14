@@ -3,6 +3,7 @@
 import Link from "next/link";
 import StudySidebar from "../../../../../../../components/StudySidebar";
 import { markAssessmentClick } from "../../../../../../../lib/assessment-launch-intent";
+import { firstYoutubeSource } from "../../../../../../../lib/watch-youtube-source.mjs";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -876,6 +877,17 @@ export default function TopicPage() {
       return;
     }
     const subjectId = subjectIdForItem(item, querySubjectId);
+    const { raw, data } = rawLectureData(item);
+    // A genuine YouTube source opens straight in the official Watch iframe.
+    const youtubeUrl = firstYoutubeSource(
+      item?.youtubeUrl, item?.videoUrl, item?.url,
+      data?.youtubeUrl, data?.videoUrl, data?.url,
+      data?.videoDetails?.videoUrl, data?.videoDetails?.url,
+      raw?.youtubeUrl, raw?.videoUrl, raw?.url
+    );
+    const youtubeDeclared = [item?.videoType, item?.lectureType, item?.sourceType,
+      data?.videoType, data?.lectureType, data?.sourceType, raw?.videoType]
+      .some(value => /^(youtube|youtubevideo|yt)$/i.test(String(value || "").trim()));
     const query = new URLSearchParams({
       batchId: apiBatchId,
       SubjectId: subjectId,
@@ -890,6 +902,8 @@ export default function TopicPage() {
       vType: "BATCHES",
       isLocked: "false",
     });
+    if (youtubeUrl) query.set("youtubeUrl", youtubeUrl);
+    if (youtubeUrl || youtubeDeclared) query.set("lectureType", "youtube");
     router.push(`/watch?${query.toString()}`, { scroll: false });
   }
 
