@@ -218,7 +218,7 @@ function WatchVideoInner() {
   // Identify YouTube before asking a recorded-lecture user to choose DASH/HLS.
   const [mediaProbe, setMediaProbe] = useState<{ key: string; finished: boolean }>({ key: "", finished: false });
   const signedDashProbeRef = useRef<{ key: string; at: number; payload: any } | null>(null);
-  const resolvedLiveHlsRef = useRef<string>("");
+  const resolvedLiveStreamRef = useRef<string>("");
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
@@ -354,7 +354,7 @@ function WatchVideoInner() {
   useEffect(() => {
     setVideoPayload(null);
     signedDashProbeRef.current = null;
-    resolvedLiveHlsRef.current = "";
+    resolvedLiveStreamRef.current = "";
     setMediaProbe({ key: "", finished: false });
     recordedSlidesLoadedRef.current = false;
     recordedChatLoadedRef.current = false;
@@ -693,7 +693,7 @@ function WatchVideoInner() {
             return;
           }
           if (playbackKind === 'live' && media.kind === 'live-hls') {
-            resolvedLiveHlsRef.current = mediaKey;
+            resolvedLiveStreamRef.current = mediaKey;
             setVideoPayload({
               ...payload,
               data: { ...payload.data, url: media.url, requestedContainerType: 'HLS' }
@@ -739,7 +739,7 @@ function WatchVideoInner() {
       return;
     }
 
-    if (isYoutubeVideo || (playbackKind === 'live' && resolvedLiveHlsRef.current === mediaKey)) return;
+    if (isYoutubeVideo || (playbackKind === 'live' && resolvedLiveStreamRef.current === mediaKey)) return;
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
     // The shared preflight owns the first live HLS request and first recorded
     // type lookup. Do not race it with a second resolver call.
@@ -780,19 +780,29 @@ function WatchVideoInner() {
           const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
           
-          if (payload?.data?.isYoutube || payload?.data?.urlType === 'youtube') {
+          const media = payload?.success ? classifyWatchMedia(payload, playbackKind) : { kind: 'other', url: '' };
+          if (media.kind === 'youtube') {
             if (!cancelled) setVideoPayload({
               ...payload,
-              data: { ...payload.data, requestedContainerType: container },
+              data: {
+                ...payload.data,
+                url: media.url,
+                isYoutube: true,
+                urlType: 'youtube',
+                requestedContainerType: container
+              },
             });
             return;
           }
 
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
-            if (!cancelled) setVideoPayload({
-              ...payload,
-              data: { ...payload.data, requestedContainerType: container },
-            });
+            if (!cancelled) {
+              if (playbackKind === 'live') resolvedLiveStreamRef.current = mediaKey;
+              setVideoPayload({
+                ...payload,
+                data: { ...payload.data, requestedContainerType: container },
+              });
+            }
             return;
           }
         }
