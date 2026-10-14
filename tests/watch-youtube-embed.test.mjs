@@ -53,9 +53,10 @@ test("YouTube iframe uses muted autoplay and clicks can reach the YouTube play b
  assert.equal(youtubeAutoplayEmbedUrl("https://youtube.com.evil.test/watch?v="+ID),"");
  assert.match(watch,/src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
  assert.match(watch,/isYoutubeVideo \? 'youtube-overlay' : ''/);
- assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ pointer-events: none; background: transparent; \}/);
- assert.match(watch,/\.controls-overlay\.youtube-overlay \.top-bar \{ pointer-events: none; \}/);
- assert.match(watch,/\.controls-overlay\.youtube-overlay \.top-bar button \{ pointer-events: auto; \}/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
+ assert.match(watch,/className="youtube-app-header"/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; flex-direction: column;/);
+ assert.match(watch,/\.youtube-video-area \.video-element \{ flex: 1 1 auto;/);
  assert.match(watch,/allow="accelerometer; autoplay;/);
 });
 
@@ -67,4 +68,18 @@ test("Watch retains safe YouTube identification and normal recorded/live Shaka r
  assert.match(watch,/<h2>Select Playback Device<\/h2>/);
  assert.match(watch,/new shaka\.Player\(\)/);
  assert.match(watch,/get-video-url/);
+});
+
+test("PW MAX header is separate from and never covers the native YouTube player",()=>{
+ const header=watch.indexOf('className="youtube-app-header"');
+ const player=watch.indexOf('src={youtubeAutoplayEmbedUrl(videoPayload?.data?.url)}');
+ const overlay=watch.indexOf('className={\`controls-overlay');
+ assert.ok(header>0 && player>header && overlay>player);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay,[\s\S]*?\.controls-overlay\.youtube-overlay\.visible \{ display: none;/);
+ assert.match(watch,/\.youtube-app-header \{ display: flex;/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex;/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; height: max\(260px,/);
+ assert.match(watch,/className="youtube-app-header"[\s\S]*?onClick=\{fetchAttachments\}>Notes<\/button>/);
+ assert.match(watch,/className="youtube-app-header"[\s\S]*?Chat<\/button>/);
+ assert.match(watch,/allowFullScreen/);
 });
