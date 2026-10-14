@@ -242,7 +242,7 @@ export default function QuietSponsoredSlot({
               const format = item.format;
               const width = format === "native" || format === "social" ? 720 : format === "mobile" ? 320 : 300;
               const height = format === "native" ? 250 : format === "social" ? 180 : format === "mobile" ? 50 : 250;
-              const sourceMode = sourceBySlide[index] || "vps";
+              const sourceMode = sourceBySlide[index] || "worker";
               const source = (sourceMode === "vps" ? VPS_BASE : FALLBACK_BASE) + "ad-" + format + ".html";
               const mounted = mountedSlides.includes(index);
               return (
@@ -279,10 +279,10 @@ export default function QuietSponsoredSlot({
                       width={width}
                       height={height}
                       referrerPolicy="strict-origin-when-cross-origin"
-                      sandbox={sourceMode === "direct" ? "allow-scripts" : "allow-scripts allow-same-origin"}
+                      sandbox={sourceMode === "worker" ? "allow-scripts allow-same-origin" : "allow-scripts"}
                       onError={() => {
                         if (sourceMode === "direct") setFailedBySlide(previous => ({ ...previous, [index]: true }));
-                        else setSourceBySlide(previous => ({ ...previous, [index]: sourceMode === "vps" ? "worker" : "direct" }));
+                        else setSourceBySlide(previous => ({ ...previous, [index]: sourceMode === "worker" ? "vps" : "direct" }));
                       }}
                       style={{ width: "min(" + width + "px, 100%)", maxWidth: "100%", height, border: 0, display: "block" }}
                     />
