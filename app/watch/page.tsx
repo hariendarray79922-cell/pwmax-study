@@ -1869,7 +1869,7 @@ function WatchVideoInner() {
         
         {/* ================= VIDEO AREA ================= */}
         <div 
-          className="video-area" 
+          className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""}`} 
           onPointerDown={handlePointerDown} 
           onPointerUp={handlePointerUp} 
           onPointerLeave={handlePointerUp} 
@@ -1892,6 +1892,20 @@ function WatchVideoInner() {
             </div>
           )}
 
+          {isYoutubeVideo && (
+            <div className="youtube-app-header">
+              <button type="button" className="youtube-header-back" onClick={handleBackBtn} aria-label="Back to lectures">←</button>
+              <div className="youtube-app-label">
+                <strong>PW MAX Study</strong>
+                <span title={params.title}>{params.title}</span>
+              </div>
+              <div className="youtube-app-actions">
+                <span className="youtube-app-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
+                <button type="button" onClick={fetchAttachments}>Notes</button>
+                <button type="button" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}>Chat</button>
+              </div>
+            </div>
+          )}
           {isYoutubeVideo ? (
             <iframe
               src={youtubeAutoplayEmbedUrl(videoPayload?.data?.url)}
@@ -1904,7 +1918,7 @@ function WatchVideoInner() {
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
           
-          {(playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
+          {!isYoutubeVideo && (playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) || (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
@@ -1921,7 +1935,7 @@ function WatchVideoInner() {
 
           {showHoldIndicator && !isYoutubeVideo && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
 
-          {slidePopup && playbackKind === 'recorded' && activePanel !== 'timeline' && (
+          {!isYoutubeVideo && slidePopup && playbackKind === 'recorded' && activePanel !== 'timeline' && (
             <button
               className="slide-popup"
               onClick={(e) => { e.stopPropagation(); setActivePanel('timeline'); }}
@@ -2273,6 +2287,18 @@ function WatchVideoInner() {
         .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; overflow: hidden; }
         
         .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
+        /* PW MAX chrome occupies its own space, never obscuring the native YouTube player. */
+        .video-area.youtube-video-area { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+        .youtube-video-area .video-element { flex: 1 1 auto; height: 0; min-height: 0; width: 100%; }
+        .youtube-app-header { display: flex; align-items: center; gap: 12px; flex: 0 0 52px; min-width: 0; padding: 0 14px; background: #101722; color: #fff; border-bottom: 1px solid #263344; }
+        .youtube-header-back { flex: none; border: 0; background: transparent; color: #fff; font-size: 27px; cursor: pointer; padding: 4px 8px; }
+        .youtube-app-label { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .youtube-app-label strong { font-size: 12px; letter-spacing: .06em; }
+        .youtube-app-label span { font-size: 12px; color: #bcc8d8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .youtube-app-actions { display: flex; align-items: center; flex: none; gap: 8px; }
+        .youtube-app-actions button { border: 1px solid #384960; border-radius: 7px; padding: 7px 10px; color: #f2f5fa; background: #192539; font-size: 12px; cursor: pointer; }
+        .youtube-app-actions button:hover { background: #283a54; }
+        .youtube-app-xp { font-size: 11px; color: #ffdc83; }
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
@@ -2292,7 +2318,7 @@ function WatchVideoInner() {
         /* The YouTube iframe owns playback controls. Our old full-screen overlay
            intercepted its red Play button even though the player had loaded. */
         .controls-overlay.youtube-overlay,
-        .controls-overlay.youtube-overlay.visible { pointer-events: none; background: transparent; }
+        .controls-overlay.youtube-overlay.visible { display: none; pointer-events: none; background: transparent; }
         .controls-overlay.youtube-overlay .top-bar { pointer-events: none; }
         .controls-overlay.youtube-overlay .top-bar button { pointer-events: auto; }
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
@@ -2620,6 +2646,12 @@ function WatchVideoInner() {
           .cut-icon-mobile { display: block; }
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
+          .video-area.youtube-video-area { display: flex; height: max(260px, calc(100vw * 9 / 16 + 52px)) !important; aspect-ratio: auto; }
+          .youtube-video-area .video-element { flex: 1 1 auto; height: 0; min-height: 200px; }
+          .youtube-app-header { padding: 0 7px; gap: 5px; }
+          .youtube-app-xp { display: none; }
+          .youtube-app-actions { gap: 5px; }
+          .youtube-app-actions button { font-size: 11px; padding: 6px; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; } 
         }
