@@ -43,7 +43,7 @@ test("rejects malicious hosts and leaves all HLS/DASH links untouched",()=>{
 });
 test("YouTube iframe uses muted autoplay and clicks can reach the YouTube play button",()=>{
  const url = new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID+"?t=1m30s"));
- assert.equal(url.hostname,"www.youtube-nocookie.com");
+ assert.equal(url.hostname,"www.youtube.com");
  assert.equal(url.pathname,"/embed/"+ID);
  assert.equal(url.searchParams.get("autoplay"),"1");
  assert.equal(url.searchParams.get("mute"),"1");
@@ -108,7 +108,7 @@ test("YouTube PW MAX toolbar provides the same lecture tools as recorded player"
 
 test("Official YouTube iframe API handles muted autoplay, browser block and explicit sound",()=>{
  assert.match(watch,/src=\{youtubeIframeSrc\}/);
- assert.match(watch,/new YT\.Player\(frame, \{/);
+ assert.match(watch,/new YT\.Player\(frame\.id, \{/);
  assert.match(watch,/onReady: \(event: any\) =>/);
  assert.match(watch,/event\.target\.mute\(\)/);
  assert.match(watch,/event\.target\.playVideo\(\)/);
@@ -125,7 +125,7 @@ test("YouTube playback controls match DASH/HLS structure without covering native
  assert.match(watch,/className="time-row-above youtube-time-row"/);
  assert.match(watch,/formatTime\(youtubeCurrent\).*formatTime\(youtubeDuration\)/);
  assert.match(watch,/className="speed-pill" onClick=\{cycleYoutubeSpeed\}/);
- assert.match(watch,/className="progress-container youtube-progress"/);
+ assert.match(watch,/progress-container youtube-progress/);
  assert.match(watch,/className="progress-fill"/);
  assert.match(watch,/className="progress-thumb"/);
  assert.match(watch,/aria-label="YouTube lecture seek"/);
@@ -194,7 +194,7 @@ test("YouTube documented controls=0 reduces duplicate native controls without re
  assert.equal(url.searchParams.get("origin"),"https://study.pwmax.live");
  assert.equal(url.searchParams.get("showinfo"),null);
  assert.equal(url.searchParams.get("modestbranding"),null);
- assert.equal(url.hostname,"www.youtube-nocookie.com");
+ assert.equal(url.hostname,"www.youtube.com");
  assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID)).searchParams.get("controls"),"1");
  assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID,"",true)).searchParams.get("controls"),"1");
 });
@@ -247,4 +247,44 @@ test("YouTube Settings dismisses with Escape or outside tap and preserves nested
  assert.match(watch,/Show native YouTube controls/);
  assert.match(watch,/src=\{youtubeIframeSrc\}/);
  assert.match(watch,/await player\.load\(proxyUrl\)/);
+});
+
+test("YT API uses documented embed host and stable existing iframe ID",()=>{
+ const src = new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID,"https://study.pwmax.live",false));
+ assert.equal(src.hostname,"www.youtube.com");
+ assert.equal(src.searchParams.get("enablejsapi"),"1");
+ assert.equal(src.searchParams.get("origin"),"https://study.pwmax.live");
+ assert.equal(src.searchParams.get("controls"),"0");
+ assert.equal(new URL(youtubeEmbedUrl("https://youtu.be/"+ID)).hostname,"www.youtube-nocookie.com");
+ assert.match(watch,/id="pwmax-youtube-watch-player"/);
+ assert.match(watch,/referrerPolicy="strict-origin-when-cross-origin"/);
+ assert.match(watch,/new YT\.Player\(frame\.id, \{/);
+ assert.match(watch,/window\.setInterval\(\(\) => \{\s*if \(host\.YT\?\.Player\) finish\(\);/);
+ assert.match(watch,/window\.clearInterval\(poll\)/);
+});
+
+test("Ready-handshake syncs actual state and falls back safely",()=>{
+ assert.match(watch,/const readyWatchdog = window\.setTimeout/);
+ assert.match(watch,/playerReady = true;/);
+ assert.match(watch,/window\.clearTimeout\(readyWatchdog\)/);
+ assert.match(watch,/setYoutubeSoundReady\(true\)/);
+ assert.match(watch,/setYoutubeDuration\(duration\)/);
+ assert.match(watch,/setYoutubeIsPlaying\(Number\(player\.getPlayerState\?\.\(\)\) === 1\)/);
+ assert.match(watch,/setYoutubeNativeControls\(true\)/);
+ assert.match(watch,/window\.clearInterval\(progressTimer\)/);
+ assert.match(watch,/document\.visibilityState === "visible"/);
+});
+
+test("PW MAX buttons require API ready and duplicate bright white track is gone",()=>{
+ assert.match(watch,/Connecting player\.\.\./);
+ assert.match(watch,/onClick=\{toggleYoutubePlay\}\s*disabled=\{!youtubeSoundReady\}/);
+ assert.match(watch,/youtubeSkip\(-10\)\} disabled=\{!youtubeSoundReady\}/);
+ assert.match(watch,/youtubeSkip\(10\)\} disabled=\{!youtubeSoundReady\}/);
+ assert.match(watch,/onClick=\{toggleYoutubeSound\}\s*disabled=\{!youtubeSoundReady\}/);
+ assert.match(watch,/disabled=\{!youtubeSoundReady \|\| youtubeDuration <= 0\}/);
+ assert.match(watch,/\.youtube-progress \.progress-bg \{ background:rgba\(122,99,255,\.23\); \}/);
+ assert.match(watch,/\.youtube-progress \.progress-buffer \{ background:rgba\(122,99,255,\.46\); \}/);
+ assert.match(watch,/\.youtube-progress-pending \.progress-thumb \{ display:none; \}/);
+ assert.match(watch,/src=\{youtubeIframeSrc\}/);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
 });
