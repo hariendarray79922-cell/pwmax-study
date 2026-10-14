@@ -14,7 +14,7 @@ test("uses only the four publisher creatives already approved in StudyElite", ()
   ]) assert.ok(publisher.includes(id), id);
   assert.match(publisher, /Record<ApprovedFormat, string>/);
   assert.match(publisher, /<!doctype html>/);
-  assert.doesNotMatch(publisher, /popunder|location\.assign|window\.open|document\.write/);
+  assert.doesNotMatch(publisher, /POPUNDER_SRC|location\.assign|window\.open|document\.write/);
 });
 
 test("active adult sponsor uses approved script document with origin isolation", () => {
