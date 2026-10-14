@@ -2195,6 +2195,16 @@ function WatchVideoInner() {
             </div>
           )}
 
+          {isYoutubeVideo && (
+            <div className="youtube-nav-row" aria-label="Watch navigation">
+              <button type="button" className="back-btn" onClick={handleBackBtn}
+                title="Back to lectures" aria-label="Back to lectures">
+                <svg viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" fill="none" width="28" height="28">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+                </svg>
+              </button>
+            </div>
+          )}
           {isYoutubeVideo ? (
             youtubeIframeSrc ? <iframe
               ref={youtubeIframeRef}
@@ -2213,7 +2223,6 @@ function WatchVideoInner() {
               <div className="time-row-above youtube-time-row">
                 <span className="time-display">{formatTime(youtubeCurrent)} / {formatTime(youtubeDuration)}</span>
                 <button type="button" className="speed-pill" onClick={cycleYoutubeSpeed} title="Playback speed">{youtubeRate}x</button>
-                <span className="youtube-toolbar-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
               </div>
               <div className="progress-container youtube-progress">
                 <div className="progress-bg" />
@@ -2243,18 +2252,21 @@ function WatchVideoInner() {
                   <button className="ctrl-btn" type="button" onClick={() => youtubeSkip(10)} title="Forward 10 seconds" aria-label="Forward 10 seconds">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M19 8h3V5"/><path d="M22 8a10 10 0 1 0 1 8"/><text x="7" y="17" fontSize="8" fill="currentColor" stroke="none">10</text></svg>
                   </button>
-                  <button className="ctrl-btn" type="button" onClick={toggleYoutubeSound}
-                    title={youtubeSoundEnabled ? "Mute" : "Enable sound"} aria-label={youtubeSoundEnabled ? "Mute" : "Enable sound"}>
-                    <svg viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M3 9v6h4l5 5V4L7 9H3z"/>
-                      {youtubeSoundEnabled ? <path d="M14 8.2v7.6c1.5-.7 2.5-2.1 2.5-3.8s-1-3.1-2.5-3.8zm2-4v2.1c2.3 1.3 4 3.4 4 5.7s-1.7 4.4-4 5.7v2.1c3.6-1.5 6-4.4 6-7.8s-2.4-6.3-6-7.8z"/> : <path d="m16 9 5 6m0-6-5 6" fill="none" stroke="currentColor" strokeWidth="2"/>}
-                    </svg>
-                  </button>
+                  <div className="volume-group youtube-volume-group">
+                    <button className="ctrl-btn" type="button" onClick={toggleYoutubeSound}
+                      title={youtubeSoundEnabled ? "Mute" : "Enable sound"} aria-label={youtubeSoundEnabled ? "Mute" : "Enable sound"}>
+                      {youtubeVolume > 0 && youtubeSoundEnabled ? (
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-2.3 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3z"/></svg>
+                      )}
+                    </button>
+                    <input className="vol-slider" type="range" min={0} max={1} step={0.05}
+                      aria-label="YouTube lecture volume" value={youtubeVolume} disabled={!youtubeSoundReady}
+                      onChange={e => changeYoutubeVolume(Number(e.target.value))} />
+                  </div>
                 </div>
                 <div className="right-controls">
-                  <button className="ctrl-btn" type="button" onClick={handleBackBtn} aria-label="Back to lectures" title="Back to lectures">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
-                  </button>
                   <button className="ctrl-btn" type="button" onClick={fetchAttachments}
                     aria-pressed={activePanel === 'attachments'} aria-label="Attachments" title="Attachments">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
@@ -2270,7 +2282,7 @@ function WatchVideoInner() {
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
                   </button>
                   <button className="ctrl-btn" type="button"
-                    onClick={() => setYoutubeSettingsOpen(!youtubeSettingsOpen)}
+                    onClick={() => { setYoutubeSettingsOpen(!youtubeSettingsOpen); setYoutubeSettingsTab("root"); }}
                     aria-expanded={youtubeSettingsOpen} aria-label="Settings" title="Settings">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96a8 8 0 0 0-1.62-.94l-.37-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a8 8 0 0 0-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.73 8.87a.49.49 0 0 0 .13.61l2.03 1.58a8 8 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.13.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .43-.17.47-.41l.37-2.54c.59-.24 1.12-.56 1.62-.94l2.39.96c.22.07.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>
                   </button>
@@ -2280,14 +2292,26 @@ function WatchVideoInner() {
                 </div>
               </div>
               {youtubeSettingsOpen && (
-                <div className="youtube-settings-inline">
-                  <span className="youtube-settings-label">Speed</span>
-                  {youtubeAvailableRates.map(speed => (
-                    <button key={speed} type="button"
-                      aria-pressed={youtubeRate === speed}
-                      onClick={() => setYoutubePlaybackSpeed(speed)}>{speed}x</button>
-                  ))}
-                  <span className="youtube-settings-hint">Quality and captions: use YouTube's native settings.</span>
+                <div className="settings-menu youtube-settings-menu" aria-label="PW MAX playback settings">
+                  {youtubeSettingsTab === "root" ? (
+                    <>
+                      <button type="button" onClick={() => setYoutubeSettingsTab("quality")}>Quality <span>Auto ❯</span></button>
+                      <button type="button" onClick={() => setYoutubeSettingsTab("speed")}>Speed <span>{youtubeRate}x ❯</span></button>
+                    </>
+                  ) : youtubeSettingsTab === "speed" ? (
+                    <>
+                      <button type="button" className="back-item" onClick={() => setYoutubeSettingsTab("root")}>❮ Back</button>
+                      {youtubeAvailableRates.map(speed => (
+                        <button key={speed} type="button" className={youtubeRate === speed ? "active" : ""}
+                          onClick={() => { setYoutubePlaybackSpeed(speed); setYoutubeSettingsOpen(false); setYoutubeSettingsTab("root"); }}>{speed}x</button>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="back-item" onClick={() => setYoutubeSettingsTab("root")}>❮ Back</button>
+                      <div className="youtube-quality-note">Quality is controlled from the video's native settings. Automatic quality remains available.</div>
+                    </>
+                  )}
                 </div>
               )}
               {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
