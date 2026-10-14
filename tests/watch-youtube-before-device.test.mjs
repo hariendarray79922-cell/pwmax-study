@@ -59,7 +59,7 @@ test("one authorized URL lookup runs before selecting route; no duplicate live r
   assert.match(watch, /media.kind === 'youtube'/);
   assert.match(watch, /playbackKind === 'live' && media.kind === 'live-hls'/);
   assert.match(watch, /setPlaybackDeviceMode\('HLS'\); \/\/ Live starts immediately/);
-  assert.match(watch, /resolvedLiveStreamRef.current === mediaKey/);
+  assert.match(watch, /resolvedDirectStreamRef.current === mediaKey/);
   assert.match(watch, /signedDashProbeRef.current = \{ key: mediaKey, at: Date.now\(\), payload \}/);
   assert.match(watch, /playbackDeviceMode === 'pending' && !mediaProbeReady/);
   assert.match(watch, /if \(!cancelled && !redirecting\) setMediaProbe/);
