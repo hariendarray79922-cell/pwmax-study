@@ -102,7 +102,7 @@ test("YouTube PW MAX toolbar provides the same lecture tools as recorded player"
  assert.match(watch,/getAvailablePlaybackRates\?\.\(\)/);
  assert.match(watch,/player\.setPlaybackRate\(value\)/);
  assert.match(watch,/onClick=\{\(\) => \{ setYoutubePlaybackSpeed\(speed\); setYoutubeSettingsOpen\(false\);/);
- assert.match(watch,/Quality is controlled from the video's native settings\./);
+ assert.match(watch,/Quality and captions are available through YouTube's native settings\./);
  assert.match(watch,/activePanel !== 'none' && \(/);
 });
 
@@ -179,7 +179,7 @@ test("YouTube Settings uses same nested DASH/HLS menu, without pretending to set
  assert.match(watch,/setYoutubeSettingsTab\("root"\)/);
  assert.match(watch,/youtubeAvailableRates\.map\(speed =>/);
  assert.match(watch,/setYoutubePlaybackSpeed\(speed\)/);
- assert.match(watch,/Quality is controlled from the video's native settings/);
+ assert.match(watch,/Quality and captions are available through YouTube's native settings/);
  assert.match(watch,/\.youtube-settings-menu\.settings-menu \{ position:static;/);
  assert.match(watch,/setYoutubeSettingsOpen\(false\)/);
  assert.match(watch,/await player\.load\(proxyUrl\)/);
