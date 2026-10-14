@@ -1,6 +1,7 @@
 /** Approved publisher placements mirrored from pwmax/studyelite/worker.mjs.
- * Only render inside a sandboxed iframe after an adult opts in and the admin
- * ads switch is enabled. No popunder, forced click, or background refresh.
+ * Only render inside a sandboxed iframe after an adult opts in. The
+ * Study access/ads switch does not control Batches, Contact or Donate ads.
+ * No popunder, forced click, or background refresh.
  * If an ad blocker/provider does not fill an impression, no paid impression
  * or revenue is claimed.
  */
