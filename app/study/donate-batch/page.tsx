@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import styles from "./page.module.css";
 import StudySidebarShared from "../../../components/StudySidebarShared";
+import QuietSponsoredSlot from "../../../components/QuietSponsoredSlot";
 
 export const metadata: Metadata = {
   title: "Contribute | PW MAX Study",
@@ -261,6 +262,8 @@ export default function ContributePage() {
           <Icon name="arrow" size={17} />
         </a>
       </section>
+
+      <QuietSponsoredSlot placement="donate" />
 
       <footer className={styles.footer}>
         <span>PW MAX • Learn without limits</span>
