@@ -26,15 +26,12 @@ const BATCH_SLIDES: Slide[] = [
   { label: "StudyElite resource", format: "house" },
 ];
 
-// Five separate, user-visible ad opportunities. These do not guarantee
-// five paid impressions: the ad provider decides fill and valid counts.
-// The final native unit is a second placement, never an automatic refresh.
+// The existing publisher account has two non-banner ad formats.
+// Do not duplicate ad scripts to inflate counts. Additional formats/units
+// must be authorised by the ad network before adding up to five real slots.
 const CONTACT_DONATE_SLIDES: Slide[] = [
-  { label: "Native partner 1", format: "native" },
-  { label: "Social partner 1", format: "social" },
-  { label: "Native partner 2", format: "native" },
-  { label: "Social partner 2", format: "social" },
-  { label: "Native partner 3", format: "native" },
+  { label: "Native sponsor", format: "native" },
+  { label: "Social sponsor", format: "social" },
 ];
 
 function readAgeBand(): AgeBand {
@@ -322,7 +319,7 @@ export default function QuietSponsoredSlot({
           ) : null}
           {isGallery ? (
             <span style={{ fontSize: 11, opacity: .85, textAlign: "center" }}>
-              Five ad positions are available as you scroll. Actual paid impressions depend on advertiser fill and network validation.
+              Sponsored placements appear as you scroll. Valid paid impressions depend on advertiser fill and network validation.
             </span>
           ) : null}
           <span style={{ fontSize: 10, opacity: .75, textAlign: "center" }}>
