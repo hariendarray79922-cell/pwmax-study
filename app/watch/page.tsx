@@ -315,6 +315,10 @@ function WatchVideoInner() {
   const chatLiveMode = isLiveStream || (playbackKind === 'live' && (loading || !playerRef.current));
 
   useEffect(() => {
+    // Never carry a previous video's YouTube iframe or signed URL into the next lecture.
+    setVideoPayload(null);
+    pendingDashProbeRef.current = null;
+    setYoutubeProbeDone(false);
     recordedSlidesLoadedRef.current = false; recordedChatLoadedRef.current = false;
     liveChatInitialLoadedRef.current = false; liveChatFetchInFlightRef.current = false;
     chatStickToBottomRef.current = true; lastSlidePopupIdRef.current = "";
@@ -326,7 +330,7 @@ function WatchVideoInner() {
     setDetectedLiveStartMs(NaN); isVODRef.current = false; liveEdgeMediaTimeRef.current = 0;
     liveEdgeWallClockRef.current = 0; liveUserRewoundRef.current = false;
     liveStartupSyncUntilRef.current = 0; liveStartupSyncAttemptsRef.current = 0;
-  }, [params.childId]);
+  }, [params.parentId, params.childId, routeYoutubeSource, isYoutubeRoute]);
 
   useEffect(() => {
     let cancelled = false;
@@ -491,11 +495,6 @@ function WatchVideoInner() {
     setPlaybackDeviceMode(mode);
     setVideoPayload({ success: true, data: { url: directSolutionUrl, requestedContainerType: mode } });
   }, [directSolutionUrl, isSolutionPlayback]);
-
-  useEffect(() => {
-    pendingDashProbeRef.current = null;
-    setYoutubeProbeDone(false);
-  }, [params.parentId, params.childId]);
 
   useEffect(() => {
     if (isSolutionPlayback || isYoutubeRoute || routeYoutubeSource || playbackKind !== 'recorded' ||
