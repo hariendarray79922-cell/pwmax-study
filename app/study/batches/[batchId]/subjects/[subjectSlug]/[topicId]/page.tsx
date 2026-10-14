@@ -4,6 +4,7 @@ import Link from "next/link";
 import StudySidebar from "../../../../../../../components/StudySidebar";
 import { markAssessmentClick } from "../../../../../../../lib/assessment-launch-intent";
 import { firstYoutubeSource } from "../../../../../../../lib/watch-youtube-source.mjs";
+import { youtubeEmbedUrl } from "../../../../../../../lib/youtube-embed.mjs";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -903,7 +904,20 @@ export default function TopicPage() {
       vType: "BATCHES",
       isLocked: "false",
     });
-    if (youtubeUrl) query.set("youtubeUrl", youtubeUrl);
+    if (youtubeUrl) {
+      query.set("youtubeUrl", youtubeUrl);
+      // The exact 2 Oct Watch file reads "sourceUrl", not "youtubeUrl".
+      // The normalized embed parser accepts IDs/shorts/youtu.be safely;
+      // the legacy Watch converter recognizes youtube.com/watch?v=.
+      const safeEmbed = youtubeEmbedUrl(youtubeUrl);
+      if (safeEmbed) {
+        const id = new URL(safeEmbed).pathname.split("/").pop();
+        if (id) {
+          query.set("sourceUrl", "https://www.youtube.com/watch?v=" + encodeURIComponent(id));
+          query.set("source", "youtube");
+        }
+      }
+    }
     if (youtubeUrl || youtubeDeclared) query.set("lectureType", "youtube");
     router.push(`/watch?${query.toString()}`, { scroll: false });
   }
