@@ -9,13 +9,22 @@ const donate = readFileSync(new URL("../app/study/donate-batch/page.tsx", import
 const study = readFileSync(new URL("../app/study/page.tsx", import.meta.url), "utf8");
 const key = readFileSync(new URL("../app/key/page.tsx", import.meta.url), "utf8");
 
-test("Batches renders a labelled, manual sponsor slider in the existing banner location", () => {
+test("Batches renders five labelled, safe auto-sliding sponsor panels in the banner position", () => {
   assert.match(batches, /<QuietSponsoredSlot placement="batches" variant="slider" \/>/);
   assert.match(sponsor, /aria-roledescription="carousel"/);
   assert.match(sponsor, /aria-label="Previous sponsor"/);
   assert.match(sponsor, /aria-label="Next sponsor"/);
   assert.match(sponsor, /Show " \+ item.label/);
-  assert.doesNotMatch(sponsor, /setInterval|location\.assign|window\.open/);
+  assert.match(sponsor, /SLIDE_INTERVAL_MS = 1000/);
+  assert.match(sponsor, /window\.setInterval/);
+  assert.match(sponsor, /window\.clearInterval/);
+  assert.match(sponsor, /document\.visibilityState !== "visible"/);
+  assert.match(sponsor, /prefers-reduced-motion: reduce/);
+  assert.match(sponsor, /mountedSlides\.includes\(index\)/);
+  assert.match(sponsor, /pauseUntil\.current/);
+  assert.doesNotMatch(sponsor, /location\.assign|window\.open/);
+  assert.equal((sponsor.match(/label: "[^"]+", format: "/g) || []).length, 5);
+  assert.match(sponsor, /NOT A PAID AD/);
   assert.match(sponsor, /Display banner/);
   assert.match(sponsor, /Native sponsor/);
 });
@@ -37,7 +46,7 @@ test("Age selection defaults closed and prevents under-18 ad-network requests", 
 test("Ads remain optional, lazy and controlled by the admin public switch", () => {
   assert.match(sponsor, /config\?\.ads\?\.enabled === true/);
   assert.match(sponsor, /IntersectionObserver/);
-  assert.match(sponsor, /visible \? \(/);
+  assert.match(sponsor, /mounted && visible/);
   assert.match(sponsor, /SPONSORED · OPTIONAL/);
   assert.match(sponsor, /Hide this sponsor/);
   assert.match(sponsor, /Change age choice/);
