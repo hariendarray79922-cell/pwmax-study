@@ -58,7 +58,7 @@ test("YouTube iframe uses muted autoplay and clicks can reach the YouTube play b
  assert.match(watch,/src=\{youtubeIframeSrc\}/);
  assert.match(watch,/isYoutubeVideo \? 'youtube-overlay' : ''/);
  assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
- assert.match(watch,/className="youtube-watch-toolbar"/);
+ assert.match(watch,/className="youtube-watch-toolbar bottom-bar"/);
  assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; flex-direction: column;/);
  assert.match(watch,/\.youtube-video-area \.video-element \{ flex: 1 1 auto;/);
  assert.match(watch,/allow="accelerometer; autoplay;/);
@@ -76,19 +76,19 @@ test("Watch retains safe YouTube identification and normal recorded/live Shaka r
 
 test("PW MAX tools appear below the native YouTube iframe without obscuring controls",()=>{
  const player=watch.indexOf('src={youtubeIframeSrc}');
- const toolbar=watch.indexOf('className="youtube-watch-toolbar"');
+ const toolbar=watch.indexOf('className="youtube-watch-toolbar bottom-bar"');
  const overlay=watch.indexOf('className={\`controls-overlay');
  assert.ok(player>0 && toolbar>player && overlay>toolbar);
  assert.match(watch,/\.controls-overlay\.youtube-overlay,[\s\S]*?\.controls-overlay\.youtube-overlay\.visible \{ display: none;/);
- assert.match(watch,/\.youtube-watch-toolbar \{ flex: 0 0 auto;/);
+ assert.match(watch,/\.youtube-watch-toolbar\.bottom-bar \{ flex:0 0 auto;/);
  assert.match(watch,/\.youtube-video-area \.video-element \{ flex: 1 1 auto;/);
- assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; height: max\(280px,/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display:flex; height:max\(348px,/);
  assert.doesNotMatch(watch,/className="youtube-app-header"/);
  assert.match(watch,/allowFullScreen/);
 });
 
 test("YouTube PW MAX toolbar provides the same lecture tools as recorded player",()=>{
- assert.match(watch,/className="youtube-watch-toolbar" role="toolbar"/);
+ assert.match(watch,/className="youtube-watch-toolbar bottom-bar" role="toolbar"/);
  assert.match(watch,/onClick=\{handleBackBtn\}/);
  assert.match(watch,/onClick=\{fetchAttachments\}/);
  assert.match(watch,/aria-pressed=\{activePanel === 'attachments'\}/);
@@ -98,11 +98,11 @@ test("YouTube PW MAX toolbar provides the same lecture tools as recorded player"
  assert.match(watch,/onClick=\{fullscreen\}/);
  assert.match(watch,/player\.seekTo\(timeInSec, true\)/);
  assert.match(watch,/commitSeek\(timeInSec, true\)/);
- assert.match(watch,/onClick=\{enableYoutubeSound\}/);
+ assert.match(watch,/onClick=\{toggleYoutubeSound\}/);
  assert.match(watch,/getAvailablePlaybackRates\?\.\(\)/);
  assert.match(watch,/player\.setPlaybackRate\(value\)/);
  assert.match(watch,/onClick=\{\(\) => setYoutubePlaybackSpeed\(speed\)\}/);
- assert.match(watch,/For quality and captions, use the video's native settings\./);
+ assert.match(watch,/Quality and captions: use YouTube's native settings\./);
  assert.match(watch,/activePanel !== 'none' && \(/);
 });
 
@@ -116,6 +116,34 @@ test("Official YouTube iframe API handles muted autoplay, browser block and expl
  assert.match(watch,/visibleWidth \* visibleHeight >= rect\.width \* rect\.height \* 0\.5/);
  assert.match(watch,/player\.unMute\(\)/);
  assert.match(watch,/player\.setVolume\(100\)/);
- assert.match(watch,/onClick=\{enableYoutubeSound\}/);
+ assert.match(watch,/onClick=\{toggleYoutubeSound\}/);
  assert.match(watch,/Use the video's sound control\./);
+});
+
+test("YouTube playback controls match DASH/HLS structure without covering native player",()=>{
+ assert.match(watch,/className="youtube-watch-toolbar bottom-bar"/);
+ assert.match(watch,/className="time-row-above youtube-time-row"/);
+ assert.match(watch,/formatTime\(youtubeCurrent\).*formatTime\(youtubeDuration\)/);
+ assert.match(watch,/className="speed-pill" onClick=\{cycleYoutubeSpeed\}/);
+ assert.match(watch,/className="progress-container youtube-progress"/);
+ assert.match(watch,/className="progress-fill"/);
+ assert.match(watch,/className="progress-thumb"/);
+ assert.match(watch,/aria-label="YouTube lecture seek"/);
+ assert.match(watch,/onChange=\{e => youtubeSeek\(Number\(e.target.value\)\)\}/);
+ assert.match(watch,/className="control-row"/);
+ assert.match(watch,/className="left-controls"/);
+ assert.match(watch,/className="right-controls"/);
+ assert.match(watch,/onClick=\{toggleYoutubePlay\}/);
+ assert.match(watch,/onClick=\{\(\) => youtubeSkip\(-10\)\}/);
+ assert.match(watch,/onClick=\{\(\) => youtubeSkip\(10\)\}/);
+ assert.match(watch,/onClick=\{toggleYoutubeSound\}/);
+ assert.match(watch,/onClick=\{fetchAttachments\}/);
+ assert.match(watch,/onClick=\{fullscreen\}/);
+ assert.match(watch,/player\.getCurrentTime\?\.\(\)/);
+ assert.match(watch,/player\.getVideoLoadedFraction\?\.\(\)/);
+ assert.match(watch,/setYoutubeIsPlaying\(event\.data === 1\)/);
+ assert.match(watch,/window\.clearInterval\(progressTimer\)/);
+ assert.match(watch,/\.youtube-watch-toolbar \.youtube-progress/);
+ assert.match(watch,/\.youtube-watch-toolbar \.ctrl-btn/);
+ assert.doesNotMatch(watch,/className="youtube-app-header"/);
 });
