@@ -493,6 +493,54 @@ function WatchVideoInner() {
   }, [directSolutionUrl, isSolutionPlayback]);
 
   useEffect(() => {
+    pendingDashProbeRef.current = null;
+    setYoutubeProbeDone(false);
+  }, [params.parentId, params.childId]);
+
+  useEffect(() => {
+    if (isSolutionPlayback || isYoutubeRoute || routeYoutubeSource || playbackKind !== 'recorded' ||
+        playbackDeviceMode !== 'pending' || youtubeProbeDone || !params.parentId || !params.childId) return;
+    // Without a reliable route type, ask the authorized resolver once. This
+    // stops real YouTube videos being mistaken for DASH/HLS device choices.
+    const ctl = new AbortController();
+    let cancelled = false;
+    async function identify() {
+      try {
+        const qs = new URLSearchParams({
+          type: 'BATCHES', videoContainerType: 'DASH',
+          childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString()
+        });
+        const res = await fetch('/api/get-video-url?' + qs.toString(), {
+          credentials: 'include', cache: 'no-store', signal: ctl.signal
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (res.status === 401 && payload?.adsRequired) {
+          window.location.replace('https://pwmax.live/key?next=' + encodeURIComponent(window.location.href));
+          return;
+        }
+        if (res.ok && payload?.success && isYoutubePayload(payload)) {
+          setVideoPayload(payload); // Official iframe. No selector or Shaka.
+          return;
+        }
+        if (res.ok && payload?.success && payload?.data?.url) {
+          pendingDashProbeRef.current = {
+            key: params.parentId + ':' + params.childId, at: Date.now(), payload
+          };
+        }
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') addDebugLog('Media type check unavailable; manual playback remains.', 'warn');
+      } finally {
+        if (!cancelled) setYoutubeProbeDone(true);
+      }
+    }
+    void identify();
+    return () => { cancelled = true; ctl.abort(); };
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode,
+      isYoutubeRoute, routeYoutubeSource, isSolutionPlayback, youtubeProbeDone, addDebugLog]);
+
+  useEffect(() => {
+    if (routeYoutubeSource || isSolutionPlayback) return;
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
     if (playbackKind === 'recorded' && playbackDeviceMode === 'pending') return;
 
