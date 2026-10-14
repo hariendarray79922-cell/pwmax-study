@@ -16,6 +16,10 @@ test("Batches renders five labelled, safe auto-sliding sponsor panels in the ban
   assert.match(sponsor, /aria-label="Next sponsor"/);
   assert.match(sponsor, /Show " \+ item.label/);
   assert.match(sponsor, /SLIDE_INTERVAL_MS = 1000/);
+  assert.match(sponsor, /FIRST_VIEW_DWELL_MS = 7000/);
+  assert.match(sponsor, /visitedSlides\.current\.has\(index\)/);
+  assert.match(sponsor, /sourceBySlide\[index\] \|\| "vps"/);
+  assert.match(sponsor, /loading=\{selectedSlide \? "eager" : "lazy"\}/);
   assert.match(sponsor, /window\.setInterval/);
   assert.match(sponsor, /window\.clearInterval/);
   assert.match(sponsor, /document\.visibilityState !== "visible"/);
@@ -39,7 +43,7 @@ test("Age selection defaults closed and prevents under-18 ad-network requests", 
   assert.match(sponsor, /savedAt/);
   assert.match(sponsor, /AGE_TTL/);
   assert.match(sponsor, /localStorage\.removeItem\(AGE_KEY\)/);
-  assert.match(sponsor, /sandbox="allow-scripts"/);
+  assert.match(sponsor, /sandbox=\{sourceMode === "direct" \? "allow-scripts" : "allow-scripts allow-same-origin"\}/);
   assert.doesNotMatch(sponsor, /allow-popups|popunder|POPUNDER_SRC/);
 });
 
