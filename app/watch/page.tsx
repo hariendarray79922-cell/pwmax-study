@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, pendingWatchXp, queueWatchMinute, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
+import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -1893,7 +1894,7 @@ function WatchVideoInner() {
 
           {isYoutubeVideo ? (
             <iframe
-              src={videoPayload?.data?.url}
+              src={youtubeAutoplayEmbedUrl(videoPayload?.data?.url)}
               className={`video-element ${isZoomed ? 'zoomed' : ''}`}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
@@ -1934,7 +1935,7 @@ function WatchVideoInner() {
 
           {/* Overlay Controls */}
           <div 
-            className={`controls-overlay ${(showControls || !playing || isYoutubeVideo) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
+            className={`controls-overlay ${isYoutubeVideo ? 'youtube-overlay' : ''} ${(showControls || !playing || isYoutubeVideo) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
             onPointerDown={e => e.stopPropagation()}
             onPointerUp={e => e.stopPropagation()}
             onClick={e => e.stopPropagation()}
@@ -2288,6 +2289,12 @@ function WatchVideoInner() {
         .controls-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.3s; background: linear-gradient(rgba(0,0,0,0.6) 0%, transparent 20%, transparent 75%, rgba(0,0,0,0.8) 100%); z-index: 20; }
         .controls-overlay.hidden { opacity: 0; pointer-events: none; }
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
+        /* The YouTube iframe owns playback controls. Our old full-screen overlay
+           intercepted its red Play button even though the player had loaded. */
+        .controls-overlay.youtube-overlay,
+        .controls-overlay.youtube-overlay.visible { pointer-events: none; background: transparent; }
+        .controls-overlay.youtube-overlay .top-bar { pointer-events: none; }
+        .controls-overlay.youtube-overlay .top-bar button { pointer-events: auto; }
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
         .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; z-index: 50;}
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
