@@ -30,10 +30,8 @@ test("R2 banner index fetch never uses cookies, VPS or Worker; API fallback on 4
  }finally{globalThis.fetch=prev;}
 });
 
-test("Batch gallery keeps legacy API as safe fallback and banner first-item logic",()=>{
+test("Batch gallery no longer fetches old promotional banners",()=>{
  const src=readFileSync(new URL("../app/study/batches/page.tsx",import.meta.url),"utf8");
- assert.match(src,/tryStaticBannerIndex\(controller.signal\)/);
- assert.match(src,/if \(!payload\) \{/);
- assert.match(src,/fetch\("\/api\/banners"/);
- assert.match(src,/visibleBanners\.slice\(1\)/);
+ assert.doesNotMatch(src,/tryStaticBannerIndex\(|fetch\("\/api\/banners"|<BannerSlider/);
+ assert.match(src,/<QuietSponsoredSlot placement="batches"\s*\/>/);
 });
