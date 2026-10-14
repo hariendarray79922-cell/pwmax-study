@@ -1,0 +1,28 @@
+name: Verify YouTube before Watch device selector
+on:
+  pull_request:
+    paths:
+      - app/watch/page.tsx
+      - lib/watch-youtube-source.mjs
+      - lib/youtube-embed.mjs
+      - tests/watch-youtube-before-device.test.mjs
+      - .github/workflows/verify-watch-youtube-before-device.yml
+  push:
+    branches: [main]
+    paths:
+      - app/watch/page.tsx
+      - lib/watch-youtube-source.mjs
+      - lib/youtube-embed.mjs
+      - tests/watch-youtube-before-device.test.mjs
+      - .github/workflows/verify-watch-youtube-before-device.yml
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify authorized YouTube auto-detection and DASH/HLS fallback
+        run: node --test tests/watch-youtube-before-device.test.mjs
