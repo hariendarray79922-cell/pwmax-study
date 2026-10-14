@@ -114,6 +114,7 @@ export default function QuietSponsoredSlot({
       setAgeBand(band);
     }
     setAgeBand(band);
+    setVisible(false);
     setSlide(0);
     setFailed(false);
     setFallback(false);
