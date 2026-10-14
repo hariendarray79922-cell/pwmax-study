@@ -225,6 +225,9 @@ function WatchVideoInner() {
   const [youtubeSoundEnabled, setYoutubeSoundEnabled] = useState(false);
   const [youtubeAutoplayBlocked, setYoutubeAutoplayBlocked] = useState(false);
   const [youtubeSoundNotice, setYoutubeSoundNotice] = useState("");
+  const [youtubeSettingsOpen, setYoutubeSettingsOpen] = useState(false);
+  const [youtubeRate, setYoutubeRate] = useState(1);
+  const [youtubeAvailableRates, setYoutubeAvailableRates] = useState<number[]>([1]);
   const playerRef = useRef<any>(null);
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
@@ -359,6 +362,9 @@ function WatchVideoInner() {
     setYoutubeSoundEnabled(false);
     setYoutubeAutoplayBlocked(false);
     setYoutubeSoundNotice("");
+    setYoutubeSettingsOpen(false);
+    setYoutubeRate(1);
+    setYoutubeAvailableRates([1]);
 
     void loadYouTubeIframeApi().then(YT => {
       if (cancelled || !frame.isConnected || youtubeIframeRef.current !== frame) return;
@@ -368,6 +374,13 @@ function WatchVideoInner() {
             if (cancelled) return;
             youtubePlayerRef.current = event.target;
             setYoutubeSoundReady(true);
+            try {
+              const available = event.target.getAvailablePlaybackRates?.();
+              if (Array.isArray(available) && available.length) {
+                setYoutubeAvailableRates(available.filter((r: number) => Number.isFinite(r) && r >= 0.25 && r <= 2));
+              }
+              setYoutubeRate(Number(event.target.getPlaybackRate?.() || 1));
+            } catch {}
             // The official API's mute() is reliable; mute=1 URL alone is not.
             try { event.target.mute(); } catch {}
             const rect = frame.getBoundingClientRect();
@@ -377,6 +390,9 @@ function WatchVideoInner() {
                 visibleWidth * visibleHeight >= rect.width * rect.height * 0.5) {
               try { event.target.playVideo(); } catch {}
             }
+          },
+          onPlaybackRateChange: (event: any) => {
+            if (!cancelled) setYoutubeRate(Number(event?.data || 1));
           },
           onAutoplayBlocked: () => {
             if (!cancelled) setYoutubeAutoplayBlocked(true);
@@ -417,6 +433,22 @@ function WatchVideoInner() {
       setYoutubeSoundNotice("");
     } catch {
       setYoutubeSoundNotice("Use the video's sound control.");
+    }
+  };
+
+  const setYoutubePlaybackSpeed = (value: number) => {
+    const player = youtubePlayerRef.current;
+    try {
+      const available: number[] = player?.getAvailablePlaybackRates?.() || [];
+      if (!player || typeof player.setPlaybackRate !== "function" || !available.includes(value)) {
+        setYoutubeSoundNotice("Use the player's settings for this speed.");
+        return;
+      }
+      player.setPlaybackRate(value);
+      setYoutubeRate(Number(player.getPlaybackRate?.() || value));
+      setYoutubeSoundNotice("");
+    } catch {
+      setYoutubeSoundNotice("Use the player's settings for this speed.");
     }
   };
 
@@ -2025,25 +2057,6 @@ function WatchVideoInner() {
             </div>
           )}
 
-          {isYoutubeVideo && (
-            <div className="youtube-app-header">
-              <button type="button" className="youtube-header-back" onClick={handleBackBtn} aria-label="Back to lectures">←</button>
-              <div className="youtube-app-label">
-                <strong>PW MAX Study</strong>
-                <span title={params.title}>{params.title}</span>
-              </div>
-              <div className="youtube-app-actions">
-                <span className="youtube-app-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
-                <button type="button" onClick={enableYoutubeSound}
-                  aria-label={youtubeSoundEnabled ? "Sound enabled" : "Enable sound"}>
-                  {youtubeSoundEnabled ? "Sound On" : (youtubeAutoplayBlocked ? "Play + Sound" : "Enable Sound")}
-                </button>
-                <button type="button" onClick={fetchAttachments}>Notes</button>
-                <button type="button" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}>Chat</button>
-              </div>
-              {youtubeSoundNotice && <span className="youtube-sound-note" role="status">{youtubeSoundNotice}</span>}
-            </div>
-          )}
           {isYoutubeVideo ? (
             youtubeIframeSrc ? <iframe
               ref={youtubeIframeRef}
@@ -2056,6 +2069,50 @@ function WatchVideoInner() {
             /> : <div className="video-element" aria-label="Preparing video player" />
           ) : (
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
+          )}
+          {isYoutubeVideo && (
+            <div className="youtube-watch-toolbar" role="toolbar" aria-label="PW MAX lecture tools">
+              <div className="youtube-toolbar-main">
+                <button className="youtube-toolbar-icon" type="button" onClick={handleBackBtn} aria-label="Back to lectures" title="Back">❮❮</button>
+                <span className="youtube-toolbar-title" title={params.title}>{params.title}</span>
+                <span className="youtube-toolbar-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
+                <button className="youtube-toolbar-btn" type="button" onClick={enableYoutubeSound} title="Enable lecture sound">
+                  {youtubeSoundEnabled ? "🔊" : "🔇"}<span className="youtube-toolbar-btn-label">{youtubeSoundEnabled ? "Sound On" : (youtubeAutoplayBlocked ? "Play + Sound" : "Sound")}</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button" onClick={fetchAttachments}
+                  aria-pressed={activePanel === 'attachments'} title="Attachments and notes">
+                  <span aria-hidden="true">📎</span><span className="youtube-toolbar-btn-label">Attachments</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button"
+                  onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')}
+                  aria-pressed={activePanel === 'timeline'} title="Lecture timeline">
+                  <span aria-hidden="true">☷</span><span className="youtube-toolbar-btn-label">Timeline</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button"
+                  onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
+                  aria-pressed={activePanel === 'chat'} title="Class chat">
+                  <span aria-hidden="true">▤</span><span className="youtube-toolbar-btn-label">Chat</span>
+                </button>
+                <button className="youtube-toolbar-btn" type="button"
+                  onClick={() => setYoutubeSettingsOpen(!youtubeSettingsOpen)}
+                  aria-expanded={youtubeSettingsOpen} title="Player settings">
+                  <span aria-hidden="true">⚙</span><span className="youtube-toolbar-btn-label">Settings</span>
+                </button>
+                <button className="youtube-toolbar-icon" type="button" onClick={fullscreen} aria-label="Fullscreen" title="Fullscreen">⛶</button>
+              </div>
+              {youtubeSettingsOpen && (
+                <div className="youtube-settings-inline">
+                  <span className="youtube-settings-label">Speed</span>
+                  {youtubeAvailableRates.map(speed => (
+                    <button key={speed} type="button"
+                      aria-pressed={youtubeRate === speed}
+                      onClick={() => setYoutubePlaybackSpeed(speed)}>{speed}x</button>
+                  ))}
+                  <span className="youtube-settings-hint">For quality and captions, use the video's native settings.</span>
+                </div>
+              )}
+              {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
+            </div>
           )}
           
           {!isYoutubeVideo && (playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) || (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
