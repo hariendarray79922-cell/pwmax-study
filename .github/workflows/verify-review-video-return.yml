@@ -7,6 +7,7 @@ on:
       - app/watch/page.tsx
       - lib/test-review-return.ts
       - tests/test-review-return.test.mjs
+      - tests/watch-direct-signed-playback.test.mjs
       - .github/workflows/verify-review-video-return.yml
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - app/watch/page.tsx
       - lib/test-review-return.ts
       - tests/test-review-return.test.mjs
+      - tests/watch-direct-signed-playback.test.mjs
 permissions:
   contents: read
 jobs:
@@ -28,7 +30,7 @@ jobs:
         with:
           node-version: '22'
       - name: Functional return safety and existing Test/DPP regressions
-        run: node --experimental-strip-types --test tests/test-review-return.test.mjs tests/testdpp-explicit-submit.test.mjs
+        run: node --experimental-strip-types --test tests/test-review-return.test.mjs tests/testdpp-explicit-submit.test.mjs tests/watch-direct-signed-playback.test.mjs tests/watch-youtube-embed.test.mjs
       - name: Install and typecheck
         run: |
           npm install --no-audit --no-fund
