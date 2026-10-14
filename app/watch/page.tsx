@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { safeTestReturnPath } from "../../lib/test-review-return";
 import { recordActivePlayback } from "../../lib/pwmax-xp";
 import { youtubeEmbedUrl } from "../../lib/youtube-embed.mjs";
+import { firstYoutubeSource, youtubeSourceFromPayload, isYoutubePayload } from "../../lib/watch-youtube-source.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -214,6 +215,8 @@ function WatchVideoInner() {
   const [isDragging, setIsDragging] = useState(false);
 
   const [videoPayload, setVideoPayload] = useState<any>(null);
+  const [youtubeProbeDone, setYoutubeProbeDone] = useState(false);
+  const pendingDashProbeRef = useRef<{ key: string; at: number; payload: any } | null>(null);
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
@@ -288,25 +291,34 @@ function WatchVideoInner() {
       startTime: s(search.get("startTime")),
       routeStatus: s(search.get("status") || search.get("tag")),
       routeLectureType: s(search.get("lectureType")),
+      routeVideoType: s(search.get("vType") || search.get("videoType") || search.get("type") || search.get("Type")),
     };
   }, [search]);
 
-  // Official YouTube iframe for YouTube media; regular DASH/HLS remains Shaka.
-  const youtubeDeclared = String(videoPayload?.data?.urlType || "").toLowerCase() === "youtube" || videoPayload?.data?.isYoutube === true;
-  const youtubeSrc = youtubeEmbedUrl(videoPayload?.data?.url) ||
-    (youtubeDeclared ? youtubeEmbedUrl(videoPayload?.data?.youtubeUrl || videoPayload?.data?.videoId) : "");
+  // Genuine YouTube videos use the official iframe, never the device chooser.
+  const routeYoutubeSource = firstYoutubeSource(
+    search.get("youtubeUrl"), search.get("videoUrl"), search.get("VideoUrl"), search.get("sourceUrl")
+  );
+  const youtubeDeclared = isYoutubePayload(videoPayload);
+  const youtubeSrc = youtubeEmbedUrl(routeYoutubeSource) || youtubeEmbedUrl(youtubeSourceFromPayload(videoPayload));
   const isYoutubeVideo = Boolean(youtubeSrc) || youtubeDeclared;
-  const isYoutubeRoute = /youtube|youtu\.be/i.test(params.routeStatus + " " + params.routeLectureType);
+  const isYoutubeRoute = Boolean(routeYoutubeSource) ||
+    /youtube|youtu\.be/i.test([params.routeStatus, params.routeLectureType, params.routeVideoType].join(" "));
 
   useEffect(() => {
+    if (routeYoutubeSource) return; // Valid public YouTube URL needs no resolver.
     if (isYoutubeRoute && playbackKind === "recorded" && playbackDeviceMode === "pending") {
-      setPlaybackDeviceMode("DASH"); // Resolver parameter; Shaka stays disabled for YouTube.
+      setPlaybackDeviceMode("DASH"); // Resolver parameter; YouTube still uses iframe.
     }
-  }, [isYoutubeRoute, playbackKind, playbackDeviceMode]);
+  }, [routeYoutubeSource, isYoutubeRoute, playbackKind, playbackDeviceMode]);
 
   const chatLiveMode = isLiveStream || (playbackKind === 'live' && (loading || !playerRef.current));
 
   useEffect(() => {
+    // Never carry a previous video's YouTube iframe or signed URL into the next lecture.
+    setVideoPayload(null);
+    pendingDashProbeRef.current = null;
+    setYoutubeProbeDone(false);
     recordedSlidesLoadedRef.current = false; recordedChatLoadedRef.current = false;
     liveChatInitialLoadedRef.current = false; liveChatFetchInFlightRef.current = false;
     chatStickToBottomRef.current = true; lastSlidePopupIdRef.current = "";
@@ -318,7 +330,7 @@ function WatchVideoInner() {
     setDetectedLiveStartMs(NaN); isVODRef.current = false; liveEdgeMediaTimeRef.current = 0;
     liveEdgeWallClockRef.current = 0; liveUserRewoundRef.current = false;
     liveStartupSyncUntilRef.current = 0; liveStartupSyncAttemptsRef.current = 0;
-  }, [params.childId]);
+  }, [params.parentId, params.childId, routeYoutubeSource, isYoutubeRoute]);
 
   useEffect(() => {
     let cancelled = false;
@@ -485,6 +497,49 @@ function WatchVideoInner() {
   }, [directSolutionUrl, isSolutionPlayback]);
 
   useEffect(() => {
+    if (isSolutionPlayback || isYoutubeRoute || routeYoutubeSource || playbackKind !== 'recorded' ||
+        playbackDeviceMode !== 'pending' || youtubeProbeDone || !params.parentId || !params.childId) return;
+    // Without a reliable route type, ask the authorized resolver once. This
+    // stops real YouTube videos being mistaken for DASH/HLS device choices.
+    const ctl = new AbortController();
+    let cancelled = false;
+    async function identify() {
+      try {
+        const qs = new URLSearchParams({
+          type: 'BATCHES', videoContainerType: 'DASH',
+          childId: params.childId, parentId: params.parentId, reqTime: Date.now().toString()
+        });
+        const res = await fetch('/api/get-video-url?' + qs.toString(), {
+          credentials: 'include', cache: 'no-store', signal: ctl.signal
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (res.status === 401 && payload?.adsRequired) {
+          window.location.replace('https://pwmax.live/key?next=' + encodeURIComponent(window.location.href));
+          return;
+        }
+        if (res.ok && payload?.success && isYoutubePayload(payload)) {
+          setVideoPayload(payload); // Official iframe. No selector or Shaka.
+          return;
+        }
+        if (res.ok && payload?.success && payload?.data?.url) {
+          pendingDashProbeRef.current = {
+            key: params.parentId + ':' + params.childId, at: Date.now(), payload
+          };
+        }
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') addDebugLog('Media type check unavailable; manual playback remains.', 'warn');
+      } finally {
+        if (!cancelled) setYoutubeProbeDone(true);
+      }
+    }
+    void identify();
+    return () => { cancelled = true; ctl.abort(); };
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode,
+      isYoutubeRoute, routeYoutubeSource, isSolutionPlayback, youtubeProbeDone, addDebugLog]);
+
+  useEffect(() => {
+    if (routeYoutubeSource || isSolutionPlayback) return;
     if (!params.parentId || !params.childId || playbackKind === 'checking') return;
     if (playbackKind === 'recorded' && playbackDeviceMode === 'pending') return;
 
@@ -492,8 +547,18 @@ function WatchVideoInner() {
     let cancelled = false;
 
     async function requestContainer(container: 'DASH' | 'HLS') {
+      const cached = pendingDashProbeRef.current;
+      if (container === 'DASH' && cached &&
+          cached.key === params.parentId + ':' + params.childId &&
+          Date.now() - cached.at < 45_000) {
+        pendingDashProbeRef.current = null;
+        addDebugLog('Reused initial signed DASH lookup.', 'info');
+        return cached.payload;
+      }
       const qs = new URLSearchParams({
-        type: isYoutubeRoute ? "youtube" : "BATCHES",
+        // Do not request type=youtube without a VideoUrl; the backend would return an empty link.
+        // Real YouTube sources are already handled as direct embeds above.
+        type: "BATCHES",
         videoContainerType: container,
         childId: params.childId,
         parentId: params.parentId,
@@ -567,7 +632,7 @@ function WatchVideoInner() {
           );
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
 
-          if (payload?.data?.isYoutube || String(payload?.data?.urlType || "").toLowerCase() === "youtube" || youtubeEmbedUrl(rawUrl)) {
+          if (isYoutubePayload(payload)) {
             if (!cancelled) setVideoPayload({
               ...payload,
               data: { ...payload.data, requestedContainerType: container },
@@ -624,7 +689,7 @@ function WatchVideoInner() {
       cancelled = true;
       ctl.abort();
     };
-  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeRoute]);
+  }, [params.parentId, params.childId, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeRoute, routeYoutubeSource, isSolutionPlayback]);
 
   useEffect(() => {
     let cancelled = false; let interval: ReturnType<typeof setInterval> | null = null;
@@ -1247,7 +1312,7 @@ function WatchVideoInner() {
         {/* ================= VIDEO AREA ================= */}
         <div className="video-area" onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onPointerLeave={handlePointerUp} onPointerCancel={handlePointerUp}>
           
-          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeVideo && !isYoutubeRoute && (
+          {playbackKind === 'recorded' && playbackDeviceMode === 'pending' && youtubeProbeDone && !isYoutubeVideo && !isYoutubeRoute && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -1284,7 +1349,7 @@ function WatchVideoInner() {
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
 
-          {(playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending' && !isYoutubeVideo)) && (
+          {!isYoutubeVideo && (playbackKind === 'checking' || (playbackKind === 'live' && playbackDeviceMode === 'pending') || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !isYoutubeRoute && !youtubeProbeDone)) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
