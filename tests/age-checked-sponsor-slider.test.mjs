@@ -43,9 +43,10 @@ test("Age selection defaults closed and prevents under-18 ad-network requests", 
   assert.doesNotMatch(sponsor, /allow-popups|popunder|POPUNDER_SRC/);
 });
 
-test("Ads remain optional, lazy and controlled by the admin public switch", () => {
-  assert.match(sponsor, /config\?\.ads\?\.enabled === true/);
+test("Optional ads are independent of the Study ads/access on-off switch", () => {
+  assert.doesNotMatch(sponsor, /config\?\.ads\?\.enabled === true|\/api\/access-config|setEnabled\(/);
   assert.match(sponsor, /IntersectionObserver/);
+  assert.match(sponsor, /ageBand !== "adult"/);
   assert.match(sponsor, /mounted && visible/);
   assert.match(sponsor, /SPONSORED · OPTIONAL/);
   assert.match(sponsor, /Hide this sponsor/);
@@ -54,6 +55,7 @@ test("Ads remain optional, lazy and controlled by the admin public switch", () =
   assert.match(sponsor, /sourceMode === "direct"/);
   assert.match(sponsor, /VPS_BASE/);
   assert.match(sponsor, /FALLBACK_BASE/);
+  assert.match(sponsor, /loading="eager"/);
 });
 
 test("Contact and Donate retain one quiet slot, Study and Get Key keep the ad-free layout", () => {

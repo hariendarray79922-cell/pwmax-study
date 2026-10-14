@@ -49,7 +49,6 @@ export default function QuietSponsoredSlot({
   const holder = useRef<HTMLElement | null>(null);
   const pauseUntil = useRef(0);
   const [ageBand, setAgeBand] = useState<AgeBand>(null);
-  const [enabled, setEnabled] = useState(false);
   const [visible, setVisible] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [slide, setSlide] = useState(0);
@@ -71,25 +70,12 @@ export default function QuietSponsoredSlot({
     };
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const response = await fetch("/api/access-config", {
-          credentials: "omit", cache: "no-cache", signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const config = await response.json();
-        if (!controller.signal.aborted) setEnabled(config?.ads?.enabled === true);
-      } catch {
-        // Ads fail closed. Study and navigation continue working.
-      }
-    })();
-    return () => controller.abort();
-  }, []);
+  // These placements are independent of the Study access/ads switch.
+  // They never block Study, Batches, Contact or Donate, and only request
+  // third-party ad content after an explicit 18+ choice and visibility.
 
   useEffect(() => {
-    if (!enabled || ageBand !== "adult" || hidden || !holder.current) return;
+    if (ageBand !== "adult" || hidden || !holder.current) return;
     const node = holder.current;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
@@ -103,18 +89,18 @@ export default function QuietSponsoredSlot({
     }, { rootMargin: "320px 0px", threshold: 0.01 });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [enabled, ageBand, hidden]);
+  }, [ageBand, hidden]);
 
   // Mount each iframe ONCE when that slide first becomes visible.
   // Keeping it mounted across rotations avoids ad refresh / fake impressions.
   useEffect(() => {
-    if (!enabled || ageBand !== "adult" || !visible || hidden) return;
+    if (ageBand !== "adult" || !visible || hidden) return;
     const index = isSlider ? slide : 0;
     setMountedSlides(previous => previous.includes(index) ? previous : [...previous, index]);
-  }, [enabled, ageBand, visible, hidden, isSlider, slide]);
+  }, [ageBand, visible, hidden, isSlider, slide]);
 
   useEffect(() => {
-    if (!isSlider || !enabled || ageBand !== "adult" || hidden || !visible) return;
+    if (!isSlider || ageBand !== "adult" || hidden || !visible) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const interval = window.setInterval(() => {
       if (document.visibilityState !== "visible" || Date.now() < pauseUntil.current) return;
@@ -123,7 +109,7 @@ export default function QuietSponsoredSlot({
       setSlide(previous => (previous + 1) % BATCH_SLIDES.length);
     }, SLIDE_INTERVAL_MS);
     return () => window.clearInterval(interval);
-  }, [isSlider, enabled, ageBand, hidden, visible]);
+  }, [isSlider, ageBand, hidden, visible]);
 
   function chooseAge(band: Exclude<AgeBand, null>) {
     try {
@@ -155,7 +141,7 @@ export default function QuietSponsoredSlot({
     pauseUntil.current = Date.now() + 10000;
   }
 
-  if (!enabled || hidden) return null;
+  if (hidden) return null;
 
   const buttonStyle = {
     border: "1px solid #cbd5e1", borderRadius: 9, background: "#ffffff",
@@ -262,7 +248,7 @@ export default function QuietSponsoredSlot({
                       title={"Sponsored " + item.label}
                       src={sourceMode === "direct" ? undefined : source}
                       srcDoc={sourceMode === "direct" ? approvedSponsorFrame(format as ApprovedFormat) : undefined}
-                      loading="lazy"
+                      loading="eager"
                       width={width}
                       height={height}
                       referrerPolicy="strict-origin-when-cross-origin"
