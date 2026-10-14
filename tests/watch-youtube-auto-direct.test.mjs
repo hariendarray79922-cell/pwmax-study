@@ -29,6 +29,7 @@ test("Watch probes unidentified recorded media before selecting DASH/HLS, withou
   assert.match(watch, /res\.ok && payload\?\.success && isYoutubePayload\(payload\)/);
   assert.match(watch, /setVideoPayload\(payload\); \/\/ Official iframe/);
   assert.match(watch, /pendingDashProbeRef\.current = \{/);
+  assert.match(watch, /setVideoPayload\(null\);\n    pendingDashProbeRef\.current = null;\n    setYoutubeProbeDone\(false\)/);
   assert.match(watch, /cached\.key === params\.parentId/);
   assert.match(watch, /type: "BATCHES"/);
   assert.match(watch, /youtubeProbeDone && !isYoutubeVideo && !isYoutubeRoute/);
