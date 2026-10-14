@@ -324,7 +324,7 @@ export default function ContactPage() {
           </p>
         </div>
 
-        <QuietSponsoredSlot placement="contact" />
+        <QuietSponsoredSlot placement="contact" variant="gallery" />
 
         <footer className="contact-footer">
           © {new Date().getFullYear()} PW MAX. All rights reserved.
