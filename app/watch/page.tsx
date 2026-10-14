@@ -189,10 +189,16 @@ function loadYouTubeIframeApi(): Promise<any> {
     const previousReady = host.onYouTubeIframeAPIReady;
     let finished = false;
     const timer = window.setTimeout(() => finish(new Error("YouTube player API timed out.")), 15000);
+    // If another script loaded the API before this callback was attached,
+    // polling recovers the ready YT.Player constructor without a false timeout.
+    const poll = window.setInterval(() => {
+      if (host.YT?.Player) finish();
+    }, 150);
     function finish(error?: Error) {
       if (finished) return;
       finished = true;
       window.clearTimeout(timer);
+      window.clearInterval(poll);
       if (error || !host.YT?.Player) reject(error || new Error("YouTube player API unavailable."));
       else resolve(host.YT);
     }
@@ -421,7 +427,7 @@ function WatchVideoInner() {
 
     void loadYouTubeIframeApi().then(YT => {
       if (cancelled || !frame.isConnected || youtubeIframeRef.current !== frame) return;
-      instance = new YT.Player(frame, {
+      instance = new YT.Player(frame.id, {
         events: {
           onReady: (event: any) => {
             if (cancelled) return;
@@ -2252,8 +2258,10 @@ function WatchVideoInner() {
           )}
           {isYoutubeVideo ? (
             youtubeIframeSrc ? <iframe
+              id="pwmax-youtube-watch-player"
               ref={youtubeIframeRef}
               src={youtubeIframeSrc}
+              referrerPolicy="strict-origin-when-cross-origin"
               title={params.title}
               className={`video-element ${isZoomed ? 'zoomed' : ''}`}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
