@@ -226,6 +226,7 @@ function WatchVideoInner() {
   const [youtubeAutoplayBlocked, setYoutubeAutoplayBlocked] = useState(false);
   const [youtubeSoundNotice, setYoutubeSoundNotice] = useState("");
   const [youtubeSettingsOpen, setYoutubeSettingsOpen] = useState(false);
+  const youtubeSettingsAnchorRef = useRef<HTMLDivElement | null>(null);
   const [youtubeSettingsTab, setYoutubeSettingsTab] = useState<"root" | "speed" | "quality">("root");
   const [youtubeNativeControls, setYoutubeNativeControls] = useState(false);
   const [youtubeResumeSeconds, setYoutubeResumeSeconds] = useState<number | null>(null);
@@ -357,6 +358,29 @@ function WatchVideoInner() {
   useEffect(() => {
     setYoutubeOrigin(window.location.origin);
   }, []);
+
+  // A popover must close with Escape or an outside click, not stretch Watch.
+  useEffect(() => {
+    if (!youtubeSettingsOpen) return;
+    const handleOutside = (event: PointerEvent) => {
+      if (!youtubeSettingsAnchorRef.current?.contains(event.target as Node)) {
+        setYoutubeSettingsOpen(false);
+        setYoutubeSettingsTab("root");
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setYoutubeSettingsOpen(false);
+        setYoutubeSettingsTab("root");
+      }
+    };
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [youtubeSettingsOpen]);
 
   const youtubeIframeSrc = isYoutubeVideo && youtubeOrigin
     ? youtubeAutoplayEmbedUrl(videoPayload?.data?.url, youtubeOrigin, youtubeNativeControls, youtubeResumeSeconds)
@@ -2193,7 +2217,7 @@ function WatchVideoInner() {
         
         {/* ================= VIDEO AREA ================= */}
         <div 
-          className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""} ${isYoutubeVideo && youtubeSettingsOpen ? "youtube-settings-expanded" : ""}`} 
+          className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""}`} 
           onPointerDown={handlePointerDown} 
           onPointerUp={handlePointerUp} 
           onPointerLeave={handlePointerUp} 
@@ -2302,18 +2326,14 @@ function WatchVideoInner() {
                     aria-pressed={activePanel === 'timeline'} aria-label="Timeline" title="Timeline">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
                   </button>
+                  <div className="youtube-settings-anchor" ref={youtubeSettingsAnchorRef}>
                   <button className="ctrl-btn" type="button"
                     onClick={() => { setYoutubeSettingsOpen(!youtubeSettingsOpen); setYoutubeSettingsTab("root"); }}
-                    aria-expanded={youtubeSettingsOpen} aria-label="Settings" title="Settings">
+                    aria-expanded={youtubeSettingsOpen} aria-haspopup="true" aria-controls="youtube-settings-popup" aria-label="Settings" title="Settings">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96a8 8 0 0 0-1.62-.94l-.37-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a8 8 0 0 0-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.73 8.87a.49.49 0 0 0 .13.61l2.03 1.58a8 8 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.13.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .43-.17.47-.41l.37-2.54c.59-.24 1.12-.56 1.62-.94l2.39.96c.22.07.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>
                   </button>
-                  <button className="ctrl-btn" type="button" onClick={fullscreen} aria-label="Fullscreen" title="Fullscreen">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
-                  </button>
-                </div>
-              </div>
               {youtubeSettingsOpen && (
-                <div className="settings-menu youtube-settings-menu" aria-label="PW MAX playback settings">
+                <div id="youtube-settings-popup" className="settings-menu youtube-settings-menu" aria-label="PW MAX playback settings">
                   {youtubeSettingsTab === "root" ? (
                     <>
                       <button type="button" onClick={() => setYoutubeSettingsTab("quality")}>Quality <span>Auto ❯</span></button>
@@ -2345,6 +2365,12 @@ function WatchVideoInner() {
                   )}
                 </div>
               )}
+                  </div>
+                  <button className="ctrl-btn" type="button" onClick={fullscreen} aria-label="Fullscreen" title="Fullscreen">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+                  </button>
+                </div>
+              </div>
               {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
             </div>
           )}
@@ -2731,7 +2757,15 @@ function WatchVideoInner() {
         .youtube-watch-toolbar .ctrl-btn[aria-pressed="true"],
         .youtube-watch-toolbar .ctrl-btn[aria-expanded="true"] { color:#a88cff; }
         .youtube-watch-toolbar .ctrl-btn:hover { color:#d8caff; }
-        .youtube-settings-menu.settings-menu { position:static; align-self:flex-end; margin-top:3px; margin-right:0; min-width:190px; max-height:min(230px,40vh); overflow-y:auto; background:rgba(28,28,28,.97); border:1px solid rgba(255,255,255,.13); border-radius:8px; }
+        .youtube-watch-toolbar.bottom-bar { position:relative; z-index:40; overflow:visible; }
+        .youtube-settings-anchor { position:relative; display:inline-flex; align-items:center; flex:0 0 auto; z-index:41; }
+        .youtube-settings-anchor .youtube-settings-menu.settings-menu {
+          position:absolute; bottom:calc(100% + 10px); top:auto; right:0; left:auto;
+          margin:0; min-width:200px; width:max-content; max-width:min(290px, calc(100vw - 24px));
+          max-height:min(280px, calc(100dvh - 130px)); overflow-y:auto; z-index:50;
+          background:rgba(28,28,28,.97); border:1px solid rgba(255,255,255,.13);
+          border-radius:8px; box-shadow:0 10px 28px rgba(0,0,0,.55);
+        }
         .youtube-settings-menu .youtube-quality-note { padding:11px 15px; font-size:12px; line-height:1.5; color:#c8c8d0; max-width:270px; }
         .youtube-watch-toolbar .youtube-volume-group { flex:0 0 auto; }
         .youtube-watch-toolbar .youtube-volume-group .vol-slider { width:64px; }
@@ -3083,7 +3117,6 @@ function WatchVideoInner() {
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
           .video-area.youtube-video-area { display:flex; height:max(390px, calc(100vw * 9 / 16 + 190px)) !important; aspect-ratio:auto; }
-          .video-area.youtube-video-area.youtube-settings-expanded { height:max(480px, calc(100vw * 9 / 16 + 282px)) !important; }
           .youtube-video-area .video-element { flex:1 1 auto; height:0; min-height:200px; }
           .youtube-watch-toolbar.bottom-bar { padding:6px 6px 10px; gap:4px; }
           .youtube-watch-toolbar .left-controls, .youtube-watch-toolbar .right-controls { gap:2px; }
@@ -3093,7 +3126,7 @@ function WatchVideoInner() {
           .youtube-nav-row { padding:0 7px; flex-basis:40px; }
           .youtube-watch-toolbar .youtube-volume-group { gap:2px; }
           .youtube-watch-toolbar .youtube-volume-group .vol-slider { display:block; opacity:1; width:52px; height:12px; }
-          .youtube-settings-menu.settings-menu { max-height:160px; min-width:185px; }
+          .youtube-settings-anchor .youtube-settings-menu.settings-menu { max-height:min(200px, 36dvh); min-width:185px; max-width:calc(100vw - 20px); right:-34px; }
           .side-panel { width: 100vw !important; flex: 1; border-left: none; border-top: 1px solid #333; }
           .vol-slider { display: none; }
           .youtube-watch-toolbar .vol-slider { display:block; }
