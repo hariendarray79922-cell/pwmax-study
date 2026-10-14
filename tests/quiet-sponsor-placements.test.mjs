@@ -28,11 +28,13 @@ test("sponsors load only if Admin ads are enabled and the placement is near view
   assert.match(slot, /config\?\.ads\?\.enabled === true/);
   assert.match(slot, /if \(!enabled \|\| hidden\) return null/);
   assert.match(slot, /IntersectionObserver/);
+  assert.match(slot, /FIRST_VIEW_DWELL_MS = 7000/);
+  assert.match(slot, /sourceBySlide\[index\] \|\| "vps"/);
   assert.match(slot, /mounted && visible/);
-  assert.match(slot, /loading="lazy"/);
+  assert.match(slot, /loading=\{selectedSlide \? "eager" : "lazy"\}/);
   assert.match(slot, /approvedSponsorFrame\(format as ApprovedFormat\)/);
   assert.match(slot, /SPONSORED · OPTIONAL/);
-  assert.match(slot, /sandbox="allow-scripts"/);
+  assert.match(slot, /sandbox=\{sourceMode === "direct" \? "allow-scripts" : "allow-scripts allow-same-origin"\}/);
   assert.doesNotMatch(slot, /allow-popups|window\.open|popunder|top-navigation|document\.write/);
 });
 
