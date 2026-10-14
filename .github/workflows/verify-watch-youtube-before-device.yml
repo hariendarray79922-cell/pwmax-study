@@ -5,6 +5,7 @@ on:
       - app/watch/page.tsx
       - lib/watch-youtube-source.mjs
       - lib/watch-media-routing.mjs
+      - tests/watch-owned-stream.test.mjs
       - lib/watch-media-routing.d.mts
       - lib/youtube-embed.mjs
       - tests/watch-youtube-before-device.test.mjs
@@ -17,6 +18,7 @@ on:
       - app/watch/page.tsx
       - lib/watch-youtube-source.mjs
       - lib/watch-media-routing.mjs
+      - tests/watch-owned-stream.test.mjs
       - lib/watch-media-routing.d.mts
       - lib/youtube-embed.mjs
       - tests/watch-youtube-before-device.test.mjs
@@ -33,4 +35,4 @@ jobs:
         with:
           node-version: '22'
       - name: Verify authorized YouTube auto-detection and DASH/HLS fallback
-        run: node --test tests/watch-youtube-before-device.test.mjs tests/watch-youtube-embed.test.mjs tests/legacy-watch-youtube-source-bridge.test.mjs
+        run: node --test tests/watch-youtube-before-device.test.mjs tests/watch-owned-stream.test.mjs tests/watch-youtube-embed.test.mjs tests/legacy-watch-youtube-source-bridge.test.mjs
