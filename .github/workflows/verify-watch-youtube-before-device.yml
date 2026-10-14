@@ -8,6 +8,8 @@ on:
       - lib/watch-media-routing.d.mts
       - lib/youtube-embed.mjs
       - tests/watch-youtube-before-device.test.mjs
+      - tests/watch-youtube-embed.test.mjs
+      - tests/legacy-watch-youtube-source-bridge.test.mjs
       - .github/workflows/verify-watch-youtube-before-device.yml
   push:
     branches: [main]
@@ -18,6 +20,8 @@ on:
       - lib/watch-media-routing.d.mts
       - lib/youtube-embed.mjs
       - tests/watch-youtube-before-device.test.mjs
+      - tests/watch-youtube-embed.test.mjs
+      - tests/legacy-watch-youtube-source-bridge.test.mjs
       - .github/workflows/verify-watch-youtube-before-device.yml
 
 jobs:
@@ -29,4 +33,4 @@ jobs:
         with:
           node-version: '22'
       - name: Verify authorized YouTube auto-detection and DASH/HLS fallback
-        run: node --test tests/watch-youtube-before-device.test.mjs
+        run: node --test tests/watch-youtube-before-device.test.mjs tests/watch-youtube-embed.test.mjs tests/legacy-watch-youtube-source-bridge.test.mjs
