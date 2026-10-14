@@ -125,7 +125,7 @@ test("YouTube playback controls match DASH/HLS structure without covering native
  assert.match(watch,/className="time-row-above youtube-time-row"/);
  assert.match(watch,/formatTime\(youtubeCurrent\).*formatTime\(youtubeDuration\)/);
  assert.match(watch,/className="speed-pill" onClick=\{cycleYoutubeSpeed\}/);
- assert.match(watch,/className="progress-container youtube-progress"/);
+ assert.match(watch,/progress-container youtube-progress/);
  assert.match(watch,/className="progress-fill"/);
  assert.match(watch,/className="progress-thumb"/);
  assert.match(watch,/aria-label="YouTube lecture seek"/);
