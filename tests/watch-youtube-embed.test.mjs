@@ -96,6 +96,8 @@ test("YouTube PW MAX toolbar provides the same lecture tools as recorded player"
  assert.match(watch,/aria-pressed=\{activePanel === 'timeline'\}/);
  assert.match(watch,/aria-expanded=\{youtubeSettingsOpen\}/);
  assert.match(watch,/onClick=\{fullscreen\}/);
+ assert.match(watch,/player\.seekTo\(timeInSec, true\)/);
+ assert.match(watch,/commitSeek\(timeInSec, true\)/);
  assert.match(watch,/onClick=\{enableYoutubeSound\}/);
  assert.match(watch,/getAvailablePlaybackRates\?\.\(\)/);
  assert.match(watch,/player\.setPlaybackRate\(value\)/);
