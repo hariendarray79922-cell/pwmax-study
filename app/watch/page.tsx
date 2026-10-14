@@ -557,7 +557,9 @@ function WatchVideoInner() {
         return cached.payload;
       }
       const qs = new URLSearchParams({
-        type: isYoutubeRoute ? "youtube" : "BATCHES",
+        // Do not request type=youtube without a VideoUrl; the backend would return an empty link.
+        // Real YouTube sources are already handled as direct embeds above.
+        type: "BATCHES",
         videoContainerType: container,
         childId: params.childId,
         parentId: params.parentId,
