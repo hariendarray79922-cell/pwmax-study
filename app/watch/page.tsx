@@ -226,6 +226,9 @@ function WatchVideoInner() {
   const [youtubeAutoplayBlocked, setYoutubeAutoplayBlocked] = useState(false);
   const [youtubeSoundNotice, setYoutubeSoundNotice] = useState("");
   const [youtubeSettingsOpen, setYoutubeSettingsOpen] = useState(false);
+  const [youtubeSettingsTab, setYoutubeSettingsTab] = useState<"root" | "speed" | "quality">("root");
+  const [youtubeVolume, setYoutubeVolume] = useState(0);
+  const youtubeLastVolumeRef = useRef(1);
   const [youtubeRate, setYoutubeRate] = useState(1);
   const [youtubeAvailableRates, setYoutubeAvailableRates] = useState<number[]>([1]);
   const [youtubeIsPlaying, setYoutubeIsPlaying] = useState(false);
@@ -367,6 +370,8 @@ function WatchVideoInner() {
     setYoutubeAutoplayBlocked(false);
     setYoutubeSoundNotice("");
     setYoutubeSettingsOpen(false);
+    setYoutubeSettingsTab("root");
+    setYoutubeVolume(0);
     setYoutubeRate(1);
     setYoutubeAvailableRates([1]);
     setYoutubeIsPlaying(false);
@@ -404,7 +409,7 @@ function WatchVideoInner() {
               setYoutubeRate(Number(event.target.getPlaybackRate?.() || 1));
             } catch {}
             // The official API's mute() is reliable; mute=1 URL alone is not.
-            try { event.target.mute(); } catch {}
+            try { event.target.mute(); setYoutubeVolume(0); setYoutubeSoundEnabled(false); } catch {}
             const rect = frame.getBoundingClientRect();
             const visibleWidth = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0));
             const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
@@ -422,7 +427,15 @@ function WatchVideoInner() {
           onStateChange: (event: any) => {
             if (cancelled) return;
             setYoutubeIsPlaying(event.data === 1);
-            try { setYoutubeSoundEnabled(!event.target.isMuted()); } catch {}
+            try {
+              const muted = Boolean(event.target.isMuted());
+              setYoutubeSoundEnabled(!muted);
+              const v = Number(event.target.getVolume?.() || 0) / 100;
+              if (!muted && Number.isFinite(v)) {
+                setYoutubeVolume(Math.max(0, Math.min(1, v)));
+                if (v > 0) youtubeLastVolumeRef.current = v;
+              }
+            } catch {}
           }
         }
       });
@@ -449,9 +462,11 @@ function WatchVideoInner() {
       return;
     }
     try {
+      const desired = Math.max(0.05, youtubeLastVolumeRef.current);
       player.unMute();
-      player.setVolume(100);
+      player.setVolume(Math.round(desired * 100));
       player.playVideo(); // Runs only after the student's explicit click.
+      setYoutubeVolume(desired);
       setYoutubeSoundEnabled(true);
       setYoutubeAutoplayBlocked(false);
       setYoutubeSoundNotice("");
@@ -518,12 +533,40 @@ function WatchVideoInner() {
     if (!player) return;
     try {
       if (!player.isMuted?.()) {
+        const beforeMute = Number(player.getVolume?.() || 0) / 100;
+        if (beforeMute > 0) youtubeLastVolumeRef.current = beforeMute;
         player.mute();
+        setYoutubeVolume(0);
         setYoutubeSoundEnabled(false);
       } else {
         enableYoutubeSound();
       }
     } catch {}
+  };
+
+  const changeYoutubeVolume = (next: number) => {
+    // This callback runs only on explicit interaction with the PW MAX slider.
+    const player = youtubePlayerRef.current;
+    if (!player) {
+      setYoutubeSoundNotice("Use the video's volume control until ready.");
+      return;
+    }
+    const level = Math.max(0, Math.min(1, Number.isFinite(next) ? next : 0));
+    try {
+      player.setVolume(Math.round(level * 100));
+      if (level === 0) {
+        player.mute();
+        setYoutubeSoundEnabled(false);
+      } else {
+        youtubeLastVolumeRef.current = level;
+        player.unMute();
+        setYoutubeSoundEnabled(true);
+      }
+      setYoutubeVolume(level);
+      setYoutubeSoundNotice("");
+    } catch {
+      setYoutubeSoundNotice("Use the video's volume control.");
+    }
   };
 
   const cycleYoutubeSpeed = () => {
