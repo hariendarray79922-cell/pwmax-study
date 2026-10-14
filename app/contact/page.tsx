@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import StudySidebar from "../../components/StudySidebar";
+import QuietSponsoredSlot from "../../components/QuietSponsoredSlot";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -322,6 +323,8 @@ export default function ContactPage() {
             reach out through the official PW MAX Telegram.
           </p>
         </div>
+
+        <QuietSponsoredSlot placement="contact" />
 
         <footer className="contact-footer">
           © {new Date().getFullYear()} PW MAX. All rights reserved.
