@@ -39,7 +39,7 @@ test("Age selection defaults closed and prevents under-18 ad-network requests", 
   assert.match(sponsor, /savedAt/);
   assert.match(sponsor, /AGE_TTL/);
   assert.match(sponsor, /localStorage\.removeItem\(AGE_KEY\)/);
-  assert.match(sponsor, /sandbox="allow-scripts allow-same-origin"/);
+  assert.match(sponsor, /sandbox="allow-scripts"/);
   assert.doesNotMatch(sponsor, /allow-popups|popunder|POPUNDER_SRC/);
 });
 
@@ -50,6 +50,8 @@ test("Ads remain optional, lazy and controlled by the admin public switch", () =
   assert.match(sponsor, /SPONSORED · OPTIONAL/);
   assert.match(sponsor, /Hide this sponsor/);
   assert.match(sponsor, /Change age choice/);
+  assert.match(sponsor, /approvedSponsorFrame\(format as ApprovedFormat\)/);
+  assert.match(sponsor, /sourceMode === "direct"/);
   assert.match(sponsor, /VPS_BASE/);
   assert.match(sponsor, /FALLBACK_BASE/);
 });
