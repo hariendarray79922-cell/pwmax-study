@@ -69,3 +69,17 @@ test("Watch retains safe YouTube identification and normal recorded/live Shaka r
  assert.match(watch,/new shaka\.Player\(\)/);
  assert.match(watch,/get-video-url/);
 });
+
+test("PW MAX header is separate from and never covers the native YouTube player",()=>{
+ const header=watch.indexOf('className="youtube-app-header"');
+ const player=watch.indexOf('src={youtubeAutoplayEmbedUrl(videoPayload?.data?.url)}');
+ const overlay=watch.indexOf('className={\`controls-overlay');
+ assert.ok(header>0 && player>header && overlay>player);
+ assert.match(watch,/\.controls-overlay\.youtube-overlay,[\s\S]*?\.controls-overlay\.youtube-overlay\.visible \{ display: none;/);
+ assert.match(watch,/\.youtube-app-header \{ display: flex;/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex;/);
+ assert.match(watch,/\.video-area\.youtube-video-area \{ display: flex; height: max\(260px,/);
+ assert.match(watch,/className="youtube-app-header"[\s\S]*?onClick=\{fetchAttachments\}>Notes<\/button>/);
+ assert.match(watch,/className="youtube-app-header"[\s\S]*?Chat<\/button>/);
+ assert.match(watch,/allowFullScreen/);
+});
