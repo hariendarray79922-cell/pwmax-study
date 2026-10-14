@@ -2166,34 +2166,75 @@ function WatchVideoInner() {
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
           {isYoutubeVideo && (
-            <div className="youtube-watch-toolbar" role="toolbar" aria-label="PW MAX lecture tools">
-              <div className="youtube-toolbar-main">
-                <button className="youtube-toolbar-icon" type="button" onClick={handleBackBtn} aria-label="Back to lectures" title="Back">❮❮</button>
-                <span className="youtube-toolbar-title" title={params.title}>{params.title}</span>
+            <div className="youtube-watch-toolbar bottom-bar" role="toolbar" aria-label="PW MAX lecture controls">
+              <div className="time-row-above youtube-time-row">
+                <span className="time-display">{formatTime(youtubeCurrent)} / {formatTime(youtubeDuration)}</span>
+                <button type="button" className="speed-pill" onClick={cycleYoutubeSpeed} title="Playback speed">{youtubeRate}x</button>
                 <span className="youtube-toolbar-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
-                <button className="youtube-toolbar-btn" type="button" onClick={enableYoutubeSound} title="Enable lecture sound">
-                  {youtubeSoundEnabled ? "🔊" : "🔇"}<span className="youtube-toolbar-btn-label">{youtubeSoundEnabled ? "Sound On" : (youtubeAutoplayBlocked ? "Play + Sound" : "Sound")}</span>
-                </button>
-                <button className="youtube-toolbar-btn" type="button" onClick={fetchAttachments}
-                  aria-pressed={activePanel === 'attachments'} title="Attachments and notes">
-                  <span aria-hidden="true">📎</span><span className="youtube-toolbar-btn-label">Attachments</span>
-                </button>
-                <button className="youtube-toolbar-btn" type="button"
-                  onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')}
-                  aria-pressed={activePanel === 'timeline'} title="Lecture timeline">
-                  <span aria-hidden="true">☷</span><span className="youtube-toolbar-btn-label">Timeline</span>
-                </button>
-                <button className="youtube-toolbar-btn" type="button"
-                  onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
-                  aria-pressed={activePanel === 'chat'} title="Class chat">
-                  <span aria-hidden="true">▤</span><span className="youtube-toolbar-btn-label">Chat</span>
-                </button>
-                <button className="youtube-toolbar-btn" type="button"
-                  onClick={() => setYoutubeSettingsOpen(!youtubeSettingsOpen)}
-                  aria-expanded={youtubeSettingsOpen} title="Player settings">
-                  <span aria-hidden="true">⚙</span><span className="youtube-toolbar-btn-label">Settings</span>
-                </button>
-                <button className="youtube-toolbar-icon" type="button" onClick={fullscreen} aria-label="Fullscreen" title="Fullscreen">⛶</button>
+              </div>
+              <div className="progress-container youtube-progress">
+                <div className="progress-bg" />
+                <div className="progress-buffer" style={{ width: (youtubeBuffered * 100) + "%" }} />
+                <div className="progress-fill" style={{ width: (youtubeDuration > 0 ? Math.min(100, (youtubeCurrent / youtubeDuration) * 100) : 0) + "%" }} />
+                <div className="progress-thumb" style={{ left: (youtubeDuration > 0 ? Math.min(100, (youtubeCurrent / youtubeDuration) * 100) : 0) + "%" }} />
+                <input className="progress-slider" aria-label="YouTube lecture seek" type="range"
+                  min={0} max={Math.max(1, youtubeDuration)} step={0.1}
+                  value={Math.min(youtubeCurrent, Math.max(1, youtubeDuration))}
+                  onChange={e => youtubeSeek(Number(e.target.value))}
+                  style={{ pointerEvents: "auto", cursor: "pointer" }}
+                />
+              </div>
+              <div className="control-row">
+                <div className="left-controls">
+                  <button className="ctrl-btn" type="button" onClick={toggleYoutubePlay}
+                    title={youtubeIsPlaying ? "Pause" : "Play"} aria-label={youtubeIsPlaying ? "Pause" : "Play"}>
+                    {youtubeIsPlaying ? (
+                      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    )}
+                  </button>
+                  <button className="ctrl-btn" type="button" onClick={() => youtubeSkip(-10)} title="Back 10 seconds" aria-label="Back 10 seconds">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M5 8H2V5"/><path d="M2 8a10 10 0 1 1-1 8"/><text x="7" y="17" fontSize="8" fill="currentColor" stroke="none">10</text></svg>
+                  </button>
+                  <button className="ctrl-btn" type="button" onClick={() => youtubeSkip(10)} title="Forward 10 seconds" aria-label="Forward 10 seconds">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M19 8h3V5"/><path d="M22 8a10 10 0 1 0 1 8"/><text x="7" y="17" fontSize="8" fill="currentColor" stroke="none">10</text></svg>
+                  </button>
+                  <button className="ctrl-btn" type="button" onClick={toggleYoutubeSound}
+                    title={youtubeSoundEnabled ? "Mute" : "Enable sound"} aria-label={youtubeSoundEnabled ? "Mute" : "Enable sound"}>
+                    <svg viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 9v6h4l5 5V4L7 9H3z"/>
+                      {youtubeSoundEnabled ? <path d="M14 8.2v7.6c1.5-.7 2.5-2.1 2.5-3.8s-1-3.1-2.5-3.8zm2-4v2.1c2.3 1.3 4 3.4 4 5.7s-1.7 4.4-4 5.7v2.1c3.6-1.5 6-4.4 6-7.8s-2.4-6.3-6-7.8z"/> : <path d="m16 9 5 6m0-6-5 6" fill="none" stroke="currentColor" strokeWidth="2"/>}
+                    </svg>
+                  </button>
+                </div>
+                <div className="right-controls">
+                  <button className="ctrl-btn" type="button" onClick={handleBackBtn} aria-label="Back to lectures" title="Back to lectures">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+                  </button>
+                  <button className="ctrl-btn" type="button" onClick={fetchAttachments}
+                    aria-pressed={activePanel === 'attachments'} aria-label="Attachments" title="Attachments">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+                  </button>
+                  <button className="ctrl-btn" type="button"
+                    onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
+                    aria-pressed={activePanel === 'chat'} aria-label="Chat" title="Chat">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
+                  </button>
+                  <button className="ctrl-btn" type="button"
+                    onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')}
+                    aria-pressed={activePanel === 'timeline'} aria-label="Timeline" title="Timeline">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+                  </button>
+                  <button className="ctrl-btn" type="button"
+                    onClick={() => setYoutubeSettingsOpen(!youtubeSettingsOpen)}
+                    aria-expanded={youtubeSettingsOpen} aria-label="Settings" title="Settings">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96a8 8 0 0 0-1.62-.94l-.37-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a8 8 0 0 0-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.73 8.87a.49.49 0 0 0 .13.61l2.03 1.58a8 8 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.13.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .43-.17.47-.41l.37-2.54c.59-.24 1.12-.56 1.62-.94l2.39.96c.22.07.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>
+                  </button>
+                  <button className="ctrl-btn" type="button" onClick={fullscreen} aria-label="Fullscreen" title="Fullscreen">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+                  </button>
+                </div>
               </div>
               {youtubeSettingsOpen && (
                 <div className="youtube-settings-inline">
@@ -2203,13 +2244,12 @@ function WatchVideoInner() {
                       aria-pressed={youtubeRate === speed}
                       onClick={() => setYoutubePlaybackSpeed(speed)}>{speed}x</button>
                   ))}
-                  <span className="youtube-settings-hint">For quality and captions, use the video's native settings.</span>
+                  <span className="youtube-settings-hint">Quality and captions: use YouTube's native settings.</span>
                 </div>
               )}
               {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
             </div>
           )}
-          
           {!isYoutubeVideo && (playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) || (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
