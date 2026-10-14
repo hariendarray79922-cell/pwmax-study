@@ -2293,16 +2293,17 @@ function WatchVideoInner() {
           {isYoutubeVideo && (
             <div className="youtube-watch-toolbar bottom-bar" role="toolbar" aria-label="PW MAX lecture controls">
               <div className="time-row-above youtube-time-row">
-                <span className="time-display">{formatTime(youtubeCurrent)} / {formatTime(youtubeDuration)}</span>
-                <button type="button" className="speed-pill" onClick={cycleYoutubeSpeed} title="Playback speed">{youtubeRate}x</button>
+                <span className="time-display">{youtubeSoundReady ? `${formatTime(youtubeCurrent)} / ${formatTime(youtubeDuration)}` : "Connecting player..."}</span>
+                <button type="button" className="speed-pill" onClick={cycleYoutubeSpeed} title="Playback speed" disabled={!youtubeSoundReady}>{youtubeRate}x</button>
               </div>
-              <div className="progress-container youtube-progress">
+              <div className={`progress-container youtube-progress ${!youtubeSoundReady ? "youtube-progress-pending" : ""}`}>
                 <div className="progress-bg" />
                 <div className="progress-buffer" style={{ width: (youtubeBuffered * 100) + "%" }} />
                 <div className="progress-fill" style={{ width: (youtubeDuration > 0 ? Math.min(100, (youtubeCurrent / youtubeDuration) * 100) : 0) + "%" }} />
                 <div className="progress-thumb" style={{ left: (youtubeDuration > 0 ? Math.min(100, (youtubeCurrent / youtubeDuration) * 100) : 0) + "%" }} />
                 <input className="progress-slider" aria-label="YouTube lecture seek" type="range"
                   min={0} max={Math.max(1, youtubeDuration)} step={0.1}
+                  disabled={!youtubeSoundReady || youtubeDuration <= 0}
                   value={Math.min(youtubeCurrent, Math.max(1, youtubeDuration))}
                   onChange={e => youtubeSeek(Number(e.target.value))}
                   style={{ pointerEvents: "auto", cursor: "pointer" }}
@@ -2311,6 +2312,7 @@ function WatchVideoInner() {
               <div className="control-row">
                 <div className="left-controls">
                   <button className="ctrl-btn" type="button" onClick={toggleYoutubePlay}
+                    disabled={!youtubeSoundReady}
                     title={youtubeIsPlaying ? "Pause" : "Play"} aria-label={youtubeIsPlaying ? "Pause" : "Play"}>
                     {youtubeIsPlaying ? (
                       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
@@ -2318,14 +2320,15 @@ function WatchVideoInner() {
                       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                     )}
                   </button>
-                  <button className="ctrl-btn" type="button" onClick={() => youtubeSkip(-10)} title="Back 10 seconds" aria-label="Back 10 seconds">
+                  <button className="ctrl-btn" type="button" onClick={() => youtubeSkip(-10)} disabled={!youtubeSoundReady} title="Back 10 seconds" aria-label="Back 10 seconds">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M5 8H2V5"/><path d="M2 8a10 10 0 1 1-1 8"/><text x="7" y="17" fontSize="8" fill="currentColor" stroke="none">10</text></svg>
                   </button>
-                  <button className="ctrl-btn" type="button" onClick={() => youtubeSkip(10)} title="Forward 10 seconds" aria-label="Forward 10 seconds">
+                  <button className="ctrl-btn" type="button" onClick={() => youtubeSkip(10)} disabled={!youtubeSoundReady} title="Forward 10 seconds" aria-label="Forward 10 seconds">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M19 8h3V5"/><path d="M22 8a10 10 0 1 0 1 8"/><text x="7" y="17" fontSize="8" fill="currentColor" stroke="none">10</text></svg>
                   </button>
                   <div className="volume-group youtube-volume-group">
                     <button className="ctrl-btn" type="button" onClick={toggleYoutubeSound}
+                      disabled={!youtubeSoundReady}
                       title={youtubeSoundEnabled ? "Mute" : "Enable sound"} aria-label={youtubeSoundEnabled ? "Mute" : "Enable sound"}>
                       {youtubeVolume > 0 && youtubeSoundEnabled ? (
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
@@ -2373,7 +2376,7 @@ function WatchVideoInner() {
                     <>
                       <button type="button" className="back-item" onClick={() => setYoutubeSettingsTab("root")}>❮ Back</button>
                       {youtubeAvailableRates.map(speed => (
-                        <button key={speed} type="button" className={youtubeRate === speed ? "active" : ""}
+                        <button key={speed} type="button" className={youtubeRate === speed ? "active" : ""} disabled={!youtubeSoundReady}
                           onClick={() => { setYoutubePlaybackSpeed(speed); setYoutubeSettingsOpen(false); setYoutubeSettingsTab("root"); }}>{speed}x</button>
                       ))}
                     </>
@@ -2779,6 +2782,12 @@ function WatchVideoInner() {
         .youtube-watch-toolbar.bottom-bar { flex:0 0 auto; width:100%; min-width:0; display:flex; flex-direction:column; gap:7px; padding:8px 20px 13px; background:#050505; color:#fff; border-top:1px solid #262626; }
         .youtube-watch-toolbar .youtube-time-row { margin-bottom:0; padding-left:5px; display:flex; align-items:center; gap:10px; }
         .youtube-watch-toolbar .youtube-progress { flex:0 0 22px; width:100%; cursor:pointer; }
+        .youtube-watch-toolbar .youtube-progress .progress-bg { background:rgba(122,99,255,.23); }
+        .youtube-watch-toolbar .youtube-progress .progress-buffer { background:rgba(122,99,255,.46); }
+        .youtube-watch-toolbar .youtube-progress-pending .progress-thumb { display:none; }
+        .youtube-watch-toolbar .ctrl-btn:disabled,
+        .youtube-watch-toolbar .speed-pill:disabled { opacity:.38; cursor:not-allowed; transform:none; }
+        .youtube-watch-toolbar .youtube-progress input:disabled { cursor:not-allowed !important; }
         .youtube-watch-toolbar .progress-slider { pointer-events:auto; cursor:pointer; }
         .youtube-watch-toolbar .control-row { width:100%; }
         .youtube-watch-toolbar .ctrl-btn[aria-pressed="true"],
