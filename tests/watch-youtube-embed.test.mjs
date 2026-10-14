@@ -47,11 +47,15 @@ test("YouTube iframe uses muted autoplay and clicks can reach the YouTube play b
  assert.equal(url.pathname,"/embed/"+ID);
  assert.equal(url.searchParams.get("autoplay"),"1");
  assert.equal(url.searchParams.get("mute"),"1");
+ assert.equal(url.searchParams.get("enablejsapi"),"1");
+ const withOrigin = new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID,"https://study.pwmax.live"));
+ assert.equal(withOrigin.searchParams.get("origin"),"https://study.pwmax.live");
+ assert.equal(new URL(youtubeAutoplayEmbedUrl("https://youtu.be/"+ID,"https://evil.test@study.pwmax.live")).searchParams.get("origin"),null);
  assert.equal(url.searchParams.get("playsinline"),"1");
  assert.equal(url.searchParams.get("start"),"90");
  assert.equal(youtubeAutoplayEmbedUrl("https://cdn.example.com/master.m3u8"),"");
  assert.equal(youtubeAutoplayEmbedUrl("https://youtube.com.evil.test/watch?v="+ID),"");
- assert.match(watch,/src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
+ assert.match(watch,/src=\{youtubeIframeSrc\}/);
  assert.match(watch,/isYoutubeVideo \? 'youtube-overlay' : ''/);
  assert.match(watch,/\.controls-overlay\.youtube-overlay\.visible \{ display: none; pointer-events: none; background: transparent; \}/);
  assert.match(watch,/className="youtube-app-header"/);
@@ -72,7 +76,7 @@ test("Watch retains safe YouTube identification and normal recorded/live Shaka r
 
 test("PW MAX header is separate from and never covers the native YouTube player",()=>{
  const header=watch.indexOf('className="youtube-app-header"');
- const player=watch.indexOf('src={youtubeAutoplayEmbedUrl(videoPayload?.data?.url)}');
+ const player=watch.indexOf('src={youtubeIframeSrc}');
  const overlay=watch.indexOf('className={\`controls-overlay');
  assert.ok(header>0 && player>header && overlay>player);
  assert.match(watch,/\.controls-overlay\.youtube-overlay,[\s\S]*?\.controls-overlay\.youtube-overlay\.visible \{ display: none;/);
@@ -82,4 +86,18 @@ test("PW MAX header is separate from and never covers the native YouTube player"
  assert.match(watch,/className="youtube-app-header"[\s\S]*?onClick=\{fetchAttachments\}>Notes<\/button>/);
  assert.match(watch,/className="youtube-app-header"[\s\S]*?Chat<\/button>/);
  assert.match(watch,/allowFullScreen/);
+});
+
+test("Official YouTube iframe API handles muted autoplay, browser block and explicit sound",()=>{
+ assert.match(watch,/src=\{youtubeIframeSrc\}/);
+ assert.match(watch,/new YT\.Player\(frame, \{/);
+ assert.match(watch,/onReady: \(event: any\) =>/);
+ assert.match(watch,/event\.target\.mute\(\)/);
+ assert.match(watch,/event\.target\.playVideo\(\)/);
+ assert.match(watch,/onAutoplayBlocked: \(\) =>/);
+ assert.match(watch,/visibleWidth \* visibleHeight >= rect\.width \* rect\.height \* 0\.5/);
+ assert.match(watch,/player\.unMute\(\)/);
+ assert.match(watch,/player\.setVolume\(100\)/);
+ assert.match(watch,/onClick=\{enableYoutubeSound\}/);
+ assert.match(watch,/Use the video's sound control\./);
 });

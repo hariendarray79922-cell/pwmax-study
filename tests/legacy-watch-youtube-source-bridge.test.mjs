@@ -14,7 +14,7 @@ test("the restored October 2 Watch uses direct sourceUrl and embeds YouTube", ()
   assert.match(watch, /setPlaybackDeviceMode\(container\)/);
   assert.match(watch, /isYoutube: direct\.youtube/);
   assert.match(watch, /!isYoutubeVideo && \(/);
-  assert.match(watch, /<iframe[\s\S]*?src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
+  assert.match(watch, /<iframe[\s\S]*?src=\{youtubeIframeSrc\}/);
 });
 
 test("the topic route passes a validated YouTube URL through legacy sourceUrl", () => {
