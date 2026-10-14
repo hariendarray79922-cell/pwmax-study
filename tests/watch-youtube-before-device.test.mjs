@@ -65,7 +65,7 @@ test("one authorized URL lookup runs before selecting route; no duplicate live r
   assert.match(watch, /if \(!cancelled && !redirecting\) setMediaProbe/);
   assert.match(watch, /pwmax.live\/key\?next=/);
   assert.match(watch, /await player.load\(proxyUrl\)/);
-  assert.match(watch, /<iframe[\s\S]*?src=\{youtubeAutoplayEmbedUrl\(videoPayload\?\.data\?\.url\)\}/);
+  assert.match(watch, /<iframe[\s\S]*?src=\{youtubeIframeSrc\}/);
 });
 
 test("TypeScript-safe media classification passes only live/recorded to the helper", () => {
