@@ -177,10 +177,54 @@ function loadShakaFromCdn(): Promise<any> {
   return shakaLoadPromise;
 }
 
+
+let youtubeIframeApiPromise: Promise<any> | null = null;
+function loadYouTubeIframeApi(): Promise<any> {
+  if (typeof window === "undefined") return Promise.reject(new Error("Browser only."));
+  const host = window as any;
+  if (host.YT?.Player) return Promise.resolve(host.YT);
+  if (youtubeIframeApiPromise) return youtubeIframeApiPromise;
+
+  youtubeIframeApiPromise = new Promise((resolve, reject) => {
+    const previousReady = host.onYouTubeIframeAPIReady;
+    let finished = false;
+    const timer = window.setTimeout(() => finish(new Error("YouTube player API timed out.")), 15000);
+    function finish(error?: Error) {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timer);
+      if (error || !host.YT?.Player) reject(error || new Error("YouTube player API unavailable."));
+      else resolve(host.YT);
+    }
+    host.onYouTubeIframeAPIReady = () => {
+      try { if (typeof previousReady === "function") previousReady(); } catch {}
+      finish();
+    };
+    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+    if (existing) return;
+    const script = document.createElement("script");
+    script.src = "https://www.youtube.com/iframe_api";
+    script.async = true;
+    script.addEventListener("error", () => finish(new Error("YouTube player API blocked.")), { once: true });
+    document.head.appendChild(script);
+  }).catch(error => {
+    youtubeIframeApiPromise = null;
+    throw error;
+  });
+  return youtubeIframeApiPromise;
+}
+
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const youtubeIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const youtubePlayerRef = useRef<any>(null);
+  const [youtubeOrigin, setYoutubeOrigin] = useState("");
+  const [youtubeSoundReady, setYoutubeSoundReady] = useState(false);
+  const [youtubeSoundEnabled, setYoutubeSoundEnabled] = useState(false);
+  const [youtubeAutoplayBlocked, setYoutubeAutoplayBlocked] = useState(false);
+  const [youtubeSoundNotice, setYoutubeSoundNotice] = useState("");
   const playerRef = useRef<any>(null);
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
@@ -296,6 +340,85 @@ function WatchVideoInner() {
   const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
   const mediaKey = params.parentId + ":" + params.childId + ":" + playbackKind;
   const mediaProbeReady = mediaProbe.key === mediaKey && mediaProbe.finished;
+
+
+  useEffect(() => {
+    setYoutubeOrigin(window.location.origin);
+  }, []);
+
+  const youtubeIframeSrc = isYoutubeVideo && youtubeOrigin
+    ? youtubeAutoplayEmbedUrl(videoPayload?.data?.url, youtubeOrigin)
+    : "";
+
+  useEffect(() => {
+    const frame = youtubeIframeRef.current;
+    if (!isYoutubeVideo || !youtubeIframeSrc || !frame) return;
+    let cancelled = false;
+    let instance: any = null;
+    setYoutubeSoundReady(false);
+    setYoutubeSoundEnabled(false);
+    setYoutubeAutoplayBlocked(false);
+    setYoutubeSoundNotice("");
+
+    void loadYouTubeIframeApi().then(YT => {
+      if (cancelled || !frame.isConnected || youtubeIframeRef.current !== frame) return;
+      instance = new YT.Player(frame, {
+        events: {
+          onReady: (event: any) => {
+            if (cancelled) return;
+            youtubePlayerRef.current = event.target;
+            setYoutubeSoundReady(true);
+            // The official API's mute() is reliable; mute=1 URL alone is not.
+            try { event.target.mute(); } catch {}
+            const rect = frame.getBoundingClientRect();
+            const visibleWidth = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0));
+            const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+            if (document.visibilityState === "visible" && rect.width >= 200 && rect.height >= 200 &&
+                visibleWidth * visibleHeight >= rect.width * rect.height * 0.5) {
+              try { event.target.playVideo(); } catch {}
+            }
+          },
+          onAutoplayBlocked: () => {
+            if (!cancelled) setYoutubeAutoplayBlocked(true);
+          },
+          onStateChange: (event: any) => {
+            if (cancelled) return;
+            try { setYoutubeSoundEnabled(!event.target.isMuted()); } catch {}
+          }
+        }
+      });
+      youtubePlayerRef.current = instance;
+    }).catch(() => {
+      // The original iframe and YouTube's native Play/Sound controls still work.
+      if (!cancelled) setYoutubeSoundNotice("Use the video's sound control.");
+    });
+
+    return () => {
+      cancelled = true;
+      const player = youtubePlayerRef.current;
+      youtubePlayerRef.current = null;
+      // React owns the iframe element; destroying YT.Player would remove it.
+      try { player?.pauseVideo?.(); } catch {}
+    };
+  }, [isYoutubeVideo, youtubeIframeSrc]);
+
+  const enableYoutubeSound = () => {
+    const player = youtubePlayerRef.current;
+    if (!player || typeof player.unMute !== "function") {
+      setYoutubeSoundNotice("Use the video's sound control.");
+      return;
+    }
+    try {
+      player.unMute();
+      player.setVolume(100);
+      player.playVideo(); // Runs only after the student's explicit click.
+      setYoutubeSoundEnabled(true);
+      setYoutubeAutoplayBlocked(false);
+      setYoutubeSoundNotice("");
+    } catch {
+      setYoutubeSoundNotice("Use the video's sound control.");
+    }
+  };
 
   const chatLiveMode =
     isLiveStream ||
@@ -1911,19 +2034,26 @@ function WatchVideoInner() {
               </div>
               <div className="youtube-app-actions">
                 <span className="youtube-app-xp" title="PW MAX XP">{(xpTotal + xpPending).toLocaleString()} XP</span>
+                <button type="button" onClick={enableYoutubeSound}
+                  aria-label={youtubeSoundEnabled ? "Sound enabled" : "Enable sound"}>
+                  {youtubeSoundEnabled ? "Sound On" : (youtubeAutoplayBlocked ? "Play + Sound" : "Enable Sound")}
+                </button>
                 <button type="button" onClick={fetchAttachments}>Notes</button>
                 <button type="button" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}>Chat</button>
               </div>
+              {youtubeSoundNotice && <span className="youtube-sound-note" role="status">{youtubeSoundNotice}</span>}
             </div>
           )}
           {isYoutubeVideo ? (
-            <iframe
-              src={youtubeAutoplayEmbedUrl(videoPayload?.data?.url)}
+            youtubeIframeSrc ? <iframe
+              ref={youtubeIframeRef}
+              src={youtubeIframeSrc}
+              title={params.title}
               className={`video-element ${isZoomed ? 'zoomed' : ''}`}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
               style={{ border: "none", backgroundColor: "#000" }}
-            />
+            /> : <div className="video-element" aria-label="Preparing video player" />
           ) : (
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
@@ -2309,6 +2439,7 @@ function WatchVideoInner() {
         .youtube-app-actions button { border: 1px solid #384960; border-radius: 7px; padding: 7px 10px; color: #f2f5fa; background: #192539; font-size: 12px; cursor: pointer; }
         .youtube-app-actions button:hover { background: #283a54; }
         .youtube-app-xp { font-size: 11px; color: #ffdc83; }
+        .youtube-sound-note { color: #f6d28f; font-size: 11px; flex: none; }
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
