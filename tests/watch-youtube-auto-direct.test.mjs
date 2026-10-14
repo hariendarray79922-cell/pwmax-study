@@ -30,6 +30,7 @@ test("Watch probes unidentified recorded media before selecting DASH/HLS, withou
   assert.match(watch, /setVideoPayload\(payload\); \/\/ Official iframe/);
   assert.match(watch, /pendingDashProbeRef\.current = \{/);
   assert.match(watch, /cached\.key === params\.parentId/);
+  assert.match(watch, /type: "BATCHES"/);
   assert.match(watch, /youtubeProbeDone && !isYoutubeVideo && !isYoutubeRoute/);
   assert.match(watch, /if \(routeYoutubeSource \|\| isSolutionPlayback\) return;/);
   assert.match(watch, /window\.location\.replace\('https:\/\/pwmax\.live\/key\?next='/);
@@ -42,4 +43,5 @@ test("Topic page forwards only a genuine YouTube URL or declared YouTube type", 
   assert.match(topic, /if \(youtubeUrl\) query\.set\("youtubeUrl", youtubeUrl\)/);
   assert.match(topic, /if \(youtubeUrl \|\| youtubeDeclared\) query\.set\("lectureType", "youtube"\)/);
   assert.match(topic, /vType: "BATCHES"/);
+  assert.match(topic, /if \(!scheduleId && !youtubeUrl\)/);
 });
