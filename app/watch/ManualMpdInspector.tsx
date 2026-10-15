@@ -71,6 +71,11 @@ export default function ManualMpdInspector() {
         Upload or paste a downloaded DASH MPD. Metadata is inspected <strong>only in this browser tab</strong>.
         Nothing is sent to an API or injected into Shaka/DRM.
       </p>
+      <p style={{ color: "#a9c5ff", lineHeight: 1.5 }}>
+        For the separate Worker preflight trial, add <code>&amp;dashProbe=1</code> to the
+        Watch URL and choose DASH. That skips only the server MPD check—not the
+        browser manifest, segments, or official license requests.
+      </p>
       <label style={{ display: "block", marginBottom: 9 }}>
         <strong>1. Upload MPD file</strong>
         <input type="file" accept=".mpd,.xml,application/dash+xml,text/xml"
