@@ -137,7 +137,7 @@ export default function ManualMpdInspector() {
               </div>
             ))}
           </dl>
-          {report.warnings.map((note: string, index: number) => (
+          {Array.isArray(report.warnings) && report.warnings.map((note: string, index: number) => (
             <p key={index} style={{ color: "#ffd59a", lineHeight: 1.5 }}>{note}</p>
           ))}
         </div>
