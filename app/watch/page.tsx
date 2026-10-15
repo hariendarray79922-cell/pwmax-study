@@ -1024,6 +1024,8 @@ function WatchVideoInner() {
           type: 'BATCHES', videoContainerType: requestedContainer,
           parentId: params.parentId, childId: params.childId, reqTime: String(Date.now())
         });
+        // Append ?videoReview=1 to the Watch page to include redacted stage diagnostics in Network > Response.
+        if (new URLSearchParams(window.location.search).get('videoReview') === '1') qs.set('review', '1');
         const response = await fetch('/api/get-video-url?' + qs.toString(), {
           credentials: 'include', cache: 'no-store', signal: controller.signal
         });
@@ -1121,6 +1123,7 @@ function WatchVideoInner() {
         parentId: params.parentId,
         reqTime: Date.now().toString(),
       });
+      if (new URLSearchParams(window.location.search).get('videoReview') === '1') qs.set('review', '1');
       const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
       const payload = await apiRes.json().catch(() => ({}));
       return payload;
