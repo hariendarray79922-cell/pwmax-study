@@ -1030,6 +1030,8 @@ function WatchVideoInner() {
         });
         // Live HLS uses the upstream URL directly; recorded HLS is unchanged.
         if (playbackKind === 'live' && requestedContainer === 'HLS') qs.set('liveMode', '1');
+        // A temporary DASH diagnostic; does not affect Live HLS or normal students.
+        if (requestedContainer === 'DASH' && search.get('dashProbe') === '1') qs.set('dashProbe', '1');
         const response = await fetch('/api/get-video-url?' + qs.toString(), {
           credentials: 'include', cache: 'no-store', signal: controller.signal
         });
@@ -1128,6 +1130,7 @@ function WatchVideoInner() {
         reqTime: Date.now().toString(),
       });
       if (playbackKind === 'live' && container === 'HLS') qs.set('liveMode', '1');
+      if (container === 'DASH' && search.get('dashProbe') === '1') qs.set('dashProbe', '1');
       const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
       const payload = await apiRes.json().catch(() => ({}));
       return payload;
