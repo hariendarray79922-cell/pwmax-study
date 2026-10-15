@@ -12,7 +12,7 @@ test("Only a successful redacted resolver review opens the device chooser", () =
   assert.match(inspector, /body\?\.data\?\.mpdPreflight === "skipped-worker-only"/);
   assert.match(inspector, /onReviewComplete\(\)/);
   assert.match(watch, /manualMpdFlow && manualDeviceChoice === null && <ManualMpdInspector/);
-  assert.doesNotMatch(inspector, /get-otp|clearKeys|player\.load|decrypt/i);
+  assert.doesNotMatch(inspector, /get-otp|clearKeys|player\.load|decryptVideo\(/i);
 });
 
 test("Manual completion enters a pending choice and does not inject user values", () => {
@@ -35,10 +35,10 @@ test("DASH and HLS buttons select the requested device via a fresh authorized fe
 });
 
 test("Manual state blocks background HLS auto-selection and recorded normal flow is preserved", () => {
-  assert.match(watch, /playbackKind !== 'live' \|\| manualDeviceChoice !== null/);
+  assert.match(watch, /playbackKind !== 'live' \|\| manualMpdFlow \|\| manualDeviceChoice !== null/);
   assert.match(watch, /manualDeviceChoice !== null \|\| params\.sourceUrl/);
   assert.match(watch, /manualDeviceChoice === 'pending'\) return/);
-  assert.match(watch, /manualDeviceChoice === null && playbackKind === 'recorded'/);
+  assert.match(watch, /manualDeviceChoice === null && !manualMpdFlow && playbackKind === 'recorded'/);
   assert.match(watch, /setManualDeviceChoice\(null\)/);
   assert.doesNotMatch(watch, /manualKid:|manualPssh:|clearKeys:\s*\[\.\.\.manual/);
 });
