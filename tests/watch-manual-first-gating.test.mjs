@@ -30,7 +30,7 @@ test("Send button is visible above optional MPD upload and outside collapsed det
   assert.ok(secondField < sendButton && sendButton < optional);
   assert.match(inspector, /<details /);
   assert.match(inspector, /sendManualForResolverReview/);
-  assert.match(inspector, /onReviewComplete\(\)/);
+  assert.match(inspector, /onReviewComplete\(enteredSignedMpd\)/);
   assert.match(inspector, /zIndex: 2147483000/);
   assert.match(inspector, /Use KID \+ PSSH from uploaded MPD/);
   assert.match(inspector, /aria-modal="true"/);
