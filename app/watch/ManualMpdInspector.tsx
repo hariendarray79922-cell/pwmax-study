@@ -6,6 +6,48 @@ import { compareManualDrmIdentifiers, inspectManualMpd, MAX_MANUAL_MPD_CHARS } f
 const field = { width: "100%", background: "#101826", color: "#f5f6fb", border: "1px solid #435069", borderRadius: 8, padding: 9, fontSize: 12 } as const;
 const button = { background: "#39445f", border: 0, color: "#fff", borderRadius: 8, padding: "9px 12px", fontSize: 12, cursor: "pointer" } as const;
 
+// Consistent success/error shape prevents strict TypeScript errors when
+// a pasted file contains invalid XML or no DASH metadata.
+type ManualMpdReport = {
+  ok: boolean;
+  message: string;
+  presentation: string;
+  periods: number;
+  adaptationSets: number;
+  representations: number;
+  contentProtections: number;
+  segmentTemplates: number;
+  segmentLists: number;
+  segmentBases: number;
+  baseUrlCount: number;
+  absoluteBaseUrlCount: number;
+  kidCount: number;
+  psshCount: number;
+  kids: string[];
+  pssh: string[];
+  warnings: string[];
+};
+
+const EMPTY_MANUAL_REPORT: ManualMpdReport = {
+  ok: false,
+  message: "",
+  presentation: "not declared",
+  periods: 0,
+  adaptationSets: 0,
+  representations: 0,
+  contentProtections: 0,
+  segmentTemplates: 0,
+  segmentLists: 0,
+  segmentBases: 0,
+  baseUrlCount: 0,
+  absoluteBaseUrlCount: 0,
+  kidCount: 0,
+  psshCount: 0,
+  kids: [],
+  pssh: [],
+  warnings: []
+};
+
 type ManualReviewResult = {
   httpStatus: number;
   mpdPreflight: string;
@@ -36,18 +78,24 @@ export default function ManualMpdInspector({
   const [kid, setKid] = useState("");
   const [pssh, setPssh] = useState("");
   const [error, setError] = useState("");
-  const report = useMemo(() => {
+  const report = useMemo<ManualMpdReport>(() => {
     const metadata = inspectManualMpd(xml);
-    if (!metadata.ok || typeof DOMParser === "undefined") return metadata;
-    try {
-      const doc = new DOMParser().parseFromString(xml, "application/xml");
-      if (doc.getElementsByTagName("parsererror").length || doc.documentElement?.localName !== "MPD") {
-        return { ok: false, message: "The uploaded file is not well-formed DASH MPD XML." };
-      }
-      return metadata;
-    } catch {
-      return { ok: false, message: "Could not parse the MPD XML locally." };
+    if (!metadata.ok) {
+      return { ...EMPTY_MANUAL_REPORT, message: String(metadata.message || "Invalid MPD XML.") };
     }
+    if (typeof DOMParser !== "undefined") {
+      try {
+        const doc = new DOMParser().parseFromString(xml, "application/xml");
+        if (doc.getElementsByTagName("parsererror").length || doc.documentElement?.localName !== "MPD") {
+          return { ...EMPTY_MANUAL_REPORT, message: "The uploaded file is not well-formed DASH MPD XML." };
+        }
+      } catch {
+        return { ...EMPTY_MANUAL_REPORT, message: "Could not parse the MPD XML locally." };
+      }
+    }
+    // The parser produces these fields on valid MPDs; keep defaults even
+    // when older inspector modules return only a subset.
+    return { ...EMPTY_MANUAL_REPORT, ...metadata, ok: true, message: "" } as ManualMpdReport;
   }, [xml]);
   const comparison = useMemo(() => compareManualDrmIdentifiers(report, kid, pssh), [report, kid, pssh]);
 
@@ -55,12 +103,10 @@ export default function ManualMpdInspector({
   // Prefill empty fields to avoid retyping while always allowing explicit edits.
   useEffect(() => {
     if (!report.ok) return;
-    if (Array.isArray(report.kids) && report.kids[0]) {
-      setKid(previous => previous || report.kids[0]);
-    }
-    if (Array.isArray(report.pssh) && report.pssh[0]) {
-      setPssh(previous => previous || report.pssh[0]);
-    }
+    const detectedKid = report.kids[0];
+    const detectedPssh = report.pssh[0];
+    if (detectedKid) setKid(previous => previous || detectedKid);
+    if (detectedPssh) setPssh(previous => previous || detectedPssh);
   }, [report]);
 
   const useDetectedIdentifiers = () => {
