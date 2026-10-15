@@ -16,6 +16,15 @@ test("Manual MPD inspector and Watch page contain valid TSX syntax", () => {
   }
 });
 
+test("Manual MPD normalizes success/error metadata for strict TypeScript", () => {
+  const source = readFileSync(new URL("../app/watch/ManualMpdInspector.tsx", import.meta.url), "utf8");
+  assert.match(source, /type ManualMpdReport = \{/);
+  assert.match(source, /const report = useMemo<ManualMpdReport>/);
+  assert.match(source, /const EMPTY_MANUAL_REPORT: ManualMpdReport/);
+  assert.match(source, /setKid\(previous => previous \|\| detectedKid\)/);
+  assert.match(source, /setPssh\(previous => previous \|\| detectedPssh\)/);
+});
+
 test("Manual Send error alert closes before optional MPD XML section", () => {
   const source = readFileSync(new URL("../app/watch/ManualMpdInspector.tsx", import.meta.url), "utf8");
   assert.match(source, /\{error && <p role="alert"[^>]*>\{error\}<\/p>\}/);
