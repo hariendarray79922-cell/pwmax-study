@@ -12,7 +12,19 @@ export default function ManualMpdInspector() {
   const [pssh, setPssh] = useState("");
   const [error, setError] = useState("");
   const [open, setOpen] = useState(true);
-  const report = useMemo(() => inspectManualMpd(xml), [xml]);
+  const report = useMemo(() => {
+    const metadata = inspectManualMpd(xml);
+    if (!metadata.ok || typeof DOMParser === "undefined") return metadata;
+    try {
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      if (doc.getElementsByTagName("parsererror").length || doc.documentElement?.localName !== "MPD") {
+        return { ok: false, message: "The uploaded file is not well-formed DASH MPD XML." };
+      }
+      return metadata;
+    } catch {
+      return { ok: false, message: "Could not parse the MPD XML locally." };
+    }
+  }, [xml]);
   const comparison = useMemo(() => compareManualDrmIdentifiers(report, kid, pssh), [report, kid, pssh]);
 
   const clearLocal = () => {
