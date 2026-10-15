@@ -6,7 +6,26 @@ import { compareManualDrmIdentifiers, inspectManualMpd, MAX_MANUAL_MPD_CHARS } f
 const field = { width: "100%", background: "#101826", color: "#f5f6fb", border: "1px solid #435069", borderRadius: 8, padding: 9, fontSize: 12 } as const;
 const button = { background: "#39445f", border: 0, color: "#fff", borderRadius: 8, padding: "9px 12px", fontSize: 12, cursor: "pointer" } as const;
 
-export default function ManualMpdInspector() {
+type ManualReviewResult = {
+  httpStatus: number;
+  mpdPreflight: string;
+  deliveryMode: string;
+  detail: {
+    mode?: string;
+    kidFormat?: string;
+    psshFormat?: string;
+    received?: boolean;
+    sentToProvider?: boolean;
+    usedForPlayback?: boolean;
+    otpTriggered?: boolean;
+    note?: string;
+  } | null;
+  error?: string;
+};
+
+export default function ManualMpdInspector({ parentId, childId }: { parentId: string; childId: string }) {
+  const [sendPending, setSendPending] = useState(false);
+  const [serverReview, setServerReview] = useState<ManualReviewResult | null>(null);
   const [xml, setXml] = useState("");
   const [kid, setKid] = useState("");
   const [pssh, setPssh] = useState("");
@@ -32,6 +51,53 @@ export default function ManualMpdInspector() {
     setKid("");
     setPssh("");
     setError("");
+    setServerReview(null);
+  };
+
+  const sendManualForResolverReview = async () => {
+    if (sendPending) return;
+    const normalizedKid = kid.trim().replace(/^urn:uuid:/i, "").replace(/[{}-]/g, "").toLowerCase();
+    const normalizedPssh = pssh.replace(/\s+/g, "");
+    if (!parentId || !childId) {
+      setError("Open an authorized batch DASH lecture before running resolver review.");
+      return;
+    }
+    if (!/^[a-f0-9]{32}$/.test(normalizedKid) || !normalizedPssh ||
+      normalizedPssh.length > 2048 || normalizedPssh.length % 4 !== 0 ||
+      !/^[a-zA-Z0-9+/]+={0,2}$/.test(normalizedPssh)) {
+      setError("Enter a valid 32-hex KID and base64 PSSH (max 2048 characters).");
+      return;
+    }
+    setSendPending(true);
+    setError("");
+    setServerReview(null);
+    try {
+      const qs = new URLSearchParams({
+        type: "BATCHES", parentId, childId, videoContainerType: "DASH",
+        reqTime: String(Date.now()), dashProbe: "1", manualMetadata: "1"
+      });
+      const response = await fetch("/api/get-video-url?" + qs.toString(), {
+        method: "GET", credentials: "include", cache: "no-store",
+        headers: {
+          "x-pwmax-manual-kid": normalizedKid,
+          "x-pwmax-manual-pssh": normalizedPssh
+        }
+      });
+      const body = await response.json().catch(() => ({}));
+      const diagnostic = body?.data?.manualMetadataReview || null;
+      setServerReview({
+        httpStatus: response.status,
+        mpdPreflight: typeof body?.data?.mpdPreflight === "string" ? body.data.mpdPreflight : "not-reached",
+        deliveryMode: typeof body?.data?.deliveryMode === "string" ? body.data.deliveryMode : "not-reached",
+        detail: diagnostic,
+        error: !response.ok ? "Resolver request failed. Check authorization and Network status; do not share full response." :
+          !diagnostic ? "No diagnostic fields received. Confirm both code versions are deployed." : undefined
+      });
+    } catch {
+      setError("Unable to reach the resolver; inspect Network error/CORS.");
+    } finally {
+      setSendPending(false);
+    }
   };
 
   const loadLocalFile = async (file: File | undefined) => {
@@ -81,7 +147,9 @@ export default function ManualMpdInspector() {
       </header>
       <p style={{ color: "#cbd5e1", lineHeight: 1.5 }}>
         Upload or paste a downloaded DASH MPD. Metadata is inspected <strong>only in this browser tab</strong>.
-        Nothing is sent to an API or injected into Shaka/DRM.
+        File contents stay local. Only if you press the diagnostic button, the manually entered KID/PSSH
+        are sent privately to the PW MAX resolver for redacted format/status checks. Nothing is
+        injected into Shaka/DRM or forwarded to the upstream media provider.
       </p>
       <p style={{ color: "#a9c5ff", lineHeight: 1.5 }}>
         For the separate Worker preflight trial, add <code>&amp;dashProbe=1</code> to the
@@ -102,7 +170,7 @@ export default function ManualMpdInspector() {
           style={{ ...field, resize: "vertical", fontFamily: "monospace", marginTop: 6 }}
         />
       </label>
-      <p style={{ color: "#aebbd0" }}>Manual comparison fields (optional; not used for playback):</p>
+      <p style={{ color: "#aebbd0" }}>Manual KID/PSSH (comparison and optional resolver diagnostic only; not used for playback):</p>
       <label style={{ display: "block", marginBottom: 9 }}>
         <strong>2. KID (UUID or 32 hex digits)</strong>
         <input value={kid} maxLength={80} onChange={e => setKid(e.target.value)}
@@ -116,7 +184,24 @@ export default function ManualMpdInspector() {
           value={pssh} onChange={e => setPssh(e.target.value)}
           style={{ ...field, marginTop: 6, fontFamily: "monospace", resize: "vertical" }} />
       </label>
-      {error && <p role="alert" style={{ color: "#ff9f9f" }}>{error}</p>}
+      <button type="button" style={{ ...button, width: "100%", background: "#31518b", marginBottom: 10 }}
+        disabled={sendPending} onClick={() => { void sendManualForResolverReview(); }}>
+        {sendPending ? "Checking resolver..." : "Send KID/PSSH to resolver (diagnostic only)"}
+      </button>
+      {serverReview && (
+        <div role="status" style={{ border: "1px solid #586985", borderRadius: 9, padding: 10, marginBottom: 10 }}>
+          <strong>Resolver review (redacted)</strong>
+          <p>API status: {serverReview.httpStatus}</p>
+          <p>Worker MPD preflight: {serverReview.mpdPreflight}</p>
+          <p>Media transport: {serverReview.deliveryMode}</p>
+          <p>KID format: {serverReview.detail?.kidFormat || "not-available"}</p>
+          <p>PSSH format: {serverReview.detail?.psshFormat || "not-available"}</p>
+          <p>Used for playback: {serverReview.detail?.usedForPlayback === false ? "No" : "Not reported"}</p>
+          <p>OTP triggered: {serverReview.detail?.otpTriggered === false ? "No" : "Not reported"}</p>
+          {serverReview.error && <p style={{ color: "#ffbd91" }}>{serverReview.error}</p>}
+        </div>
+      )}
+      {error && <p role="alert" style={{ color: "#ff9f9f" }}>{error}</p>
       {!report.ok && xml && <p role="status" style={{ color: "#ffbd91" }}>{report.message}</p>}
       {report.ok && (
         <div role="status" style={{ border: "1px solid #586985", borderRadius: 9, padding: 11, background: "#101827" }}>

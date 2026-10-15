@@ -2270,7 +2270,7 @@ function WatchVideoInner() {
 
   return (
     <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
-      {search.get("manualMpd") === "1" && <ManualMpdInspector />}
+      {search.get("manualMpd") === "1" && <ManualMpdInspector parentId={params.parentId} childId={params.childId} />}
       
       <div id="player-wrapper" className={`player-wrapper ${activePanel !== 'none' ? 'panel-open' : ''}`}>
         
