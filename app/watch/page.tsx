@@ -365,6 +365,11 @@ function WatchVideoInner() {
   }, [search]);
 
   const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
+  // manualMpd=1 is a separate explicit workflow: first enter/send metadata,
+  // then select DASH/HLS. Neither the normal modal nor autoplay may race it.
+  const manualMpdFlow = search.get("manualMpd") === "1" && !params.sourceUrl;
+  const manualWaitingForReview = manualMpdFlow &&
+    (manualDeviceChoice === null || manualDeviceChoice === 'pending');
   const mediaKey = params.parentId + ":" + params.childId + ":" + playbackKind;
   const mediaProbeReady = mediaProbe.key === mediaKey && mediaProbe.finished;
 
@@ -958,11 +963,11 @@ function WatchVideoInner() {
   }
 
   useEffect(() => {
-    if (playbackKind !== 'live' || manualDeviceChoice !== null || !videoPayload?.data?.url) return;
+    if (playbackKind !== 'live' || manualMpdFlow || manualDeviceChoice !== null || !videoPayload?.data?.url) return;
     const url = lowerUrl(videoPayload.data.url);
     const declared = lowerUrl(videoPayload?.data?.requestedContainerType || videoPayload?.data?.format || videoPayload?.data?.videoContainerType || videoPayload?.data?.containerType);
     setPlaybackDeviceMode(url.includes('.m3u8') || declared.includes('hls') ? 'HLS' : 'DASH');
-  }, [playbackKind, videoPayload, manualDeviceChoice]);
+  }, [playbackKind, videoPayload, manualDeviceChoice, manualMpdFlow]);
 
   const eventStartFromUrl = Number(getRawQueryValue(s(videoPayload?.data?.url), "start"));
   const effectiveLiveStartMs = Number.isFinite(eventStartFromUrl) && eventStartFromUrl > 0
@@ -1040,7 +1045,7 @@ function WatchVideoInner() {
   }, []);
 
   useEffect(() => {
-    if (manualDeviceChoice !== null || params.sourceUrl || playbackKind === 'checking' || playbackDeviceMode !== 'pending' ||
+    if (manualMpdFlow || manualDeviceChoice !== null || params.sourceUrl || playbackKind === 'checking' || playbackDeviceMode !== 'pending' ||
         mediaProbeReady || !params.parentId || !params.childId) return;
     let cancelled = false;
     let redirecting = false;
@@ -1105,7 +1110,7 @@ function WatchVideoInner() {
     void identifyVideoSource();
     return () => { cancelled = true; controller.abort(); };
   }, [params.sourceUrl, params.parentId, params.childId, playbackKind,
-      playbackDeviceMode, mediaKey, mediaProbeReady, manualDeviceChoice]);
+      playbackDeviceMode, mediaKey, mediaProbeReady, manualDeviceChoice, manualMpdFlow]);
 
   useEffect(() => {
     if (params.sourceUrl) {
@@ -1131,7 +1136,8 @@ function WatchVideoInner() {
     }
 
     if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
-    if (!params.parentId || !params.childId || playbackKind === 'checking' || manualDeviceChoice === 'pending') return;
+    if (manualWaitingForReview || !params.parentId || !params.childId ||
+        playbackKind === 'checking' || manualDeviceChoice === 'pending') return;
     // The shared preflight owns the first live HLS request and first recorded
     // type lookup. Do not race it with a second resolver call.
     if (playbackDeviceMode === 'pending' && !mediaProbeReady) return;
@@ -1217,7 +1223,7 @@ function WatchVideoInner() {
     setVideoPayload(null);
     void preFetchUrl();
     return () => { cancelled = true; };
-  }, [params.parentId, params.childId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, manualDeviceChoice]);
+  }, [params.parentId, params.childId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, manualDeviceChoice, manualWaitingForReview]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1612,7 +1618,7 @@ function WatchVideoInner() {
   }, []);
 
   useEffect(() => {
-    if (playbackDeviceMode === 'pending' || !videoPayload) return;
+    if (manualWaitingForReview || playbackDeviceMode === 'pending' || !videoPayload) return;
 
     let cancelled = false;
     async function boot() {
@@ -1838,7 +1844,7 @@ function WatchVideoInner() {
     }
     void boot();
     return () => { cancelled = true; void destroyPlayer(); };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo]);
+  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, manualWaitingForReview]);
 
   useEffect(() => {
     if (isYoutubeVideo) return;
@@ -2302,7 +2308,7 @@ function WatchVideoInner() {
 
   return (
     <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
-      {search.get("manualMpd") === "1" && <ManualMpdInspector
+      {manualMpdFlow && <ManualMpdInspector
         parentId={params.parentId} childId={params.childId}
         onReviewComplete={onManualReviewComplete}
       />}
@@ -2318,7 +2324,7 @@ function WatchVideoInner() {
           onPointerCancel={handlePointerUp}
         >
           {((manualDeviceChoice === 'pending') ||
-            (manualDeviceChoice === null && playbackKind === 'recorded' &&
+            (manualDeviceChoice === null && !manualMpdFlow && playbackKind === 'recorded' &&
               playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !params.childId))) && !isYoutubeVideo && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
@@ -2483,7 +2489,12 @@ function WatchVideoInner() {
               {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
             </div>
           )}
-          {!isYoutubeVideo && (playbackKind === 'checking' || (playbackKind === 'recorded' && playbackDeviceMode === 'pending' && !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) || (playbackKind === 'live' && playbackDeviceMode === 'pending' && manualDeviceChoice !== 'pending')) && (
+          {!manualWaitingForReview && !isYoutubeVideo &&
+            (playbackKind === 'checking' ||
+              (playbackKind === 'recorded' && playbackDeviceMode === 'pending' &&
+                !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) ||
+              (playbackKind === 'live' && playbackDeviceMode === 'pending' &&
+                manualDeviceChoice !== 'pending')) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
           )}
 
