@@ -291,6 +291,8 @@ function WatchVideoInner() {
   // Temporary manual-review flow. Only the user can choose the media device
   // after a successful redacted resolver diagnostic; it grants no media access.
   const [manualDeviceChoice, setManualDeviceChoice] = useState<null | 'pending' | 'DASH' | 'HLS'>(null);
+  // Signed CDN credentials are ephemeral for this lesson, not URL/storage state.
+  const manualSignedMpdRef = useRef("");
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
 
@@ -373,7 +375,8 @@ function WatchVideoInner() {
   const mediaKey = params.parentId + ":" + params.childId + ":" + playbackKind;
   const mediaProbeReady = mediaProbe.key === mediaKey && mediaProbe.finished;
 
-  function onManualReviewComplete() {
+  function onManualReviewComplete(authorizedSignedMpd: string) {
+    manualSignedMpdRef.current = authorizedSignedMpd;
     // Stop the existing player and wait for an explicit user device selection.
     signedDashProbeRef.current = null;
     resolvedDirectStreamRef.current = "";
@@ -733,6 +736,7 @@ function WatchVideoInner() {
   useEffect(() => {
     setVideoPayload(null);
     setManualDeviceChoice(null);
+    manualSignedMpdRef.current = "";
     setYoutubeNativeControls(false);
     setYoutubeResumeSeconds(null);
     signedDashProbeRef.current = null;
@@ -1163,7 +1167,16 @@ function WatchVideoInner() {
       if (container === 'DASH' && (search.get('dashProbe') === '1' || manualDeviceChoice === 'DASH')) {
         qs.set('dashProbe', '1');
       }
-      const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
+      const signedMpdForThisLesson = container === 'DASH' && manualDeviceChoice === 'DASH'
+        ? manualSignedMpdRef.current : "";
+      if (signedMpdForThisLesson) qs.set('manualSignedPlayback', '1');
+      const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+        ...(signedMpdForThisLesson
+          ? { headers: { 'x-pwmax-manual-signed-url': signedMpdForThisLesson } }
+          : {})
+      });
       const payload = await apiRes.json().catch(() => ({}));
       return payload;
     }
