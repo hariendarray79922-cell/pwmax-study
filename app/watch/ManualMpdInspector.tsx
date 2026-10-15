@@ -159,40 +159,20 @@ export default function ManualMpdInspector({
         <strong style={{ fontSize: 15 }}>Manual MPD Inspector · Temporary</strong>
         <button type="button" style={button} onClick={() => { clearLocal(); setOpen(false); }} aria-label="Close and clear manual MPD">Close</button>
       </header>
-      <p style={{ color: "#cbd5e1", lineHeight: 1.5 }}>
-        Upload or paste a downloaded DASH MPD. Metadata is inspected <strong>only in this browser tab</strong>.
-        File contents stay local. Only if you press the diagnostic button, the manually entered KID/PSSH
-        are sent privately to the PW MAX resolver for redacted format/status checks. Nothing is
-        injected into Shaka/DRM or forwarded to the upstream media provider.
+      <p style={{ color: "#cbd5e1", lineHeight: 1.45, marginBottom: 10 }}>
+        <strong>Step 1:</strong> Enter manual KID and PSSH, then press Send.
+        After a successful authorized resolver review, choose your playback device.
+        Manual identifiers are <strong>not</strong> decryption keys.
       </p>
-      <p style={{ color: "#a9c5ff", lineHeight: 1.5 }}>
-        For the separate Worker preflight trial, add <code>&amp;dashProbe=1</code> to the
-        Watch URL and choose DASH. That skips only the server MPD check—not the
-        browser manifest, segments, or official license requests.
-      </p>
+      <p style={{ color: "#a9c5ff", fontWeight: 600, marginBottom: 8 }}>Manual KID/PSSH → Send → Device selection</p>
       <label style={{ display: "block", marginBottom: 9 }}>
-        <strong>1. Upload MPD file</strong>
-        <input type="file" accept=".mpd,.xml,application/dash+xml,text/xml"
-          aria-label="Choose MPD XML file" style={{ ...field, marginTop: 6 }}
-          onChange={e => { void loadLocalFile(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
-      </label>
-      <label style={{ display: "block", marginBottom: 9 }}>
-        <strong>Or paste MPD XML</strong>
-        <textarea spellCheck={false} rows={4} maxLength={MAX_MANUAL_MPD_CHARS}
-          placeholder="<MPD ...> ... </MPD>"
-          value={xml} onChange={e => { setXml(e.target.value); setError(""); }}
-          style={{ ...field, resize: "vertical", fontFamily: "monospace", marginTop: 6 }}
-        />
-      </label>
-      <p style={{ color: "#aebbd0" }}>Manual KID/PSSH (comparison and optional resolver diagnostic only; not used for playback):</p>
-      <label style={{ display: "block", marginBottom: 9 }}>
-        <strong>2. KID (UUID or 32 hex digits)</strong>
+        <strong>1. KID (UUID or 32 hex digits)</strong>
         <input value={kid} maxLength={80} onChange={e => setKid(e.target.value)}
           spellCheck={false} placeholder="e.g. 00000000-0000-0000-0000-000000000000"
           style={{ ...field, marginTop: 6 }} />
       </label>
       <label style={{ display: "block", marginBottom: 9 }}>
-        <strong>3. PSSH (base64)</strong>
+        <strong>2. PSSH (base64)</strong>
         <textarea spellCheck={false} rows={2} maxLength={10000}
           placeholder="Paste PSSH for comparison"
           value={pssh} onChange={e => setPssh(e.target.value)}
@@ -216,6 +196,28 @@ export default function ManualMpdInspector({
         </div>
       )}
       {error && <p role="alert" style={{ color: "#ff9f9f" }}>{error}</p>
+      <details style={{ border: "1px solid #435069", borderRadius: 8, padding: 10, marginTop: 10 }}>
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Optional: upload/paste full MPD for local comparison</summary>
+        <p style={{ color: "#cbd5e1", lineHeight: 1.4 }}>
+          XML is inspected locally in this browser tab. This upload does not replace the
+          actual authorized MPD required by Shaka.
+        </p>
+      <label style={{ display: "block", marginBottom: 9 }}>
+        <strong>Optional. Upload MPD file</strong>
+        <input type="file" accept=".mpd,.xml,application/dash+xml,text/xml"
+          aria-label="Choose MPD XML file" style={{ ...field, marginTop: 6 }}
+          onChange={e => { void loadLocalFile(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+      </label>
+      <label style={{ display: "block", marginBottom: 9 }}>
+        <strong>Or paste MPD XML</strong>
+        <textarea spellCheck={false} rows={4} maxLength={MAX_MANUAL_MPD_CHARS}
+          placeholder="<MPD ...> ... </MPD>"
+          value={xml} onChange={e => { setXml(e.target.value); setError(""); }}
+          style={{ ...field, resize: "vertical", fontFamily: "monospace", marginTop: 6 }}
+        />
+      </label>
+
+      </details>
       {!report.ok && xml && <p role="status" style={{ color: "#ffbd91" }}>{report.message}</p>}
       {report.ok && (
         <div role="status" style={{ border: "1px solid #586985", borderRadius: 9, padding: 11, background: "#101827" }}>
