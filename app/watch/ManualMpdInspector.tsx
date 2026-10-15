@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { compareManualDrmIdentifiers, inspectManualMpd, MAX_MANUAL_MPD_CHARS } from "../../lib/manual-mpd-inspector.mjs";
 
 const field = { width: "100%", background: "#101826", color: "#f5f6fb", border: "1px solid #435069", borderRadius: 8, padding: 9, fontSize: 12 } as const;
@@ -36,7 +36,6 @@ export default function ManualMpdInspector({
   const [kid, setKid] = useState("");
   const [pssh, setPssh] = useState("");
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(true);
   const report = useMemo(() => {
     const metadata = inspectManualMpd(xml);
     if (!metadata.ok || typeof DOMParser === "undefined") return metadata;
@@ -51,6 +50,32 @@ export default function ManualMpdInspector({
     }
   }, [xml]);
   const comparison = useMemo(() => compareManualDrmIdentifiers(report, kid, pssh), [report, kid, pssh]);
+
+  // A previously downloaded MPD already includes public initialization metadata.
+  // Prefill empty fields to avoid retyping while always allowing explicit edits.
+  useEffect(() => {
+    if (!report.ok) return;
+    if (Array.isArray(report.kids) && report.kids[0]) {
+      setKid(previous => previous || report.kids[0]);
+    }
+    if (Array.isArray(report.pssh) && report.pssh[0]) {
+      setPssh(previous => previous || report.pssh[0]);
+    }
+  }, [report]);
+
+  const useDetectedIdentifiers = () => {
+    if (!report.ok) return;
+    if (Array.isArray(report.kids) && report.kids[0]) setKid(report.kids[0]);
+    if (Array.isArray(report.pssh) && report.pssh[0]) setPssh(report.pssh[0]);
+    setError("");
+  };
+
+  const exitManualMode = () => {
+    clearLocal();
+    const next = new URL(window.location.href);
+    next.searchParams.delete("manualMpd");
+    window.location.replace(next.toString());
+  };
 
   const clearLocal = () => {
     setXml("");
@@ -104,7 +129,7 @@ export default function ManualMpdInspector({
           body?.data?.mpdPreflight === "skipped-worker-only") {
         // Only the authorized resolver's successful diagnostic response unlocks
         // device selection. Metadata itself never authorizes or decrypts video.
-        setOpen(false);
+        // Parent removes this fullscreen panel and opens the device selector.
         onReviewComplete();
       }
     } catch {
@@ -134,35 +159,32 @@ export default function ManualMpdInspector({
     }
   };
 
-  if (!open) {
-    return <button type="button" onClick={() => setOpen(true)}
-      style={{ ...button, position: "fixed", top: 62, right: 12, zIndex: 2000, background: "#273a62" }}>
-      MPD Inspector
-    </button>;
-  }
-
   return (
-    <section role="dialog" aria-label="Manual DASH MPD inspector" aria-modal="false"
+    <section role="dialog" aria-label="Manual DASH MPD first-step form" aria-modal="true"
       onPointerDown={e => e.stopPropagation()}
       onPointerUp={e => e.stopPropagation()}
       onMouseMove={e => e.stopPropagation()}
       style={{
-        position: "fixed", top: 56, right: 12, zIndex: 2000,
-        width: "min(410px, calc(100vw - 24px))",
-        maxHeight: "calc(100dvh - 70px)", overflowY: "auto",
-        background: "#1b2437", border: "1px solid #54617c",
-        borderRadius: 12, padding: 14, color: "#f6f7fb",
-        boxShadow: "0 18px 60px rgba(0,0,0,.6)", fontSize: 12
+        position: "fixed", inset: 0, zIndex: 2147483000,
+        display: "flex", alignItems: "center", justifyContent: "center",
+        background: "rgba(0,0,0,0.94)", padding: 12,
+        color: "#f6f7fb", fontSize: 12
       }}
     >
+      <div style={{
+        width: "min(460px, 100%)", maxHeight: "min(94dvh, 850px)",
+        overflowY: "auto", overscrollBehavior: "contain",
+        background: "#1b2437", border: "1px solid #54617c",
+        borderRadius: 14, padding: 16, boxShadow: "0 18px 60px rgba(0,0,0,.6)"
+      }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-        <strong style={{ fontSize: 15 }}>Manual MPD Inspector · Temporary</strong>
-        <button type="button" style={button} onClick={() => { clearLocal(); setOpen(false); }} aria-label="Close and clear manual MPD">Close</button>
+        <strong style={{ fontSize: 16 }}>Manual MPD — Step 1 of 2</strong>
+        <button type="button" style={button} onClick={exitManualMode} aria-label="Exit manual playback mode">Exit</button>
       </header>
       <p style={{ color: "#cbd5e1", lineHeight: 1.45, marginBottom: 10 }}>
-        <strong>Step 1:</strong> Enter manual KID and PSSH, then press Send.
-        After a successful authorized resolver review, choose your playback device.
-        Manual identifiers are <strong>not</strong> decryption keys.
+        Enter KID and PSSH or upload your MPD to fill them automatically.
+        Press <strong>Send to Resolver</strong> first. Only after an authorized
+        diagnostic response will the DASH/HLS device selector appear.
       </p>
       <p style={{ color: "#a9c5ff", fontWeight: 600, marginBottom: 8 }}>Manual KID/PSSH → Send → Device selection</p>
       <label style={{ display: "block", marginBottom: 9 }}>
@@ -197,7 +219,7 @@ export default function ManualMpdInspector({
       )}
       {error && <p role="alert" style={{ color: "#ff9f9f" }}>{error}</p>
       <details style={{ border: "1px solid #435069", borderRadius: 8, padding: 10, marginTop: 10 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Optional: upload/paste full MPD for local comparison</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Have an MPD file? Upload/paste to fill KID + PSSH</summary>
         <p style={{ color: "#cbd5e1", lineHeight: 1.4 }}>
           XML is inspected locally in this browser tab. This upload does not replace the
           actual authorized MPD required by Shaka.
@@ -218,6 +240,11 @@ export default function ManualMpdInspector({
       </label>
 
       </details>
+      {report.ok && report.kidCount > 0 && report.psshCount > 0 && (
+        <button type="button" onClick={useDetectedIdentifiers} style={{ ...button, marginTop: 10, width: "100%" }}>
+          Use KID + PSSH from uploaded MPD
+        </button>
+      )}
       {!report.ok && xml && <p role="status" style={{ color: "#ffbd91" }}>{report.message}</p>}
       {report.ok && (
         <div role="status" style={{ border: "1px solid #586985", borderRadius: 9, padding: 11, background: "#101827" }}>
@@ -249,6 +276,7 @@ export default function ManualMpdInspector({
         remains a separate problem. Live HLS uses .m3u8, not this DASH inspector.
       </p>
       <button type="button" style={button} onClick={clearLocal}>Clear local inputs</button>
+      </div>
     </section>
   );
 }
