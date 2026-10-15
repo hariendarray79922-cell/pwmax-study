@@ -1028,6 +1028,8 @@ function WatchVideoInner() {
           type: 'BATCHES', videoContainerType: requestedContainer,
           parentId: params.parentId, childId: params.childId, reqTime: String(Date.now())
         });
+        // Live HLS uses the upstream URL directly; recorded HLS is unchanged.
+        if (playbackKind === 'live' && requestedContainer === 'HLS') qs.set('liveMode', '1');
         const response = await fetch('/api/get-video-url?' + qs.toString(), {
           credentials: 'include', cache: 'no-store', signal: controller.signal
         });
@@ -1125,6 +1127,7 @@ function WatchVideoInner() {
         parentId: params.parentId,
         reqTime: Date.now().toString(),
       });
+      if (playbackKind === 'live' && container === 'HLS') qs.set('liveMode', '1');
       const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
       const payload = await apiRes.json().catch(() => ({}));
       return payload;
