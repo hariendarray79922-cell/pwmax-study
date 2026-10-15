@@ -189,8 +189,11 @@ export default function ManualMpdInspector({
         mpdPreflight: typeof body?.data?.mpdPreflight === "string" ? body.data.mpdPreflight : "not-reached",
         deliveryMode: typeof body?.data?.deliveryMode === "string" ? body.data.deliveryMode : "not-reached",
         detail: diagnostic,
-        error: !response.ok ? "Resolver request failed. Check authorization and Network status; do not share full response." :
-          !diagnostic ? "No diagnostic fields received. Confirm both code versions are deployed." : undefined
+        error: !response.ok
+          ? (typeof body?.manualSignedUrlStatus === "string"
+              ? "Signed MPD rejected: " + body.manualSignedUrlStatus + ". Use the authorized URL for this same lecture."
+              : "Resolver request failed. Check authorization and Network status; do not share full response.")
+          : !diagnostic ? "No diagnostic fields received. Confirm both code versions are deployed." : undefined
       });
       if (response.ok && diagnostic?.mode === "manual-input-diagnostic-only" &&
           diagnostic?.kidFormat === "valid" && diagnostic?.psshFormat === "valid-base64-shape" &&
