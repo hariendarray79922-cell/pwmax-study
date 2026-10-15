@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inspectManualMpd, compareManualDrmIdentifiers, MAX_MANUAL_MPD_CHARS } from "../lib/manual-mpd-inspector.mjs";
 
-const mpd = \`<?xml version="1.0"?>
+const mpd = `<?xml version="1.0"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011"
   xmlns:cenc="urn:mpeg:cenc:2013" type="static">
   <Period>
@@ -19,7 +19,7 @@ const mpd = \`<?xml version="1.0"?>
       <Representation id="v2"/>
     </AdaptationSet>
   </Period>
-</MPD>\`;
+</MPD>`;
 
 test("Parses a local DASH MPD and identifies declared metadata", () => {
   const result = inspectManualMpd(mpd);
