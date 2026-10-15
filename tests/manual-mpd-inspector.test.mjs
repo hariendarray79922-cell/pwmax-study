@@ -55,11 +55,15 @@ test("Limits pasted MPD size", () => {
   assert.equal(inspectManualMpd("<MPD>" + "x".repeat(MAX_MANUAL_MPD_CHARS) + "</MPD>").ok, false);
 });
 
-test("The UI is opt-in and local: no fetch, DRM key use or player load", () => {
+test("The UI is opt-in; manual diagnostic sends headers only after a click and cannot load DRM keys", () => {
   const component = readFileSync(new URL("../app/watch/ManualMpdInspector.tsx", import.meta.url), "utf8");
   const watch = readFileSync(new URL("../app/watch/page.tsx", import.meta.url), "utf8");
-  assert.match(watch, /search\.get\("manualMpd"\) === "1" && <ManualMpdInspector \/>/);
+  assert.match(watch, /search\.get\("manualMpd"\) === "1" && <ManualMpdInspector parentId=\{params\.parentId\} childId=\{params\.childId\} \/>/);
   assert.match(component, /file\.text\(\)/);
   assert.match(component, /inspectManualMpd\(xml\)/);
-  assert.doesNotMatch(component, /\bfetch\(|\.load\(|get-otp|clearKeys|localStorage|sessionStorage|navigator\.sendBeacon/);
+  assert.match(component, /sendManualForResolverReview/);
+  assert.match(component, /manualMetadata: "1"/);
+  assert.match(component, /"x-pwmax-manual-kid": normalizedKid/);
+  assert.match(component, /"x-pwmax-manual-pssh": normalizedPssh/);
+  assert.doesNotMatch(component, /get-otp|clearKeys|localStorage|sessionStorage|navigator\.sendBeacon|player\.load/);
 });
