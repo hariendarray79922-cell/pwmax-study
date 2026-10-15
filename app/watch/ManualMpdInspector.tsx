@@ -23,7 +23,13 @@ type ManualReviewResult = {
   error?: string;
 };
 
-export default function ManualMpdInspector({ parentId, childId }: { parentId: string; childId: string }) {
+export default function ManualMpdInspector({
+  parentId, childId, onReviewComplete
+}: {
+  parentId: string;
+  childId: string;
+  onReviewComplete: () => void;
+}) {
   const [sendPending, setSendPending] = useState(false);
   const [serverReview, setServerReview] = useState<ManualReviewResult | null>(null);
   const [xml, setXml] = useState("");
@@ -93,6 +99,14 @@ export default function ManualMpdInspector({ parentId, childId }: { parentId: st
         error: !response.ok ? "Resolver request failed. Check authorization and Network status; do not share full response." :
           !diagnostic ? "No diagnostic fields received. Confirm both code versions are deployed." : undefined
       });
+      if (response.ok && diagnostic?.mode === "manual-input-diagnostic-only" &&
+          diagnostic?.kidFormat === "valid" && diagnostic?.psshFormat === "valid-base64-shape" &&
+          body?.data?.mpdPreflight === "skipped-worker-only") {
+        // Only the authorized resolver's successful diagnostic response unlocks
+        // device selection. Metadata itself never authorizes or decrypts video.
+        setOpen(false);
+        onReviewComplete();
+      }
     } catch {
       setError("Unable to reach the resolver; inspect Network error/CORS.");
     } finally {
