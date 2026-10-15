@@ -10,14 +10,14 @@ test("Only a successful redacted resolver review opens the device chooser", () =
   assert.match(inspector, /diagnostic\?\.kidFormat === "valid"/);
   assert.match(inspector, /diagnostic\?\.psshFormat === "valid-base64-shape"/);
   assert.match(inspector, /body\?\.data\?\.mpdPreflight === "skipped-worker-only"/);
-  assert.match(inspector, /onReviewComplete\(\)/);
+  assert.match(inspector, /onReviewComplete\(enteredSignedMpd\)/);
   assert.match(watch, /manualMpdFlow && manualDeviceChoice === null && <ManualMpdInspector/);
   assert.doesNotMatch(inspector, /get-otp|clearKeys|player\.load|decryptVideo\(/i);
 });
 
 test("Manual completion enters a pending choice and does not inject user values", () => {
   assert.match(watch, /const \[manualDeviceChoice, setManualDeviceChoice\]/);
-  assert.match(watch, /function onManualReviewComplete\(\) \{/);
+  assert.match(watch, /function onManualReviewComplete\(authorizedSignedMpd: string\) \{/);
   assert.match(watch, /setVideoPayload\(null\);\s*setError\(""\);\s*setPlaybackDeviceMode\('pending'\);\s*setManualDeviceChoice\('pending'\)/);
   assert.match(watch, /onReviewComplete=\{onManualReviewComplete\}/);
   assert.match(watch, /manualDeviceChoice === 'pending' \? 'Manual review complete/);
