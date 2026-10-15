@@ -60,6 +60,7 @@ type ManualReviewResult = {
     sentToProvider?: boolean;
     usedForPlayback?: boolean;
     otpTriggered?: boolean;
+    manualSignedUrlStatus?: string;
     note?: string;
   } | null;
   error?: string;
@@ -70,13 +71,15 @@ export default function ManualMpdInspector({
 }: {
   parentId: string;
   childId: string;
-  onReviewComplete: () => void;
+  onReviewComplete: (signedMpdUrl: string) => void;
 }) {
   const [sendPending, setSendPending] = useState(false);
   const [serverReview, setServerReview] = useState<ManualReviewResult | null>(null);
   const [xml, setXml] = useState("");
   const [kid, setKid] = useState("");
   const [pssh, setPssh] = useState("");
+  // Held only in this tab's React memory; never in the Watch URL or storage.
+  const [signedMpdUrl, setSignedMpdUrl] = useState("");
   const [error, setError] = useState("");
   const report = useMemo<ManualMpdReport>(() => {
     const metadata = inspectManualMpd(xml);
@@ -127,6 +130,7 @@ export default function ManualMpdInspector({
     setXml("");
     setKid("");
     setPssh("");
+    setSignedMpdUrl("");
     setError("");
     setServerReview(null);
   };
@@ -135,6 +139,23 @@ export default function ManualMpdInspector({
     if (sendPending) return;
     const normalizedKid = kid.trim().replace(/^urn:uuid:/i, "").replace(/[{}-]/g, "").toLowerCase();
     const normalizedPssh = pssh.replace(/\s+/g, "");
+    const enteredSignedMpd = signedMpdUrl.trim();
+    if (enteredSignedMpd) {
+      try {
+        const candidate = new URL(enteredSignedMpd);
+        if (enteredSignedMpd.length > 6000 || candidate.protocol !== "https:" ||
+            !candidate.hostname.endsWith(".cloudfront.net") || !/\.mpd$/i.test(candidate.pathname) ||
+            !candidate.searchParams.get("Signature") ||
+            !candidate.searchParams.get("Key-Pair-Id") ||
+            !(candidate.searchParams.get("Policy") || candidate.searchParams.get("Expires"))) {
+          setError("Enter a complete HTTPS CloudFront signed master.mpd URL.");
+          return;
+        }
+      } catch {
+        setError("Signed master.mpd URL is not valid.");
+        return;
+      }
+    }
     if (!parentId || !childId) {
       setError("Open an authorized batch DASH lecture before running resolver review.");
       return;
@@ -157,7 +178,8 @@ export default function ManualMpdInspector({
         method: "GET", credentials: "include", cache: "no-store",
         headers: {
           "x-pwmax-manual-kid": normalizedKid,
-          "x-pwmax-manual-pssh": normalizedPssh
+          "x-pwmax-manual-pssh": normalizedPssh,
+          ...(enteredSignedMpd ? { "x-pwmax-manual-signed-url": enteredSignedMpd } : {})
         }
       });
       const body = await response.json().catch(() => ({}));
@@ -172,11 +194,12 @@ export default function ManualMpdInspector({
       });
       if (response.ok && diagnostic?.mode === "manual-input-diagnostic-only" &&
           diagnostic?.kidFormat === "valid" && diagnostic?.psshFormat === "valid-base64-shape" &&
+          (!enteredSignedMpd || diagnostic?.manualSignedUrlStatus === "valid-for-lecture") &&
           body?.data?.mpdPreflight === "skipped-worker-only") {
         // Only the authorized resolver's successful diagnostic response unlocks
         // device selection. Metadata itself never authorizes or decrypts video.
         // Parent removes this fullscreen panel and opens the device selector.
-        onReviewComplete();
+        onReviewComplete(enteredSignedMpd);
       }
     } catch {
       setError("Unable to reach the resolver; inspect Network error/CORS.");
@@ -228,9 +251,9 @@ export default function ManualMpdInspector({
         <button type="button" style={button} onClick={exitManualMode} aria-label="Exit manual playback mode">Exit</button>
       </header>
       <p style={{ color: "#cbd5e1", lineHeight: 1.45, marginBottom: 10 }}>
-        Enter KID and PSSH or upload your MPD to fill them automatically.
-        Press <strong>Send to Resolver</strong> first. Only after an authorized
-        diagnostic response will the DASH/HLS device selector appear.
+        Enter KID/PSSH and optionally your provider-issued signed master.mpd URL.
+        Press <strong>Send to Resolver</strong> first. After validation you can
+        choose the playback device. A signed URL does not replace DRM licensing.
       </p>
       <p style={{ color: "#a9c5ff", fontWeight: 600, marginBottom: 8 }}>Manual KID/PSSH → Send → Device selection</p>
       <label style={{ display: "block", marginBottom: 9 }}>
@@ -246,6 +269,18 @@ export default function ManualMpdInspector({
           value={pssh} onChange={e => setPssh(e.target.value)}
           style={{ ...field, marginTop: 6, fontFamily: "monospace", resize: "vertical" }} />
       </label>
+      <label style={{ display: "block", marginBottom: 10 }}>
+        <strong>3. Signed master.mpd URL (optional)</strong>
+        <textarea spellCheck={false} rows={3} maxLength={6000}
+          autoComplete="off"
+          placeholder="https://...cloudfront.net/.../master.mpd?Policy=...&Signature=...&Key-Pair-Id=..."
+          value={signedMpdUrl} onChange={e => setSignedMpdUrl(e.target.value)}
+          style={{ ...field, marginTop: 6, fontFamily: "monospace", resize: "vertical" }} />
+        <span style={{ color: "#cbd5e1", display: "block", marginTop: 5, lineHeight: 1.4 }}>
+          Use only a provider-issued authorized URL for this exact lecture.
+          Never paste it into chat. It stays in this tab and is sent privately only on Send.
+        </span>
+      </label>
       <button type="button" style={{ ...button, width: "100%", background: "#31518b", marginBottom: 10 }}
         disabled={sendPending} onClick={() => { void sendManualForResolverReview(); }}>
         {sendPending ? "Checking resolver..." : "Send KID/PSSH to resolver (diagnostic only)"}
@@ -258,6 +293,7 @@ export default function ManualMpdInspector({
           <p>Media transport: {serverReview.deliveryMode}</p>
           <p>KID format: {serverReview.detail?.kidFormat || "not-available"}</p>
           <p>PSSH format: {serverReview.detail?.psshFormat || "not-available"}</p>
+          <p>Signed URL match: {serverReview.detail?.manualSignedUrlStatus || "not-available"}</p>
           <p>Used for playback: {serverReview.detail?.usedForPlayback === false ? "No" : "Not reported"}</p>
           <p>OTP triggered: {serverReview.detail?.otpTriggered === false ? "No" : "Not reported"}</p>
           {serverReview.error && <p style={{ color: "#ffbd91" }}>{serverReview.error}</p>}
