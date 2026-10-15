@@ -217,7 +217,7 @@ export default function ManualMpdInspector({
           {serverReview.error && <p style={{ color: "#ffbd91" }}>{serverReview.error}</p>}
         </div>
       )}
-      {error && <p role="alert" style={{ color: "#ff9f9f" }}>{error}</p>
+      {error && <p role="alert" style={{ color: "#ff9f9f" }}>{error}</p>}
       <details style={{ border: "1px solid #435069", borderRadius: 8, padding: 10, marginTop: 10 }}>
         <summary style={{ cursor: "pointer", fontWeight: 600 }}>Have an MPD file? Upload/paste to fill KID + PSSH</summary>
         <p style={{ color: "#cbd5e1", lineHeight: 1.4 }}>
