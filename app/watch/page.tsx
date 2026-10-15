@@ -82,8 +82,12 @@ function directWatchUrl(value: string) {
   return { url: raw, youtube: false };
 }
 
-function ensureLiveEventStart(url: string, startMs: number) {
+function ensureLiveEventStart(url: string, startMs: number, permittedByOwner = false) {
   const raw = s(url);
+  // Never mutate third-party, proxied, or signed manifests merely because a
+  // class has a start time. Extra query fields can invalidate media access.
+  // Only an explicit owned-media backend opt-in permits this feature.
+  if (!permittedByOwner) return raw;
   if (!raw || !/\.m3u8(?:$|\?)/i.test(raw)) return raw;
   if (/[?&]start=\d+/i.test(raw)) return raw;
   if (!Number.isFinite(startMs) || startMs <= 0) return raw;
@@ -1592,9 +1596,14 @@ function WatchVideoInner() {
         // The old external web.val.run transport proxy now returns HTTP errors
         // and causes Shaka NETWORK.BAD_HTTP_STATUS (1001).
         let proxyUrl = String(videoPayload.data.url || "");
+        // Preserve the exact media URL returned by the authorized resolver.
+        // Live timestamp adjustment is disabled for third-party/VPS streams.
+        const mayAppendOwnedHlsStart =
+          videoPayload?.data?.ownedMedia === true &&
+          videoPayload?.data?.allowLiveManifestStart === true;
 
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
-          proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs);
+          proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs, mayAppendOwnedHlsStart);
         }
 
         const shaka: any = await loadShakaFromCdn();
@@ -1612,7 +1621,7 @@ function WatchVideoInner() {
                 ) {
                   request.uris = request.uris.map((u: string) => {
                     if (/^https?:\/\//i.test(u)) {
-                      return ensureLiveEventStart(u, effectiveLiveStartMs);
+                      return ensureLiveEventStart(u, effectiveLiveStartMs, mayAppendOwnedHlsStart);
                     }
                     return u;
                   });
