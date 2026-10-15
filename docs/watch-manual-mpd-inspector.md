@@ -25,3 +25,14 @@ The ordinary recorded-class device modal did not exclude `manualMpd=1` and its f
 ### Recognizing the correct version
 
 The new overlay heading is **Manual MPD — Step 1 of 2** and is centered on a dark fullscreen backdrop, with **1. KID**, **2. PSSH**, and **Send KID/PSSH to resolver** in order. If the old right-hand **Manual MPD Inspector · Temporary** panel or a premature device popup still appears, the new Cloudflare Study build has **not reached that browser**; check deployment before changing more UI code.
+
+
+## Optional signed master.mpd URL (missing CloudFront Key-Pair-Id)
+
+After filling KID/PSSH, paste a **full provider-issued HTTPS signed master.mpd URL** into **3. Signed master.mpd URL (optional)**. Required authorization query fields are `Signature`, `Key-Pair-Id` and either `Policy` or `Expires`. A naked master.mpd URL is not sufficient.
+
+- Press **Send to Resolver**. The authorized Worker first resolves this lesson through its normal access/token checks. It accepts the pasted signed URL only if the CloudFront hostname and exact MPD pathname match the provider-resolved URL for **the same lesson**. The private URL is in an HTTPS request header, not the Watch query string.
+- The resolver only reports `manualSignedUrlStatus=valid-for-lecture` or a generic rejection reason. It never returns signed URL contents in diagnostic status messages or forwards the custom header to the provider's signed-video API.
+- After a valid diagnostic, select **Android/Windows DASH**. The separate authorized playback request carries the same signed URL in a private header to the Worker; the Worker revalidates it and wraps it using the existing `proxy.pwmax.live` transport. HLS selection ignores the DASH URL.
+- The URL is kept in tab memory for the current lesson and cleared when changing lessons or leaving manual mode. Never paste credential-bearing signed URLs into chats, logs, screenshots, issue comments or HAR uploads.
+- This only resolves an *authorization transport omission* when the original issuer has legitimately issued a valid URL for that exact MPD. CloudFront may still reject an expired or revoked signature, an unauthorized media session, or segments/DRM license. The Worker does **not** create a signature or bypass CloudFront authorization.
