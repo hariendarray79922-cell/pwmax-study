@@ -2308,7 +2308,7 @@ function WatchVideoInner() {
 
   return (
     <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
-      {manualMpdFlow && <ManualMpdInspector
+      {manualMpdFlow && manualDeviceChoice === null && <ManualMpdInspector
         parentId={params.parentId} childId={params.childId}
         onReviewComplete={onManualReviewComplete}
       />}

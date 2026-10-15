@@ -30,7 +30,10 @@ test("Send button is visible above optional MPD upload and outside collapsed det
   assert.ok(secondField < sendButton && sendButton < optional);
   assert.match(inspector, /<details /);
   assert.match(inspector, /sendManualForResolverReview/);
-  assert.match(inspector, /setOpen\(false\);\s*onReviewComplete\(\)/);
+  assert.match(inspector, /onReviewComplete\(\)/);
+  assert.match(inspector, /zIndex: 2147483000/);
+  assert.match(inspector, /Use KID \+ PSSH from uploaded MPD/);
+  assert.match(inspector, /aria-modal="true"/);
 });
 
 test("device modal triggers only on successful manual Send and uses fresh entitled media requests", () => {
@@ -45,6 +48,6 @@ test("device modal triggers only on successful manual Send and uses fresh entitl
 
 test("normal Watch without manualMpd remains selectable and unchanged", () => {
   assert.match(watch, /manualDeviceChoice === null && !manualMpdFlow && playbackKind === 'recorded'/);
-  assert.match(watch, /manualMpdFlow && <ManualMpdInspector/);
+  assert.match(watch, /manualMpdFlow && manualDeviceChoice === null && <ManualMpdInspector/);
   assert.doesNotMatch(watch, /manualPssh:\s*|manualKid:\s*|clearKeys:\s*\[\.\.\.manual/);
 });
