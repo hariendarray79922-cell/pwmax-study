@@ -1030,6 +1030,8 @@ function WatchVideoInner() {
         });
         // Live HLS uses the upstream URL directly; recorded HLS is unchanged.
         if (playbackKind === 'live' && requestedContainer === 'HLS') qs.set('liveMode', '1');
+        // A temporary DASH diagnostic; does not affect Live HLS or normal students.
+        if (requestedContainer === 'DASH' && search.get('dashProbe') === '1') qs.set('dashProbe', '1');
         const response = await fetch('/api/get-video-url?' + qs.toString(), {
           credentials: 'include', cache: 'no-store', signal: controller.signal
         });
@@ -1128,6 +1130,7 @@ function WatchVideoInner() {
         reqTime: Date.now().toString(),
       });
       if (playbackKind === 'live' && container === 'HLS') qs.set('liveMode', '1');
+      if (container === 'DASH' && search.get('dashProbe') === '1') qs.set('dashProbe', '1');
       const apiRes = await fetch(`/api/get-video-url?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
       const payload = await apiRes.json().catch(() => ({}));
       return payload;
@@ -1661,8 +1664,20 @@ function WatchVideoInner() {
           }
         });
 
+        const dashProbeActive = playbackDeviceMode === 'DASH' &&
+          search.get('dashProbe') === '1' &&
+          videoPayload?.data?.mpdPreflight === 'skipped-worker-only';
+        // Only a provider-declared HTTPS license endpoint may be used in the probe.
+        // KID/PSSH and decryption keys are never injected manually.
+        let officialLicenseUrl = '';
+        if (dashProbeActive) {
+          try {
+            const candidate = s(videoPayload?.data?.licenseUrl);
+            if (candidate && new URL(candidate).protocol === 'https:') officialLicenseUrl = candidate;
+          } catch {}
+        }
         const clearKeysConfig: Record<string, string> = {};
-        if (videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
+        if (!dashProbeActive && videoPayload.data.hasClearKey && playbackDeviceMode === 'DASH') {
             for (const keyPair of videoPayload.data.clearKeys || []) {
                 const [kid, key] = keyPair.split(":");
                 if (kid && key) clearKeysConfig[kid.trim()] = key.trim();
@@ -1702,7 +1717,12 @@ function WatchVideoInner() {
               sequenceMode: false,
             },
           },
-          drm: { clearKeys: clearKeysConfig } 
+          drm: {
+            clearKeys: clearKeysConfig,
+            ...(dashProbeActive && officialLicenseUrl
+              ? { servers: { 'com.widevine.alpha': officialLicenseUrl } }
+              : {})
+          }
         });
 
         player.addEventListener("trackschanged", () => syncQualities(player));
