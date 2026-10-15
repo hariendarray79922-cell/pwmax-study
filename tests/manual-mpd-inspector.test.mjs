@@ -58,7 +58,8 @@ test("Limits pasted MPD size", () => {
 test("The UI is opt-in; manual diagnostic sends headers only after a click and cannot load DRM keys", () => {
   const component = readFileSync(new URL("../app/watch/ManualMpdInspector.tsx", import.meta.url), "utf8");
   const watch = readFileSync(new URL("../app/watch/page.tsx", import.meta.url), "utf8");
-  assert.match(watch, /search\.get\("manualMpd"\) === "1" && <ManualMpdInspector/);
+  assert.match(watch, /const manualMpdFlow = search\.get\("manualMpd"\) === "1"/);
+  assert.match(watch, /manualMpdFlow && <ManualMpdInspector/);
   assert.match(watch, /onReviewComplete=\{onManualReviewComplete\}/);
   assert.match(component, /file\.text\(\)/);
   assert.match(component, /inspectManualMpd\(xml\)/);
