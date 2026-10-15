@@ -10,7 +10,8 @@ test("Only a successful redacted resolver review opens the device chooser", () =
   assert.match(inspector, /diagnostic\?\.kidFormat === "valid"/);
   assert.match(inspector, /diagnostic\?\.psshFormat === "valid-base64-shape"/);
   assert.match(inspector, /body\?\.data\?\.mpdPreflight === "skipped-worker-only"/);
-  assert.match(inspector, /setOpen\(false\);\s*onReviewComplete\(\)/);
+  assert.match(inspector, /onReviewComplete\(\)/);
+  assert.match(watch, /manualMpdFlow && manualDeviceChoice === null && <ManualMpdInspector/);
   assert.doesNotMatch(inspector, /get-otp|clearKeys|player\.load|decrypt/i);
 });
 
