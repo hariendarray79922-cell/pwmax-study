@@ -55,5 +55,8 @@ jobs:
       - name: Verify static catalogue loading
         run: node --experimental-strip-types --test tests/batch-catalog.test.mjs
 
+      - name: Verify two-hour recorded poll answers
+        run: node --test app/watch/lecture-poll-storage.test.mjs
+
       - name: Build and deploy pwmax-study
         run: npm run deploy

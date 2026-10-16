@@ -1,0 +1,27 @@
+name: Check Recorded Poll UI
+
+on:
+  pull_request:
+    paths:
+      - "app/watch/**"
+      - ".github/workflows/check-poll-ui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-polls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify two-hour persistence, replay and answer locking
+        run: node --test app/watch/lecture-poll-storage.test.mjs
+      - name: Check TypeScript
+        run: npx tsc --noEmit
