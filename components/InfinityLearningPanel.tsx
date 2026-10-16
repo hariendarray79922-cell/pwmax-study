@@ -2,9 +2,10 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import "./infinityLearning.css";
+import { fetchPublicKhazanaCatalog } from "../lib/public-khazana-catalog";
 
 type Level = "overview" | "subjects" | "chapters" | "topics" | "subtopics" | "contents";
-type Item = { id: string; title: string; subtitle?: string; type?: string; section?: string; url?: string };
+type Item = { id: string; title: string; subtitle?: string; type?: string; section?: string; duration?: string; url?: string };
 type Selection = { id: string; title: string };
 type ApiResult = {
   success: boolean;
@@ -15,6 +16,8 @@ type ApiResult = {
   hasMore?: boolean;
   items?: Item[];
   program?: { id: string; title: string };
+  source?: string;
+  authMode?: string;
 };
 type ContentTab = "Lectures" | "Lecture Notes" | "DPP PDF" | "DPP Solution" | "Resources";
 
@@ -78,10 +81,24 @@ export default function InfinityLearningPanel({
     })
       .then(async (response) => {
         const payload: ApiResult = await response.json();
-        if (!response.ok || payload.success !== true) {
-          throw new Error(payload.message || "Infinity API " + response.status);
+        if (response.ok && payload.success === true) return payload;
+        const originalError = payload.message || "Infinity API HTTP " + response.status;
+
+        // The browser and Cloudflare Worker can have different provider access
+        // outcomes. Try ONLY read-only catalogue metadata directly from the
+        // current visitor's browser under the provider's normal CORS policy.
+        // No D1 token, PW JWT, cookie, signed file or DRM URL is forwarded.
+        if (level !== "overview" && [401, 403, 502, 503].includes(response.status)) {
+          try {
+            return await fetchPublicKhazanaCatalog(level, path, page, controller.signal);
+          } catch (browserError: unknown) {
+            if (controller.signal.aborted) throw browserError;
+            const reason = browserError instanceof Error ? browserError.message
+              : "Browser catalogue request failed.";
+            throw new Error(originalError + " Browser fallback: " + reason);
+          }
         }
-        return payload;
+        throw new Error(originalError);
       })
       .then((payload) => {
         if (controller.signal.aborted) return;
@@ -188,13 +205,16 @@ export default function InfinityLearningPanel({
           <div className="ilm-error" role="alert">
             <strong>{/403|401|access|auth/i.test(error) ? "Access requires attention" : "Unable to load Infinity"}</strong>
             <p>{error}</p>
-            <p className="ilm-error-help">If PenPencil returns 403, check the server's valid Khazana token and program entitlement. This does not mean the batch has no content.</p>
+            <p className="ilm-error-help">If both the server and direct browser request are denied, PW may require account entitlement or may not allow cross-origin access. No other account is used to bypass access controls.</p>
             <button type="button" className="ilm-retry" onClick={() => setRefresh((v) => v + 1)}>Retry</button>
           </div>
         )}
 
         {!loading && !error && level !== "overview" && data && (
           <>
+            {data.source === "browser-public-metadata" && (
+              <p className="ilm-catalog-source">Public Khazana catalogue loaded from your browser. Videos and PDF files require authorized access.</p>
+            )}
             {(level === "subtopics" || level === "contents") && tabItems.length > 0 && (
               <div className="ilm-tabs" role="tablist" aria-label="Content types">
                 {tabItems.map(({ name, item }) => (
@@ -238,7 +258,7 @@ export default function InfinityLearningPanel({
                   ) : level === "contents" ? (
                     <article className="ilm-file" key={item.id + index}>
                       <span className="ilm-file-icon" aria-hidden="true">▤</span>
-                      <div><strong>{item.title}</strong><small>{item.type || activeCategory}</small></div>
+                      <div><strong>{item.title}</strong><small>{item.duration || item.type || activeCategory}</small></div>
                       {item.url ? (
                         <a className="ilm-open" href={item.url} target="_blank" rel="noopener noreferrer">Open ↗</a>
                       ) : <span className="ilm-muted">Preview unavailable</span>}
