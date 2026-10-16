@@ -30,9 +30,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
+          # No lockfile is checked in; avoid setup-node npm caching.
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
       - name: Verify Infinity button and hierarchy integration
         run: node --test tests/infinity-tab.test.mjs
       - name: Verify frontend TypeScript
