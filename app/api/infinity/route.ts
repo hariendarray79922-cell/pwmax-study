@@ -132,13 +132,22 @@ export async function POST(request: NextRequest) {
 
     const root = obj(await response.json());
     const data = obj(root.data);
-    const pagination = obj(data.pagination);
+    const nested = obj(data.data);
+    const pagination = obj(data.pagination || nested.pagination);
     const candidates: unknown[] = [
       root.data,
       data.chapters,
       data.list,
       data.items,
       data.results,
+      data.docs,
+      data.rows,
+      data.data,
+      nested.chapters,
+      nested.list,
+      nested.items,
+      nested.results,
+      nested.docs,
       root.chapters,
       root.items,
       root.results
@@ -153,13 +162,14 @@ export async function POST(request: NextRequest) {
       const id = firstText(row, ["_id", "id", "chapterId"], 100);
       return {
         id: id || "chapter-" + page + "-" + index,
-        name: firstText(row, ["name", "title", "chapterName", "chapter_name"]) || "Untitled Chapter",
+        name: firstText(row, ["name", "title", "chapterName", "chapter_name", "chapter"]) || "Untitled Chapter",
         lectureCount: firstCount(row.lectureCount, row.lecturesCount, row.totalLectures),
       };
     });
 
-    const total = firstCount(data.total, data.totalCount, data.count, pagination.total,
-      root.total, root.totalCount, root.count);
+    const total = firstCount(data.total, data.totalCount, data.count,
+      nested.total, nested.totalCount, nested.count,
+      pagination.total, root.total, root.totalCount, root.count);
     const moreFlag = typeof data.hasNextPage === "boolean" ? data.hasNextPage
       : typeof data.hasMore === "boolean" ? data.hasMore
       : typeof pagination.hasNextPage === "boolean" ? pagination.hasNextPage
