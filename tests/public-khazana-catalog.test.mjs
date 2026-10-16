@@ -39,25 +39,44 @@ async function mockFetch(mock, task) {
   try { return await task(); } finally { globalThis.fetch = previous; }
 }
 
-test("Subjects use official program /filters path and drop All option", async () => {
+test("Subjects use live verified /subjects endpoint and normalize returned course names", async () => {
   await mockFetch(async (url, options) => {
-    assert.equal(new URL(url).pathname, "/v2/programs/" + PROGRAM + "/filters");
+    assert.equal(new URL(url).pathname, "/v2/programs/" + PROGRAM + "/subjects");
+    assert.equal(new URL(url).search, "", "Subjects listing does not accept pagination query");
     assert.equal(options.credentials, "omit");
     assert.equal(options.mode, "cors");
     assert.equal(options.headers.Authorization, undefined);
-    return json({ success: true, data: {
-      filters: [{ key: "subjectId", options: [
-        { name: "All", value: "all" },
-        { name: "Complete Physics - 12th", value: SUBJECT },
-        { name: "Chemistry", value: "62cd3aa091598500118968bf" }
-      ] }]
-    } });
+    return json({ success: true, data: [
+      { _id: SUBJECT, name: "Complete Physics - 12th" },
+      { _id: "62cd3aa091598500118968bf", name: "Complete Chemistry - 12th" }
+    ] });
   }, async () => {
     const data = await fetchPublicKhazanaCatalog("subjects", selected, 1, controller().signal);
     assert.equal(data.items.length, 2);
     assert.equal(data.items[0].title, "Complete Physics - 12th");
     assert.equal(data.authMode, "public-browser");
     assert.equal(data.hasMore, false);
+  });
+});
+
+test("Legacy /filters may be used after /subjects HTTP 400, never after 401/403", async () => {
+  const paths = [];
+  await mockFetch(async (url) => {
+    paths.push(new URL(url).pathname);
+    if (paths.length === 1) return json({ success: false }, 400);
+    return json({ success: true, data: {
+      filters: [{ key: "subjectId", options: [
+        { name: "All", value: "all" },
+        { name: "Complete Physics - 12th", value: SUBJECT }
+      ] }]
+    } });
+  }, async () => {
+    const data = await fetchPublicKhazanaCatalog("subjects", selected, 1, controller().signal);
+    assert.deepEqual(paths, [
+      "/v2/programs/" + PROGRAM + "/subjects",
+      "/v2/programs/" + PROGRAM + "/filters"
+    ]);
+    assert.equal(data.items.length, 1);
   });
 });
 
