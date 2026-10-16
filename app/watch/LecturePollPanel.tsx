@@ -158,13 +158,13 @@ export default function LecturePollPanel(props: Props) {
   const saved = answers[active.id];
   const submitted = Boolean(saved?.choices?.length);
   const started = currentTime >= active.startSeconds;
-  const duration = Math.max(1, Number(active.votingDurationSeconds) || 1);
+  const duration = Math.max(0, Number(active.votingDurationSeconds) || 0);
   const elapsed = Math.max(0, currentTime - active.startSeconds);
-  const remaining = Math.max(0, Math.ceil(duration - elapsed));
-  const voting = started && remaining > 0 && !submitted;
+  const remaining = duration > 0 ? Math.max(0, Math.ceil(duration - elapsed)) : 0;
+  const voting = duration > 0 && started && remaining > 0 && !submitted;
   const resultReady = active.resultSeconds !== null && currentTime >= active.resultSeconds;
   const outcome = pollOutcome(active, saved);
-  const completed = Math.max(0,Math.min(100,100*elapsed/duration));
+  const completed = duration > 0 ? Math.max(0, Math.min(100, 100 * elapsed / duration)) : 0;
 
   return <div className="pw-poll-root">
     <div className="pw-poll-detail-heading">
@@ -180,7 +180,7 @@ export default function LecturePollPanel(props: Props) {
         </span>
       </div>
       <h3>Select the answer shown in the lecture</h3>
-      <p className="pw-poll-intro">At {timeLabel(active.startSeconds)} · {duration}s voting window</p>
+      <p className="pw-poll-intro">At {timeLabel(active.startSeconds)} · {duration > 0 ? String(duration) + 's voting window' : 'Voting duration unavailable'}</p>
       {submitted && <div className={"pw-poll-feedback pw-poll-feedback-" + outcome} role="status">
         <strong>{outcome === "correct" ? "✓ Correct answer!" : outcome === "wrong" ? "✕ Incorrect answer" : "Answer saved"}</strong>
         <span>You chose {saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")} · {saved.responseSeconds}s response</span>
@@ -210,6 +210,7 @@ export default function LecturePollPanel(props: Props) {
         </div>}
       {!submitted && <div className="pw-poll-timer" aria-live="off">
         {!started ? <><strong>Opens at {timeLabel(active.startSeconds)}</strong><small>Replay this poll to start the video-synced countdown.</small></> :
+          duration === 0 ? <><strong>Voting duration unavailable</strong><small>The provider did not include a valid timer for this poll.</small></> :
           remaining > 0 ? <><strong>⌛ {timeLabel(remaining)} remaining</strong><small>Timer follows video time and pauses when playback pauses.</small></> :
           <><strong>Voting closed</strong><small>Time ended without an answer.</small></>}
         <div className="pw-poll-timer-track"><span style={{width: String(completed)+"%"}} /></div>
