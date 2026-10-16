@@ -39,3 +39,13 @@ test("Infinity TSX parses without JSX syntax errors before any deploy", () => {
   );
   assert.deepEqual(errors, [], "Infinity panel TSX syntax must compile");
 });
+
+
+test("Infinity deployment smoke check uses the current release marker", () => {
+  const route = readFileSync(new URL("../app/api/infinity-ui-version/route.ts", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../.github/workflows/deploy-infinity-study.yml", import.meta.url), "utf8");
+  const release = "infinity-public-browser-fallback-20261017-v1";
+  assert.ok(route.includes(release));
+  assert.ok(workflow.includes(release));
+  assert.match(workflow, /https:\/\/study\.pwmax\.live\/api\/infinity-ui-version/);
+});
