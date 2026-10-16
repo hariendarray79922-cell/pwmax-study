@@ -118,21 +118,35 @@ export async function fetchPublicKhazanaCatalog(
   const url = targetUrl(level, selected, page);
   // Custom PW browser metadata headers are non-secret. The browser itself
   // controls its Origin and Referer; never spoof or forward anyone's token.
-  const response = await fetch(url.toString(), {
+  const requestOptions: RequestInit = {
     method: "GET",
     mode: "cors",
     credentials: "omit",
     cache: "no-store",
     redirect: "error",
-    signal,
-    headers: {
-      "Accept": "application/json",
-      "client-id": "5eb393ee95fab7468a79d189",
-      "client-type": "WEB",
-      "client-version": "5.2.18",
-      "x-sdk-version": "0.0.28"
-    }
-  });
+    signal
+  };
+  let response: Response;
+  try {
+    // Match normal PW catalogue client headers when CORS permits.
+    response = await fetch(url.toString(), {
+      ...requestOptions,
+      headers: {
+        "Accept": "application/json",
+        "client-id": "5eb393ee95fab7468a79d189",
+        "client-type": "WEB",
+        "client-version": "5.2.18",
+        "x-sdk-version": "0.0.28"
+      }
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // A simpler cross-origin GET does not need a preflight. Only use this
+    // on a browser network/CORS exception, NEVER after HTTP 401/403.
+    response = await fetch(url.toString(), {
+      ...requestOptions, headers: { "Accept": "application/json" }
+    });
+  }
   if (!response.ok) {
     throw new Error("PW public catalogue denied browser access (HTTP " + response.status + ").");
   }
