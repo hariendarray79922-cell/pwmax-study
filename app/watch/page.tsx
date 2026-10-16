@@ -831,13 +831,16 @@ function WatchVideoInner() {
         activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
     const event = lecturePolls.find(p =>
       !autoOpenedPollsRef.current.has(p.id) &&
-      displayCurrent >= p.startSeconds && displayCurrent < p.startSeconds + 1.7
+      !pollAnswers[p.id]?.choices?.length &&
+      Number(p.votingDurationSeconds) > 0 &&
+      displayCurrent >= p.startSeconds &&
+      displayCurrent < p.startSeconds + p.votingDurationSeconds
     );
     if (!event) return;
     autoOpenedPollsRef.current.add(event.id);
     setSelectedPollId(event.id);
     setActivePanel('polls');
-  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel]);
+  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel, pollAnswers]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2456,7 +2459,7 @@ function WatchVideoInner() {
               style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
                 display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
                 color:recordedPollVotingNow?'#fff':'#252535',
-                background:recordedPollVotingNow?'#6b52e7':'#fff',
+                background:recordedPollVotingNow?'#4f62ef':'#fff',
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
               onClick={e => {e.stopPropagation();setSelectedPollId(null);
