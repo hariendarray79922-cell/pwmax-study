@@ -94,7 +94,7 @@ function targetUrl(level: KhazanaLevel, selected: KhazanaSelection[], page: numb
   const chapter = subject + "/chapters/" + ids[2];
   const topic = chapter + "/topics/" + ids[3];
   const paths: Record<KhazanaLevel, string> = {
-    subjects: program + "/filters",
+    subjects: program + "/subjects",
     chapters: subject + "/chapters/list",
     topics: chapter + "/topics/list",
     subtopics: topic + "/contents/sub-topic",
@@ -144,6 +144,16 @@ export async function fetchPublicKhazanaCatalog(
     // A simpler cross-origin GET does not need a preflight. Only use this
     // on a browser network/CORS exception, NEVER after HTTP 401/403.
     response = await fetch(url.toString(), {
+      ...requestOptions, headers: { "Accept": "application/json" }
+    });
+  }
+  // PW currently serves /subjects successfully while the older /filters
+  // listing returns HTTP 400 on this program. Keep /filters as a documented
+  // compatibility fallback ONLY for invalid/missing route (400/404), not for
+  // explicit access denials (401/403) or rate limits.
+  if (level === "subjects" && [400, 404].includes(response.status)) {
+    const filterUrl = new URL("/v2/programs/" + selected[0].id + "/filters", API_BASE);
+    response = await fetch(filterUrl.toString(), {
       ...requestOptions, headers: { "Accept": "application/json" }
     });
   }
