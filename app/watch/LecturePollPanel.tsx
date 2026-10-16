@@ -45,7 +45,7 @@ export default function LecturePollPanel(props: Props) {
 
   const attempted = polls.filter(p => (answers[p.id] || []).length > 0).length;
   const correct = polls.filter(p =>
-    (answers[p.id] || []).length > 0 && p.correctOptionIds.length > 0 &&
+    (answers[p.id] || []).length > 0 && p.resultSeconds !== null && currentTime >= p.resultSeconds && p.correctOptionIds.length > 0 &&
     [...answers[p.id]].sort().join(",") === [...p.correctOptionIds].sort().join(",")
   ).length;
 
