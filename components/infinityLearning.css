@@ -3,3 +3,5 @@
 .ilm-tile-copy{display:grid;gap:4px;flex:1;min-width:0}
 .ilm-tile-copy strong{overflow-wrap:anywhere}
 .ilm-tile-copy small{font-size:11px;color:var(--muted,#64748b);font-weight:500;line-height:1.45;overflow-wrap:anywhere}
+
+.ilm-catalog-source{display:block;padding:10px 12px;margin:0 0 16px;border:1px solid var(--border,#e2e8f0);border-radius:6px;color:var(--muted,#64748b);font-size:12px;background:var(--panel2,#f8fafc);line-height:1.5}
