@@ -6,6 +6,7 @@ import { flushXpQueue, pendingWatchXp, queueWatchMinute, readXpSnapshot, subscri
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
+import LecturePollPanel, { type LecturePoll } from "./LecturePollPanel";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -327,7 +328,12 @@ function WatchVideoInner() {
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments'>('none');
+  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments' | 'polls'>('none');
+  const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
+  const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
+  const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
+  const [pollAnswers, setPollAnswers] = useState<Record<string, number[]>>({});
+  const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [isChatOff, setIsChatOff] = useState(false);
@@ -747,6 +753,11 @@ function WatchVideoInner() {
     chatQueueRef.current = [];
     setSlides([]);
     setSlidePopup(null);
+    setLecturePolls([]);
+    setLecturePollsLoading(false);
+    setSelectedPollId(null);
+    setPollAnswers({});
+    autoOpenedPollsRef.current.clear();
     setChatMessages([]);
     setRecordedChatPage(1);
     setHasMoreRecordedComments(true);
@@ -766,6 +777,42 @@ function WatchVideoInner() {
     liveStartupSyncUntilRef.current = 0;
     liveStartupSyncAttemptsRef.current = 0;
   }, [params.childId]);
+
+  // Recorded polls use sanitized provider VPD timeline events.
+  useEffect(() => {
+    if (playbackKind !== 'recorded' || !params.parentId || !params.childId ||
+        isYoutubeVideo || Boolean(params.sourceUrl)) return;
+    const controller = new AbortController();
+    setLecturePollsLoading(true);
+    const q = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId });
+    fetch('/api/lecture-polls?' + q.toString(), {
+      credentials:'include', cache:'no-store', signal:controller.signal
+    }).then(async response => {
+      if (!response.ok) throw Error('Poll timeline not available');
+      const data = await response.json();
+      if (!data?.success || !Array.isArray(data.polls)) throw Error('No poll data');
+      if (!controller.signal.aborted) setLecturePolls(data.polls);
+    }).catch(() => {
+      if (!controller.signal.aborted) setLecturePolls([]);
+    }).finally(() => {
+      if (!controller.signal.aborted) setLecturePollsLoading(false);
+    });
+    return () => controller.abort();
+  }, [params.parentId, params.childId, params.sourceUrl, playbackKind, isYoutubeVideo]);
+
+  // Open once at the timestamp; never repeatedly reopen during the same viewing.
+  useEffect(() => {
+    if (playbackKind !== 'recorded' || !playing || isDragging || isYoutubeVideo ||
+        activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
+    const event = lecturePolls.find(p =>
+      !autoOpenedPollsRef.current.has(p.id) &&
+      displayCurrent >= p.startSeconds && displayCurrent < p.startSeconds + 1.7
+    );
+    if (!event) return;
+    autoOpenedPollsRef.current.add(event.id);
+    setSelectedPollId(event.id);
+    setActivePanel('polls');
+  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2375,6 +2422,27 @@ function WatchVideoInner() {
           ) : (
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
+          {/* PW-style Poll icon: always for live, only when recorded polls exist. */}
+          {!isYoutubeVideo && (playbackKind === 'live' ||
+            (playbackKind === 'recorded' && lecturePolls.length > 0)) && (
+            <button type="button"
+              aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
+              title={playbackKind === 'live' ? 'Live polls' : 'Recorded polls (' + lecturePolls.length + ')'}
+              style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
+                display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
+                color:activePanel === 'polls'?'#fff':'#252535',
+                background:activePanel === 'polls'?'#7855ed':'#fff',
+                boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
+              onPointerDown={e => e.stopPropagation()}
+              onClick={e => {e.stopPropagation();setSelectedPollId(null);
+                setActivePanel(prev => prev === 'polls' ? 'none' : 'polls');}}>
+              <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true">
+                <rect x="3" y="11" width="4" height="9" rx="1"/>
+                <rect x="10" y="5" width="4" height="15" rx="1"/>
+                <rect x="17" y="8" width="4" height="12" rx="1"/>
+              </svg>
+            </button>
+          )}
           {isYoutubeVideo && (
             <div className="youtube-watch-toolbar bottom-bar" role="toolbar" aria-label="PW MAX lecture controls">
               <div className="time-row-above youtube-time-row">
@@ -2691,13 +2759,34 @@ function WatchVideoInner() {
           <div className="side-panel">
             <div className="panel-head">
                <span>
-                 {activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}>
                   <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
                   <svg className="cut-icon-mobile" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
                </div>
             </div>
+
+            {activePanel === 'polls' && (
+              <LecturePollPanel
+                polls={lecturePolls}
+                loading={lecturePollsLoading}
+                live={playbackKind === 'live'}
+                currentTime={displayCurrent}
+                selectedId={selectedPollId}
+                onSelect={setSelectedPollId}
+                onSeek={seconds => {
+                  if (videoRef.current) {
+                    videoRef.current.currentTime = Math.max(0, seconds);
+                    setDisplayCurrent(seconds);
+                  }
+                }}
+                answers={pollAnswers}
+                onAnswer={(pollId, selected) => {
+                  setPollAnswers(last => ({ ...last, [pollId]: selected }));
+                }}
+              />
+            )}
 
             {activePanel === 'chat' && (
               <div className="pinned-chat">
