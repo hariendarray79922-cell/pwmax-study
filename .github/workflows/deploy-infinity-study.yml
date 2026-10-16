@@ -1,0 +1,65 @@
+name: Build and deploy PW MAX Study Infinity
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/deploy-infinity-study.yml"
+      - "app/study/batches/[batchId]/page.tsx"
+      - "components/InfinityLearningPanel.tsx"
+      - "components/infinityLearning.css"
+      - "tests/infinity-tab.test.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pwmax-study-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-infinity:
+    name: Verify Infinity and deploy existing Study Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Study main
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify Infinity button and hierarchy integration
+        run: node --test tests/infinity-tab.test.mjs
+      - name: Verify frontend TypeScript
+        run: npx tsc --noEmit
+      - name: Build current Study frontend for Cloudflare
+        run: npm run cf:build
+      - name: Check Cloudflare deployment credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
+            echo "::error::Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as pwmax-study repository Actions secrets. No deployment attempted."
+            exit 1
+          fi
+      - name: Deploy existing pwmax-study Worker (no route changes)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config wrangler.jsonc
+      - name: Verify Study batch page responds
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=$(curl --max-time 30 --retry 3 --retry-all-errors -sS -o /tmp/pwmax-infinity-batch.html -w "%{http_code}" \
+            "https://study.pwmax.live/study/batches/6779345c20fa0756e4a7fd08")
+          echo "Study batch page HTTP $code"
+          test "$code" = "200"
+          test -s /tmp/pwmax-infinity-batch.html
