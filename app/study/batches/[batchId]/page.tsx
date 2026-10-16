@@ -14,6 +14,7 @@ import React, {
   useState,
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
+import InfinityLearningPanel from "../../../../components/InfinityLearningPanel";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import SafeHtml from "../../../../components/SafeHtml";
@@ -9091,11 +9092,8 @@ export default function BatchDetailPage() {
         setTests(extractArray(payload, ["tests"]).map(normalizeTest));
       }
 
-      if (tab === "infinity") {
-        const payload = await fetchJson(`/api/infinity-learning?batchId=${encoded}`, controller.signal, bypassCache);
-        if (requestSequence.current[tab] !== sequence) return;
-        setInfinityItems(extractArray(payload, ["courses", "content"]).map(normalizeInfinity));
-      }
+      // Infinity has its own scoped tree API, loaded lazily when the tab opens.
+      // Never fetch the old batch-level /api/infinity-learning route here.
 
       if (tab === "announcements") {
         const requestedPage = 1;
@@ -9202,12 +9200,6 @@ export default function BatchDetailPage() {
   }, []);
 
   // Tests load on demand. Fresh 30-minute cache prevents repeat API hits.
-
-  const infinityUnavailable =
-    loadStates.infinity.loaded &&
-    !loadStates.infinity.loading &&
-    !loadStates.infinity.error &&
-    infinityItems.length === 0;
 
 
   const announcementSeenKey = useCallback(
@@ -9435,12 +9427,8 @@ export default function BatchDetailPage() {
   }
 
   function openTab(tab: TabKey) {
-    if (tab === "infinity" && infinityUnavailable) {
-      setToast("Infinity Learning is not available for this batch");
-      window.setTimeout(() => setToast(""), 2200);
-      return;
-    }
     setActiveTab(tab);
+    if (tab === "infinity") return;
 
     if (tab === "classes" || tab === "tests") {
       void loadTab(tab, true, false);
@@ -10607,37 +10595,8 @@ export default function BatchDetailPage() {
   }
 
   function renderInfinity() {
-    const state = loadStates.infinity;
-    return (
-      <div className="content-grid">
-        <section className="content-card">
-          <h2 className="big-heading">Infinity Learning</h2>
-          {state.loading ? <LoadingCards count={6} /> : infinityItems.length === 0 ? (
-            <div className="infinity-unavailable" title="Infinity Learning is not available for this batch">
-              <div>
-                <div className="infinity-unavailable-icon">🚫</div>
-                <h3>Infinity Learning Not Available</h3>
-                <p>This feature is not available for this batch right now.<br />It will appear here automatically when content is added.</p>
-                <span className="infinity-block-label">✋ Access blocked for this batch</span>
-              </div>
-            </div>
-          ) : (
-            <div className="infinity-grid">
-              {infinityItems.map((item) => (
-                <article className="infinity-card" key={item.id}>
-                  {item.imageUrl ? <img src={item.imageUrl} alt={item.title} /> : null}
-                  <h3>{item.title}</h3>
-                  {item.subtitle ? <p>{item.subtitle}</p> : null}
-                  {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="small-btn" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Open</a> : null}
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-    );
+    return <InfinityLearningPanel batchId={routeId || apiBatchId} batchName={batch.name || "Khazana Program"} />;
   }
-
 
   async function loadMoreAnnouncements() {
     if (
@@ -11234,13 +11193,11 @@ export default function BatchDetailPage() {
                         <button className={activeTab === "classes" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("classes")}>🎁 All Classes</button>
                         <button className={activeTab === "tests" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("tests")}>📝 Tests</button>
                         <button
-                          className={`${activeTab === "infinity" ? "batch-tab active" : "batch-tab"}${infinityUnavailable ? " infinity-blocked" : ""}`}
+                          className={activeTab === "infinity" ? "batch-tab active" : "batch-tab"}
                           onClick={() => openTab("infinity")}
-                          disabled={infinityUnavailable}
-                          title={infinityUnavailable ? "Infinity Learning is not available for this batch" : "Open Infinity Learning"}
+                          title="Open Infinity Learning"
                         >
-                          {infinityUnavailable ? "🚫" : "♾️"} Infinity Learning
-                          {infinityUnavailable ? <small style={{ marginLeft: 5 }}>(Not Available)</small> : null}
+                          ♾️ Infinity Learning
                         </button>
                       </>
                     )}
