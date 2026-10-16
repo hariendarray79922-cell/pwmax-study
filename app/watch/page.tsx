@@ -6,7 +6,8 @@ import { flushXpQueue, pendingWatchXp, queueWatchMinute, readXpSnapshot, subscri
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
-import LecturePollPanel, { type LecturePoll } from "./LecturePollPanel";
+import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
+import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer } from "./lecture-poll-storage.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -332,7 +333,7 @@ function WatchVideoInner() {
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
-  const [pollAnswers, setPollAnswers] = useState<Record<string, number[]>>({});
+  const [pollAnswers, setPollAnswers] = useState<Record<string, SavedPollAnswer>>({});
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -777,6 +778,30 @@ function WatchVideoInner() {
     liveStartupSyncUntilRef.current = 0;
     liveStartupSyncAttemptsRef.current = 0;
   }, [params.childId]);
+
+  // Restore only locally saved practice answers for this viewer and lecture.
+  // Expiry is enforced on read, including in an already-open watch tab.
+  useEffect(() => {
+    if (!params.parentId || !params.childId || typeof window === 'undefined') return;
+    const key = pollStorageKey(params.parentId, params.childId, pollViewerScope(document.cookie));
+    const refresh = () => {
+      try {
+        setPollAnswers(readPollAnswers(window.localStorage, key) as Record<string, SavedPollAnswer>);
+      } catch {
+        setPollAnswers({});
+      }
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    return () => window.clearInterval(interval);
+  }, [params.parentId, params.childId]);
+
+  const recordedPollVotingNow = playbackKind === 'recorded' && (playing || displayCurrent > 0) &&
+    lecturePolls.some(p =>
+      !pollAnswers[p.id]?.choices?.length &&
+      displayCurrent >= p.startSeconds &&
+      displayCurrent < p.startSeconds + Math.max(1, Number(p.votingDurationSeconds) || 1)
+    );
 
   // Recorded polls use sanitized provider VPD timeline events.
   useEffect(() => {
@@ -2427,11 +2452,11 @@ function WatchVideoInner() {
             (playbackKind === 'recorded' && lecturePolls.length > 0)) && (
             <button type="button"
               aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
-              title={playbackKind === 'live' ? 'Live polls' : 'Recorded polls (' + lecturePolls.length + ')'}
+              title={recordedPollVotingNow ? 'Poll is open — answer before time ends' : (playbackKind === 'live' ? 'Live polls' : 'Recorded polls (' + lecturePolls.length + ')')}
               style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
                 display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
-                color:activePanel === 'polls'?'#fff':'#252535',
-                background:activePanel === 'polls'?'#7855ed':'#fff',
+                color:recordedPollVotingNow?'#fff':'#252535',
+                background:recordedPollVotingNow?'#6b52e7':'#fff',
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
               onClick={e => {e.stopPropagation();setSelectedPollId(null);
@@ -2777,13 +2802,24 @@ function WatchVideoInner() {
                 onSelect={setSelectedPollId}
                 onSeek={seconds => {
                   if (videoRef.current) {
-                    videoRef.current.currentTime = Math.max(0, seconds);
-                    setDisplayCurrent(seconds);
+                    const target = Math.max(0, seconds);
+                    videoRef.current.currentTime = target;
+                    setDisplayCurrent(target);
+                    void videoRef.current.play().catch(() => {});
                   }
                 }}
                 answers={pollAnswers}
-                onAnswer={(pollId, selected) => {
-                  setPollAnswers(last => ({ ...last, [pollId]: selected }));
+                onAnswer={(pollId, selected, responseSeconds) => {
+                  const key = pollStorageKey(params.parentId, params.childId, pollViewerScope(document.cookie));
+                  try {
+                    const next = writePollAnswer(window.localStorage, key, pollId, selected, responseSeconds);
+                    setPollAnswers(next as Record<string, SavedPollAnswer>);
+                  } catch {
+                    setPollAnswers(previous => previous[pollId] ? previous : {
+                      ...previous,
+                      [pollId]: { choices:selected, responseSeconds, expiresAt:Date.now() + 7_200_000 }
+                    });
+                  }
                 }}
               />
             )}
