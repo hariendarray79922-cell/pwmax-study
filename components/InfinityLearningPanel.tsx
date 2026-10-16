@@ -218,7 +218,7 @@ export default function InfinityLearningPanel({
             )}
             {level === "subtopics" && items.length === 0 && (
               <div className="ilm-empty">No content categories found on this page.</div>
-            )
+            )}
 
             {shownItems.length > 0 && (
               <div className={
