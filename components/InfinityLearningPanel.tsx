@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import "./infinityLearning.css";
 
 type Level = "overview" | "subjects" | "chapters" | "topics" | "subtopics" | "contents";
-type Item = { id: string; title: string; type?: string; section?: string; url?: string };
+type Item = { id: string; title: string; subtitle?: string; type?: string; section?: string; url?: string };
 type Selection = { id: string; title: string };
 type ApiResult = {
   success: boolean;
@@ -22,12 +22,12 @@ const LEVELS: Level[] = ["overview", "subjects", "chapters", "topics", "subtopic
 const CONTENT_TABS: ContentTab[] = ["Lectures", "Lecture Notes", "DPP PDF", "DPP Solution", "Resources"];
 const ID_PATTERN = /^[a-f0-9]{24}$/i;
 
-function tabFor(item: Item): ContentTab {
-  const label = [item.title, item.type, item.section].join(" ").toLowerCase();
-  if (/dpp.*(solution|answer)|(?:solution|answer).*dpp/i.test(label)) return "DPP Solution";
+function categoryFor(title: string): ContentTab {
+  const label = String(title || "").toLowerCase();
+  if (/dpp.*(sol|answer)|(?:solution|answer).*dpp/i.test(label)) return "DPP Solution";
   if (/dpp|practice[\s-]*sheet/i.test(label)) return "DPP PDF";
-  if (/lecture[\s-]*note|class[\s-]*note|notes|pdf.*lecture/i.test(label)) return "Lecture Notes";
-  if (/lecture|video|class\s*\d+/i.test(label)) return "Lectures";
+  if (/note|pdf.*lecture/i.test(label)) return "Lecture Notes";
+  if (/lecture|video/i.test(label)) return "Lectures";
   return "Resources";
 }
 
@@ -44,7 +44,7 @@ export default function InfinityLearningPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [contentTab, setContentTab] = useState<ContentTab>("Lectures");
+  const [subtopicItems, setSubtopicItems] = useState<Item[]>([]);
 
   const level = LEVELS[Math.min(path.length, LEVELS.length - 1)];
   const currentTitle = path[path.length - 1]?.title || batchName || "Infinity Learning";
@@ -54,6 +54,7 @@ export default function InfinityLearningPanel({
     setPage(1);
     setData(null);
     setError("");
+    setSubtopicItems([]);
   }, [batchId]);
 
   useEffect(() => {
@@ -82,7 +83,11 @@ export default function InfinityLearningPanel({
         }
         return payload;
       })
-      .then((payload) => { if (!controller.signal.aborted) setData(payload); })
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        setData(payload);
+        if (level === "subtopics" && page === 1) setSubtopicItems(payload.items || []);
+      })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
         setError(reason instanceof Error ? reason.message : "Unable to load Infinity Learning.");
@@ -95,25 +100,26 @@ export default function InfinityLearningPanel({
     if (!ID_PATTERN.test(item.id)) return;
     setPath((previous) => [...previous, { id: item.id, title: item.title }]);
     setPage(1);
-    setContentTab("Lectures");
   }
 
   function goBack(targetDepth = Math.max(0, path.length - 1)) {
     setPath((previous) => previous.slice(0, targetDepth));
     setPage(1);
-    setContentTab("Lectures");
   }
 
   const items = data?.items || [];
-  const sections = useMemo(() => {
-    const grouped: Record<ContentTab, Item[]> = {
-      "Lectures": [], "Lecture Notes": [], "DPP PDF": [],
-      "DPP Solution": [], "Resources": []
-    };
-    for (const item of items) grouped[tabFor(item)].push(item);
-    return grouped;
-  }, [items]);
-  const shownItems = level === "contents" ? sections[contentTab] : items;
+  const activeCategory = categoryFor(path[4]?.title || "");
+  const categories = level === "subtopics" ? items : subtopicItems;
+  const tabItems = useMemo(() =>
+    CONTENT_TABS.map((name) => ({ name, item: categories.find((v) => categoryFor(v.title) === name) }))
+      .filter((row): row is { name: ContentTab; item: Item } => Boolean(row.item)),
+    [categories]);
+  function selectCategory(item: Item) {
+    if (!ID_PATTERN.test(item.id)) return;
+    setPath((previous) => [...previous.slice(0, 4), { id: item.id, title: item.title }]);
+    setPage(1);
+  }
+  const shownItems = level === "subtopics" ? [] : items;
 
   return (
     <section className="ilm-page" aria-label="Infinity Learning">
@@ -189,24 +195,30 @@ export default function InfinityLearningPanel({
 
         {!loading && !error && level !== "overview" && data && (
           <>
-            {level === "contents" && (
+            {(level === "subtopics" || level === "contents") && tabItems.length > 0 && (
               <div className="ilm-tabs" role="tablist" aria-label="Content types">
-                {CONTENT_TABS.map((tab) => (
-                  <button key={tab} type="button" role="tab"
-                    aria-selected={contentTab === tab}
-                    className={contentTab === tab ? "ilm-tab active" : "ilm-tab"}
-                    onClick={() => setContentTab(tab)}
-                  >{tab}{sections[tab].length ? " (" + sections[tab].length + ")" : ""}</button>
+                {tabItems.map(({ name, item }) => (
+                  <button key={item.id} type="button" role="tab"
+                    aria-selected={level === "contents" && path[4]?.id === item.id}
+                    className={level === "contents" && path[4]?.id === item.id ? "ilm-tab active" : "ilm-tab"}
+                    onClick={() => selectCategory(item)}
+                  >{name}</button>
                 ))}
               </div>
-            )}
+            )
 
-            {shownItems.length === 0 && (
+            {level === "subtopics" && items.length > 0 && (
+              <div className="ilm-empty">Choose Lectures, Lecture Notes, DPP PDF or DPP Solution above.</div>
+            )}
+            {shownItems.length === 0 && level !== "subtopics" && (
               <div className="ilm-empty">
-                No {level === "contents" ? contentTab.toLowerCase() : level} found on this page.
-                {level === "contents" && items.length > 0 && " Try another tab."}
+                No {level === "contents" ? activeCategory.toLowerCase() : level} found on this page.
+                {level === "contents" && " Try another resource tab."}
               </div>
             )}
+            {level === "subtopics" && items.length === 0 && (
+              <div className="ilm-empty">No content categories found on this page.</div>
+            )
 
             {shownItems.length > 0 && (
               <div className={
@@ -226,7 +238,7 @@ export default function InfinityLearningPanel({
                   ) : level === "contents" ? (
                     <article className="ilm-file" key={item.id + index}>
                       <span className="ilm-file-icon" aria-hidden="true">▤</span>
-                      <div><strong>{item.title}</strong><small>{item.type || contentTab}</small></div>
+                      <div><strong>{item.title}</strong><small>{item.type || activeCategory}</small></div>
                       {item.url ? (
                         <a className="ilm-open" href={item.url} target="_blank" rel="noopener noreferrer">Open ↗</a>
                       ) : <span className="ilm-muted">Preview unavailable</span>}
@@ -234,7 +246,7 @@ export default function InfinityLearningPanel({
                   ) : (
                     <button className="ilm-tile" key={item.id + index} type="button" onClick={() => openItem(item)}>
                       <span className="ilm-tile-accent" aria-hidden="true" />
-                      <strong>{item.title}</strong>
+                      <span className="ilm-tile-copy"><strong>{item.title}</strong>{item.subtitle && <small>{item.subtitle}</small>}</span>
                       <span aria-hidden="true">›</span>
                     </button>
                   )
