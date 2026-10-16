@@ -205,7 +205,7 @@ export default function InfinityLearningPanel({
                   >{name}</button>
                 ))}
               </div>
-            )
+            )}
 
             {level === "subtopics" && items.length > 0 && (
               <div className="ilm-empty">Choose Lectures, Lecture Notes, DPP PDF or DPP Solution above.</div>
