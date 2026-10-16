@@ -11,6 +11,7 @@ on:
       - "tests/infinity-tab.test.mjs"
       - "tests/public-khazana-catalog.test.mjs"
       - "lib/public-khazana-catalog.ts"
+      - "app/api/infinity-ui-version/route.ts"
   workflow_dispatch:
 
 permissions:
@@ -65,3 +66,6 @@ jobs:
           echo "Study batch page HTTP $code"
           test "$code" = "200"
           test -s /tmp/pwmax-infinity-batch.html
+          version_body=$(curl --max-time 30 --retry 3 --retry-all-errors -fsS             -H 'Cache-Control: no-cache'             "https://study.pwmax.live/api/infinity-ui-version?check=${GITHUB_SHA}")
+          echo "$version_body" | grep -Fq '"release":"infinity-public-browser-fallback-20261017-v1"'
+          echo "Infinity browser metadata fallback version is LIVE"
