@@ -10595,7 +10595,7 @@ export default function BatchDetailPage() {
   }
 
   function renderInfinity() {
-    return <InfinityLearningPanel batchId={apiBatchId || routeId} batchName={batch.name || "Khazana Program"} />;
+    return <InfinityLearningPanel batchId={routeId || apiBatchId} batchName={batch.name || "Khazana Program"} />;
   }
 
   async function loadMoreAnnouncements() {
