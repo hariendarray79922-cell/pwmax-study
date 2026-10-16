@@ -2423,7 +2423,7 @@ function WatchVideoInner() {
             <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
           )}
           {/* PW-style Poll icon: always for live, only when recorded polls exist. */}
-          {!isYoutubeVideo && (playbackKind === 'live' ||
+          {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (playbackKind === 'live' ||
             (playbackKind === 'recorded' && lecturePolls.length > 0)) && (
             <button type="button"
               aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
