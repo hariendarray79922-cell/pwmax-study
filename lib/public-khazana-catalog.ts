@@ -19,6 +19,7 @@ export type KhazanaEntry = {
   teacherId?: string;
   subjectId?: string;
   imageUrl?: string;
+  fallbackImageUrl?: string;
   year?: string;
   courseType?: string;
   batchLabel?: string;
@@ -112,6 +113,7 @@ function mapEntry(value: unknown, level: KhazanaLevel): KhazanaEntry | null {
     subjectId: level === "chapters" && ID.test(field(item, ["subjectId"]))
       ? field(item, ["subjectId"]) : "",
     imageUrl: level === "chapters" ? safeTeacherImage(item) : "",
+    fallbackImageUrl: level === "chapters" ? publicImage(item.imageId) : "",
     year: level === "chapters" ? field(obj(item.year), ["name", "value"]) : "",
     courseType: level === "chapters" ? field(obj(item.courseType), ["name", "value"]) : "",
     batchLabel: level === "chapters" ? field(obj(item.batchType), ["name", "value"]) : "",
