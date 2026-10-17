@@ -15,6 +15,8 @@ export type LecturePoll = {
   options: Array<{id:number; label:string}>;
   correctOptionIds: number[];
   correctNumericAnswer?: string | null;
+  correctVoteSummary?: { percentage: number | null; voteCount: number | null } | null;
+  leaderboard?: Array<{rank:number; name:string; points:number|null; timeTakenMs:number|null}>;
   votes: Array<{id:number; percentage:number}>;
 };
 
@@ -147,9 +149,32 @@ export default function LecturePollPanel(props: Props) {
           <strong>{metrics.graded ? String(metrics.accuracy) + "%" : "—"}</strong>
         </div>
         <p className="pw-poll-muted">
-          Only polls you answered can unlock recorded community vote percentages after
-          their result timestamps. Official student rankings are not available here.
+          Provider-recorded results appear only for polls you answered after their
+          result timestamp. This local practice attempt is not added to PW's rankings.
         </p>
+        {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) &&
+          (p.leaderboard?.length || 0) > 0).map(p =>
+          <section key={"ranks-" + p.id} className="pw-poll-official-leaderboard" aria-label={"Recorded leaderboard for poll " + p.sequence}>
+            <div className="pw-poll-section-title">
+              <strong>Poll {p.sequence} · Recorded top 10</strong>
+              <span>PW VPD</span>
+            </div>
+            <div className="pw-poll-rank-head" aria-hidden="true">
+              <span>Rank</span><span>Student</span><span>Points</span><span>Time</span>
+            </div>
+            <ol className="pw-poll-rank-list">
+              {(p.leaderboard || []).map(row =>
+                <li key={row.rank} className="pw-poll-rank-row">
+                  <b>#{row.rank}</b>
+                  <span className="pw-poll-rank-name">{row.name}</span>
+                  <span>{row.points === null ? "—" : row.points.toFixed(2)}</span>
+                  <span>{row.timeTakenMs === null ? "—" : (row.timeTakenMs / 1000).toFixed(2) + "s"}</span>
+                </li>
+              )}
+            </ol>
+            <small className="pw-poll-muted">Historical provider leaderboard. Your local answer is not submitted to PW.</small>
+          </section>
+        )}
         <div className="pw-poll-section-title"><strong>Community results</strong><span>Answered polls only</span></div>
         {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) && p.votes.length).length === 0 ?
           <p className="pw-poll-muted">Submit an answer and wait for the recorded result to see community vote percentages.</p> :
@@ -209,7 +234,13 @@ export default function LecturePollPanel(props: Props) {
             "Correct Answer" : "Correct answer unavailable"}</span>
           {active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined &&
             <strong className="pw-poll-integer-correct">{active.correctNumericAnswer}</strong>}
-          <small>Numerical and integer polls do not have A–D vote bars.</small>
+          {active.correctVoteSummary?.percentage != null && <div className="pw-poll-numeric-vote-summary">
+            <b>{active.correctVoteSummary.percentage.toFixed(2)}%</b>
+            <span>of recorded votes selected the correct answer</span>
+          </div>}
+          {active.correctVoteSummary?.voteCount != null &&
+            <small>{active.correctVoteSummary.voteCount.toLocaleString()} recorded votes for the correct answer</small>}
+          {!active.correctVoteSummary && <small>Vote summary not provided for this numeric poll.</small>}
         </div> : <div className="pw-poll-result-options">
           {active.options.map((option, index) => {
             const letter = String.fromCharCode(65 + index);
@@ -244,7 +275,7 @@ export default function LecturePollPanel(props: Props) {
           onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
           See Leaderboard
         </button>
-        <small className="pw-poll-result-note">Local statistics and anonymous recorded votes only; no official student ranking.</small>
+        <small className="pw-poll-result-note">Leaderboard uses real historical VPD rows when supplied. Your practice answer is local.</small>
       </div> : <>
         {active.type === "THUMBS" ? <div className="pw-poll-thumbs-entry" role="group" aria-label="Thumbs up or thumbs down feedback">
           <p>How was this part of the lecture?</p>
