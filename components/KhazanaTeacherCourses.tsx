@@ -16,12 +16,11 @@ type Props = {
   onOpenCourse: (subject: KhazanaSubjectItem, course: KhazanaCourseItem) => void;
 };
 type Paged = { items: KhazanaEntry[]; page: number; hasMore: boolean };
-const title = (item: KhazanaEntry) => item.title.toLowerCase();
 const norm = (value?: string) => String(value || "").toLowerCase();
 
 function TeacherCoursePhoto({course, teacherName}: {course: KhazanaEntry; teacherName: string}) {
   const [failed, setFailed] = useState(false);
-  const initials = teacherName.split(/\\s+/).filter(Boolean).slice(0,2)
+  const initials = teacherName.split(/\s+/).filter(Boolean).slice(0,2)
     .map((part) => part[0]).join("").toUpperCase() || "∞";
   return (
     <span className="ilm-course-poster ilm-course-poster-0">
