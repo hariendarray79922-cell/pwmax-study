@@ -1,6 +1,6 @@
 // Bounded, lecture-scoped local transcript while the learner keeps Watch open.
 // No tokens, provider raw API objects, or account/session identifiers stored.
-const MAX_MESSAGES = 350;
+const MAX_MESSAGES = 700;
 const MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const HEX = /^[a-f0-9]{24}$/i;
 
@@ -11,7 +11,7 @@ export function liveChatStorageKey(batchId, scheduleId) {
 
 export function compactLiveChatRows(rows) {
   const unique = new Map();
-  for (const row of Array.isArray(rows) ? rows.slice(-800) : []) {
+  for (const row of Array.isArray(rows) ? rows.slice(-1400) : []) {
     if (!row || typeof row.id !== "string" || !row.id || row.id.length > 100 ||
         typeof row.text !== "string" || !row.text.trim()) continue;
     const clean = {
@@ -45,7 +45,7 @@ export function saveLiveChatCache(storage,key,messages,now=Date.now()) {
   if (!storage || !key) return false;
   try {
     const value=JSON.stringify({savedAt:now,messages:compactLiveChatRows(messages)});
-    if (value.length > 380_000) return false;
+    if (value.length > 850_000) return false;
     storage.setItem(key,value);
     return true;
   } catch { return false; }
