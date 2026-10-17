@@ -31,7 +31,7 @@ test("only submitted polls expose leaderboard; results require the result timest
   assert.match(component, /!showPollLeaderboard && <div className="pw-poll-actions"/);
   assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
   assert.match(component, /disabled=\{!voting \|\|/);
-  assert.match(component, /Recorded ranks unlock after you submit a poll/);
+  assert.match(component, /Leaderboard is based on live class attempts/);
 });
 
 test("desktop poll width remains separate from chat/timeline", () => {
@@ -78,7 +78,7 @@ test("thumb vote UI offers both directions without inventing a score or PW submi
 
 test("actual VPD ranks show after local submit while integer vote share waits for reveal", () => {
   assert.match(component, /const displayedRankedPoll = \(visibleLeaderboardPollId \?/);
-  assert.match(component, /p.leaderboard\?\.length/);
+  assert.match(component, /displayedRankedPoll.leaderboard \|\| \[\]/);
   assert.match(component, /PW VPD/);
   assert.match(component, /row.name/);
   assert.match(component, /row.timeTakenMs === null/);
