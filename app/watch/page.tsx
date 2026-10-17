@@ -1444,7 +1444,7 @@ function WatchVideoInner() {
         sortTs: chatTimeMs(rawTime),
         badge1: Number.isSafeInteger(badge) && badge > 0 ? badge : undefined,
         badge2: Number.isSafeInteger(badge2) && badge2 > 0 ? badge2 : undefined,
-        likes: Number.isSafeInteger(likes) && likes >= 0 ? likes : undefined,
+        likes: likes !== null && Number.isSafeInteger(likes) && likes >= 0 ? likes : undefined,
         isLocal: false,
       } as ChatMessage;
     }).filter((m: ChatMessage) => Boolean(m.text));
