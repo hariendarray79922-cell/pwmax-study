@@ -18,6 +18,7 @@ export type LecturePoll = {
   correctVoteSummary?: { percentage: number | null; voteCount: number | null } | null;
   leaderboard?: Array<{rank:number; name:string; points:number|null; timeTakenMs:number|null}>;
   votes: Array<{id:number; percentage:number}>;
+  isResultGenerated?: boolean;
 };
 
 export type SavedPollAnswer = {
@@ -36,6 +37,8 @@ type Props = {
   onSeek: (seconds: number) => void;
   onSkip: () => void;
   live: boolean;
+  liveRankings?: Array<{rank:number; name:string; timeTakenMs:number|null}>;
+  onLiveLeaderboard?: () => void;
   loading: boolean;
   error?: string;
   diagnostics?: {
@@ -64,7 +67,7 @@ function percent(num: number, total: number) {
 }
 
 export default function LecturePollPanel(props: Props) {
-  const { polls, currentTime, pollStartedAt, selectedId, onSelect, onSeek, onSkip, live, loading, error, diagnostics, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
+  const { polls, currentTime, pollStartedAt, selectedId, onSelect, onSeek, onSkip, live, liveRankings, onLiveLeaderboard, loading, error, diagnostics, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
   const [wallNow, setWallNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setWallNow(Date.now()), 250);
@@ -119,12 +122,67 @@ export default function LecturePollPanel(props: Props) {
     onSelect(recordedPollHasAnswer(p, answers[p.id]) ? null : p.id);
   };
 
-  if (live) return <div className="pw-poll-root">
-    <div className="pw-poll-empty">
-      <span className="pw-poll-empty-icon">▥</span><strong>Live Polls</strong>
-      <p>Realtime polls need a provider-approved live event source. Recorded practice polls remain available for replay.</p>
-    </div>
-  </div>;
+  if (live) {
+    const poll = polls[0] || null;
+    const saved = poll ? answers[poll.id] : null;
+    const submitted = poll ? recordedPollHasAnswer(poll,saved) : false;
+    const clock = poll ? recordedPollWallClock(poll,pollStartedAt[poll.id],wallNow) : null;
+    const voting = Boolean(poll && clock?.open && !submitted);
+    const numeric = poll?.type === "INTEGER" || poll?.type === "NUMERICAL";
+    const validNumeric = poll?.type === "INTEGER" ? /^[+-]?\\d{1,13}$/.test(integerInput.trim()) :
+      /^[+-]?\\d{1,13}(?:\\.\\d{1,6})?$/.test(integerInput.trim());
+    return <div className="pw-poll-root pw-live-poll-root">
+      <div className="pw-live-poll-title">Live Poll <span>● LIVE</span></div>
+      {!poll ? <div className="pw-poll-empty"><strong>No active poll</strong>
+        <p>When the teacher starts a poll, it will open here automatically.</p></div> :
+      <div className="pw-live-poll-content">
+        <div className="pw-live-poll-countdown">
+          <b>Poll {poll.sequence} · {poll.type}</b>
+          <span>{clock?.started ? countdownLabel(clock.remaining) : "Waiting…"}</span>
+        </div>
+        {numeric ? <label className="pw-live-poll-number">
+          Your answer
+          <input type="text" inputMode={poll.type==="INTEGER"?"numeric":"decimal"}
+            placeholder="Enter your answer" value={integerInput} maxLength={20}
+            disabled={!voting} onChange={e=>setIntegerInput(e.target.value)} />
+        </label> : <div className="pw-live-poll-options" role="group" aria-label="Live poll choices">
+          {poll.options.map(option=><button key={option.id} type="button"
+            disabled={!voting} aria-pressed={selected.includes(option.id)}
+            className={selected.includes(option.id)?"is-selected":""}
+            onClick={()=>setSelected(last=>poll.type==="MULTIPLE"?
+              (last.includes(option.id)?last.filter(x=>x!==option.id):[...last,option.id]):[option.id])}>
+            <span className="pw-poll-reference-checkbox">{selected.includes(option.id)?"✓":""}</span>
+            {option.label}
+          </button>)}
+        </div>}
+        {submitted ? <p className="pw-live-poll-saved">✓ Answer saved for this practice session</p> :
+          !voting && clock?.ended ? <p className="pw-live-poll-saved">Time's up · No answer submitted</p> : null}
+        {voting && <button type="button" className="pw-poll-save pw-live-submit"
+          disabled={numeric?!validNumeric:!selected.length}
+          onClick={()=>{
+            if(numeric) {
+              if(poll.type==="INTEGER")onAnswerInteger(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
+              else onAnswerNumerical(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
+            } else onAnswer(poll.id,selected,Math.round(clock?.elapsed||0));
+          }}>Submit Answer</button>}
+        {submitted && <button type="button" className="pw-poll-see-leaderboard"
+          onClick={onLiveLeaderboard}>See Leaderboard</button>}
+        {submitted && (liveRankings?.length||0)>0 && <div className="pw-live-ranks">
+          <h4>Leaderboard</h4>
+          {(liveRankings||[]).map(row=><div key={row.rank} className="pw-live-rank">
+            <span className={"pw-live-rank-badge"+(row.rank<=3?" top":"")}>{row.rank<=3?"🏅":row.rank}</span>
+            <strong>{row.name}</strong>
+            <span>{row.timeTakenMs===null?"—":(row.timeTakenMs/1000).toFixed(2)+"s"}</span>
+          </div>)}
+          <small>PW provider rankings · Local practice submissions are not included.</small>
+        </div>}
+        {submitted && (liveRankings?.length||0)===0 && <small className="pw-poll-muted">
+          The official leaderboard may not be published yet.
+        </small>}
+        <button type="button" className="pw-live-poll-close" onClick={onSkip}>Close</button>
+      </div>}
+    </div>;
+  }
 
   if (!active) return <div className="pw-poll-root">
     <div className={canShowLeaderboard ? "pw-poll-tabs" : "pw-poll-tabs pw-poll-tabs-single"} role="tablist" aria-label="Poll sections">
