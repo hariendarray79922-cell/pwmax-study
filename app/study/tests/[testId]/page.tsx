@@ -2887,15 +2887,12 @@ export default function UniversalTestPage() {
           correct: question.correctOptionIds.includes(answers[question.id]),
         }));
 
-      const xpAward = await awardAssessmentXp({
+      await awardAssessmentXp({
         contentType: isDpp ? "dpp" : "test",
         contentId: testId,
         results: xpResults,
       });
 
-      if (xpAward.awarded > 0) {
-        message = `${message} +${xpAward.awarded} XP earned.`;
-      }
     }
 
     setState((old) => ({
