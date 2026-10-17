@@ -271,3 +271,21 @@
 
 /* No attempted polls: only Poll List is present and spans the full tab bar. */
 .pw-poll-tabs.pw-poll-tabs-single{grid-template-columns:minmax(0,1fr)}
+
+/* PW-style Integer Type Poll: numeric input in place of A/B/C/D options. */
+.pw-poll-integer-entry{display:flex;flex-direction:column;gap:10px;padding-top:30px}
+.pw-poll-integer-entry label{color:#323440;font-size:13px;font-weight:600}
+.pw-poll-integer-entry input{width:100%;min-height:45px;border:1px solid #d4d8e0;border-radius:5px;
+  background:white;color:#23242b;font:inherit;font-size:16px;padding:10px 13px}
+.pw-poll-integer-entry input:focus-visible{outline:2px solid #8c77ef;outline-offset:1px}
+.pw-poll-integer-entry input:disabled{background:#f5f6f8;color:#81838d}
+.pw-poll-integer-entry small{font-size:10px;color:#888b99;line-height:1.4}
+.pw-poll-integer-result{display:flex;flex-direction:column;align-items:center;
+  gap:9px;padding:19px 13px;border:1px solid #e3e4e9;border-radius:6px;background:#fbfbfd;text-align:center}
+.pw-poll-integer-result>span{color:#676875;font-size:12px}
+.pw-poll-integer-result strong{font-size:25px;font-weight:750;color:#2b2b3b;overflow-wrap:anywhere}
+.pw-poll-integer-result strong.pw-poll-integer-correct{color:#238356}
+.pw-poll-integer-result small{color:#878994;font-size:10px;line-height:1.45}
+@media(max-width:470px){
+  .pw-poll-integer-entry{padding-top:18px}
+}
