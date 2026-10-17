@@ -16,6 +16,8 @@ export function recordedPollHasAnswer(poll, saved) {
 export function recordedPollOutcome(poll, saved, currentTime) {
   if (!recordedPollHasAnswer(poll, saved)) return "unanswered";
   if (!recordedPollRevealReady(poll, currentTime)) return "pending";
+  // Thumb feedback is a preference vote, never a scored exam question.
+  if (poll?.type === "THUMBS") return "voted";
   if (poll?.type === "INTEGER" || poll?.type === "NUMERICAL") {
     if (typeof poll.correctNumericAnswer !== "string") return "pending";
     return Number(saved.numericAnswer) === Number(poll.correctNumericAnswer) ? "correct" : "wrong";
