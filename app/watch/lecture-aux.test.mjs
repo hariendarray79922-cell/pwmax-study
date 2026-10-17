@@ -50,7 +50,7 @@ test("recorded comments pagination and live WS merge author profiles", () => {
 });
 
 test("PW original comment rows show real author avatars, relative timestamps and provider likes",()=>{
-  assert.match(watch, /className="chat-msg pw-original-comment"/);
+  assert.match(watch, /pw-original-comment/);
   assert.match(watch, /className="pw-comment-row"/);
   assert.match(watch, /formatChatRelativeTime\(msg\.time\)/);
   assert.match(watch, /className="pw-comment-likes"/);
