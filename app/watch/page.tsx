@@ -14,6 +14,7 @@ type Quality = { id: number; height: number; bandwidth: number; label: string; a
 type ChatMessage = {
   id: string;
   user: string;
+  userId?: string;
   text: string;
   time: string;
   sortTs?: number;
@@ -21,6 +22,7 @@ type ChatMessage = {
   badge2?: number;
   isLocal?: boolean;
 };
+type PwAuthorProfile = { level:number|null; top3:number|null; streak:number|null; avatar:string };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 type LiveReactionPop = { id: number; label: string; x: number };
@@ -345,6 +347,20 @@ function WatchVideoInner() {
   }, []);
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatProfiles, setChatProfiles] = useState<Record<string, PwAuthorProfile>>({});
+  const [selectedChatProfile, setSelectedChatProfile] = useState<string | null>(null);
+  const mergeChatProfiles = useCallback((rows: unknown) => {
+    if (!rows || typeof rows !== "object" || Array.isArray(rows)) return;
+    const valid: Record<string, PwAuthorProfile> = {};
+    for (const [id, value] of Object.entries(rows)) {
+      if (!/^[a-f0-9]{24}$/i.test(id) || !value || typeof value !== "object") continue;
+      const p = value as Record<string, unknown>;
+      const safe = (v:unknown) => Number.isSafeInteger(v) && Number(v) >= 0 ? Number(v) : null;
+      const avatar = typeof p.avatar === "string" && p.avatar.startsWith("https://") ? p.avatar : "";
+      valid[id.toLowerCase()] = {level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),avatar};
+    }
+    if (Object.keys(valid).length) setChatProfiles(previous => ({...previous,...valid}));
+  }, []);
   const [chatInput, setChatInput] = useState("");
   const [isChatOff, setIsChatOff] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
@@ -768,6 +784,8 @@ function WatchVideoInner() {
     setPollStartedAt({});
     autoOpenedPollsRef.current.clear();
     setChatMessages([]);
+    setChatProfiles({});
+    setSelectedChatProfile(null);
     setRecordedChatPage(1);
     setHasMoreRecordedComments(true);
     setIsChatOff(false);
@@ -1400,6 +1418,8 @@ function WatchVideoInner() {
       return {
         id: explicitId || stableChatFallbackId(userName, message, rawTime || index),
         user: userName,
+        userId: s(c?.userId?._id || c?.userId || c?.createdBy?._id ||
+          c?.user?._id || c?.user?.id || "").toLowerCase(),
         text: message,
         time: s(rawTime) || "now",
         sortTs: chatTimeMs(rawTime),
@@ -1468,6 +1488,7 @@ function WatchVideoInner() {
       if (cancelled || !body || !response.ok || !body.success) {
         throw Error("Lecture comments/timeline not available");
       }
+      mergeChatProfiles(body.profiles);
       if (body.timeline) {
         applyTimelineData(body.timeline);
         recordedSlidesLoadedRef.current = true;
@@ -1508,7 +1529,7 @@ function WatchVideoInner() {
     };
   }, [
     recordedAuxVisible,playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,extractChatRows,normalizeChatRows
+    params.videoId,applyTimelineData,extractChatRows,normalizeChatRows,mergeChatProfiles
   ]);
 
   const liveAuxVisible = chatLiveMode && (activePanel === "chat" || activePanel === "timeline");
@@ -1531,6 +1552,7 @@ function WatchVideoInner() {
 
     const applyLiveSnapshot = (payload: any) => {
       if (cancelled || !payload) return;
+      mergeChatProfiles(payload.profiles);
       if (payload.timeline) applyTimelineData(payload.timeline);
       if (payload.chat) {
         const chat = payload.chat;
@@ -1640,7 +1662,7 @@ function WatchVideoInner() {
     };
   }, [
     liveAuxVisible,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows
+    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows,mergeChatProfiles
   ]);
 
   const loadMoreRecordedComments = async () => {
@@ -1666,14 +1688,20 @@ function WatchVideoInner() {
         page: String(nextPage),
       });
 
-      const res = await fetch(`/api/get-chat?${qs.toString()}`, {
+      // Page >1 returns only comments + author profiles, not duplicate slides.
+      const auxQs = new URLSearchParams({
+        batchId:params.parentId,scheduleId:params.childId,page:String(nextPage)
+      });
+      if (params.subjectId) auxQs.set("subjectId",params.subjectId);
+      const res = await fetch(`/api/lecture-aux?${auxQs.toString()}`, {
         credentials: 'include',
         cache: 'no-store',
       });
 
       if (!res.ok) throw new Error(`Comments HTTP ${res.status}`);
       const json = await res.json().catch(() => ({}));
-      const rows = extractChatRows(json);
+      mergeChatProfiles(json.profiles);
+      const rows = extractChatRows(json.chat);
       const messages = normalizeChatRows(rows);
 
       if (!messages.length) {
