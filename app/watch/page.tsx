@@ -174,7 +174,9 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 }
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
-const LIVE_AUX_POLL_MS = 30_000; 
+const LIVE_AUX_POLL_MS = 30_000; // Timeline (slides) refresh
+const LIVE_CHAT_SYNC_MS = 6_000; // Fast chat-only WebSocket sync
+const LIVE_CHAT_FALLBACK_MS = 15_000; // Slower single-GET fallback if WS fails
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1390,19 +1392,20 @@ function WatchVideoInner() {
     const speed = chatLiveMode ? 75 : 350;
     const chatInterval = setInterval(() => {
       if (!chatQueueRef.current.length) return;
-      const nextMsg = chatQueueRef.current.shift();
-      if (!nextMsg) return;
-
+      // Live snapshots may contain dozens of new messages. Render the whole
+      // burst in ONE React state update, not one bubble every 75ms.
+      const incoming = chatQueueRef.current.splice(0, chatLiveMode ? 120 : 1);
       setChatMessages(prev => {
-        if (prev.some(m => m.id === nextMsg.id)) return prev;
-        return [...prev, nextMsg].slice(-500);
+        const ids = new Set(prev.map(row => row.id));
+        const fresh = incoming.filter(row => !ids.has(row.id) && (ids.add(row.id), true));
+        return fresh.length ? [...prev, ...fresh].slice(-500) : prev;
       });
 
       if (activePanel === 'chat') {
         if (chatStickToBottomRef.current) {
-          requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth" }));
+          requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: "auto" }));
         } else {
-          setUnreadChatCount(n => Math.min(99, n + 1));
+          setUnreadChatCount(n => Math.min(99, n + incoming.length));
           setShowScrollDown(true);
         }
       }
@@ -1584,6 +1587,10 @@ function WatchVideoInner() {
   ]);
 
   const liveAuxVisible = chatLiveMode && (activePanel === "chat" || activePanel === "timeline");
+  // The socket stays connected when switching between Comments and Timeline.
+  // A ref selects what channel to refresh next without reconnecting it.
+  const liveAuxPanelRef = useRef(activePanel);
+  liveAuxPanelRef.current = activePanel;
   // LIVE: one authorized browser WebSocket multiplexes both channels.
   // A short-lived ticket is requested through the authenticated same-origin
   // proxy; ticket is carried in a WS subprotocol, not a URL/query string.
@@ -1596,6 +1603,7 @@ function WatchVideoInner() {
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempts = 0;
     let liveFallbackPending = false;
+    let lastFallbackAt = 0;
     const qs = new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,page:"1"});
     if (params.subjectId) qs.set("subjectId",params.subjectId);
     if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
@@ -1637,7 +1645,11 @@ function WatchVideoInner() {
       if (cancelled || liveFallbackPending || document.visibilityState !== "visible") return;
       liveFallbackPending = true;
       try {
-        const response = await fetch("/api/lecture-aux?" + qs.toString(),{
+        // After WebSocket failure retain one browser request per refresh,
+        // but don't fetch slides every time only chat is visible.
+        const scopedQs = new URLSearchParams(qs);
+        scopedQs.set("scope",liveAuxPanelRef.current === "chat" ? "chat" : "timeline");
+        const response = await fetch("/api/lecture-aux?" + scopedQs.toString(),{
           credentials:"include",cache:"no-store"
         });
         if (!response.ok) throw Error("Snapshot unavailable");
@@ -1652,8 +1664,16 @@ function WatchVideoInner() {
 
     const startFallback = () => {
       if (cancelled || fallbackInterval) return;
+      lastFallbackAt = Date.now();
       void runFallback();
-      fallbackInterval = setInterval(() => {void runFallback();},LIVE_AUX_POLL_MS);
+      fallbackInterval = setInterval(() => {
+        const delay = liveAuxPanelRef.current === "chat" ?
+          LIVE_CHAT_FALLBACK_MS : LIVE_AUX_POLL_MS;
+        if (Date.now()-lastFallbackAt >= delay) {
+          lastFallbackAt = Date.now();
+          void runFallback();
+        }
+      },1_000);
     };
 
     const startSocket = async () => {
@@ -1676,12 +1696,23 @@ function WatchVideoInner() {
         socket = ws;
         ws.onopen = () => {
           if (cancelled) return;
+          if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
           setChatError("");
-          ws.send(JSON.stringify({type:"sync"}));
+          attempts = 0;
+          let lastSyncAt = Date.now();
+          // One initial snapshot fetches both feeds; later syncs request only
+          // the active channel. Keeps live chat ~6s without 5x slide requests.
+          ws.send(JSON.stringify({type:"sync",scope:"all"}));
           interval = setInterval(() => {
-            if (!cancelled && document.visibilityState === "visible" &&
-                ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"sync"}));
-          }, LIVE_AUX_POLL_MS);
+            if (cancelled || document.visibilityState !== "visible" ||
+                ws.readyState !== WebSocket.OPEN) return;
+            const isChat = liveAuxPanelRef.current === "chat";
+            const wait = isChat ? LIVE_CHAT_SYNC_MS : LIVE_AUX_POLL_MS;
+            const now = Date.now();
+            if (now-lastSyncAt < wait) return;
+            lastSyncAt = now;
+            ws.send(JSON.stringify({type:"sync",scope:isChat ? "chat" : "timeline"}));
+          }, 1_000);
         };
         ws.onmessage = (event) => {
           if (cancelled || typeof event.data !== "string") return;
