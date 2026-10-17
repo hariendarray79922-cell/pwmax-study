@@ -5,6 +5,7 @@ import "./infinityLearning.css";
 import { fetchPublicKhazanaCatalog } from "../lib/public-khazana-catalog";
 import { mergeKhazanaItems, hasMoreKhazanaItems } from "../lib/khazana-pagination";
 import KhazanaCourseHome, { KhazanaCourseTile, type KhazanaCourseGroup } from "./KhazanaCourseHome";
+import KhazanaMaterials, { type KhazanaMaterialTab } from "./KhazanaMaterials";
 
 type Level = "overview" | "subjects" | "chapters" | "topics" | "subtopics" | "contents";
 type Item = { id: string; title: string; subtitle?: string; type?: string; section?: string; duration?: string; url?: string; teacherName?: string; teacherId?: string; subjectId?: string; imageUrl?: string; fallbackImageUrl?: string; year?: string; courseType?: string; batchLabel?: string };
@@ -21,10 +22,8 @@ type ApiResult = {
   source?: string;
   authMode?: string;
 };
-type ContentTab = "Lectures" | "Lecture Notes" | "DPP PDF" | "DPP Solution" | "Resources";
-
 const LEVELS: Level[] = ["overview", "subjects", "chapters", "topics", "subtopics", "contents"];
-const CONTENT_TABS: ContentTab[] = ["Lectures", "Lecture Notes", "DPP PDF", "DPP Solution", "Resources"];
+const CONTENT_TABS: KhazanaMaterialTab[] = ["Lectures", "Notes", "Dpp's", "Dpp's Sol"];
 const ID_PATTERN = /^[a-f0-9]{24}$/i;
 
 async function getInfinityCatalog(
@@ -33,7 +32,7 @@ async function getInfinityCatalog(
 ): Promise<ApiResult> {
   // Public teacher/course thumbnails are only read from the provider's
   // permitted catalogue API. Backend remains the fallback for snapshots.
-  if (preferPublic && level === "chapters") {
+  if (preferPublic || level === "subtopics" || level === "contents") {
     try {
       const direct = await fetchPublicKhazanaCatalog(level, path, page, signal);
       if (direct.items.length) return direct;
@@ -66,13 +65,13 @@ async function getInfinityCatalog(
   throw new Error(originalError);
 }
 
-function categoryFor(title: string): ContentTab {
+function categoryFor(title: string): KhazanaMaterialTab | null {
   const label = String(title || "").toLowerCase();
-  if (/dpp.*(sol|answer)|(?:solution|answer).*dpp/i.test(label)) return "DPP Solution";
-  if (/dpp|practice[\s-]*sheet/i.test(label)) return "DPP PDF";
-  if (/note|pdf.*lecture/i.test(label)) return "Lecture Notes";
+  if (/dpp.*(?:sol|answer)|(?:solution|answer).*dpp/i.test(label)) return "Dpp's Sol";
+  if (/dpp|practice[\s-]*sheet/i.test(label)) return "Dpp's";
+  if (/note|pdf.*lecture/i.test(label)) return "Notes";
   if (/lecture|video/i.test(label)) return "Lectures";
-  return "Resources";
+  return null;
 }
 
 export default function InfinityLearningPanel({
@@ -274,19 +273,19 @@ export default function InfinityLearningPanel({
   }
 
   const items = data?.items || [];
-  const activeCategory = categoryFor(path[4]?.title || "");
   const categories = level === "subtopics" ? items : subtopicItems;
-  const tabItems = useMemo(() =>
-    CONTENT_TABS.map((name) => ({ name, item: categories.find((v) => categoryFor(v.title) === name) }))
-      .filter((row): row is { name: ContentTab; item: Item } => Boolean(row.item)),
-    [categories]);
-  function selectCategory(item: Item) {
-    if (!ID_PATTERN.test(item.id)) return;
+  const materialCategories = CONTENT_TABS.flatMap((tab) => {
+    const item = categories.find((entry) => categoryFor(entry.title) === tab);
+    return item ? [{ id: item.id, title: item.title, tab }] : [];
+  });
+  function selectCategory(id: string) {
+    const item = categories.find((entry) => entry.id === id);
+    if (!item || !ID_PATTERN.test(item.id)) return;
     setPath((previous) => [...previous.slice(0, 4), { id: item.id, title: item.title }]);
     setPage(1);
   }
   const isCourseHome = level === "subjects" && path.length === 1;
-  const shownItems = isCourseHome || level === "subtopics" ? [] : items;
+  const shownItems = isCourseHome || level === "subtopics" || level === "contents" ? [] : items;
 
   return (
     <section className="ilm-page" aria-label="Infinity Learning">
@@ -384,29 +383,19 @@ export default function InfinityLearningPanel({
                 teachersLoadError={teachersLoadError}
               />
             )}
-            {(level === "subtopics" || level === "contents") && tabItems.length > 0 && (
-              <div className="ilm-tabs" role="tablist" aria-label="Content types">
-                {tabItems.map(({ name, item }) => (
-                  <button key={item.id} type="button" role="tab"
-                    aria-selected={level === "contents" && path[4]?.id === item.id}
-                    className={level === "contents" && path[4]?.id === item.id ? "ilm-tab active" : "ilm-tab"}
-                    onClick={() => selectCategory(item)}
-                  >{name}</button>
-                ))}
-              </div>
+            {(level === "subtopics" || level === "contents") && (
+              <KhazanaMaterials
+                categories={materialCategories}
+                selectedId={level === "contents" ? path[4]?.id || null : null}
+                items={level === "contents" ? items : []}
+                loading={loadingMore && level === "contents"}
+                onSelect={selectCategory}
+              />
             )}
-
-            {level === "subtopics" && items.length > 0 && (
-              <div className="ilm-empty">Choose Lectures, Lecture Notes, DPP PDF or DPP Solution above.</div>
-            )}
-            {shownItems.length === 0 && !isCourseHome && level !== "subtopics" && (
+            {shownItems.length === 0 && !isCourseHome && level !== "subtopics" && level !== "contents" && (
               <div className="ilm-empty">
-                No {level === "contents" ? activeCategory.toLowerCase() : level} found on this page.
-                {level === "contents" && " Try another resource tab."}
+                No {level} found on this page.
               </div>
-            )}
-            {level === "subtopics" && items.length === 0 && (
-              <div className="ilm-empty">No content categories found on this page.</div>
             )}
 
             {level === "chapters" && shownItems.length > 0 && (
@@ -418,11 +407,7 @@ export default function InfinityLearningPanel({
               </div>
             )}
             {shownItems.length > 0 && level !== "chapters" && (
-              <div className={
-                level === "subjects" ? "ilm-subject-grid" :
-                level === "topics" || level === "subtopics" ? "ilm-tile-grid" :
-                "ilm-content-grid"
-              }>
+              <div className={level === "subjects" ? "ilm-subject-grid" : "ilm-tile-grid"}>
                 {shownItems.map((item, index) => (
                   level === "subjects" ? (
                     <button className="ilm-subject" key={item.id + index} type="button" onClick={() => openItem(item)}>
@@ -432,14 +417,6 @@ export default function InfinityLearningPanel({
                       <strong>{item.title}</strong>
                       <span>Explore →</span>
                     </button>
-                  ) : level === "contents" ? (
-                    <article className="ilm-file" key={item.id + index}>
-                      <span className="ilm-file-icon" aria-hidden="true">▤</span>
-                      <div><strong>{item.title}</strong><small>{item.duration || item.type || activeCategory}</small></div>
-                      {item.url ? (
-                        <a className="ilm-open" href={item.url} target="_blank" rel="noopener noreferrer">Open ↗</a>
-                      ) : <span className="ilm-muted">Preview unavailable</span>}
-                    </article>
                   ) : (
                     <button className="ilm-tile" key={item.id + index} type="button" onClick={() => openItem(item)}>
                       <span className="ilm-tile-accent" aria-hidden="true" />
