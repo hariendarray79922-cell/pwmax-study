@@ -20,9 +20,10 @@ type ChatMessage = {
   sortTs?: number;
   badge1?: number;
   badge2?: number;
+  likes?: number;
   isLocal?: boolean;
 };
-type PwAuthorProfile = { level:number|null; top3:number|null; streak:number|null; avatar:string };
+type PwAuthorProfile = { level:number|null; top3:number|null; streak:number|null; xp:number|null; avatar:string };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 type LiveReactionPop = { id: number; label: string; x: number };
@@ -142,6 +143,17 @@ function formatChatTime(value: unknown, liveMode: boolean) {
   return sameDay
     ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : d.toLocaleDateString([], { day: "2-digit", month: "short" });
+}
+
+function formatChatRelativeTime(value: unknown) {
+  const ms = chatTimeMs(value);
+  if (!ms) return s(value) === "now" ? "now" : "";
+  const elapsed = Math.max(0,Date.now()-ms);
+  if (elapsed < 60_000) return "now";
+  if (elapsed < 3_600_000) return Math.floor(elapsed/60_000) + "m";
+  if (elapsed < 86_400_000) return Math.floor(elapsed/3_600_000) + "h";
+  if (elapsed < 7*86_400_000) return Math.floor(elapsed/86_400_000) + "d";
+  return new Date(ms).toLocaleDateString([], {day:"numeric",month:"short"});
 }
 
 function chatInitials(name: string) {
@@ -357,7 +369,10 @@ function WatchVideoInner() {
       const p = value as Record<string, unknown>;
       const safe = (v:unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
       const avatar = typeof p.avatar === "string" && p.avatar.startsWith("https://") ? p.avatar : "";
-      valid[id.toLowerCase()] = {level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),avatar};
+      valid[id.toLowerCase()] = {
+        level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),
+        xp:safe(p.xp),avatar
+      };
     }
     if (Object.keys(valid).length) setChatProfiles(previous => ({...previous,...valid}));
   }, []);
@@ -1413,18 +1428,23 @@ function WatchVideoInner() {
 
       const message = s(c?.message || c?.text || c?.comment);
       const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
-      const badge = Number(c?.badge1 ?? c?.badge ?? c?.likes ?? c?.likeCount);
+      const badge = Number(c?.badge1 ?? c?.badge);
+      const badge2 = Number(c?.badge2);
+      const rawLikes = c?.likeCount ?? c?.likes ?? c?.totalLikes ?? c?.reactions?.likes;
+      const likes = rawLikes == null ? null : Number(rawLikes);
       const explicitId = s(c?._id || c?.id || c?.commentId || c?.messageId);
 
       return {
         id: explicitId || stableChatFallbackId(userName, message, rawTime || index),
         user: userName,
-        userId: s(c?.userId?._id || c?.userId || c?.createdBy?._id ||
-          c?.user?._id || c?.user?.id || "").toLowerCase(),
+        userId: s(c?.userId?._id || c?.userId || c?.user_id?._id || c?.user_id ||
+          c?.createdBy?._id || c?.user?._id || c?.user?.id || "").toLowerCase(),
         text: message,
         time: s(rawTime) || "now",
         sortTs: chatTimeMs(rawTime),
-        badge1: Number.isFinite(badge) && badge > 0 ? badge : undefined,
+        badge1: Number.isSafeInteger(badge) && badge > 0 ? badge : undefined,
+        badge2: Number.isSafeInteger(badge2) && badge2 > 0 ? badge2 : undefined,
+        likes: Number.isSafeInteger(likes) && likes >= 0 ? likes : undefined,
         isLocal: false,
       } as ChatMessage;
     }).filter((m: ChatMessage) => Boolean(m.text));
