@@ -339,6 +339,10 @@ function WatchVideoInner() {
   } | null>(null);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
   const [pollAnswers, setPollAnswers] = useState<Record<string, SavedPollAnswer>>({});
+  const [pollStartedAt, setPollStartedAt] = useState<Record<string, number>>({});
+  const startPollClock = useCallback((id: string) => {
+    setPollStartedAt(prev => prev[id] ? prev : {...prev, [id]:Date.now()});
+  }, []);
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -761,6 +765,7 @@ function WatchVideoInner() {
     setLecturePollsDiagnostic(null);
     setSelectedPollId(null);
     setPollAnswers({});
+    setPollStartedAt({});
     autoOpenedPollsRef.current.clear();
     setChatMessages([]);
     setRecordedChatPage(1);
@@ -854,16 +859,19 @@ function WatchVideoInner() {
   useEffect(() => {
     if (playbackKind !== 'recorded' || !playing || isDragging || isYoutubeVideo ||
         activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
-    const event = lecturePolls.find(p =>
+    // Seeking past the recorded timestamp starts one not-yet-opened poll.
+    // Open latest eligible event only; never stack every earlier poll.
+    const event = [...lecturePolls].reverse().find(p =>
       !autoOpenedPollsRef.current.has(p.id) &&
       !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
-      recordedPollClock(p, displayCurrent).open
+      displayCurrent >= p.startSeconds
     );
     if (!event) return;
     autoOpenedPollsRef.current.add(event.id);
+    startPollClock(event.id);
     setSelectedPollId(event.id);
     setActivePanel('polls');
-  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel, pollAnswers]);
+  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel, pollAnswers, startPollClock]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2876,7 +2884,11 @@ function WatchVideoInner() {
                 live={playbackKind === 'live'}
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
-                onSelect={setSelectedPollId}
+                onSelect={id => {
+                  if (id) startPollClock(id);
+                  setSelectedPollId(id);
+                }}
+                pollStartedAt={pollStartedAt}
                 onSkip={() => { setSelectedPollId(null); setActivePanel('none'); }}
                 onSeek={seconds => {
                   if (videoRef.current) {
