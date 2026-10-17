@@ -7,7 +7,9 @@ import {
   readPollAnswers,
   writePollAnswer,
   writePollIntegerAnswer,
-  normalizePollIntegerInput
+  normalizePollIntegerInput,
+  normalizePollNumericalInput,
+  writePollNumericalAnswer
 } from "./lecture-poll-storage.mjs";
 
 function memoryStorage() {
@@ -101,4 +103,17 @@ test("malformed numerical text is never treated as a poll submission", () => {
     assert.equal(normalizePollIntegerInput(raw),null);
   }
   assert.equal(normalizePollIntegerInput(" +003 "),"3");
+});
+
+test("numerical decimals persist without rounding and integer parser stays strict", () => {
+  const storage=memoryStorage();
+  const key=pollStorageKey("batch", "numeric-lecture", "viewer");
+  const now=1_790_000_000_000;
+  const saved=writePollNumericalAnswer(storage,key,"numeric-poll","2.75",8,now);
+  assert.equal(saved["numeric-poll"].numericAnswer,"2.75");
+  assert.equal(readPollAnswers(storage,key,now+1000)["numeric-poll"].numericAnswer,"2.75");
+  assert.equal(writePollNumericalAnswer(storage,key,"numeric-poll","3.5",8,now+2000)["numeric-poll"].numericAnswer,"2.75");
+  assert.equal(normalizePollIntegerInput("2.75"),null);
+  assert.equal(normalizePollNumericalInput("-0.5"),"-0.5");
+  assert.equal(normalizePollNumericalInput("1e2"),null);
 });
