@@ -5,9 +5,20 @@ export function recordedPollRevealReady(poll, currentTime) {
     Number.isFinite(currentTime) && currentTime >= poll.resultSeconds;
 }
 
+export function recordedPollHasAnswer(poll, saved) {
+  return poll?.type === "INTEGER" ?
+    typeof saved?.numericAnswer === "string" && /^[+-]?\d{1,13}$/.test(saved.numericAnswer) :
+    Boolean(saved?.choices?.length);
+}
+
 export function recordedPollOutcome(poll, saved, currentTime) {
-  if (!saved?.choices?.length) return "unanswered";
-  if (!recordedPollRevealReady(poll, currentTime) || !poll?.correctOptionIds?.length) return "pending";
+  if (!recordedPollHasAnswer(poll, saved)) return "unanswered";
+  if (!recordedPollRevealReady(poll, currentTime)) return "pending";
+  if (poll?.type === "INTEGER") {
+    if (typeof poll.correctNumericAnswer !== "string") return "pending";
+    return Number(saved.numericAnswer) === Number(poll.correctNumericAnswer) ? "correct" : "wrong";
+  }
+  if (!poll?.correctOptionIds?.length) return "pending";
   const actual = [...new Set(saved.choices)].sort((a, b) => a - b);
   const expected = [...new Set(poll.correctOptionIds)].sort((a, b) => a - b);
   return actual.length === expected.length &&
@@ -33,6 +44,6 @@ export function recordedPollClock(poll, currentTime) {
 // actually submitted THIS poll and playback reached its recorded result.
 // Skipping, timing out or seeking past the reveal cannot unlock it.
 export function recordedPollLeaderboardEligible(poll, answer, currentTime) {
-  return Array.isArray(answer?.choices) && answer.choices.length > 0 &&
+  return recordedPollHasAnswer(poll, answer) &&
     recordedPollRevealReady(poll, currentTime);
 }
