@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
-import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady } from "./lecture-poll-visibility.mjs";
+import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady, recordedPollLeaderboardEligible } from "./lecture-poll-visibility.mjs";
 
 export type LecturePoll = {
   id: string;
@@ -49,7 +49,14 @@ function percent(num: number, total: number) {
 export default function LecturePollPanel(props: Props) {
   const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, answers, onAnswer } = props;
   const [tab, setTab] = useState<"list" | "leaderboard">("list");
+  const [leaderboardPollId, setLeaderboardPollId] = useState<string | null>(null);
   const active = polls.find(p => p.id === selectedId) || null;
+  const attemptedPolls = polls.filter(p => Boolean(answers[p.id]?.choices?.length));
+  const hasAnswered = attemptedPolls.length > 0;
+  const eligiblePolls = attemptedPolls.filter(p =>
+    recordedPollLeaderboardEligible(p, answers[p.id], currentTime));
+  // A previous tab choice must not persist after local answers expire.
+  const visibleTab = hasAnswered ? tab : "list";
   const [selected, setSelected] = useState<number[]>([]);
   useEffect(() => {
     setSelected(active ? (answers[active.id]?.choices || []) : []);
@@ -69,6 +76,7 @@ export default function LecturePollPanel(props: Props) {
   const openPoll = (p: LecturePoll) => {
     onSeek(p.startSeconds);
     onSelect(p.id);
+    setLeaderboardPollId(null);
     setTab("list");
   };
 
@@ -81,8 +89,8 @@ export default function LecturePollPanel(props: Props) {
 
   if (!active) return <div className="pw-poll-root">
     <div className="pw-poll-tabs" role="tablist" aria-label="Poll sections">
-      <button type="button" role="tab" aria-selected={tab === "list"} className={tab === "list" ? "pw-poll-tab-active" : ""} onClick={() => setTab("list")}>Poll List</button>
-      <button type="button" role="tab" aria-selected={tab === "leaderboard"} className={tab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => setTab("leaderboard")}>Leaderboard</button>
+      <button type="button" role="tab" aria-selected={visibleTab === "list"} className={visibleTab === "list" ? "pw-poll-tab-active" : ""} onClick={() => setTab("list")}>Poll List</button>
+      {hasAnswered && <button type="button" role="tab" aria-selected={visibleTab === "leaderboard"} className={visibleTab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => { setLeaderboardPollId(null); setTab("leaderboard"); }}>Leaderboard</button>}
     </div>
     <div className="pw-poll-scroll" role="tabpanel">
       <div className="pw-poll-summary">
@@ -103,7 +111,7 @@ export default function LecturePollPanel(props: Props) {
           {metrics.pending ? " · " + metrics.pending + " awaiting answer data" : ""}
         </small>
       </div>
-      {tab === "list" ? <div className="pw-poll-list">
+      {visibleTab === "list" ? <div className="pw-poll-list">
         <div className="pw-poll-section-title"><strong>Recorded polls</strong><span>{polls.length} total</span></div>
         {loading ? <p className="pw-poll-muted">Loading recorded polls…</p> :
           polls.length === 0 ? <p className="pw-poll-muted">No recorded polls available.</p> :
@@ -124,20 +132,20 @@ export default function LecturePollPanel(props: Props) {
             </button>;
           })}
       </div> : <div className="pw-poll-leaderboard">
-        <div className="pw-poll-section-title"><strong>Your practice stats</strong><span>Local</span></div>
+        <div className="pw-poll-section-title"><strong>{leaderboardPollId ? "Poll result" : "Your practice stats"}</strong><span>This device</span></div>
         <div className="pw-poll-leader-card">
           <span className="pw-poll-leader-symbol">★</span>
           <div><b>Your Result</b><small>{metrics.attempted} answered · {metrics.correct} correct</small></div>
           <strong>{metrics.graded ? String(metrics.accuracy) + "%" : "—"}</strong>
         </div>
         <p className="pw-poll-muted">
-          This timeline does not provide student names or rankings. Below are authentic,
-          anonymous community vote percentages when released.
+          Only polls you answered can unlock recorded community vote percentages after
+          their result timestamps. Official student rankings are not available here.
         </p>
-        <div className="pw-poll-section-title"><strong>Community results</strong><span>Recorded</span></div>
-        {polls.filter(p => p.resultSeconds !== null && currentTime >= p.resultSeconds && p.votes.length).length === 0 ?
-          <p className="pw-poll-muted">Vote breakdowns appear at their recorded reveal times.</p> :
-          polls.filter(p => p.resultSeconds !== null && currentTime >= p.resultSeconds && p.votes.length).map(p =>
+        <div className="pw-poll-section-title"><strong>Community results</strong><span>Answered polls only</span></div>
+        {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) && p.votes.length).length === 0 ?
+          <p className="pw-poll-muted">Submit an answer and wait for the recorded result to see community vote percentages.</p> :
+          eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) && p.votes.length).map(p =>
             <div key={p.id} className="pw-poll-vote-card">
               <div className="pw-poll-vote-head"><strong>Poll {p.sequence}</strong><button type="button" onClick={() => openPoll(p)}>View poll →</button></div>
               {p.options.map(option => {
@@ -162,6 +170,7 @@ export default function LecturePollPanel(props: Props) {
   const resultReady = recordedPollRevealReady(active, currentTime);
   const outcome = recordedPollOutcome(active, saved, currentTime);
   const warning = voting && remaining <= 10;
+  const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
   const typeLabel = active.type === "MULTIPLE" ? "Multiple Type Choice Poll" : "Single Type Choice Poll";
 
   return <div className="pw-poll-root pw-poll-root-detail pw-poll-reference-layout">
@@ -170,57 +179,84 @@ export default function LecturePollPanel(props: Props) {
       {submitted && <span className="pw-poll-submitted-note">✓ Saved</span>}
     </div>
     <div className="pw-poll-active-body pw-poll-scroll">
-      <div className="pw-poll-active-options" data-poll-type={active.type === "MULTIPLE" ? "multiple" : "single"}
-        role="group" aria-label={active.type === "MULTIPLE" ? "Select all correct answers" : "Select one correct answer"}>
-        {active.options.map((option, index) => {
-          const picked = submitted ? saved.choices.includes(option.id) : selected.includes(option.id);
-          const right = resultReady && active.correctOptionIds.includes(option.id);
-          const wrong = Boolean(resultReady && submitted && picked && outcome === "wrong" && !right);
-          const vote = active.votes.find(v => v.id === option.id);
-          const pct = Math.max(0, Math.min(100, Number(vote?.percentage) || 0));
-          const letter = String.fromCharCode(65 + index);
-          return <button key={option.id} type="button" disabled={!voting}
-            aria-pressed={picked}
-            aria-label={"Option " + letter + ": " + (option.label || letter)}
-            className={"pw-poll-reference-option" + (picked ? " is-selected" : "") +
-              (right ? " is-correct" : "") + (wrong ? " is-wrong" : "")}
-            onClick={() => setSelected(last => active.type === "MULTIPLE" ?
-              (last.includes(option.id) ? last.filter(id => id !== option.id) : [...last, option.id]) : [option.id])}>
-            <span className="pw-poll-reference-checkbox" aria-hidden="true">{picked ? "✓" : ""}</span>
-            <span className="pw-poll-reference-label">{option.label || letter}</span>
-            {resultReady && vote && <span className="pw-poll-reference-votes">{Math.round(pct)}%</span>}
-          </button>;
-        })}
-      </div>
 
-      {submitted && <div className={"pw-poll-feedback pw-poll-feedback-" + outcome} role="status">
-        <strong>{outcome === "correct" ? "✓ Correct answer" :
-          outcome === "wrong" ? "✕ Incorrect answer" : "✓ Answer saved on this device"}</strong>
-        <span>Selected: {saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
-        {outcome === "pending" && <small>Result will appear at its recorded reveal time.</small>}
-      </div>}
-      {resultReady && active.correctOptionIds.length > 0 && <div className="pw-poll-reveal" role="status">
-        <strong>Correct:</strong>
-        <span>{active.correctOptionIds.map(id =>
-          active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
-      </div>}
-
-      <div className={"pw-poll-reference-clock" + (warning ? " is-urgent" : "")}
-        role="status" aria-live="off">
-        <div className="pw-poll-reference-time">
-          <span aria-hidden="true" className="pw-poll-hourglass">⌛</span>
-          <strong>{!started ? timeLabel(active.startSeconds) :
-            duration > 0 ? timeLabel(remaining) : "—"}</strong>
+      {showPollLeaderboard ? <div className="pw-poll-result-screen" role="region" aria-label="Submitted poll results">
+        <div className="pw-poll-result-banner">
+          <span>Rate the last poll to help us improve your experience.</span>
+          <button type="button" onClick={() => {}} disabled aria-label="Poll feedback unavailable">Rate</button>
         </div>
-        <span className="pw-poll-reference-status">{!started ? "Polling not started" :
-          duration === 0 ? "Polling unavailable" :
-          submitted ? "Answer submitted" :
-          remaining > 0 ? "Polling started" : "Polling ended"}</span>
-        {!started && <small>Opens when the lecture reaches this poll.</small>}
-        {!submitted && started && duration > 0 &&
-          <small>Timer follows video playback.</small>}
-        {submitted && !resultReady && <small>Waiting for the recorded result.</small>}
-      </div>
+        <strong className="pw-poll-result-title">{typeLabel}</strong>
+        <div className="pw-poll-result-options">
+          {active.options.map((option, index) => {
+            const letter = String.fromCharCode(65 + index);
+            const picked = saved.choices.includes(option.id);
+            const right = active.correctOptionIds.includes(option.id);
+            const vote = active.votes.find(v => v.id === option.id);
+            const pct = Math.max(0, Math.min(100, Number(vote?.percentage) || 0));
+            return <div key={option.id}
+              className={"pw-poll-result-option" + (right ? " is-correct" : "") +
+                (picked && !right ? " is-wrong" : "")}>
+              <span className="pw-poll-result-fill" style={{width: pct + "%"}} aria-hidden="true" />
+              <span className="pw-poll-result-option-content">
+                <span className="pw-poll-reference-checkbox" aria-hidden="true">{picked ? "✓" : ""}</span>
+                <span className="pw-poll-reference-label">{option.label || letter}</span>
+                <b>{vote ? Math.round(pct) + "%" : "—"}</b>
+              </span>
+            </div>;
+          })}
+        </div>
+        {active.correctOptionIds.length > 0 && <div className="pw-poll-result-answer">
+          <strong>Correct Answer is {active.correctOptionIds.map(id =>
+            active.options.find((o, i) => o.id === id ? true : false)?.label || String(id)).join(", ")}</strong>
+        </div>}
+        <div className={"pw-poll-result-feedback pw-poll-result-feedback-" + outcome}>
+          <strong>{outcome === "correct" ? "✓ Answered correctly!" :
+            outcome === "wrong" ? "Review your answer" : "Your answer has been recorded"}</strong>
+          <small>Saved practice response · {saved.responseSeconds}s response time</small>
+        </div>
+        <button type="button" className="pw-poll-see-leaderboard"
+          onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
+          See Leaderboard
+        </button>
+        <small className="pw-poll-result-note">Local statistics and anonymous recorded votes only; no official student ranking.</small>
+      </div> : <>
+        <div className="pw-poll-active-options" data-poll-type={active.type === "MULTIPLE" ? "multiple" : "single"}
+          role="group" aria-label={active.type === "MULTIPLE" ? "Select all correct answers" : "Select one correct answer"}>
+          {active.options.map((option, index) => {
+            const picked = submitted ? saved.choices.includes(option.id) : selected.includes(option.id);
+            const letter = String.fromCharCode(65 + index);
+            return <button key={option.id} type="button" disabled={!voting}
+              aria-pressed={picked}
+              aria-label={"Option " + letter + ": " + (option.label || letter)}
+              className={"pw-poll-reference-option" + (picked ? " is-selected" : "")}
+              onClick={() => setSelected(last => active.type === "MULTIPLE" ?
+                (last.includes(option.id) ? last.filter(id => id !== option.id) : [...last, option.id]) : [option.id])}>
+              <span className="pw-poll-reference-checkbox" aria-hidden="true">{picked ? "✓" : ""}</span>
+              <span className="pw-poll-reference-label">{option.label || letter}</span>
+            </button>;
+          })}
+        </div>
+        {submitted && <div className="pw-poll-feedback pw-poll-feedback-pending" role="status">
+          <strong>✓ Answer saved on this device</strong>
+          <span>Selected: {saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
+          <small>Results and leaderboard unlock only at the recorded reveal timestamp.</small>
+        </div>}
+        <div className={"pw-poll-reference-clock" + (warning ? " is-urgent" : "")}
+          role="status" aria-live="off">
+          <div className="pw-poll-reference-time">
+            <span aria-hidden="true" className="pw-poll-hourglass">⌛</span>
+            <strong>{!started ? timeLabel(active.startSeconds) :
+              duration > 0 ? timeLabel(remaining) : "—"}</strong>
+          </div>
+          <span className="pw-poll-reference-status">{!started ? "Polling not started" :
+            duration === 0 ? "Polling unavailable" :
+            submitted ? "Answer submitted" :
+            remaining > 0 ? "Polling started" : "Polling ended"}</span>
+          {!started && <small>Opens when the lecture reaches this poll.</small>}
+          {!submitted && started && duration > 0 && <small>Timer follows video playback.</small>}
+          {submitted && <small>Waiting for the recorded result.</small>}
+        </div>
+      </>}
     </div>
     <div className="pw-poll-reference-footer">
       <div className="pw-poll-actions">
