@@ -345,3 +345,12 @@
   .pw-poll-rank-head,.pw-poll-rank-row{grid-template-columns:32px minmax(0,1fr) 52px 43px;gap:4px}
   .pw-poll-rank-row{font-size:10px}
 }
+
+/* Source health visible only when the provider returns a failure or reports
+   ignored VPD start/result events. Contains counts, never raw source data. */
+.pw-poll-load-error,.pw-poll-diagnostics{
+  padding:11px 12px;margin:12px 12px 0;border-radius:8px;
+  font-size:11px;line-height:1.55;overflow-wrap:anywhere
+}
+.pw-poll-load-error{background:#fff3f3;border:1px solid #edc4c8;color:#a93e4b}
+.pw-poll-diagnostics{background:#f6f4ff;border:1px solid #ded8ff;color:#6049b3}
