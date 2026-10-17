@@ -11,6 +11,7 @@ type Props = {
   teacherName: string;
   programId: string;
   subjects: KhazanaSubjectItem[];
+  fallbackCourses: KhazanaCourseItem[];
   onBack: () => void;
   onOpenCourse: (subject: KhazanaSubjectItem, course: KhazanaCourseItem) => void;
 };
@@ -35,7 +36,7 @@ function TeacherCoursePhoto({course, teacherName}: {course: KhazanaEntry; teache
 }
 
 export default function KhazanaTeacherCourses({
-  teacherId, teacherName, programId, subjects, onBack, onOpenCourse
+  teacherId, teacherName, programId, subjects, fallbackCourses, onBack, onOpenCourse
 }: Props) {
   const [data, setData] = useState<Paged>({ items: [], page: 0, hasMore: false });
   const [loading, setLoading] = useState(true);
@@ -43,6 +44,7 @@ export default function KhazanaTeacherCourses({
   const [error, setError] = useState("");
   const [facets, setFacets] = useState<Record<string, string[]>>({});
   const [facetNote, setFacetNote] = useState("");
+  const [snapshotNote, setSnapshotNote] = useState("");
   const [query, setQuery] = useState("");
   const [subject, setSubject] = useState("");
   const [year, setYear] = useState("");
@@ -56,6 +58,7 @@ export default function KhazanaTeacherCourses({
     controller.current = abort;
     setLoading(true);
     setError("");
+    setSnapshotNote("");
     void Promise.allSettled([
       fetchPublicKhazanaTeacherCourses(programId, teacherId, 1, abort.signal),
       fetchPublicKhazanaTeacherFilters(programId, teacherId, abort.signal)
@@ -63,6 +66,9 @@ export default function KhazanaTeacherCourses({
       if (abort.signal.aborted) return;
       if (courses.status === "fulfilled") {
         setData({ items: courses.value.items, page: 1, hasMore: courses.value.hasMore });
+      } else if (fallbackCourses.length) {
+        setData({ items: fallbackCourses, page: 1, hasMore: false });
+        setSnapshotNote("Live teacher catalogue unavailable. Showing courses already loaded from public subject lists.");
       } else {
         setError(courses.reason instanceof Error ? courses.reason.message : "Teacher courses unavailable.");
       }
@@ -108,10 +114,16 @@ export default function KhazanaTeacherCourses({
 
   const options = (getter: (x: KhazanaEntry) => string) =>
     [...new Set(data.items.map(getter).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const years = useMemo(() => options((x) => x.year || x.title.match(/20\d{2}/)?.[0] || ""),
-    [data.items]);
-  const types = useMemo(() => options((x) => x.courseType || ""), [data.items]);
-  const batches = useMemo(() => options((x) => x.batchLabel || ""), [data.items]);
+  const years = useMemo(() => [...new Set([
+    ...options((x) => x.year || x.title.match(/20\d{2}/)?.[0] || ""),
+    ...(facets.year || [])
+  ])].sort((a,b) => b.localeCompare(a)), [data.items, facets.year]);
+  const types = useMemo(() => [...new Set([
+    ...options((x) => x.courseType || ""), ...(facets.courseType || [])
+  ])].sort(), [data.items, facets.courseType]);
+  const batches = useMemo(() => [...new Set([
+    ...options((x) => x.batchLabel || ""), ...(facets.batchType || [])
+  ])].sort(), [data.items, facets.batchType]);
   const subjectOptions = useMemo(() => subjects.filter((s) =>
     data.items.some((x) => x.subjectId === s.id)), [data.items, subjects]);
   const filtered = useMemo(() => data.items.filter((course) => {
@@ -181,6 +193,7 @@ export default function KhazanaTeacherCourses({
           )}
         </div>
         {facetNote && <p className="ilm-teacher-filter-note">{facetNote}</p>}
+        {snapshotNote && <p className="ilm-teacher-filter-note" role="status">{snapshotNote}</p>}
         {Object.keys(facets).length > 0 && (
           <p className="ilm-teacher-filter-note">PW provided {Object.keys(facets).length} teacher filter categories.</p>
         )}
