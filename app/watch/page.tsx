@@ -875,7 +875,7 @@ function WatchVideoInner() {
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
-    if (playbackKind !== 'recorded' || !playing || isDragging || isYoutubeVideo ||
+    if (playbackKind !== 'recorded' || (!playing && displayCurrent <= 0) || isDragging || isYoutubeVideo ||
         activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
     // Seeking past the recorded timestamp starts one not-yet-opened poll.
     // Open latest eligible event only; never stack every earlier poll.
@@ -3201,7 +3201,7 @@ function WatchVideoInner() {
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
         /* Poll gets wider desktop sidebar; other auxiliary panels stay unchanged. */
         @media (min-width: 901px) {
-          .side-panel.side-panel-polls { width: 396px; max-width: 42vw; }
+          .side-panel.side-panel-polls { width: 438px; max-width: 47vw; }
         }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
