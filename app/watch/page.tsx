@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { flushXpQueue, pendingWatchXp, queueWatchMinute, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
+import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
@@ -301,8 +301,6 @@ function WatchVideoInner() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
-  const [xpTotal, setXpTotal] = useState(0);
-  const [xpPending, setXpPending] = useState(0);
   const xpActiveSecondsRef = useRef(0);
   const xpQueuedSinceFlushRef = useRef(0);
   const xpPlayingRef = useRef(false);
@@ -703,11 +701,8 @@ function WatchVideoInner() {
   useEffect(() => {
     const contentId = params.videoId || params.childId;
     if (!contentId || isYoutubeVideo) return;
-    const cached = readXpSnapshot();
-    setXpTotal(cached.total);
-    setXpPending(pendingWatchXp(contentId));
-    const unsubscribe = subscribeXp((snapshot) => setXpTotal(snapshot.total));
-    void flushXpQueue().then(() => setXpPending(pendingWatchXp(contentId)));
+    // XP continues accumulating locally; it should not appear in watch UI.
+    void flushXpQueue();
 
     let last = performance.now();
     const timer = window.setInterval(() => {
@@ -722,10 +717,9 @@ function WatchVideoInner() {
         const maxMinutes = duration > 0 ? Math.max(1, Math.ceil(duration / 60)) : 480;
         queueWatchMinute(contentId, maxMinutes);
         xpQueuedSinceFlushRef.current += 1;
-        setXpPending(pendingWatchXp(contentId));
         if (xpQueuedSinceFlushRef.current >= 30) {
           xpQueuedSinceFlushRef.current = 0;
-          void flushXpQueue().then(() => setXpPending(pendingWatchXp(contentId)));
+          void flushXpQueue();
         }
       }
     }, 1000);
@@ -738,7 +732,6 @@ function WatchVideoInner() {
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("pagehide", flushOnLeave);
-      unsubscribe();
       flushOnLeave();
     };
   }, [params.videoId, params.childId, isYoutubeVideo]);
@@ -2718,10 +2711,6 @@ function WatchVideoInner() {
               </button>
               
               <div style={{display:'flex', gap:'10px', alignItems:'center'}}>
-                <div title="PW MAX XP" style={{height:'34px',padding:'0 10px',borderRadius:'10px',display:'inline-flex',alignItems:'center',gap:'5px',background:'rgba(255,248,220,.96)',border:'1px solid rgba(245,190,70,.75)',color:'#92400e',fontSize:'11px',fontWeight:900,whiteSpace:'nowrap'}}>
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4.5 13H11l-1 9L19.5 11H13V2Z"/></svg>
-                  {(xpTotal + xpPending).toLocaleString()} XP
-                </div>
                 {!isLiveStream && !loading && !isYoutubeVideo && (
                    <button className="ctrl-btn dot-menu" onClick={handleDownload} title="Download Video">
                       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>

@@ -63,11 +63,13 @@ export default function LecturePollPanel(props: Props) {
   const [leaderboardPollId, setLeaderboardPollId] = useState<string | null>(null);
   const active = polls.find(p => p.id === selectedId) || null;
   const attemptedPolls = polls.filter(p => recordedPollHasAnswer(p, answers[p.id]));
-  const hasAnswered = attemptedPolls.length > 0;
   const eligiblePolls = attemptedPolls.filter(p =>
     recordedPollLeaderboardEligible(p, answers[p.id], currentTime));
-  // A previous tab choice must not persist after local answers expire.
-  const visibleTab = hasAnswered ? tab : "list";
+  // Hide the entire Leaderboard tab until THIS viewer has submitted at least
+  // one poll AND playback has reached its provider result timestamp.
+  // Seeking backwards or expiry immediately hides previously unlocked ranks.
+  const canShowLeaderboard = eligiblePolls.length > 0;
+  const visibleTab = canShowLeaderboard ? tab : "list";
   const [selected, setSelected] = useState<number[]>([]);
   const [integerInput, setIntegerInput] = useState("");
   useEffect(() => {
@@ -102,9 +104,9 @@ export default function LecturePollPanel(props: Props) {
   </div>;
 
   if (!active) return <div className="pw-poll-root">
-    <div className={hasAnswered ? "pw-poll-tabs" : "pw-poll-tabs pw-poll-tabs-single"} role="tablist" aria-label="Poll sections">
+    <div className={canShowLeaderboard ? "pw-poll-tabs" : "pw-poll-tabs pw-poll-tabs-single"} role="tablist" aria-label="Poll sections">
       <button type="button" role="tab" aria-selected={visibleTab === "list"} className={visibleTab === "list" ? "pw-poll-tab-active" : ""} onClick={() => setTab("list")}>Poll List</button>
-      {hasAnswered && <button type="button" role="tab" aria-selected={visibleTab === "leaderboard"} className={visibleTab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => { setLeaderboardPollId(null); setTab("leaderboard"); }}>Leaderboard</button>}
+      {canShowLeaderboard && <button type="button" role="tab" aria-selected={visibleTab === "leaderboard"} className={visibleTab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => { setLeaderboardPollId(null); setTab("leaderboard"); }}>Leaderboard</button>}
     </div>
     <div className="pw-poll-scroll" role="tabpanel">
       {error && <div className="pw-poll-load-error" role="alert">{error}</div>}
