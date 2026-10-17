@@ -32,7 +32,7 @@ async function getInfinityCatalog(
 ): Promise<ApiResult> {
   // Public teacher/course thumbnails are only read from the provider's
   // permitted catalogue API. Backend remains the fallback for snapshots.
-  if (preferPublic || level === "subtopics" || level === "contents") {
+  if (level !== "overview" && (preferPublic || level === "subtopics" || level === "contents")) {
     try {
       const direct = await fetchPublicKhazanaCatalog(level, path, page, signal);
       if (direct.items.length) return direct;
