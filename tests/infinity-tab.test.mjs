@@ -45,7 +45,7 @@ test("Infinity TSX parses without JSX syntax errors before any deploy", () => {
 test("Infinity deployment smoke check uses the current release marker", () => {
   const route = readFileSync(new URL("../app/api/infinity-ui-version/route.ts", import.meta.url), "utf8");
   const workflow = readFileSync(new URL("../.github/workflows/deploy-infinity-study.yml", import.meta.url), "utf8");
-  const release = "khazana-clean-teacher-ui-20261017-v7";
+  const release = "khazana-materials-tabs-20261017-v8";
   assert.ok(route.includes(release));
   assert.ok(workflow.includes(release));
   assert.match(workflow, /https:\/\/study\.pwmax\.live\/api\/infinity-ui-version/);
