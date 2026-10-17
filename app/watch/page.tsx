@@ -353,6 +353,7 @@ function WatchVideoInner() {
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments' | 'polls'>('none');
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
+  const [liveRankings, setLiveRankings] = useState<Array<{rank:number;name:string;timeTakenMs:number|null}>>([]);
   const [lecturePollsError, setLecturePollsError] = useState("");
   const [lecturePollsDiagnostic, setLecturePollsDiagnostic] = useState<{
     vpdStartEvents?:number; parsedPolls?:number; ignoredStarts?:number;
@@ -799,6 +800,7 @@ function WatchVideoInner() {
     setSlides([]);
     setSlidePopup(null);
     setLecturePolls([]);
+    setLiveRankings([]);
     setLecturePollsLoading(false);
     setLecturePollsError("");
     setLecturePollsDiagnostic(null);
@@ -1620,6 +1622,42 @@ function WatchVideoInner() {
     return () => window.clearTimeout(timer);
   }, [liveChatCacheKey, chatMessages]);
 
+  // Live poll source is fetched by the authorized Worker using the CURRENT
+  // lecture schedule ID. No hardcoded poll ID or exposed PW bearer token.
+  const applyLivePoll = useCallback((source: any) => {
+    if (!source || typeof source.id !== "string" ||
+        !/^[a-zA-Z0-9_-]{12,80}$/.test(source.id) ||
+        !Array.isArray(source.options)) return;
+    const options = source.options.slice(0,12).filter((o:any)=>
+      Number.isSafeInteger(o.id) && typeof o.label === "string");
+    const poll: LecturePoll = {
+      id:source.id, sequence:Number(source.sequence)||1,
+      type:source.type, options, startSeconds:0, stopSeconds:null,
+      resultSeconds:null, correctOptionIds:[],correctNumericAnswer:null,
+      votingDurationSeconds:Number(source.votingDurationSeconds)||30,
+      votes:[],isResultGenerated:source.isResultGenerated===true
+    };
+    setLecturePolls(prev => prev[0]?.id === poll.id ? prev : [poll]);
+    setPollStartedAt(prev => prev[poll.id] ? prev : {
+      ...prev,[poll.id]:Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
+        ? source.startedAtMs : Date.now()
+    });
+    if (autoOpenedPollsRef.current.has(poll.id)) return;
+    autoOpenedPollsRef.current.add(poll.id);
+    setLiveRankings([]);
+    // A poll may already have been answered earlier on this device.
+    let alreadyAnswered = false;
+    try {
+      const key=pollStorageKey(params.parentId,params.childId,pollViewerScope(document.cookie));
+      const saved=readPollAnswers(window.localStorage,key) as Record<string,SavedPollAnswer>;
+      alreadyAnswered=recordedPollHasAnswer(poll,saved[poll.id]);
+    } catch {}
+    if (!alreadyAnswered) {
+      setSelectedPollId(poll.id);
+      setActivePanel("polls");
+    }
+  }, [params.parentId,params.childId]);
+
   const liveAuxPanelRef = useRef(activePanel);
   liveAuxPanelRef.current = activePanel;
   // LIVE: one authorized browser WebSocket multiplexes both channels.
@@ -1693,11 +1731,27 @@ function WatchVideoInner() {
       }
     };
 
+    const runPollFallback = async () => {
+      if(cancelled || document.visibilityState !== "visible")return;
+      try{
+        const response=await fetch("/api/live-poll?" + qs.toString(),{credentials:"include",cache:"no-store"});
+        if(response.ok){
+          const data=await response.json();
+          if(data.success)applyLivePoll(data.poll);
+        }
+      }catch{}
+    };
     const startFallback = () => {
       if (cancelled || fallbackInterval) return;
       lastFallbackAt = Date.now();
       void runFallback();
+      void runPollFallback();
+      let lastPollFallback=Date.now();
       fallbackInterval = setInterval(() => {
+        if(Date.now()-lastPollFallback >= 12_000){
+          lastPollFallback=Date.now();
+          void runPollFallback();
+        }
         const delay = liveAuxPanelRef.current === "timeline" ? LIVE_AUX_POLL_MS :
           liveAuxPanelRef.current === "chat" ? LIVE_CHAT_FALLBACK_MS : LIVE_CHAT_BACKGROUND_MS;
         if (Date.now()-lastFallbackAt >= delay) {
@@ -1736,6 +1790,8 @@ function WatchVideoInner() {
           // One initial snapshot fetches both feeds; later syncs request only
           // the active channel. Keeps live chat ~6s without 5x slide requests.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
+          ws.send(JSON.stringify({type:"poll"}));
+          let lastPollAt=Date.now();
           interval = setInterval(() => {
             if (cancelled || document.visibilityState !== "visible" ||
                 ws.readyState !== WebSocket.OPEN) return;
@@ -1744,6 +1800,10 @@ function WatchVideoInner() {
             const wait = isTimeline ? LIVE_AUX_POLL_MS :
               isChat ? LIVE_CHAT_SYNC_MS : LIVE_CHAT_BACKGROUND_MS;
             const now = Date.now();
+            if(now-lastPollAt >= 12_000){
+              lastPollAt=now;
+              ws.send(JSON.stringify({type:"poll"}));
+            }
             // A connected-but-stalled WS should not leave chat frozen forever.
             // Retry with a fresh ticket, then switch to bounded HTTP fallback.
             if (now-lastSnapshotAt > 25_000) {
@@ -1759,7 +1819,11 @@ function WatchVideoInner() {
           if (cancelled || typeof event.data !== "string") return;
           try {
             const message = JSON.parse(event.data);
-            if (message.type === "snapshot") {
+            if (message.type === "live-poll") {
+              applyLivePoll(message.poll);
+            } else if (message.type === "live-profiles") {
+              mergeChatProfiles(message.profiles);
+            } else if (message.type === "snapshot") {
               if (message.success) {
                 attempts = 0;
                 // Healthy provider response confirms socket liveness even
@@ -1793,7 +1857,7 @@ function WatchVideoInner() {
     };
   }, [
     liveAuxVisible,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows,mergeChatProfiles
+    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows,mergeChatProfiles,applyLivePoll
   ]);
 
   const loadMoreRecordedComments = async () => {
@@ -3040,6 +3104,15 @@ function WatchVideoInner() {
                 error={lecturePollsError}
                 diagnostics={lecturePollsDiagnostic}
                 live={playbackKind === 'live'}
+                liveRankings={liveRankings}
+                onLiveLeaderboard={() => {
+                  if(playbackKind!=="live" || !lecturePolls[0] || !pollAnswers[lecturePolls[0].id])return;
+                  const q=new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,leaderboard:"1"});
+                  void fetch("/api/live-poll?"+q.toString(),{credentials:"include",cache:"no-store"})
+                    .then(r=>r.ok?r.json():null).then(result=>{
+                      if(Array.isArray(result?.leaderboard))setLiveRankings(result.leaderboard);
+                    }).catch(()=>{});
+                }}
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
                 onSelect={id => {
