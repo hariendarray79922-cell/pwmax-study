@@ -28,7 +28,7 @@ test("only submitted polls expose leaderboard; results require the result timest
   assert.match(component, /\{showPollLeaderboard \? <div className="pw-poll-result-screen"/);
   assert.match(component, /eligiblePolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
   assert.match(component, /setLeaderboardPollId\(active.id\); setTab\("leaderboard"\); onSelect\(null\)/);
-  assert.match(component, /showPollLeaderboard && <div className="pw-poll-actions"/);
+  assert.match(component, /!showPollLeaderboard && <div className="pw-poll-actions"/);
   assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
   assert.match(component, /disabled=\{!voting \|\|/);
   assert.match(component, /Provider-recorded results appear only for polls you answered/);
@@ -100,4 +100,27 @@ test("watch page fetches VPD even when recorded lecture has an explicit source U
   assert.match(component, /error && <div className="pw-poll-load-error"/);
   assert.match(component, /diagnostics\.ignoredStarts/);
   assert.match(styles, /\.pw-poll-load-error/);
+});
+
+test("PW reference visual system uses matching summary, list and ranking structure", () => {
+  for (const text of [
+    "pw-poll-overview", "pw-poll-overview-pill", "Your Result",
+    "Attempted", "Correct", "Avg. Time", "pw-poll-list-row",
+    "pw-poll-list-meta", "Marked: ", "Correct: ",
+    "pw-poll-rank-number", "pw-poll-official-leaderboard"
+  ]) assert.ok(component.includes(text), text);
+  assert.match(styles, /\.pw-poll-overview-pill\{/);
+  assert.match(styles, /background:#050505;color:#fff/);
+  assert.match(styles, /\.pw-poll-root \.pw-poll-tabs button\.pw-poll-tab-active/);
+  assert.match(styles, /\.pw-poll-root \.pw-poll-chart span/);
+  assert.match(styles, /\.pw-poll-rank-number\.is-top/);
+});
+
+test("PW-style poll row never reveals provider answer before own submission plus result", () => {
+  assert.match(component, /const revealReady = recordedPollLeaderboardEligible\(p, answers\[p.id\], currentTime\)/);
+  assert.match(component, /\{revealReady && correct !== null && correct !== undefined && correct !== "" &&/);
+  assert.match(component, /\{isAnswered && marked !== undefined && marked !== "" &&/);
+  assert.match(component, /const eligiblePolls = attemptedPolls.filter/);
+  assert.match(component, /\(p.leaderboard\?\.length \|\| 0\) > 0/);
+  assert.match(component, /\{hasAnswered && <button type="button" role="tab"/);
 });
