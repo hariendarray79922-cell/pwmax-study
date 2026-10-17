@@ -320,7 +320,7 @@ export default function InfinityLearningPanel({
             {shownItems.length > 0 && level !== "chapters" && (
               <div className={
                 level === "subjects" ? "ilm-subject-grid" :
-                level === "chapters" || level === "topics" || level === "subtopics" ? "ilm-tile-grid" :
+                level === "topics" || level === "subtopics" ? "ilm-tile-grid" :
                 "ilm-content-grid"
               }>
                 {shownItems.map((item, index) => (
