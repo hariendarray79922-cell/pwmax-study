@@ -289,7 +289,7 @@ export default function KhazanaCourseHome({
             </div>
           )}
           <div className="ilm-teacher-load-actions">
-            <span>{Math.min(visibleTeacherCount, teachers.length)} of {teachers.length} loaded teachers shown</span>
+            <span aria-live="polite">{Math.min(visibleTeacherCount, teachers.length)} of {teachers.length} loaded teachers shown</span>
             {canLoadMoreTeachers && (
               <button type="button" className="ilm-load-more-button"
                 disabled={teachersLoading}
