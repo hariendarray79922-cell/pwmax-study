@@ -191,7 +191,10 @@ export async function fetchPublicKhazanaCatalog(
     .find((x) => typeof x === "boolean");
   const total = [data.total, data.totalCount, obj(raw).total, pagination.total]
     .find((x) => typeof x === "number" && Number.isFinite(x)) as number | undefined;
-  const limit = level === "chapters" ? 10 : MAX_ITEMS;
+  // Captured PW API paginates topic and content listings in groups of 20.
+  // Using MAX_ITEMS=50 here incorrectly suppresses Load More after page 1.
+  const limit = level === "chapters" ? 10 :
+    level === "topics" || level === "contents" ? 20 : MAX_ITEMS;
   const hasMore = typeof hasMoreField === "boolean"
     ? hasMoreField
     : total !== undefined ? page * limit < total
