@@ -1712,7 +1712,7 @@ function WatchVideoInner() {
             // A connected-but-stalled WS should not leave chat frozen forever.
             // Retry with a fresh ticket, then switch to bounded HTTP fallback.
             if (now-lastSnapshotAt > 25_000) {
-              ws.close(1011, "Live feed timeout");
+              ws.close(4001, "Live feed timeout");
               return;
             }
             if (now-lastSyncAt < wait) return;
