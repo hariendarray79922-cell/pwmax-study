@@ -275,6 +275,7 @@ function WatchVideoInner() {
   const chatQueueRef = useRef<ChatMessage[]>([]);
   const chatStickToBottomRef = useRef(true);
   const liveChatInitialLoadedRef = useRef(false);
+  const liveChatSeenRef = useRef<Set<string>>(new Set());
   const liveChatFetchInFlightRef = useRef(false);
   const recordedSlidesLoadedRef = useRef(false);
   const recordedChatLoadedRef = useRef(false);
@@ -830,6 +831,7 @@ function WatchVideoInner() {
     recordedChatLoadedRef.current = false;
     liveChatInitialLoadedRef.current = false;
     liveChatFetchInFlightRef.current = false;
+    liveChatSeenRef.current.clear();
     chatStickToBottomRef.current = true;
     lastSlidePopupIdRef.current = "";
     chatQueueRef.current = [];
@@ -1395,8 +1397,8 @@ function WatchVideoInner() {
       for (let i = 0; i < fetchedSlides.length; i++) {
         const row = fetchedSlides[i];
         let rawUrl = "";
-        if (row.img?.baseUrl && row.img?.key) rawUrl = String(row.img.baseUrl).trim().replace(/\\/+$/, '') + '/' + String(row.img.key).trim().replace(/^\\/+/, '');
-        else if (row.img?.key) rawUrl = 'https://d2bps9p1kiy4ka.cloudfront.net/' + String(row.img.key).trim().replace(/^\\/+/, '');
+        if (row.img?.baseUrl && row.img?.key) rawUrl = String(row.img.baseUrl).trim().replace(/\/+$/, '') + '/' + String(row.img.key).trim().replace(/^\/+/, '');
+        else if (row.img?.key) rawUrl = 'https://d2bps9p1kiy4ka.cloudfront.net/' + String(row.img.key).trim().replace(/^\/+/, '');
         else if (row.url || row.imageUrl || row.image) rawUrl = String(row.url || row.imageUrl || row.image).trim();
         if (!rawUrl) continue;
         rawUrl += (rawUrl.includes('?') ? '&' : '?') + 'pwfix=12';
@@ -1528,118 +1530,89 @@ function WatchVideoInner() {
   }, []);
 
   useEffect(() => {
-    if (activePanel !== 'chat') return;
+    // Subscribe to the shared live socket even with the chat panel closed.
+    if (!chatLiveMode && activePanel !== 'chat') return;
     let cancelled = false;
-    let interval: ReturnType<typeof setInterval> | null = null;
-
-    const fetchChatPage = async (page = 1, liveMode = false) => {
-      if (!params.parentId || !params.childId) return;
-      if (liveMode && liveChatFetchInFlightRef.current) return;
-
-      if (liveMode) liveChatFetchInFlightRef.current = true;
-      if (!liveChatInitialLoadedRef.current && !recordedChatLoadedRef.current) {
-        setChatLoading(true);
-      }
-
-      try {
-        const qs = new URLSearchParams({
-          parentId: params.parentId,
-          childId: params.childId,
-          videoId: params.videoId,
-          page: String(page),
-        });
-
-        const res = await fetch(`/api/get-chat?${qs.toString()}`, {
-          credentials: 'include',
-          cache: 'no-store',
-        });
-
-        if (!res.ok) throw new Error(`Chat HTTP ${res.status}`);
-        const json = await res.json().catch(() => ({}));
-        if (cancelled) return;
-
-        const explicitOff =
-          json?.chatEnabled === false ||
-          json?.data?.chatEnabled === false ||
-          json?.isChatEnabled === false ||
-          json?.data?.isChatEnabled === false;
-
-        setIsChatOff(Boolean(explicitOff));
-        setChatError("");
-
-        const rows = extractChatRows(json);
-        const messages = normalizeChatRows(rows);
-
-        if (liveMode) {
-          if (!liveChatInitialLoadedRef.current) {
-            liveChatInitialLoadedRef.current = true;
-            setChatMessages(prev => {
-              const locals = prev.filter(m => m.isLocal);
-              const existing = new Set(locals.map(m => m.id));
-              const fresh = messages.filter(m => !existing.has(m.id)).slice(-120);
-              return [...fresh, ...locals].slice(-500);
-            });
-            requestAnimationFrame(() => {
-              chatStickToBottomRef.current = true;
-              chatEndRef.current?.scrollIntoView({ behavior: "auto" });
-            });
-          } else {
-            const existingIds = new Set([
-              ...chatMessages,
-              ...chatQueueRef.current,
-            ].map(m => m.id));
-            const incoming = messages.filter(m => !existingIds.has(m.id));
-            if (incoming.length) {
-              chatQueueRef.current = [...chatQueueRef.current, ...incoming].slice(-200);
-            }
-          }
-        } else {
-          recordedChatLoadedRef.current = true;
-          setRecordedChatPage(1);
-          setHasMoreRecordedComments(messages.length > 0);
+    const applyChat = (json: any, liveMode: boolean) => {
+      if (cancelled) return;
+      const explicitOff = json?.chatEnabled === false ||
+        json?.data?.chatEnabled === false || json?.isChatEnabled === false ||
+        json?.data?.isChatEnabled === false;
+      setIsChatOff(Boolean(explicitOff));
+      setChatError("");
+      const messages = normalizeChatRows(extractChatRows(json));
+      if (liveMode) {
+        if (!liveChatInitialLoadedRef.current) {
+          liveChatInitialLoadedRef.current = true;
+          liveChatSeenRef.current = new Set(messages.map(m => m.id));
           setChatMessages(prev => {
             const locals = prev.filter(m => m.isLocal);
             const localIds = new Set(locals.map(m => m.id));
-            return [...messages.filter(m => !localIds.has(m.id)), ...locals].slice(-700);
+            return [...messages.filter(m => !localIds.has(m.id)).slice(-120), ...locals].slice(-500);
           });
-          requestAnimationFrame(() => {
-            chatStickToBottomRef.current = true;
-            chatEndRef.current?.scrollIntoView({ behavior: "auto" });
-          });
+          if (activePanel === 'chat') {
+            requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: 'auto' }));
+          }
+        } else {
+          const incoming = messages.filter(m => !liveChatSeenRef.current.has(m.id));
+          if (incoming.length) {
+            liveChatSeenRef.current = new Set(
+              [...liveChatSeenRef.current, ...incoming.map(m => m.id)].slice(-2000)
+            );
+            chatQueueRef.current = [...chatQueueRef.current, ...incoming].slice(-200);
+          }
         }
-      } catch (err: any) {
-        if (!cancelled) setChatError(err?.message || "Could not refresh chat");
-      } finally {
-        if (!cancelled) setChatLoading(false);
-        if (liveMode) liveChatFetchInFlightRef.current = false;
+      } else {
+        recordedChatLoadedRef.current = true;
+        setRecordedChatPage(1);
+        setHasMoreRecordedComments(messages.length > 0);
+        setChatMessages(prev => {
+          const locals = prev.filter(m => m.isLocal);
+          const localIds = new Set(locals.map(m => m.id));
+          return [...messages.filter(m => !localIds.has(m.id)), ...locals].slice(-700);
+        });
+        requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: 'auto' }));
       }
     };
-
+    const fetchRecordedChat = async () => {
+      if (!params.parentId || !params.childId) return;
+      setChatLoading(true);
+      try {
+        const qs = new URLSearchParams({
+          parentId:params.parentId, childId:params.childId, videoId:params.videoId, page:'1'
+        });
+        const res = await fetch('/api/get-chat?' + qs.toString(), {
+          credentials:'include', cache:'no-store'
+        });
+        if (!res.ok) throw new Error('Chat HTTP ' + res.status);
+        applyChat(await res.json(), false);
+      } catch (err: any) {
+        if (!cancelled) setChatError(err?.message || 'Could not load comments');
+      } finally {
+        if (!cancelled) setChatLoading(false);
+      }
+    };
+    const onLiveAux = (event: Event) => {
+      const message = (event as CustomEvent).detail;
+      if (message?.type === 'chat') applyChat(message.payload, true);
+    };
     if (chatLiveMode) {
       recordedChatLoadedRef.current = false;
-      void fetchChatPage(1, true);
-      interval = setInterval(() => {
-        if (document.visibilityState === "visible") void fetchChatPage(1, true);
-      }, LIVE_AUX_POLL_MS);
+      window.addEventListener('pwmax:live-aux', onLiveAux);
     } else if (!recordedChatLoadedRef.current) {
       liveChatInitialLoadedRef.current = false;
+      liveChatSeenRef.current.clear();
       chatQueueRef.current = [];
-      void fetchChatPage(1, false);
+      void fetchRecordedChat();
     }
-
     return () => {
       cancelled = true;
-      if (interval) clearInterval(interval);
+      window.removeEventListener('pwmax:live-aux', onLiveAux);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    params.parentId,
-    params.childId,
-    params.videoId,
-    activePanel,
-    chatLiveMode,
-    extractChatRows,
-    normalizeChatRows,
+    params.parentId, params.childId, params.videoId, activePanel,
+    chatLiveMode, extractChatRows, normalizeChatRows
   ]);
 
   const loadMoreRecordedComments = async () => {
