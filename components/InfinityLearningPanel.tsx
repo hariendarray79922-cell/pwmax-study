@@ -25,6 +25,32 @@ type ApiResult = {
 const LEVELS: Level[] = ["overview", "subjects", "chapters", "topics", "subtopics", "contents"];
 const CONTENT_TABS: KhazanaMaterialTab[] = ["Lectures", "Notes", "Dpp's", "Dpp's Sol"];
 const ID_PATTERN = /^[a-f0-9]{24}$/i;
+const PUBLIC_CATALOG_TTL_MS = 120_000;
+const PUBLIC_CACHE_CAP = 80;
+// Only anonymous/public metadata is stored here. Authenticated catalogue
+// responses are deliberately never cached or shared between students.
+const publicCatalogCache = new Map<string, { until: number; result: ApiResult }>();
+
+// Bound concurrent upstream requests, including "Browse by teachers". This
+// avoids simultaneously bursting every subject's catalogue endpoint.
+async function mapSettledLimited<T, R>(
+  values: T[], limit: number, visit: (value: T, index: number) => Promise<R>
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(values.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), values.length) }, async () => {
+    while (cursor < values.length) {
+      const i = cursor++;
+      try {
+        results[i] = { status: "fulfilled", value: await visit(values[i], i) };
+      } catch (reason) {
+        results[i] = { status: "rejected", reason };
+      }
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 async function getInfinityCatalog(
   batchId: string, level: Level, path: Selection[], page: number, signal: AbortSignal,
@@ -32,10 +58,22 @@ async function getInfinityCatalog(
 ): Promise<ApiResult> {
   // Public teacher/course thumbnails are only read from the provider's
   // permitted catalogue API. Backend remains the fallback for snapshots.
+  let publicAttempted = false;
   if (level !== "overview" && (preferPublic || level === "subtopics" || level === "contents")) {
+    const key = [batchId, level, page, ...path.map((item) => item.id)].join(":");
+    const cached = publicCatalogCache.get(key);
+    if (cached && cached.until > Date.now() && !signal.aborted) return cached.result;
+    if (cached) publicCatalogCache.delete(key);
     try {
+      publicAttempted = true;
       const direct = await fetchPublicKhazanaCatalog(level, path, page, signal);
-      if (direct.items.length) return direct;
+      // A genuine empty page is valid. Do not make a second Worker request
+      // or resurrect stale snapshot items to replace it.
+      if (publicCatalogCache.size >= PUBLIC_CACHE_CAP) {
+        publicCatalogCache.delete(publicCatalogCache.keys().next().value!);
+      }
+      publicCatalogCache.set(key, { until: Date.now() + PUBLIC_CATALOG_TTL_MS, result: direct });
+      return direct;
     } catch (e) {
       if (signal.aborted) throw e;
     }
@@ -53,7 +91,10 @@ async function getInfinityCatalog(
   const payload: ApiResult = await response.json();
   if (response.ok && payload.success === true) return payload;
   const originalError = payload.message || "Infinity API HTTP " + response.status;
-  if (level !== "overview" && [401, 403, 502, 503].includes(response.status)) {
+  // An access denial must remain an access denial, not trigger another
+  // credential-less request. A known public catalogue can act as a fallback
+  // only when the backend is temporarily unavailable and wasn't tried above.
+  if (level !== "overview" && !publicAttempted && [502, 503, 504].includes(response.status)) {
     try {
       return await fetchPublicKhazanaCatalog(level, path, page, signal);
     } catch (reason) {
@@ -168,24 +209,23 @@ export default function InfinityLearningPanel({
     setTeachersLoadError("");
     setCoursesLoading(true);
     setCourseGroups({});
-    void Promise.all(subjects.map(async subject => {
+    void mapSettledLimited(subjects, 3, async subject => {
       const selections = [path[0], { id: subject.id, title: subject.title }];
-      try {
-        const result = await getInfinityCatalog(batchId, "chapters", selections, 1, controller.signal, true);
-        return { id: subject.id, value: {
-          items: result.items || [], source: result.source,
-          page: 1, hasMore: Boolean(result.hasMore)
-        } };
-      } catch (reason) {
-        return { id: subject.id, value: {
-          items: [], page: 1, hasMore: false,
-          error: reason instanceof Error ? reason.message : "Courses unavailable"
-        } };
-      }
-    })).then((entries) => {
+      const result = await getInfinityCatalog(batchId, "chapters", selections, 1, controller.signal, true);
+      return { id: subject.id, value: {
+        items: result.items || [], source: result.source,
+        page: 1, hasMore: Boolean(result.hasMore)
+      } };
+    }).then((entries) => {
       if (controller.signal.aborted) return;
       const next: Record<string, KhazanaCourseGroup> = {};
-      for (const entry of entries) next[entry.id] = entry.value;
+      entries.forEach((entry, index) => {
+        if (entry.status === "fulfilled") next[entry.value.id] = entry.value.value;
+        else next[subjects[index].id] = {
+          items: [], page: 1, hasMore: false,
+          error: entry.reason instanceof Error ? entry.reason.message : "Courses unavailable"
+        };
+      });
       setCourseGroups(next);
     }).finally(() => {
       if (!controller.signal.aborted) setCoursesLoading(false);
@@ -208,14 +248,14 @@ export default function InfinityLearningPanel({
     setTeachersLoading(true);
     setTeachersLoadError("");
     try {
-      const results = await Promise.allSettled(available.map(async (subject) => {
+      const results = await mapSettledLimited(available, 3, async (subject) => {
         const group = courseGroups[subject.id];
         const result = await getInfinityCatalog(
           batchId, "chapters", [path[0], subject], (group.page || 1) + 1,
           controller.signal, true
         );
         return { subjectId: subject.id, payload: result };
-      }));
+      });
       if (controller.signal.aborted) return;
       const completed = results.filter((entry): entry is PromiseFulfilledResult<{
         subjectId: string; payload: ApiResult
