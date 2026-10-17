@@ -138,7 +138,7 @@ export default function LecturePollPanel(props: Props) {
       <div className="pw-live-poll-content">
         <div className="pw-live-poll-countdown">
           <b>Poll {poll.sequence} · {poll.type}</b>
-          <span>{clock?.started ? countdownLabel(clock.remaining) : "Waiting…"}</span>
+          <span>{clock?.started ? countdownLabel(clock?.remaining ?? 0) : "Waiting…"}</span>
         </div>
         {numeric ? <label className="pw-live-poll-number">
           Your answer
@@ -156,7 +156,7 @@ export default function LecturePollPanel(props: Props) {
           </button>)}
         </div>}
         {submitted ? <p className="pw-live-poll-saved">✓ Answer saved for this practice session</p> :
-          !voting && clock?.ended ? <p className="pw-live-poll-saved">Time's up · No answer submitted</p> : null}
+          !voting && clock?.ended ? <p className="pw-live-poll-saved">Time&apos;s up · No answer submitted</p> : null}
         {voting && <button type="button" className="pw-poll-save pw-live-submit"
           disabled={numeric?!validNumeric:!selected.length}
           onClick={()=>{
