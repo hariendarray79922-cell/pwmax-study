@@ -26,7 +26,7 @@ test("only submitted polls expose leaderboard; results require the result timest
   assert.match(component, /const visibleTab = canShowLeaderboard \? tab : "list"/);
   assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
   assert.match(component, /\{showPollLeaderboard \? <div className="pw-poll-result-screen"/);
-  assert.match(component, /const displayedRankedPoll = \(visibleLeaderboardPollId \?/);
+  assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
   assert.match(component, /setLeaderboardPollId\(active.id\); setTab\("leaderboard"\); onSelect\(null\)/);
   assert.match(component, /!showPollLeaderboard && <div className="pw-poll-actions"/);
   assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
@@ -77,7 +77,7 @@ test("thumb vote UI offers both directions without inventing a score or PW submi
 });
 
 test("actual VPD ranks show after local submit while integer vote share waits for reveal", () => {
-  assert.match(component, /const displayedRankedPoll = \(visibleLeaderboardPollId \?/);
+  assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
   assert.match(component, /displayedRankedPoll.leaderboard \|\| \[\]/);
   assert.match(component, /Leaderboard is based on live class attempts/);
   assert.match(component, /row.name/);
@@ -185,4 +185,10 @@ test("recorded poll event uses video HH:MM:SS and MM:SS countdown", () => {
   assert.match(component, /duration > 0 \? countdownLabel\(remaining\) : "—"/);
   assert.match(component, /recordedPollClock\(active, currentTime\)/);
   assert.match(component, /At \{timeLabel\(p.startSeconds\)\}/);
+});
+
+test("explicitly requested Poll N leaderboard never falls back to ranks of another poll", () => {
+  assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
+  assert.match(component, /rankedPolls\.find\(p => p.id === visibleLeaderboardPollId\) \|\| null/);
+  assert.match(component, /rankedPolls\[rankedPolls.length - 1\] \|\| null/);
 });
