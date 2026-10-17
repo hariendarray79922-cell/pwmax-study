@@ -21,9 +21,9 @@ test("PW reference keeps white square options, timer and skip/submit actions", (
 });
 
 test("only submitted polls expose leaderboard; results require the result timestamp", () => {
-  assert.match(component, /const hasAnswered = attemptedPolls.length > 0/);
-  assert.match(component, /\{hasAnswered && <button type="button" role="tab"/);
-  assert.match(component, /const visibleTab = hasAnswered \? tab : "list"/);
+  assert.match(component, /const canShowLeaderboard = eligiblePolls.length > 0/);
+  assert.match(component, /\{canShowLeaderboard && <button type="button" role="tab"/);
+  assert.match(component, /const visibleTab = canShowLeaderboard \? tab : "list"/);
   assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
   assert.match(component, /\{showPollLeaderboard \? <div className="pw-poll-result-screen"/);
   assert.match(component, /eligiblePolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
@@ -122,5 +122,14 @@ test("PW-style poll row never reveals provider answer before own submission plus
   assert.match(component, /\{isAnswered && marked !== undefined && marked !== "" &&/);
   assert.match(component, /const eligiblePolls = attemptedPolls.filter/);
   assert.match(component, /\(p.leaderboard\?\.length \|\| 0\) > 0/);
-  assert.match(component, /\{hasAnswered && <button type="button" role="tab"/);
+  assert.match(component, /\{canShowLeaderboard && <button type="button" role="tab"/);
+});
+
+test("Leaderboard tab requires own answer AND the recorded result timestamp", () => {
+  assert.match(component, /const eligiblePolls = attemptedPolls.filter\(p =>/);
+  assert.match(component, /recordedPollLeaderboardEligible\(p, answers\[p.id\], currentTime\)/);
+  assert.match(component, /const canShowLeaderboard = eligiblePolls.length > 0/);
+  assert.match(component, /pw-poll-tabs-single/);
+  assert.match(component, /const visibleTab = canShowLeaderboard \? tab : "list"/);
+  assert.doesNotMatch(component, /\{hasAnswered && <button/);
 });
