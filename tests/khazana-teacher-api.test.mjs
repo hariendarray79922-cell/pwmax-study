@@ -140,7 +140,7 @@ test("teacher UI uses teacher-specific endpoint, advanced filters, and photo fal
   assert.match(detail,/fetchPublicKhazanaTeacherCourses\(programId, teacherId, 1, abort.signal\)/);
   assert.match(detail,/fetchPublicKhazanaTeacherFilters\(programId, teacherId, abort.signal\)/);
   for(const label of ["Teacher filter subject","Teacher filter year","Teacher filter course type",
-    "Teacher filter batch","Sort teacher courses","Clear all filters","Load More Courses"])
+    "Teacher filter batch","Sort teacher courses","Clear filters","Load More Courses"])
     assert.ok(detail.includes(label),label);
   assert.match(detail,/onError=\{\(\) => setPhotoStep\(\(v\) => v \+ 1\)\}/);
   assert.match(detail,/if \(s\) onOpenCourse\(s, course\)/);
@@ -158,4 +158,20 @@ test("teacher and course cards try a secondary public portrait if the first imag
     assert.match(source, /photoStep === 0 \? primary : photoStep === 1 \? alternate/);
   }
   assert.match(detail,/fallbackCourses=|fallbackCourses\.length/);
+});
+
+test("teacher page uses one compact functional back button and no redundant long copy", () => {
+  const detail = readFileSync(new URL("../components/KhazanaTeacherCourses.tsx", import.meta.url), "utf8");
+  const home = readFileSync(new URL("../components/KhazanaCourseHome.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../components/infinityLearning.css", import.meta.url), "utf8");
+  assert.match(detail, /aria-label="Back to teachers"/);
+  assert.match(detail, /onClick=\{onBack\}>← Teachers/);
+  assert.doesNotMatch(detail, /Back to teachers<\/button>|KHAZANA · TEACHER COURSES/);
+  assert.doesNotMatch(detail, /PW provided .* teacher filter categories|Only course names and public teacher images are displayed/);
+  assert.doesNotMatch(home, /Entire Syllabus\. One Destination\.|Tap a teacher to open all their Khazana courses/);
+  assert.match(css, /\.ilm-card:has\(\.ilm-teacher-detail\) > \.ilm-heading \.ilm-back\{display:none\}/);
+  assert.match(css, /\.ilm-card:has\(\.ilm-khazana-home\) > \.ilm-section-head,/);
+  assert.match(detail, /setRefresh\(\(n\) => n \+ 1\)/);
+  const parsed = ts.createSourceFile("KhazanaTeacherCourses.tsx", detail, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  assert.deepEqual(parsed.parseDiagnostics.map(x => ts.flattenDiagnosticMessageText(x.messageText, "\\n")), []);
 });
