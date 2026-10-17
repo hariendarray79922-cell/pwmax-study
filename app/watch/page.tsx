@@ -1694,12 +1694,14 @@ function WatchVideoInner() {
           "pwmax-live-aux-v1","ticket." + ticketData.ticket
         ]);
         socket = ws;
+        // Both onopen watchdog and onmessage update the same liveness clock.
+        let lastSnapshotAt = Date.now();
         ws.onopen = () => {
           if (cancelled) return;
           if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
           setChatError("");
           let lastSyncAt = Date.now();
-          let lastSnapshotAt = Date.now();
+          lastSnapshotAt = Date.now();
           // One initial snapshot fetches both feeds; later syncs request only
           // the active channel. Keeps live chat ~6s without 5x slide requests.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
