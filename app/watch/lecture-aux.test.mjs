@@ -54,7 +54,7 @@ test("PW original comment rows show real author avatars, relative timestamps and
   assert.match(watch, /className="pw-comment-row"/);
   assert.match(watch, /formatChatRelativeTime\(msg\.time\)/);
   assert.match(watch, /className="pw-comment-likes"/);
-  assert.match(watch, /likes: Number\.isSafeInteger\(likes\)/);
+  assert.match(watch, /likes: likes !== null && Number\.isSafeInteger\(likes\)/);
   assert.match(watch, /className="pw-chat-top-three"/);
   assert.match(watch, /className="pw-chat-real-badge"/);
   assert.match(watch, /userId: s\(c\?\.userId\?\._id/);
