@@ -48,7 +48,7 @@ function courseMatches(course: KhazanaCourseItem, query: string, teacher: string
     (!type || typeOf(course) === type);
 }
 
-function CourseTile({course, subject, subjectIndex, onOpen}: {
+export function KhazanaCourseTile({course, subject, subjectIndex, onOpen}: {
   course: KhazanaCourseItem;
   subject: KhazanaSubjectItem;
   subjectIndex: number;
@@ -169,7 +169,7 @@ export default function KhazanaCourseHome({
             {filtered.length > 0 ? (
               <div className="ilm-khazana-card-row">
                 {filtered.slice(0, 5).map(course => (
-                  <CourseTile course={course} subject={subject} subjectIndex={index}
+                  <KhazanaCourseTile course={course} subject={subject} subjectIndex={index}
                     onOpen={() => onOpenCourse(subject, course)} key={course.id} />
                 ))}
               </div>
