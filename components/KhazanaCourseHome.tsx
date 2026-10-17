@@ -194,6 +194,8 @@ export default function KhazanaCourseHome({
       <KhazanaTeacherCourses key={selectedTeacher.id}
         teacherId={selectedTeacher.id} teacherName={selectedTeacher.name}
         programId={programId} subjects={subjects}
+        fallbackCourses={allCourses.map(({course}) => course)
+          .filter((course) => course.teacherId === selectedTeacher.id)}
         onBack={() => setSelectedTeacher(null)} onOpenCourse={onOpenCourse} />
     );
   }
