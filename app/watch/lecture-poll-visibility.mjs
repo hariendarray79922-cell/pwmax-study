@@ -28,3 +28,11 @@ export function recordedPollClock(poll, currentTime) {
   return { start, duration, elapsed, remaining, progress, started,
     open: duration > 0 && started && remaining > 0 };
 }
+
+// A result is eligible for a learner's leaderboard only if the learner
+// actually submitted THIS poll and playback reached its recorded result.
+// Skipping, timing out or seeking past the reveal cannot unlock it.
+export function recordedPollLeaderboardEligible(poll, answer, currentTime) {
+  return Array.isArray(answer?.choices) && answer.choices.length > 0 &&
+    recordedPollRevealReady(poll, currentTime);
+}
