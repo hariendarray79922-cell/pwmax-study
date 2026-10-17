@@ -16,6 +16,8 @@ on:
       - "lib/public-khazana-catalog.ts"
       - "components/KhazanaTeacherCourses.tsx"
       - "tests/khazana-teacher-api.test.mjs"
+      - "components/KhazanaMaterials.tsx"
+      - "tests/khazana-materials.test.mjs"
       - "app/api/infinity-ui-version/route.ts"
   workflow_dispatch:
 
@@ -42,7 +44,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Verify Infinity button and hierarchy integration
-        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs tests/khazana-pagination.test.mjs tests/khazana-teacher-api.test.mjs
+        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs tests/khazana-pagination.test.mjs tests/khazana-teacher-api.test.mjs tests/khazana-materials.test.mjs
       - name: Verify frontend TypeScript
         run: npx tsc --noEmit
       - name: Build current Study frontend for Cloudflare
