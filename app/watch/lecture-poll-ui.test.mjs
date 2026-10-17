@@ -24,7 +24,7 @@ test("only submitted polls expose leaderboard; results require the result timest
   assert.match(component, /const canShowLeaderboard = attemptedPolls.length > 0/);
   assert.match(component, /\{canShowLeaderboard && <button type="button" role="tab"/);
   assert.match(component, /const visibleTab = canShowLeaderboard \? tab : "list"/);
-  assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
+  assert.match(component, /const showPollLeaderboard = submitted && \(clock.ended \|\|/);
   assert.match(component, /\{showPollLeaderboard \? <div className="pw-poll-result-screen"/);
   assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
   assert.match(component, /setLeaderboardPollId\(active.id\); setTab\("leaderboard"\); onSelect\(null\)/);
@@ -36,7 +36,7 @@ test("only submitted polls expose leaderboard; results require the result timest
 
 test("desktop poll width remains separate from chat/timeline", () => {
   assert.match(watch, /side-panel side-panel-polls/);
-  assert.match(watch, /\.side-panel\.side-panel-polls \{ width: 396px; max-width: 42vw; \}/);
+  assert.match(watch, /\.side-panel\.side-panel-polls \{ width: 438px; max-width: 47vw; \}/);
   assert.match(watch, /onSkip=\{\(\) => \{ setSelectedPollId\(null\); setActivePanel\('none'\); \}\}/);
 });
 
@@ -145,7 +145,7 @@ test("own submitted answers unlock Leaderboard navigation, never on unanswered",
   assert.match(component, /No recorded leaderboard available for this submitted poll/);
   assert.match(component, /onSeek\(p.startSeconds\)/);
   assert.match(component, /onSelect\(recordedPollHasAnswer\(p, answers\[p.id\]\) \? null : p.id\)/);
-  assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
+  assert.match(component, /const showPollLeaderboard = submitted && \(clock.ended \|\|/);
 });
 
 test("submitting a poll always reveals leaderboard navigation with honest empty state", () => {
@@ -156,7 +156,7 @@ test("submitting a poll always reveals leaderboard navigation with honest empty 
   assert.match(component, /No recorded leaderboard available for this submitted poll/);
   assert.match(component, /No recorded leaderboard available for this submitted poll/);
   assert.match(component, /rankedPolls = attemptedPolls.filter/);
-  assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
+  assert.match(component, /const showPollLeaderboard = submitted && \(clock.ended \|\|/);
   assert.match(component, /\{canOpenLeaderboard && <button type="button" className="pw-poll-see-leaderboard"/);
 });
 
@@ -183,7 +183,7 @@ test("recorded poll event uses video HH:MM:SS and MM:SS countdown", () => {
   assert.match(component, /return String\(h\).padStart\(2, "0"\) \+ ":"/);
   assert.match(component, /function countdownLabel\(sec: number\)/);
   assert.match(component, /duration > 0 \? countdownLabel\(remaining\) : "—"/);
-  assert.match(component, /recordedPollClock\(active, currentTime\)/);
+  assert.match(component, /recordedPollWallClock\(active, pollStartedAt\[active.id\], wallNow\)/);
   assert.match(component, /At \{timeLabel\(p.startSeconds\)\}/);
 });
 
@@ -191,4 +191,14 @@ test("explicitly requested Poll N leaderboard never falls back to ranks of anoth
   assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
   assert.match(component, /rankedPolls\.find\(p => p.id === visibleLeaderboardPollId\) \|\| null/);
   assert.match(component, /rankedPolls\[rankedPolls.length - 1\] \|\| null/);
+});
+
+test("poll timer is wall-clock and timeout reveals answer but never ranks without submit", () => {
+  assert.match(component, /recordedPollWallClock\(active, pollStartedAt\[active.id\], wallNow\)/);
+  assert.match(component, /clock\.ended && !submitted && <div className="pw-poll-timeout-answer"/);
+  assert.match(component, /const canOpenLeaderboard = submitted/);
+  assert.match(watch, /startPollClock\(event.id\)/);
+  assert.match(watch, /displayCurrent >= p.startSeconds/);
+  assert.match(watch, /pollStartedAt=\{pollStartedAt\}/);
+  assert.match(styles, /\.pw-poll-timeout-answer/);
 });

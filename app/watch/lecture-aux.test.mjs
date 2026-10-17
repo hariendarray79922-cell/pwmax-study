@@ -30,7 +30,7 @@ test("live has one ticket-backed WebSocket connection for both feeds",()=>{
 
 test("recorded user-initiated older comments still paginate",()=>{
   assert.match(watch,/const loadMoreRecordedComments = async/);
-  assert.match(watch,/fetch\(`\/api\/get-chat\?/);
+  assert.match(watch,/fetch\(`\/api\/lecture-aux\?/);
   assert.match(watch,/setRecordedChatPage\(nextPage\)/);
 });
 
@@ -38,4 +38,13 @@ test("WebSocket failures fall back to one combined HTTP refresh, not two",()=>{
   assert.match(watch,/const startFallback = \(\) =>/);
   assert.match(watch,/fetch\("\/api\/lecture-aux\?" \+ qs\.toString\(\)/);
   assert.match(watch,/const liveAuxVisible/);
+});
+
+test("recorded comments pagination and live WS merge author profiles", () => {
+  assert.match(watch, /mergeChatProfiles\(body.profiles\)/);
+  assert.match(watch, /mergeChatProfiles\(payload.profiles\)/);
+  assert.match(watch, /mergeChatProfiles\(json.profiles\)/);
+  assert.match(watch, /extractChatRows\(json.chat\)/);
+  assert.match(watch, /const auxQs = new URLSearchParams/);
+  assert.match(watch, /selectedChatProfile && \(/);
 });

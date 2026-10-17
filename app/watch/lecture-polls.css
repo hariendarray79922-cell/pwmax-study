@@ -522,3 +522,25 @@
   .pw-poll-pw-rank-icon.is-medal{font-size:25px}
   .pw-poll-pw-rank-name,.pw-poll-pw-rank-time{font-size:11px}
 }
+
+/* Larger recorded poll practice panel; preserve mobile full-width sidebar. */
+.pw-poll-root-detail .pw-poll-active-heading{padding:19px 19px 15px}
+.pw-poll-root-detail .pw-poll-active-heading strong{font-size:16px;line-height:1.4}
+.pw-poll-root-detail .pw-poll-active-body{padding-left:17px;padding-right:17px}
+.pw-poll-root-detail .pw-poll-reference-option{min-height:61px;padding:14px 16px;font-size:15px}
+.pw-poll-root-detail .pw-poll-reference-checkbox{transform:scale(1.08);transform-origin:center}
+.pw-poll-root-detail .pw-poll-integer-entry input{min-height:51px;font-size:17px}
+.pw-poll-root-detail .pw-poll-reference-clock{margin-top:18px;padding:16px 12px}
+.pw-poll-root-detail .pw-poll-reference-time strong{font-size:25px;font-variant-numeric:tabular-nums}
+.pw-poll-root-detail .pw-poll-actions{padding:13px 15px}
+.pw-poll-root-detail .pw-poll-actions button{min-height:47px;font-size:13px}
+.pw-poll-timeout-answer{margin:15px 0;padding:14px 12px;border:1px solid #e2dfed;
+  border-radius:6px;background:#fafafc;color:#32313b;display:flex;
+  flex-direction:column;gap:9px;font-size:13px}
+.pw-poll-timeout-answer strong{font-size:15px;color:#6649cd}
+.pw-poll-timeout-answer span{font-weight:700}
+@media(max-width:470px){
+  .pw-poll-root-detail .pw-poll-active-heading{padding:14px 12px}
+  .pw-poll-root-detail .pw-poll-active-body{padding-left:10px;padding-right:10px}
+  .pw-poll-root-detail .pw-poll-reference-option{padding:12px;font-size:14px}
+}

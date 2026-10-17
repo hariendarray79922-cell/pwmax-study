@@ -14,6 +14,7 @@ type Quality = { id: number; height: number; bandwidth: number; label: string; a
 type ChatMessage = {
   id: string;
   user: string;
+  userId?: string;
   text: string;
   time: string;
   sortTs?: number;
@@ -21,6 +22,7 @@ type ChatMessage = {
   badge2?: number;
   isLocal?: boolean;
 };
+type PwAuthorProfile = { level:number|null; top3:number|null; streak:number|null; avatar:string };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 type LiveReactionPop = { id: number; label: string; x: number };
@@ -339,8 +341,26 @@ function WatchVideoInner() {
   } | null>(null);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
   const [pollAnswers, setPollAnswers] = useState<Record<string, SavedPollAnswer>>({});
+  const [pollStartedAt, setPollStartedAt] = useState<Record<string, number>>({});
+  const startPollClock = useCallback((id: string) => {
+    setPollStartedAt(prev => prev[id] ? prev : {...prev, [id]:Date.now()});
+  }, []);
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatProfiles, setChatProfiles] = useState<Record<string, PwAuthorProfile>>({});
+  const [selectedChatProfile, setSelectedChatProfile] = useState<string | null>(null);
+  const mergeChatProfiles = useCallback((rows: unknown) => {
+    if (!rows || typeof rows !== "object" || Array.isArray(rows)) return;
+    const valid: Record<string, PwAuthorProfile> = {};
+    for (const [id, value] of Object.entries(rows)) {
+      if (!/^[a-f0-9]{24}$/i.test(id) || !value || typeof value !== "object") continue;
+      const p = value as Record<string, unknown>;
+      const safe = (v:unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+      const avatar = typeof p.avatar === "string" && p.avatar.startsWith("https://") ? p.avatar : "";
+      valid[id.toLowerCase()] = {level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),avatar};
+    }
+    if (Object.keys(valid).length) setChatProfiles(previous => ({...previous,...valid}));
+  }, []);
   const [chatInput, setChatInput] = useState("");
   const [isChatOff, setIsChatOff] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
@@ -761,8 +781,11 @@ function WatchVideoInner() {
     setLecturePollsDiagnostic(null);
     setSelectedPollId(null);
     setPollAnswers({});
+    setPollStartedAt({});
     autoOpenedPollsRef.current.clear();
     setChatMessages([]);
+    setChatProfiles({});
+    setSelectedChatProfile(null);
     setRecordedChatPage(1);
     setHasMoreRecordedComments(true);
     setIsChatOff(false);
@@ -852,18 +875,22 @@ function WatchVideoInner() {
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
-    if (playbackKind !== 'recorded' || !playing || isDragging || isYoutubeVideo ||
-        activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
-    const event = lecturePolls.find(p =>
+    if (playbackKind !== 'recorded' || (!playing && displayCurrent <= 0) || isDragging || isYoutubeVideo ||
+        (activePanel === 'polls' && selectedPollId !== null) ||
+        !Number.isFinite(displayCurrent)) return;
+    // Seeking past the recorded timestamp starts one not-yet-opened poll.
+    // Open latest eligible event only; never stack every earlier poll.
+    const event = [...lecturePolls].reverse().find(p =>
       !autoOpenedPollsRef.current.has(p.id) &&
       !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
-      recordedPollClock(p, displayCurrent).open
+      displayCurrent >= p.startSeconds
     );
     if (!event) return;
     autoOpenedPollsRef.current.add(event.id);
+    startPollClock(event.id);
     setSelectedPollId(event.id);
     setActivePanel('polls');
-  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel, pollAnswers]);
+  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel, selectedPollId, pollAnswers, startPollClock]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1392,6 +1419,8 @@ function WatchVideoInner() {
       return {
         id: explicitId || stableChatFallbackId(userName, message, rawTime || index),
         user: userName,
+        userId: s(c?.userId?._id || c?.userId || c?.createdBy?._id ||
+          c?.user?._id || c?.user?.id || "").toLowerCase(),
         text: message,
         time: s(rawTime) || "now",
         sortTs: chatTimeMs(rawTime),
@@ -1460,6 +1489,7 @@ function WatchVideoInner() {
       if (cancelled || !body || !response.ok || !body.success) {
         throw Error("Lecture comments/timeline not available");
       }
+      mergeChatProfiles(body.profiles);
       if (body.timeline) {
         applyTimelineData(body.timeline);
         recordedSlidesLoadedRef.current = true;
@@ -1500,7 +1530,7 @@ function WatchVideoInner() {
     };
   }, [
     recordedAuxVisible,playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,extractChatRows,normalizeChatRows
+    params.videoId,applyTimelineData,extractChatRows,normalizeChatRows,mergeChatProfiles
   ]);
 
   const liveAuxVisible = chatLiveMode && (activePanel === "chat" || activePanel === "timeline");
@@ -1523,6 +1553,7 @@ function WatchVideoInner() {
 
     const applyLiveSnapshot = (payload: any) => {
       if (cancelled || !payload) return;
+      mergeChatProfiles(payload.profiles);
       if (payload.timeline) applyTimelineData(payload.timeline);
       if (payload.chat) {
         const chat = payload.chat;
@@ -1632,7 +1663,7 @@ function WatchVideoInner() {
     };
   }, [
     liveAuxVisible,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows
+    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows,mergeChatProfiles
   ]);
 
   const loadMoreRecordedComments = async () => {
@@ -1651,21 +1682,20 @@ function WatchVideoInner() {
 
     setLoadingMoreComments(true);
     try {
-      const qs = new URLSearchParams({
-        parentId: params.parentId,
-        childId: params.childId,
-        videoId: params.videoId,
-        page: String(nextPage),
+      // Page >1 returns only comments + author profiles, not duplicate slides.
+      const auxQs = new URLSearchParams({
+        batchId:params.parentId,scheduleId:params.childId,page:String(nextPage)
       });
-
-      const res = await fetch(`/api/get-chat?${qs.toString()}`, {
+      if (params.subjectId) auxQs.set("subjectId",params.subjectId);
+      const res = await fetch(`/api/lecture-aux?${auxQs.toString()}`, {
         credentials: 'include',
         cache: 'no-store',
       });
 
       if (!res.ok) throw new Error(`Comments HTTP ${res.status}`);
       const json = await res.json().catch(() => ({}));
-      const rows = extractChatRows(json);
+      mergeChatProfiles(json.profiles);
+      const rows = extractChatRows(json.chat);
       const messages = normalizeChatRows(rows);
 
       if (!messages.length) {
@@ -2876,7 +2906,14 @@ function WatchVideoInner() {
                 live={playbackKind === 'live'}
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
-                onSelect={setSelectedPollId}
+                onSelect={id => {
+                  if (id) {
+                    autoOpenedPollsRef.current.add(id);
+                    startPollClock(id);
+                  }
+                  setSelectedPollId(id);
+                }}
+                pollStartedAt={pollStartedAt}
                 onSkip={() => { setSelectedPollId(null); setActivePanel('none'); }}
                 onSeek={seconds => {
                   if (videoRef.current) {
@@ -2948,10 +2985,21 @@ function WatchVideoInner() {
                   ) : (
                     chatMessages.map(msg => (
                       <div key={msg.id} className={`chat-msg ${msg.isLocal ? 'chat-msg-local' : ''}`}>
-                        <div className="chat-avatar">{chatInitials(msg.user)}</div>
+                        <button type="button" className="chat-avatar pw-chat-author-button"
+                          aria-label={"View " + msg.user + " profile"}
+                          disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                          onClick={() => setSelectedChatProfile(msg.userId || null)}>
+                          {msg.userId && chatProfiles[msg.userId]?.avatar
+                            ? <img src={chatProfiles[msg.userId].avatar} alt="" loading="lazy"/>
+                            : chatInitials(msg.user)}
+                        </button>
                         <div className="chat-message-main">
                           <div className="chat-meta">
-                            <span className="user">{msg.user}</span>
+                            <button type="button" className="user pw-chat-author-button"
+                              disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                              onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
+                            {msg.userId && chatProfiles[msg.userId]?.level != null &&
+                              <span className="pw-chat-author-level" title="PW gamification level">Lv {chatProfiles[msg.userId].level}</span>}
                             {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
                             <span className="time">• {formatChatTime(msg.time, chatLiveMode)}</span>
                             {msg.isLocal && <span className="local-preview">on this device</span>}
@@ -2989,6 +3037,36 @@ function WatchVideoInner() {
                     </button>
                   )}
                 </div>
+
+                {selectedChatProfile && (
+                  <div className="pw-chat-profile-backdrop" role="presentation"
+                    onClick={() => setSelectedChatProfile(null)}>
+                    <div role="dialog" aria-modal="true" aria-label="PW student profile"
+                      className="pw-chat-profile-card" onClick={event => event.stopPropagation()}>
+                      <div className="pw-chat-profile-portrait">
+                        {chatProfiles[selectedChatProfile]?.avatar
+                          ? <img src={chatProfiles[selectedChatProfile].avatar} alt="" loading="lazy"/>
+                          : <span>{chatInitials(chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student")}</span>}
+                      </div>
+                      <div className="pw-chat-profile-cover">
+                        <strong>{chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student"}</strong>
+                        <span>PW Student Profile</span>
+                      </div>
+                      <div className="pw-chat-profile-stats">
+                        {chatProfiles[selectedChatProfile]?.level != null &&
+                          <div><b>{chatProfiles[selectedChatProfile].level}</b><small>Level</small></div>}
+                        {chatProfiles[selectedChatProfile]?.top3 != null &&
+                          <div><b>{chatProfiles[selectedChatProfile].top3}</b><small>Top 3 finishes</small></div>}
+                        {chatProfiles[selectedChatProfile]?.streak != null &&
+                          <div><b>{chatProfiles[selectedChatProfile].streak}</b><small>Current streak</small></div>}
+                        {!chatProfiles[selectedChatProfile] &&
+                          <p>Profile details are unavailable for this student.</p>}
+                      </div>
+                      <button type="button" className="pw-chat-profile-close"
+                        onClick={() => setSelectedChatProfile(null)} aria-label="Close profile">×</button>
+                    </div>
+                  </div>
+                )}
 
                 {chatLiveMode && reactionPops.length > 0 && (
                   <div className="live-reaction-float-layer" aria-hidden="true">
@@ -3120,7 +3198,7 @@ function WatchVideoInner() {
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
         /* Poll gets wider desktop sidebar; other auxiliary panels stay unchanged. */
         @media (min-width: 901px) {
-          .side-panel.side-panel-polls { width: 396px; max-width: 42vw; }
+          .side-panel.side-panel-polls { width: 438px; max-width: 47vw; }
         }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
@@ -3260,6 +3338,26 @@ function WatchVideoInner() {
         .chat-meta .user { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; color:#2e2e33; }
         .chat-meta .time { color:#aaa; font-size:10px; }
         .chat-meta .badge { padding:2px 6px; border-radius:10px; color:#fff; font-size:9px; font-weight:800; }
+        .pw-chat-author-button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-align:left}
+        .pw-chat-author-button:disabled{cursor:default}
+        .pw-chat-author-button:not(:disabled):hover{text-decoration:underline}
+        .chat-avatar.pw-chat-author-button{display:grid;place-items:center;overflow:hidden;border-radius:50%}
+        .chat-avatar.pw-chat-author-button img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+        .pw-chat-author-level{background:#eef5ea;color:#54813c;border-radius:10px;font-size:9px;font-weight:750;padding:2px 5px}
+        .pw-chat-profile-backdrop{position:absolute;inset:0;z-index:70;background:rgba(0,0,0,.70);display:grid;place-items:center;padding:12px}
+        .pw-chat-profile-card{position:relative;width:100%;max-width:355px;margin-top:25px;background:#fff;border-radius:14px;border:1px solid #eadb9d;box-shadow:0 12px 40px rgba(0,0,0,.2);text-align:center}
+        .pw-chat-profile-portrait{position:absolute;top:-35px;left:50%;transform:translateX(-50%);width:72px;height:72px;border-radius:50%;background:#f1f1f3;border:3px solid #fff;display:grid;place-items:center;color:#676777;font-size:21px;font-weight:750;overflow:hidden}
+        .pw-chat-profile-portrait img{width:100%;height:100%;object-fit:cover}
+        .pw-chat-profile-cover{border-radius:14px 14px 0 0;padding:44px 12px 17px;display:flex;flex-direction:column;gap:5px;color:#fff;background:linear-gradient(135deg,#394f17,#687931)}
+        .pw-chat-profile-cover strong{font-size:16px}
+        .pw-chat-profile-cover span{font-size:11px;opacity:.85}
+        .pw-chat-profile-stats{padding:17px 12px 21px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+        .pw-chat-profile-stats>div{background:#f3f3f6;border:1px solid #e3e3eb;border-radius:8px;min-width:91px;padding:12px 8px;display:flex;flex-direction:column;gap:4px}
+        .pw-chat-profile-stats b{font-size:18px;color:#30303a}
+        .pw-chat-profile-stats small{font-size:10px;color:#7e7e88}
+        .pw-chat-profile-stats p{font-size:12px;color:#81818b;padding:0 10px}
+        .pw-chat-profile-close{position:absolute;right:6px;top:6px;border:0;background:rgba(0,0,0,.3);color:#fff;font-size:21px;width:30px;height:30px;border-radius:50%;cursor:pointer}
+
         .badge-purple { background:#7a63ff; }
         .local-preview {
           font-size:9px;
