@@ -1,13 +1,17 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import KhazanaTeacherCourses from "./KhazanaTeacherCourses";
 
 export type KhazanaCourseItem = {
   id: string;
   title: string;
   subtitle?: string;
   teacherName?: string;
+  teacherId?: string;
+  subjectId?: string;
   imageUrl?: string;
+  fallbackImageUrl?: string;
   year?: string;
   courseType?: string;
   batchLabel?: string;
@@ -22,6 +26,7 @@ export type KhazanaCourseGroup = {
 };
 type Props = {
   subjects: KhazanaSubjectItem[];
+  programId: string;
   groups: Record<string, KhazanaCourseGroup>;
   loading: boolean;
   onViewSubject: (subject: KhazanaSubjectItem) => void;
@@ -60,12 +65,16 @@ function courseMatches(course: KhazanaCourseItem, query: string, teacher: string
 function TeacherPortrait({course, name, index}: {
   course: KhazanaCourseItem; name: string; index: number
 }) {
-  const [failed, setFailed] = useState(false);
+  const [photoStep, setPhotoStep] = useState(0);
+  const primary = course.imageUrl || course.fallbackImageUrl || "";
+  const alternate = course.imageUrl && course.fallbackImageUrl &&
+    course.imageUrl !== course.fallbackImageUrl ? course.fallbackImageUrl : "";
+  const src = photoStep === 0 ? primary : photoStep === 1 ? alternate : "";
   return (
     <span className={"ilm-teacher-portrait ilm-course-poster-" + (index % 4)}>
-      {course.imageUrl && !failed ?
-        <img src={course.imageUrl} alt="" loading="lazy"
-          referrerPolicy="no-referrer" onError={() => setFailed(true)} /> :
+      {src ?
+        <img src={src} alt="" loading="lazy"
+          referrerPolicy="no-referrer" onError={() => setPhotoStep((v) => v + 1)} /> :
         <span aria-hidden="true">{initials(name)}</span>}
     </span>
   );
@@ -77,16 +86,21 @@ export function KhazanaCourseTile({course, subject, subjectIndex, onOpen}: {
   subjectIndex: number;
   onOpen: () => void;
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
+  const [photoStep, setPhotoStep] = useState(0);
   const teacher = teacherName(course);
+  const primary = course.imageUrl || course.fallbackImageUrl || "";
+  const alternate = course.imageUrl && course.fallbackImageUrl &&
+    course.imageUrl !== course.fallbackImageUrl ? course.fallbackImageUrl : "";
+  const src = photoStep === 0 ? primary : photoStep === 1 ? alternate : "";
   return (
     <button className="ilm-course-card" type="button" onClick={onOpen}
       aria-label={course.title + (teacher ? " by " + teacher : "")}>
       <span className={"ilm-course-poster ilm-course-poster-" + (subjectIndex % 4)}>
         <span className="ilm-course-status">{typeOf(course)}</span>
-        {course.imageUrl && !imageFailed ? (
-          <img className="ilm-course-photo" src={course.imageUrl} alt=""
-            loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} />
+        {src ? (
+          <img className="ilm-course-photo" src={src} alt=""
+            loading="lazy" referrerPolicy="no-referrer"
+            onError={() => setPhotoStep((v) => v + 1)} />
         ) : (
           <span className="ilm-course-avatar" aria-hidden="true">{initials(teacher || course.title)}</span>
         )}
@@ -136,7 +150,7 @@ function TeacherCourseRow({courses, subject, subjectIndex, onOpenCourse}: {
 }
 
 export default function KhazanaCourseHome({
-  subjects, groups, loading, onViewSubject, onOpenCourse, onRetry,
+  subjects, programId, groups, loading, onViewSubject, onOpenCourse, onRetry,
   onLoadMoreTeachers, teachersLoading, teachersLoadError
 }: Props) {
   const [query, setQuery] = useState("");
@@ -146,6 +160,8 @@ export default function KhazanaCourseHome({
   const [courseType, setCourseType] = useState("");
   const [batchFilter, setBatchFilter] = useState("");
   const [visibleTeacherCount, setVisibleTeacherCount] = useState(12);
+  const [selectedTeacher, setSelectedTeacher] = useState<{id: string; name: string} | null>(null);
+  const [sortCourses, setSortCourses] = useState("newest");
   const allCourses = useMemo(() => subjects.flatMap(subject =>
     (groups[subject.id]?.items || []).map(course => ({subject, course}))
   ), [groups, subjects]);
@@ -171,6 +187,10 @@ export default function KhazanaCourseHome({
       subject, group: groups[subject.id],
       filtered: (groups[subject.id]?.items || []).filter(course =>
         courseMatches(course, query.trim(), teacher, year, courseType, batchFilter))
+        .slice().sort((a,b) =>
+          sortCourses === "title" ? a.title.localeCompare(b.title) :
+          sortCourses === "oldest" ? yearOf(a).localeCompare(yearOf(b)) :
+          yearOf(b).localeCompare(yearOf(a)))
     }))
     .filter(row =>
       !query && !teacher && !year && !courseType && !batchFilter || row.filtered.length > 0);
@@ -178,6 +198,17 @@ export default function KhazanaCourseHome({
   const moreLocalTeachers = teachers.length > visibleTeacherCount;
   const moreRemoteTeachers = subjects.some((subject) => Boolean(groups[subject.id]?.hasMore));
   const canLoadMoreTeachers = moreLocalTeachers || moreRemoteTeachers;
+
+  if (selectedTeacher) {
+    return (
+      <KhazanaTeacherCourses key={selectedTeacher.id}
+        teacherId={selectedTeacher.id} teacherName={selectedTeacher.name}
+        programId={programId} subjects={subjects}
+        fallbackCourses={allCourses.map(({course}) => course)
+          .filter((course) => course.teacherId === selectedTeacher.id)}
+        onBack={() => setSelectedTeacher(null)} onOpenCourse={onOpenCourse} />
+    );
+  }
 
   return (
     <div className="ilm-khazana-home">
@@ -228,9 +259,16 @@ export default function KhazanaCourseHome({
             {batches.map(value => <option value={value} key={value}>{value}</option>)}
           </select>
         </label>
-        {(query || subjectId || teacher || year || courseType || batchFilter) && (
+        <label>Sort
+          <select aria-label="Sort Khazana courses" value={sortCourses} onChange={e => setSortCourses(e.target.value)}>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="title">Title A–Z</option>
+          </select>
+        </label>
+        {(query || subjectId || teacher || year || courseType || batchFilter || sortCourses !== "newest") && (
           <button className="ilm-filter-reset" type="button" onClick={() => {
-            setQuery(""); setSubjectId(""); setTeacher(""); setYear(""); setCourseType(""); setBatchFilter("");
+            setQuery(""); setSubjectId(""); setTeacher(""); setYear(""); setCourseType(""); setBatchFilter(""); setSortCourses("newest");
           }}>Reset filters</button>
         )}
       </div>
@@ -267,15 +305,23 @@ export default function KhazanaCourseHome({
             <h4>Browse By Teachers</h4>
             {teacher && <button type="button" onClick={() => setTeacher("")}>All teachers <span aria-hidden="true">›</span></button>}
           </div>
-          <p className="ilm-khazana-teacher-helper">Choose a teacher to see their courses above.</p>
+          <p className="ilm-khazana-teacher-helper">Tap a teacher to open all their Khazana courses, years and subject filters.</p>
           <div className="ilm-teacher-row">
             {teachers.slice(0, visibleTeacherCount).map(([name, course], index) => (
               <button type="button" key={name}
                 className={"ilm-teacher-card" + (teacher === name ? " selected" : "")}
                 onClick={() => {
-                  setTeacher(name === teacher ? "" : name);
-                  setSubjectId("");
-                  document.getElementById("khazana-courses")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  if (course.teacherId && /^[0-9a-f]{24}$/i.test(course.teacherId)) {
+                    setSelectedTeacher({ id: course.teacherId, name });
+                  } else {
+                    // Saved/historical metadata sometimes has names but no
+                    // provider teacher ID. Filter its real local course rows.
+                    setTeacher(name === teacher ? "" : name);
+                    setSubjectId("");
+                    document.getElementById("khazana-courses")?.scrollIntoView({
+                      behavior: "smooth", block: "start"
+                    });
+                  }
                 }}>
                 <TeacherPortrait course={course} name={name} index={index} />
                 <small>{name}</small>
