@@ -158,7 +158,9 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 }
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
-const LIVE_AUX_POLL_MS = 30_000; 
+// Both live feeds share one authenticated WebSocket, never a per-viewer API timer.
+const LIVE_AUX_RECONNECT_MAX_MS = 60_000;
+const LIVE_AUX_DEFAULT_SUBJECT = "681caf83d7b24e7a2f797d53"; 
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -683,9 +685,88 @@ function WatchVideoInner() {
     setYoutubeSettingsTab("root");
   };
 
-  const chatLiveMode =
-    isLiveStream ||
-    (playbackKind === 'live' && (loading || !playerRef.current));
+  const chatLiveMode = playbackKind === 'live' || isLiveStream;
+
+  // Single connection for BOTH live chat and slide timeline, regardless of
+  // which panel is open. Short-lived tickets are fetched again on reconnect.
+  useEffect(() => {
+    if (!chatLiveMode || isYoutubeVideo || !params.parentId || !params.childId) return;
+    let stopped = false;
+    let socket: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let failures = 0;
+    let aborter: AbortController | null = null;
+
+    const connect = async () => {
+      if (stopped) return;
+      aborter = new AbortController();
+      try {
+        const qs = new URLSearchParams({
+          batchId: params.parentId,
+          scheduleId: params.childId,
+          subjectId: /^[a-f0-9]{24}$/i.test(params.subjectId)
+            ? params.subjectId : LIVE_AUX_DEFAULT_SUBJECT,
+        });
+        const response = await fetch('/api/watch-events-ticket?' + qs.toString(), {
+          credentials: 'include', cache: 'no-store', signal: aborter.signal
+        });
+        if (!response.ok) throw new Error('Live feed authorization unavailable');
+        const data = await response.json();
+        if (stopped) return;
+        if (!data?.success || typeof data.url !== 'string') throw new Error('Live feed unavailable');
+        const target = new URL(data.url);
+        if (target.protocol !== 'wss:' || target.hostname !== 'pwmax.live' ||
+            target.pathname !== '/api/watch-events') throw new Error('Unexpected live feed host');
+        socket = new WebSocket(target.toString());
+        socket.onopen = () => {
+          failures = 0;
+          setChatError('');
+        };
+        socket.onmessage = (event) => {
+          try {
+            if (stopped || typeof event.data !== 'string') return;
+            const message = JSON.parse(event.data);
+            if (message?.type !== 'chat' && message?.type !== 'timeline') return;
+            window.dispatchEvent(new CustomEvent('pwmax:live-aux', { detail: message }));
+          } catch {}
+        };
+        socket.onclose = () => {
+          socket = null;
+          if (!stopped) scheduleReconnect();
+        };
+        socket.onerror = () => {
+          if (!stopped) setChatError('Live feed disconnected');
+          socket?.close();
+        };
+      } catch {
+        if (!stopped) {
+          setChatError('Live feed unavailable; reconnecting');
+          scheduleReconnect();
+        }
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (stopped || retryTimer) return;
+      failures += 1;
+      const delay = Math.min(LIVE_AUX_RECONNECT_MAX_MS,
+        2000 * Math.pow(2, Math.min(failures - 1, 5)));
+      retryTimer = setTimeout(() => { retryTimer = null; void connect(); }, delay);
+    };
+
+    void connect();
+    return () => {
+      stopped = true;
+      aborter?.abort();
+      if (retryTimer) clearTimeout(retryTimer);
+      if (socket) {
+        socket.onclose = null;
+        socket.onerror = null;
+        socket.onmessage = null;
+        socket.close();
+      }
+    };
+  }, [chatLiveMode, isYoutubeVideo, params.parentId, params.childId, params.subjectId]);
 
   useEffect(() => {
     xpPlayingRef.current = playing;
@@ -1302,62 +1383,64 @@ function WatchVideoInner() {
 
   useEffect(() => {
     let cancelled = false;
-    let interval: ReturnType<typeof setInterval> | null = null;
+    const applyTimeline = (json: any) => {
+      if (cancelled) return;
+      if (json?.data?.slug) setScheduleSlug(json.data.slug);
+      const fetchedSlides: any[] =
+        Array.isArray(json?.data?.slides) ? json.data.slides :
+        Array.isArray(json?.slides) ? json.slides :
+        Array.isArray(json?.data) ? json.data :
+        Array.isArray(json) ? json : [];
+      const validSlides: Slide[] = [];
+      for (let i = 0; i < fetchedSlides.length; i++) {
+        const row = fetchedSlides[i];
+        let rawUrl = "";
+        if (row.img?.baseUrl && row.img?.key) rawUrl = String(row.img.baseUrl).trim().replace(/\\/+$/, '') + '/' + String(row.img.key).trim().replace(/^\\/+/, '');
+        else if (row.img?.key) rawUrl = 'https://d2bps9p1kiy4ka.cloudfront.net/' + String(row.img.key).trim().replace(/^\\/+/, '');
+        else if (row.url || row.imageUrl || row.image) rawUrl = String(row.url || row.imageUrl || row.image).trim();
+        if (!rawUrl) continue;
+        rawUrl += (rawUrl.includes('?') ? '&' : '?') + 'pwfix=12';
+        let time = parseInt(row.timeStamp || row.time || row.timestamp || "0", 10);
+        if (time > 10000000) time = Math.floor(time / 1000);
+        validSlides.push({
+          id: String(row._id || row.id || 'slide-' + i),
+          url: rawUrl,
+          time,
+          label: 'Slide ' + (row.serialNumber || i + 1),
+        });
+      }
+      validSlides.sort((a,b) => a.time - b.time);
+      setSlides(validSlides);
+    };
 
-    const fetchTimelineAndSlug = async () => {
+    const fetchRecordedTimeline = async () => {
       if (!params.parentId || !params.childId) return;
       try {
-        const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
+        const fetchUrl = '/api/get-timeline?batchId=' + encodeURIComponent(params.parentId) +
+          '&scheduleId=' + encodeURIComponent(params.childId) +
+          '&subjectId=' + encodeURIComponent(params.subjectId) + '&_t=' + Date.now();
         const res = await fetch(fetchUrl, { credentials: 'include', cache: 'no-store' });
-        const json = await res.json().catch(() => ({}));
-        if (cancelled) return;
-
-        if (json?.data?.slug) setScheduleSlug(json.data.slug);
-        let fetchedSlides: any[] = [];
-        if (Array.isArray(json?.data?.slides)) fetchedSlides = json.data.slides;
-        else if (Array.isArray(json?.slides)) fetchedSlides = json.slides;
-        else if (Array.isArray(json?.data)) fetchedSlides = json.data;
-        else if (Array.isArray(json)) fetchedSlides = json;
-
-        const validSlides: Slide[] = [];
-        for (let i = 0; i < fetchedSlides.length; i++) {
-          const row = fetchedSlides[i];
-          let rawUrl = "";
-          if (row.img?.baseUrl && row.img?.key) rawUrl = `${String(row.img.baseUrl).trim().replace(/\/+$/, '')}/${String(row.img.key).trim().replace(/^\/+/, '')}`;
-          else if (row.img?.key) rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(row.img.key).trim().replace(/^\/+/, '')}`;
-          else if (row.url || row.imageUrl || row.image) rawUrl = String(row.url || row.imageUrl || row.image).trim();
-          if (!rawUrl) continue;
-
-          const connector = rawUrl.includes("?") ? "&" : "?";
-          rawUrl += connector + "pwfix=12";
-          let time = parseInt(row.timeStamp || row.time || row.timestamp || "0", 10);
-          if (time > 10000000) time = Math.floor(time / 1000);
-          validSlides.push({
-            id: String(row._id || row.id || `slide-${i}`),
-            url: rawUrl,
-            time,
-            label: `Slide ${row.serialNumber || i + 1}`,
-          });
-        }
-        validSlides.sort((a, b) => a.time - b.time);
-        setSlides(validSlides);
+        if (!res.ok) return;
+        applyTimeline(await res.json());
       } catch {}
+    };
+
+    const onLiveAux = (event: Event) => {
+      const message = (event as CustomEvent).detail;
+      if (message?.type === 'timeline') applyTimeline(message.payload);
     };
 
     const liveMode = playbackKind === 'live' || isLiveStream;
     if (liveMode) {
-      void fetchTimelineAndSlug();
-      interval = setInterval(() => {
-        if (document.visibilityState === "visible") void fetchTimelineAndSlug();
-      }, LIVE_AUX_POLL_MS);
+      window.addEventListener('pwmax:live-aux', onLiveAux);
     } else if (activePanel === 'timeline' && !recordedSlidesLoadedRef.current) {
       recordedSlidesLoadedRef.current = true;
-      void fetchTimelineAndSlug();
+      void fetchRecordedTimeline();
     }
 
     return () => {
       cancelled = true;
-      if (interval) clearInterval(interval);
+      window.removeEventListener('pwmax:live-aux', onLiveAux);
     };
   }, [params.parentId, params.childId, params.subjectId, playbackKind, isLiveStream, activePanel]);
 
