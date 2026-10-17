@@ -1443,10 +1443,11 @@ function WatchVideoInner() {
     setSlides(validSlides);
   }, []);
 
-  // RECORDED: one browser request delivers first-page comments AND slides.
-  // Preload once when video is recognized, independent of the selected tab.
+  // RECORDED: first opening Comments OR Timeline loads both in ONE GET.
+  // Avoid fetching two provider feeds for users who never open these tabs.
   useEffect(() => {
     if (playbackKind !== "recorded" || chatLiveMode ||
+        (activePanel !== "chat" && activePanel !== "timeline") ||
         !params.parentId || !params.childId || recordedAuxLoadedRef.current) return;
     const abort = new AbortController();
     let cancelled = false;
@@ -1495,9 +1496,16 @@ function WatchVideoInner() {
     }).finally(() => {
       if (!cancelled) setChatLoading(false);
     });
-    return () => { cancelled = true; abort.abort(); };
+    return () => {
+      cancelled = true;
+      abort.abort();
+      // If a tab switch cancels the initial shared GET, allow the next tab
+      // to retry instead of leaving the lecture permanently marked as loaded.
+      if (!recordedChatLoadedRef.current && !recordedSlidesLoadedRef.current)
+        recordedAuxLoadedRef.current = false;
+    };
   }, [
-    playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
+    activePanel,playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
     params.videoId,applyTimelineData,extractChatRows,normalizeChatRows
   ]);
 
