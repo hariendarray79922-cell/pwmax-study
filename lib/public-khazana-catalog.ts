@@ -116,46 +116,26 @@ export async function fetchPublicKhazanaCatalog(
     throw new Error("Invalid Khazana page.");
   }
   const url = targetUrl(level, selected, page);
-  // Custom PW browser metadata headers are non-secret. The browser itself
-  // controls its Origin and Referer; never spoof or forward anyone's token.
+  // A simple public GET matches the independently verified live 200 response
+  // from /subjects. Avoid custom client headers, preflight, credentials and
+  // attempts to impersonate pw.live's browser origin.
   const requestOptions: RequestInit = {
     method: "GET",
     mode: "cors",
     credentials: "omit",
     cache: "no-store",
     redirect: "error",
-    signal
+    signal,
+    headers: { "Accept": "application/json" }
   };
-  let response: Response;
-  try {
-    // Match normal PW catalogue client headers when CORS permits.
-    response = await fetch(url.toString(), {
-      ...requestOptions,
-      headers: {
-        "Accept": "application/json",
-        "client-id": "5eb393ee95fab7468a79d189",
-        "client-type": "WEB",
-        "client-version": "5.2.18",
-        "x-sdk-version": "0.0.28"
-      }
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    // A simpler cross-origin GET does not need a preflight. Only use this
-    // on a browser network/CORS exception, NEVER after HTTP 401/403.
-    response = await fetch(url.toString(), {
-      ...requestOptions, headers: { "Accept": "application/json" }
-    });
-  }
+  let response = await fetch(url.toString(), requestOptions);
   // PW currently serves /subjects successfully while the older /filters
   // listing returns HTTP 400 on this program. Keep /filters as a documented
   // compatibility fallback ONLY for invalid/missing route (400/404), not for
   // explicit access denials (401/403) or rate limits.
   if (level === "subjects" && [400, 404].includes(response.status)) {
     const filterUrl = new URL("/v2/programs/" + selected[0].id + "/filters", API_BASE);
-    response = await fetch(filterUrl.toString(), {
-      ...requestOptions, headers: { "Accept": "application/json" }
-    });
+    response = await fetch(filterUrl.toString(), requestOptions);
   }
   if (!response.ok) {
     throw new Error("PW public catalogue denied browser access (HTTP " + response.status + ").");
