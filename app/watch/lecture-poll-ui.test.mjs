@@ -64,3 +64,14 @@ test("Numerical Type Poll offers a decimal input and local answer callback", () 
   assert.match(component, /onAnswerNumerical\(active.id, integerInput.trim\(\), Math.round\(elapsed\)\)/);
   assert.match(watch, /writePollNumericalAnswer/);
 });
+
+test("thumb vote UI offers both directions without inventing a score or PW submission", () => {
+  assert.match(component, /Thumbs Up \/ Down Vote/);
+  assert.match(component, /pw-poll-thumbs-entry/);
+  assert.match(component, /pw-poll-thumb-choice/);
+  assert.match(component, /How was this part of the lecture/);
+  assert.match(component, /saved on this device only, not sent to PW/);
+  assert.match(component, /outcome === "voted"/);
+  assert.match(component, /const graded = submitted.filter/);
+  assert.match(styles, /\.pw-poll-thumbs-choices/);
+});
