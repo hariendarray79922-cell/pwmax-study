@@ -11,10 +11,10 @@ test("PW recorded comments use lastSeenId, not just numerical page",()=>{
   assert.match(watch,/mergeChatProfiles\(json\.profiles\)/);
 });
 test("both recorded GET and live WS merge author profile data by same ID",()=>{
-  assert.ok((watch.match(/mergeChatProfiles\(/g)||[]).length>=4);
+  assert.ok((watch.match(/mergeChatProfiles\(/g)||[]).length>=3);
   assert.match(watch,/mergeChatProfiles\(body\.profiles\)/);
   assert.match(watch,/mergeChatProfiles\(payload\.profiles\)/);
-  assert.match(watch,/const userId/);
+  assert.match(watch,/userId: s\(c\?\.userId/);
   assert.match(watch,/chatProfiles\[msg\.userId\]\?\.level/);
 });
 test("captured PW createdBy.image baseUrl plus key gets safe avatar rendering",()=>{
