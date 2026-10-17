@@ -44,7 +44,7 @@ test("Infinity TSX parses without JSX syntax errors before any deploy", () => {
 test("Infinity deployment smoke check uses the current release marker", () => {
   const route = readFileSync(new URL("../app/api/infinity-ui-version/route.ts", import.meta.url), "utf8");
   const workflow = readFileSync(new URL("../.github/workflows/deploy-infinity-study.yml", import.meta.url), "utf8");
-  const release = "khazana-teachers-vertical-load-more-20261017-v4";
+  const release = "khazana-responsive-reference-ui-20261017-v5";
   assert.ok(route.includes(release));
   assert.ok(workflow.includes(release));
   assert.match(workflow, /https:\/\/study\.pwmax\.live\/api\/infinity-ui-version/);
@@ -104,4 +104,18 @@ test("Khazana course tiles avoid unreachable chapters branch after a separate ch
     /level === "chapters" \|\| level === "topics" \|\| level === "subtopics"/,
     "TypeScript TS2367: chapters is impossible after level !== chapters");
   assert.match(panel, /level === "topics" \|\| level === "subtopics" \? "ilm-tile-grid"/);
+});
+
+test("Khazana course cards fit the Study panel and remain readable like the screenshot", () => {
+  const css = readFileSync(new URL("../components/infinityLearning.css", import.meta.url), "utf8");
+  const home = readFileSync(new URL("../components/KhazanaCourseHome.tsx", import.meta.url), "utf8");
+  assert.match(css, /\.ilm-khazana-home\{width:100%;overflow-x:clip\}/);
+  assert.match(css, /\.ilm-course-carousel\{position:relative;width:100%;overflow:hidden\}/);
+  assert.match(css, /\.ilm-khazana-card-row\{[\s\S]*?overflow-x:auto/);
+  assert.match(css, /\.ilm-course-row-item\{[\s\S]*?max-width:245px/);
+  assert.match(css, /\.ilm-carousel-controls\{[\s\S]*?pointer-events:none/);
+  assert.match(css, /\.ilm-carousel-controls button\{[\s\S]*?pointer-events:auto/);
+  assert.match(css, /@media\(max-width:560px\)/);
+  assert.match(home, /<TeacherCourseRow courses=\{filtered\}/);
+  assert.match(home, /<div className="ilm-teacher-row">/);
 });
