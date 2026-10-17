@@ -77,6 +77,8 @@ test("Khazana home mirrors PW's grouped course catalogue, not four subject-cover
 test("real course metadata requests prioritize public chapters, retain backend/snapshot fallback", () => {
   assert.match(panel, /preferPublic \|\| level === "subtopics" \|\| level === "contents"/);
   assert.match(panel, /fetchPublicKhazanaCatalog\(level, path, page, signal\)/);
+  assert.match(panel, /level !== "overview" && \(preferPublic \|\| level === "subtopics" \|\| level === "contents"\)/,
+    "Only supported KhazanaLevel values can be passed to the public catalogue helper");
   assert.match(panel, /getInfinityCatalog\(batchId, "chapters"/);
   assert.match(panel, /setCourseGroups\(/);
   assert.match(panel, /setPath\(\[path\[0\], \{ id: subject.id, title: subject.title \}, \{ id: course.id/);
@@ -104,7 +106,7 @@ test("Khazana course tiles avoid unreachable chapters branch after a separate ch
   assert.doesNotMatch(panel,
     /level === "chapters" \|\| level === "topics" \|\| level === "subtopics"/,
     "TypeScript TS2367: chapters is impossible after level !== chapters");
-  assert.match(panel, /level === "topics" \|\| level === "subtopics" \? "ilm-tile-grid"/);
+  assert.match(panel, /level === "subjects" \? "ilm-subject-grid" : "ilm-tile-grid"/);
 });
 
 test("Khazana course cards fit the Study panel and remain readable like the screenshot", () => {
