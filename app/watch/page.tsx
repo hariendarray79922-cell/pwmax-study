@@ -876,7 +876,8 @@ function WatchVideoInner() {
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
     if (playbackKind !== 'recorded' || (!playing && displayCurrent <= 0) || isDragging || isYoutubeVideo ||
-        activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
+        (activePanel === 'polls' && selectedPollId !== null) ||
+        !Number.isFinite(displayCurrent)) return;
     // Seeking past the recorded timestamp starts one not-yet-opened poll.
     // Open latest eligible event only; never stack every earlier poll.
     const event = [...lecturePolls].reverse().find(p =>
@@ -889,7 +890,7 @@ function WatchVideoInner() {
     startPollClock(event.id);
     setSelectedPollId(event.id);
     setActivePanel('polls');
-  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel, pollAnswers, startPollClock]);
+  }, [displayCurrent, playing, isDragging, lecturePolls, playbackKind, isYoutubeVideo, activePanel, selectedPollId, pollAnswers, startPollClock]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2906,7 +2907,10 @@ function WatchVideoInner() {
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
                 onSelect={id => {
-                  if (id) startPollClock(id);
+                  if (id) {
+                    autoOpenedPollsRef.current.add(id);
+                    startPollClock(id);
+                  }
                   setSelectedPollId(id);
                 }}
                 pollStartedAt={pollStartedAt}
