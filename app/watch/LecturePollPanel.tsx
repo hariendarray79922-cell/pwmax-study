@@ -7,7 +7,7 @@ import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible
 export type LecturePoll = {
   id: string;
   sequence: number;
-  type: "SINGLE" | "MULTIPLE" | "INTEGER" | "NUMERICAL";
+  type: "SINGLE" | "MULTIPLE" | "INTEGER" | "NUMERICAL" | "THUMBS";
   startSeconds: number;
   votingDurationSeconds: number;
   resultSeconds: number | null;
@@ -72,11 +72,12 @@ export default function LecturePollPanel(props: Props) {
     const submitted = polls.filter(p => recordedPollHasAnswer(p, answers[p.id]));
     const correct = submitted.filter(p => recordedPollOutcome(p, answers[p.id], currentTime) === "correct").length;
     const pending = submitted.filter(p => recordedPollOutcome(p, answers[p.id], currentTime) === "pending").length;
+    const graded = submitted.filter(p => ["correct", "wrong"].includes(recordedPollOutcome(p, answers[p.id], currentTime))).length;
     const average = submitted.length ? Math.round(submitted.reduce((n,p) =>
       n + (answers[p.id]?.responseSeconds || 0), 0) / submitted.length) : 0;
     return { attempted:submitted.length, correct, pending, average,
-      graded: submitted.length - pending,
-      accuracy:percent(correct, submitted.length - pending) };
+      graded,
+      accuracy:percent(correct, graded) };
   }, [polls, answers, currentTime]);
 
   const openPoll = (p: LecturePoll) => {
@@ -132,7 +133,8 @@ export default function LecturePollPanel(props: Props) {
               </span>
               <span className={"pw-poll-chip pw-poll-chip-" + outcome}>
                 {outcome === "correct" ? "✓ Correct" : outcome === "wrong" ? "✕ Wrong" :
-                  outcome === "pending" ? "● Saved" : "Try poll"}
+                  outcome === "pending" ? "● Saved" :
+                  outcome === "voted" ? "✓ Voted" : "Try poll"}
               </span>
               <span className="pw-poll-arrow" aria-hidden="true">›</span>
             </button>;
@@ -179,6 +181,7 @@ export default function LecturePollPanel(props: Props) {
   const numericType = active.type === "INTEGER" || active.type === "NUMERICAL";
   const typeLabel = active.type === "INTEGER" ? "Integer Type Poll" :
     active.type === "NUMERICAL" ? "Numerical Type Poll" :
+    active.type === "THUMBS" ? "Thumbs Up / Down Vote" :
     active.type === "MULTIPLE" ? "Multiple Type Choice Poll" : "Single Type Choice Poll";
   const validInteger = /^[+-]?\d{1,13}$/.test(integerInput.trim()) &&
     Number.isSafeInteger(Number(integerInput.trim()));
@@ -195,8 +198,8 @@ export default function LecturePollPanel(props: Props) {
 
       {showPollLeaderboard ? <div className="pw-poll-result-screen" role="region" aria-label="Submitted poll results">
         <div className="pw-poll-result-banner">
-          <span>Rate the last poll to help us improve your experience.</span>
-          <span className="pw-poll-result-rate" aria-label="Rate unavailable">Rate</span>
+          <span>{active.type === "THUMBS" ? "Thanks for your feedback vote!" : "Your recorded practice result"}</span>
+          <span className="pw-poll-result-rate">{active.type === "THUMBS" ? "Voted" : "Result"}</span>
         </div>
         <strong className="pw-poll-result-title">{typeLabel}</strong>
         {numericType ? <div className="pw-poll-integer-result">
@@ -211,7 +214,7 @@ export default function LecturePollPanel(props: Props) {
           {active.options.map((option, index) => {
             const letter = String.fromCharCode(65 + index);
             const picked = saved.choices.includes(option.id);
-            const right = active.correctOptionIds.includes(option.id);
+            const right = active.type !== "THUMBS" && active.correctOptionIds.includes(option.id);
             const vote = active.votes.find(v => v.id === option.id);
             const pct = Math.max(0, Math.min(100, Number(vote?.percentage) || 0));
             return <div key={option.id}
@@ -220,7 +223,8 @@ export default function LecturePollPanel(props: Props) {
               <span className="pw-poll-result-fill" style={{width: pct + "%"}} aria-hidden="true" />
               <span className="pw-poll-result-option-content">
                 <span className="pw-poll-reference-checkbox" aria-hidden="true">{picked ? "✓" : ""}</span>
-                <span className="pw-poll-reference-label">{option.label || letter}</span>
+                <span className="pw-poll-reference-label">{active.type === "THUMBS" ?
+                  (index === 0 ? "👍 " : "👎 ") + (option.label || letter) : (option.label || letter)}</span>
                 <b>{vote ? Math.round(pct) + "%" : "—"}</b>
               </span>
             </div>;
@@ -231,7 +235,8 @@ export default function LecturePollPanel(props: Props) {
             String.fromCharCode(65 + Math.max(0, active.options.findIndex(o => o.id === id)))).join(", ")}</strong>
         </div>}
         <div className={"pw-poll-result-feedback pw-poll-result-feedback-" + outcome}>
-          <strong>{outcome === "correct" ? "✓ Answered correctly!" :
+          <strong>{outcome === "voted" ? "✓ Vote recorded for practice" :
+            outcome === "correct" ? "✓ Answered correctly!" :
             outcome === "wrong" ? "Review your answer" : "Your answer has been recorded"}</strong>
           <small>Saved practice response · {saved.responseSeconds}s response time</small>
         </div>
@@ -241,7 +246,24 @@ export default function LecturePollPanel(props: Props) {
         </button>
         <small className="pw-poll-result-note">Local statistics and anonymous recorded votes only; no official student ranking.</small>
       </div> : <>
-        {numericType ? <div className="pw-poll-integer-entry">
+        {active.type === "THUMBS" ? <div className="pw-poll-thumbs-entry" role="group" aria-label="Thumbs up or thumbs down feedback">
+          <p>How was this part of the lecture?</p>
+          <div className="pw-poll-thumbs-choices">
+            {active.options.map((option, index) => {
+              const clean = option.label.replace(/[\s_-]/g, "").toLowerCase();
+              const isUp = /^(?:👍|thumbsup|upvote|up|like)/u.test(clean) ||
+                (!/^(?:👎|thumbsdown|downvote|down|dislike)/u.test(clean) && index === 0);
+              return <button key={option.id} type="button" disabled={!voting}
+                aria-pressed={selected.includes(option.id)}
+                className={"pw-poll-thumb-choice" + (selected.includes(option.id) ? " is-selected" : "")}
+                onClick={() => setSelected([option.id])}>
+                <span aria-hidden="true">{isUp ? "👍" : "👎"}</span>
+                <strong>{option.label}</strong>
+              </button>;
+            })}
+          </div>
+          <small>Feedback is saved on this device only, not sent to PW.</small>
+        </div> : numericType ? <div className="pw-poll-integer-entry">
           <label htmlFor={"poll-integer-" + active.id}>Your Answer</label>
           <input id={"poll-integer-" + active.id} type="text"
             inputMode={active.type === "INTEGER" ? "numeric" : "decimal"}
