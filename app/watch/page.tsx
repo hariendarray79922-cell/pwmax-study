@@ -354,7 +354,6 @@ function WatchVideoInner() {
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
   const [liveRankings, setLiveRankings] = useState<Array<{rank:number;name:string;timeTakenMs:number|null}>>([]);
-  const livePollRankRequestRef = useRef("");
   const [lecturePollsError, setLecturePollsError] = useState("");
   const [lecturePollsDiagnostic, setLecturePollsDiagnostic] = useState<{
     vpdStartEvents?:number; parsedPolls?:number; ignoredStarts?:number;
@@ -802,7 +801,6 @@ function WatchVideoInner() {
     setSlidePopup(null);
     setLecturePolls([]);
     setLiveRankings([]);
-    livePollRankRequestRef.current = "";
     setLecturePollsLoading(false);
     setLecturePollsError("");
     setLecturePollsDiagnostic(null);
@@ -1647,7 +1645,6 @@ function WatchVideoInner() {
     if (autoOpenedPollsRef.current.has(poll.id)) return;
     autoOpenedPollsRef.current.add(poll.id);
     setLiveRankings([]);
-    livePollRankRequestRef.current = "";
     // A poll may already have been answered earlier on this device.
     let alreadyAnswered = false;
     try {
