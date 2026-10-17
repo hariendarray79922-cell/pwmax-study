@@ -23,5 +23,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Verify two-hour persistence, replay and answer locking
         run: node --test app/watch/lecture-poll-storage.test.mjs
+      - name: Verify one live WebSocket for chat and slides
+        run: node --test tests/watch-live-aux-websocket.test.mjs
       - name: Check TypeScript
         run: npx tsc --noEmit
