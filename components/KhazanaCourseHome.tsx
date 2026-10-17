@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 export type KhazanaCourseItem = {
   id: string;
@@ -95,6 +95,41 @@ export function KhazanaCourseTile({course, subject, subjectIndex, onOpen}: {
   );
 }
 
+function TeacherCourseRow({courses, subject, subjectIndex, onOpenCourse}: {
+  courses: KhazanaCourseItem[];
+  subject: KhazanaSubjectItem;
+  subjectIndex: number;
+  onOpenCourse: (subject: KhazanaSubjectItem, course: KhazanaCourseItem) => void;
+}) {
+  const row = useRef<HTMLDivElement | null>(null);
+  function slide(direction: -1 | 1) {
+    const track = row.current;
+    if (!track) return;
+    track.scrollBy({left: direction * Math.max(220, track.clientWidth * 0.75), behavior: "smooth"});
+  }
+  return (
+    <div className="ilm-course-carousel">
+      <div className="ilm-khazana-card-row" ref={row} role="list"
+        aria-label={subject.title + " teacher courses"}>
+        {courses.map((course) => (
+          <div role="listitem" className="ilm-course-row-item" key={course.id}>
+            <KhazanaCourseTile course={course} subject={subject}
+              subjectIndex={subjectIndex} onOpen={() => onOpenCourse(subject, course)} />
+          </div>
+        ))}
+      </div>
+      {courses.length > 4 && (
+        <div className="ilm-carousel-controls" aria-label={subject.title + " course navigation"}>
+          <button type="button" aria-label={"Scroll " + subject.title + " courses left"}
+            onClick={() => slide(-1)}>‹</button>
+          <button type="button" aria-label={"Scroll " + subject.title + " courses right"}
+            onClick={() => slide(1)}>›</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function KhazanaCourseHome({
   subjects, groups, loading, onViewSubject, onOpenCourse, onRetry
 }: Props) {
@@ -136,6 +171,11 @@ export default function KhazanaCourseHome({
 
   return (
     <div className="ilm-khazana-home">
+      <div className="ilm-khazana-banner" aria-label="Khazana course catalogue">
+        <span aria-hidden="true">✦</span>
+        <div><strong>Khazana</strong><small>Entire Syllabus. One Destination.</small></div>
+        <span aria-hidden="true">✦</span>
+      </div>
       <div className="ilm-khazana-search">
         <span aria-hidden="true">⌕</span>
         <input aria-label="Search Khazana courses and teachers"
@@ -188,19 +228,15 @@ export default function KhazanaCourseHome({
         {visibleGroups.map(({subject, group, filtered}, index) => (
           <section className="ilm-khazana-group" key={subject.id} aria-label={subject.title}>
             <div className="ilm-khazana-group-head">
-              <h4>{subject.title}</h4>
+              <h4>{subject.title}<small>{filtered.length ? " · " + filtered.length + " courses" : ""}</small></h4>
               <button type="button" onClick={() => onViewSubject(subject)}>View All <span aria-hidden="true">›</span></button>
             </div>
             {group?.source === "user-har-metadata-snapshot" && (
               <p className="ilm-khazana-captured">Partial course list saved on 16 Oct 2026</p>
             )}
             {filtered.length > 0 ? (
-              <div className="ilm-khazana-card-row">
-                {filtered.slice(0, 5).map(course => (
-                  <KhazanaCourseTile course={course} subject={subject} subjectIndex={index}
-                    onOpen={() => onOpenCourse(subject, course)} key={course.id} />
-                ))}
-              </div>
+              <TeacherCourseRow courses={filtered} subject={subject}
+                subjectIndex={index} onOpenCourse={onOpenCourse} />
             ) : (
               <div className="ilm-khazana-placeholder">
                 {loading && !group ? "Loading courses…" :

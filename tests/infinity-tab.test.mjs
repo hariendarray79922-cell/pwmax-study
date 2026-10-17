@@ -80,3 +80,19 @@ test("real course metadata requests prioritize public chapters, retain backend/s
   assert.match(panel, /setCourseGroups\(/);
   assert.match(panel, /setPath\(\[path\[0\], \{ id: subject.id, title: subject.title \}, \{ id: course.id/);
 });
+
+test("Khazana subjects render stacked teacher rows, not single subject cover boxes or just five courses", () => {
+  const home = readFileSync(new URL("../components/KhazanaCourseHome.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../components/infinityLearning.css", import.meta.url), "utf8");
+  for (const needle of ["ilm-khazana-banner", "ilm-khazana-sections", "ilm-khazana-group", "TeacherCourseRow", "KhazanaCourseTile"]) {
+    assert.ok(home.includes(needle), "Missing Khazana course row: " + needle);
+  }
+  assert.match(home, /filtered\.length/);
+  assert.match(home, /<TeacherCourseRow courses=\{filtered\}/);
+  assert.doesNotMatch(home, /filtered\.slice\(0,\s*5\)/, "All first-page teacher cards should be browsable");
+  assert.match(home, /scrollBy\(/, "Teacher row arrows must scroll the cards");
+  assert.match(home, /onOpenCourse\(subject, course\)/);
+  assert.match(css, /\.ilm-khazana-card-row\{display:flex;overflow-x:auto/);
+  assert.match(css, /\.ilm-course-row-item\{flex:0 0/);
+  assert.ok(css.includes("@media(max-width:540px)"), "Mobile teacher cards must be responsive");
+});
