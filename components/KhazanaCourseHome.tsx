@@ -1,0 +1,245 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+export type KhazanaCourseItem = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  teacherName?: string;
+  imageUrl?: string;
+  year?: string;
+  courseType?: string;
+  batchLabel?: string;
+};
+export type KhazanaSubjectItem = { id: string; title: string };
+export type KhazanaCourseGroup = {
+  items: KhazanaCourseItem[];
+  source?: string;
+  error?: string;
+};
+type Props = {
+  subjects: KhazanaSubjectItem[];
+  groups: Record<string, KhazanaCourseGroup>;
+  loading: boolean;
+  onViewSubject: (subject: KhazanaSubjectItem) => void;
+  onOpenCourse: (subject: KhazanaSubjectItem, course: KhazanaCourseItem) => void;
+  onRetry: () => void;
+};
+
+function teacherName(course: KhazanaCourseItem) {
+  return (course.teacherName || course.subtitle?.split(";")[0] || "").trim();
+}
+function yearOf(course: KhazanaCourseItem) {
+  return course.year || course.title.match(/20\d{2}/)?.[0] || "";
+}
+function typeOf(course: KhazanaCourseItem) {
+  return course.courseType || (/fastrack/i.test(course.title) ? "Fastrack" : "Complete");
+}
+function batchOf(course: KhazanaCourseItem) {
+  return (course.batchLabel || course.subtitle?.split(";")[1] || "").trim();
+}
+function initials(name: string) {
+  const parts = name.split(/\s+/).filter(Boolean);
+  return (parts.length ? parts.slice(0, 2).map(x => x[0]).join("") : "∞").toUpperCase();
+}
+function courseMatches(course: KhazanaCourseItem, query: string, teacher: string, year: string, type: string, batch: string) {
+  const searchText = [course.title, course.subtitle, teacherName(course), course.batchLabel].join(" ").toLowerCase();
+  return (!query || searchText.includes(query.toLowerCase())) &&
+    (!teacher || teacherName(course) === teacher) &&
+    (!year || yearOf(course) === year) &&
+    (!type || typeOf(course) === type) &&
+    (!batch || batchOf(course) === batch);
+}
+
+function TeacherPortrait({course, name, index}: {
+  course: KhazanaCourseItem; name: string; index: number
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={"ilm-teacher-portrait ilm-course-poster-" + (index % 4)}>
+      {course.imageUrl && !failed ?
+        <img src={course.imageUrl} alt="" loading="lazy"
+          referrerPolicy="no-referrer" onError={() => setFailed(true)} /> :
+        <span aria-hidden="true">{initials(name)}</span>}
+    </span>
+  );
+}
+
+export function KhazanaCourseTile({course, subject, subjectIndex, onOpen}: {
+  course: KhazanaCourseItem;
+  subject: KhazanaSubjectItem;
+  subjectIndex: number;
+  onOpen: () => void;
+}) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const teacher = teacherName(course);
+  return (
+    <button className="ilm-course-card" type="button" onClick={onOpen}
+      aria-label={course.title + (teacher ? " by " + teacher : "")}>
+      <span className={"ilm-course-poster ilm-course-poster-" + (subjectIndex % 4)}>
+        <span className="ilm-course-status">{typeOf(course)}</span>
+        {course.imageUrl && !imageFailed ? (
+          <img className="ilm-course-photo" src={course.imageUrl} alt=""
+            loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} />
+        ) : (
+          <span className="ilm-course-avatar" aria-hidden="true">{initials(teacher || course.title)}</span>
+        )}
+      </span>
+      <span className="ilm-course-meta">
+        <strong>{course.title}</strong>
+        <small>{teacher ? "By " + teacher : course.subtitle || subject.title}</small>
+        {yearOf(course) && <span className="ilm-course-year">{yearOf(course)}</span>}
+      </span>
+    </button>
+  );
+}
+
+export default function KhazanaCourseHome({
+  subjects, groups, loading, onViewSubject, onOpenCourse, onRetry
+}: Props) {
+  const [query, setQuery] = useState("");
+  const [subjectId, setSubjectId] = useState("");
+  const [teacher, setTeacher] = useState("");
+  const [year, setYear] = useState("");
+  const [courseType, setCourseType] = useState("");
+  const [batchFilter, setBatchFilter] = useState("");
+  const allCourses = useMemo(() => subjects.flatMap(subject =>
+    (groups[subject.id]?.items || []).map(course => ({subject, course}))
+  ), [groups, subjects]);
+  const teachers = useMemo(() => {
+    const unique = new Map<string, KhazanaCourseItem>();
+    for (const {course} of allCourses) {
+      const name = teacherName(course);
+      if (name && !unique.has(name)) unique.set(name, course);
+      if (name && course.imageUrl && !unique.get(name)?.imageUrl) unique.set(name, course);
+    }
+    return [...unique.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [allCourses]);
+  const years = useMemo(() =>
+    [...new Set(allCourses.map(({course}) => yearOf(course)).filter(Boolean))]
+      .sort((a, b) => b.localeCompare(a)), [allCourses]);
+  const courseTypes = useMemo(() =>
+    [...new Set(allCourses.map(({course}) => typeOf(course)))].sort(), [allCourses]);
+  const batches = useMemo(() =>
+    [...new Set(allCourses.map(({course}) => batchOf(course)).filter(Boolean))].sort(),
+    [allCourses]);
+  const visibleGroups = subjects.filter(subject => !subjectId || subject.id === subjectId)
+    .map(subject => ({
+      subject, group: groups[subject.id],
+      filtered: (groups[subject.id]?.items || []).filter(course =>
+        courseMatches(course, query.trim(), teacher, year, courseType, batchFilter))
+    }))
+    .filter(row =>
+      !query && !teacher && !year && !courseType && !batchFilter || row.filtered.length > 0);
+  const filteredCount = visibleGroups.reduce((n, row) => n + row.filtered.length, 0);
+
+  return (
+    <div className="ilm-khazana-home">
+      <div className="ilm-khazana-search">
+        <span aria-hidden="true">⌕</span>
+        <input aria-label="Search Khazana courses and teachers"
+          placeholder="Search courses or teachers" value={query}
+          onChange={event => setQuery(event.target.value)} />
+        {query && <button type="button" onClick={() => setQuery("")}>Clear</button>}
+      </div>
+      <div className="ilm-khazana-heading">
+        <div><h3>All Courses</h3><p>Explore courses by subject and teacher</p></div>
+        <span>{filteredCount} courses in this preview</span>
+      </div>
+      <div className="ilm-khazana-filters" aria-label="Khazana catalogue filters">
+        <label>Subjects
+          <select aria-label="Filter subjects" value={subjectId} onChange={e => setSubjectId(e.target.value)}>
+            <option value="">All subjects</option>
+            {subjects.map(s => <option value={s.id} key={s.id}>{s.title}</option>)}
+          </select>
+        </label>
+        <label>Teachers
+          <select aria-label="Filter teachers" value={teacher} onChange={e => setTeacher(e.target.value)}>
+            <option value="">All teachers</option>
+            {teachers.map(([name]) => <option value={name} key={name}>{name}</option>)}
+          </select>
+        </label>
+        <label>Course Type
+          <select aria-label="Filter course type" value={courseType} onChange={e => setCourseType(e.target.value)}>
+            <option value="">All course types</option>
+            {courseTypes.map(t => <option value={t} key={t}>{t}</option>)}
+          </select>
+        </label>
+        <label>Year
+          <select aria-label="Filter year" value={year} onChange={e => setYear(e.target.value)}>
+            <option value="">All years</option>
+            {years.map(y => <option value={y} key={y}>{y}</option>)}
+          </select>
+        </label>
+        <label>Batch
+          <select aria-label="Filter batch" value={batchFilter} onChange={e => setBatchFilter(e.target.value)}>
+            <option value="">All batches</option>
+            {batches.map(value => <option value={value} key={value}>{value}</option>)}
+          </select>
+        </label>
+        {(query || subjectId || teacher || year || courseType || batchFilter) && (
+          <button className="ilm-filter-reset" type="button" onClick={() => {
+            setQuery(""); setSubjectId(""); setTeacher(""); setYear(""); setCourseType(""); setBatchFilter("");
+          }}>Reset filters</button>
+        )}
+      </div>
+      <div id="khazana-courses" className="ilm-khazana-sections">
+        {visibleGroups.map(({subject, group, filtered}, index) => (
+          <section className="ilm-khazana-group" key={subject.id} aria-label={subject.title}>
+            <div className="ilm-khazana-group-head">
+              <h4>{subject.title}</h4>
+              <button type="button" onClick={() => onViewSubject(subject)}>View All <span aria-hidden="true">›</span></button>
+            </div>
+            {group?.source === "user-har-metadata-snapshot" && (
+              <p className="ilm-khazana-captured">Partial course list saved on 16 Oct 2026</p>
+            )}
+            {filtered.length > 0 ? (
+              <div className="ilm-khazana-card-row">
+                {filtered.slice(0, 5).map(course => (
+                  <KhazanaCourseTile course={course} subject={subject} subjectIndex={index}
+                    onOpen={() => onOpenCourse(subject, course)} key={course.id} />
+                ))}
+              </div>
+            ) : (
+              <div className="ilm-khazana-placeholder">
+                {loading && !group ? "Loading courses…" :
+                  group?.error ? "Live courses unavailable. Try View All or retry." :
+                  "No courses available in this preview."}
+                {group?.error && <button type="button" onClick={onRetry}>Retry</button>}
+              </div>
+            )}
+          </section>
+        ))}
+        {!loading && visibleGroups.length === 0 && (
+          <div className="ilm-empty">No captured courses match those filters. Clear filters or browse another subject.</div>
+        )}
+      </div>
+      {teachers.length > 0 && (
+        <section className="ilm-khazana-teachers" aria-label="Browse by teachers">
+          <div className="ilm-khazana-group-head">
+            <h4>Browse By Teachers</h4>
+            {teacher && <button type="button" onClick={() => setTeacher("")}>All teachers <span aria-hidden="true">›</span></button>}
+          </div>
+          <div className="ilm-teacher-row">
+            {teachers.slice(0, 12).map(([name, course], index) => (
+              <button type="button" key={name}
+                className={"ilm-teacher-card" + (teacher === name ? " selected" : "")}
+                onClick={() => {
+                  setTeacher(name === teacher ? "" : name);
+                  setSubjectId("");
+                  document.getElementById("khazana-courses")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}>
+                <TeacherPortrait course={course} name={name} index={index} />
+                <small>{name}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <p className="ilm-khazana-footnote">
+        Course previews show the available catalogue metadata. Videos and PDFs require the provider's authorized access.
+      </p>
+    </div>
+  );
+}

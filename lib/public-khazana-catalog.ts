@@ -15,6 +15,11 @@ export type KhazanaEntry = {
   section?: string;
   duration?: string;
   url?: string;
+  teacherName?: string;
+  imageUrl?: string;
+  year?: string;
+  courseType?: string;
+  batchLabel?: string;
 };
 export type KhazanaCatalog = {
   success: true;
@@ -65,6 +70,17 @@ function bodyList(value: unknown, level: KhazanaLevel): unknown[] | null {
   }
   return null;
 }
+function safeTeacherImage(item: ObjectLike): string {
+  const image = obj(obj(item.teacher).imageId);
+  const base = str(image.baseUrl, 80);
+  const key = str(image.key, 420);
+  // Allow only known public PW teacher thumbnails, never image/file keys
+  // from protected lecture resources or signed query strings.
+  if (base !== "https://static.pw.live/" ||
+      !/^[a-zA-Z0-9/._-]+[.](?:png|webp|jpe?g)$/i.test(key) ||
+      key.includes("..")) return "";
+  return base + key;
+}
 function mapEntry(value: unknown, level: KhazanaLevel): KhazanaEntry | null {
   const item = obj(value);
   const content = obj(item.data);
@@ -80,6 +96,12 @@ function mapEntry(value: unknown, level: KhazanaLevel): KhazanaEntry | null {
     type: field(item, ["contentType", "type", "fileType"]) || field(content, ["type"]),
     section: field(item, ["section", "categoryName"]),
     duration: level === "contents" ? field(obj(content.videoDetails), ["duration"]) : "",
+    teacherName: level === "chapters" ? field(item, ["teacherName"]) ||
+      [field(obj(item.teacher), ["firstName"]), field(obj(item.teacher), ["lastName"])].filter(Boolean).join(" ") : "",
+    imageUrl: level === "chapters" ? safeTeacherImage(item) : "",
+    year: level === "chapters" ? field(obj(item.year), ["name", "value"]) : "",
+    courseType: level === "chapters" ? field(obj(item.courseType), ["name", "value"]) : "",
+    batchLabel: level === "chapters" ? field(obj(item.batchType), ["name", "value"]) : "",
     url: "" // never relay fileId/videoUrl/signed media/DRM
   };
 }

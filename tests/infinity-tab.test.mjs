@@ -49,3 +49,34 @@ test("Infinity deployment smoke check uses the current release marker", () => {
   assert.ok(workflow.includes(release));
   assert.match(workflow, /https:\/\/study\.pwmax\.live\/api\/infinity-ui-version/);
 });
+
+test("Khazana home mirrors PW's grouped course catalogue, not four subject-cover placeholders", () => {
+  const home = readFileSync(new URL("../components/KhazanaCourseHome.tsx", import.meta.url), "utf8");
+  assert.match(panel, /<KhazanaCourseHome/);
+  assert.match(panel, /onViewSubject=\{openSubject\}/);
+  assert.match(panel, /onOpenCourse=\{openCourse\}/);
+  assert.match(panel, /<KhazanaCourseTile/);
+  for (const label of [
+    "All Courses", "Browse By Teachers", "View All",
+    "Search courses or teachers", "Filter subjects",
+    "Filter teachers", "Filter course type", "Filter year", "Filter batch"
+  ]) assert.ok(home.includes(label), "Expected functional home control: " + label);
+  assert.match(home, /setTeacher\(/);
+  assert.match(home, /setSubjectId\(/);
+  assert.match(home, /setYear\(/);
+  assert.match(home, /onClick=\{onOpen\}/);
+  assert.doesNotMatch(home, /localStorage|sessionStorage|Bearer\s/);
+  const parsed = ts.createSourceFile("KhazanaCourseHome.tsx",
+    home, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const errors = parsed.parseDiagnostics.map(e =>
+    ts.flattenDiagnosticMessageText(e.messageText, "\\n"));
+  assert.deepEqual(errors, [], "Teacher/course home must parse as valid TSX");
+});
+
+test("real course metadata requests prioritize public chapters, retain backend/snapshot fallback", () => {
+  assert.match(panel, /preferPublic && level === "chapters"/);
+  assert.match(panel, /fetchPublicKhazanaCatalog\(level, path, page, signal\)/);
+  assert.match(panel, /getInfinityCatalog\(batchId, "chapters"/);
+  assert.match(panel, /setCourseGroups\(/);
+  assert.match(panel, /setPath\(\[path\[0\], \{ id: subject.id, title: subject.title \}, \{ id: course.id/);
+});

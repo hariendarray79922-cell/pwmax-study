@@ -87,10 +87,25 @@ test("Chapters use page and limit=10 matching the original HAR", async () => {
     assert.equal(parsed.searchParams.get("page"), "2");
     assert.equal(parsed.searchParams.get("limit"), "10");
     return json({ success: true, data: [{ _id: CHAPTER,
-      name: "Physics (2026)", description: "Rajwant Singh Sir" }] });
+      name: "Physics (2026)", description: "Rajwant Singh Sir",
+      teacherName: "Rajwant Singh Sir",
+      teacher: { imageId: {
+        baseUrl: "https://static.pw.live/",
+        key: "5eb393ee95fab7468a79d189/ADMIN/public-teacher.png"
+      } },
+      courseType: { name: "Complete" },
+      year: { value: "2026" },
+      batchType: { name: "Lakshya JEE 2026" }
+    }] });
   }, async () => {
     const data = await fetchPublicKhazanaCatalog("chapters", selected, 2, controller().signal);
     assert.equal(data.items[0].subtitle, "Rajwant Singh Sir");
+    assert.equal(data.items[0].teacherName, "Rajwant Singh Sir");
+    assert.equal(data.items[0].year, "2026");
+    assert.equal(data.items[0].courseType, "Complete");
+    assert.equal(data.items[0].batchLabel, "Lakshya JEE 2026");
+    assert.equal(data.items[0].imageUrl,
+      "https://static.pw.live/5eb393ee95fab7468a79d189/ADMIN/public-teacher.png");
   });
 });
 
@@ -179,4 +194,22 @@ test("Neither helper nor Infinity panel handles provider cookies, JWTs or sessio
   assert.match(panel, /fetchPublicKhazanaCatalog\(level, path, page, controller.signal\)/);
   assert.match(panel, /browser-public-metadata/);
   assert.doesNotMatch(source + panel, /localStorage|sessionStorage|Bearer [A-Za-z0-9]/);
+});
+
+test("Only allowlisted public teacher thumbnails can be displayed", async () => {
+  await mockFetch(async () => json({ success: true, data: [
+    { _id: CHAPTER, name: "Physics (2026)", teacher: {
+      imageId: { baseUrl: "https://evil.example/", key: "student-secret.png" }
+    }, videoUrl: "https://example.com/secret.mpd" },
+    { _id: "69c27195891bea9abc23d0de", name: "Physics (2026)", teacher: {
+      imageId: { baseUrl: "https://static.pw.live/",
+        key: "../protected/other-account.png?token=private" }
+    } }
+  ] }), async () => {
+    const value = await fetchPublicKhazanaCatalog("chapters", selected, 1, controller().signal);
+    assert.equal(value.items.length, 2);
+    assert.ok(value.items.every(item => !item.imageUrl));
+    assert.ok(value.items.every(item => !item.url));
+    assert.doesNotMatch(JSON.stringify(value), /secret\.mpd|student-secret|private/);
+  });
 });
