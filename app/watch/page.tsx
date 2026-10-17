@@ -333,6 +333,11 @@ function WatchVideoInner() {
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments' | 'polls'>('none');
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
+  const [lecturePollsError, setLecturePollsError] = useState("");
+  const [lecturePollsDiagnostic, setLecturePollsDiagnostic] = useState<{
+    vpdStartEvents?:number; parsedPolls?:number; ignoredStarts?:number;
+    unmatchedResults?:number; vpdResultEvents?:number; rankedPolls?:number;
+  } | null>(null);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
   const [pollAnswers, setPollAnswers] = useState<Record<string, SavedPollAnswer>>({});
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
@@ -757,6 +762,8 @@ function WatchVideoInner() {
     setSlidePopup(null);
     setLecturePolls([]);
     setLecturePollsLoading(false);
+    setLecturePollsError("");
+    setLecturePollsDiagnostic(null);
     setSelectedPollId(null);
     setPollAnswers({});
     autoOpenedPollsRef.current.clear();
@@ -806,24 +813,47 @@ function WatchVideoInner() {
   // Recorded polls use sanitized provider VPD timeline events.
   useEffect(() => {
     if (playbackKind !== 'recorded' || !params.parentId || !params.childId ||
-        isYoutubeVideo || Boolean(params.sourceUrl)) return;
+        isYoutubeVideo) return;
     const controller = new AbortController();
     setLecturePollsLoading(true);
+    setLecturePollsError("");
+    setLecturePollsDiagnostic(null);
     const q = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId });
     fetch('/api/lecture-polls?' + q.toString(), {
       credentials:'include', cache:'no-store', signal:controller.signal
     }).then(async response => {
-      if (!response.ok) throw Error('Poll timeline not available');
-      const data = await response.json();
-      if (!data?.success || !Array.isArray(data.polls)) throw Error('No poll data');
-      if (!controller.signal.aborted) setLecturePolls(data.polls);
-    }).catch(() => {
-      if (!controller.signal.aborted) setLecturePolls([]);
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success || !Array.isArray(data.polls)) {
+        // Errors should not be disguised as an empty, successful lecture.
+        const stage = String(data?.errorCode || ("HTTP_" + response.status))
+          .replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
+        throw Error("Poll timeline could not load (" + stage + ")");
+      }
+      if (!controller.signal.aborted) {
+        setLecturePolls(data.polls);
+        const d = data.diagnostics;
+        if (d && typeof d === "object") setLecturePollsDiagnostic({
+          vpdStartEvents:Number(d.vpdStartEvents) || 0,
+          parsedPolls:Number(d.parsedPolls) || 0,
+          ignoredStarts:Number(d.ignoredStarts) || 0,
+          unmatchedResults:Number(d.unmatchedResults) || 0,
+          vpdResultEvents:Number(d.vpdResultEvents) || 0,
+          rankedPolls:Number(d.rankedPolls) || 0
+        });
+        if (!data.polls.length && d?.vpdStartEvents > 0) {
+          setLecturePollsError("VPD has poll events but none were recognized. Check poll diagnostics.");
+        }
+      }
+    }).catch(error => {
+      if (!controller.signal.aborted) {
+        setLecturePolls([]);
+        setLecturePollsError(error instanceof Error ? error.message : "Poll timeline unavailable");
+      }
     }).finally(() => {
       if (!controller.signal.aborted) setLecturePollsLoading(false);
     });
     return () => controller.abort();
-  }, [params.parentId, params.childId, params.sourceUrl, playbackKind, isYoutubeVideo]);
+  }, [params.parentId, params.childId, playbackKind, isYoutubeVideo]);
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
@@ -2797,6 +2827,8 @@ function WatchVideoInner() {
               <LecturePollPanel
                 polls={lecturePolls}
                 loading={lecturePollsLoading}
+                error={lecturePollsError}
+                diagnostics={lecturePollsDiagnostic}
                 live={playbackKind === 'live'}
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
