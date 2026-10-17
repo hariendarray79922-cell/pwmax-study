@@ -1681,13 +1681,6 @@ function WatchVideoInner() {
 
     setLoadingMoreComments(true);
     try {
-      const qs = new URLSearchParams({
-        parentId: params.parentId,
-        childId: params.childId,
-        videoId: params.videoId,
-        page: String(nextPage),
-      });
-
       // Page >1 returns only comments + author profiles, not duplicate slides.
       const auxQs = new URLSearchParams({
         batchId:params.parentId,scheduleId:params.childId,page:String(nextPage)
