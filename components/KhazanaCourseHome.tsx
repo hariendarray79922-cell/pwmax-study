@@ -36,16 +36,20 @@ function yearOf(course: KhazanaCourseItem) {
 function typeOf(course: KhazanaCourseItem) {
   return course.courseType || (/fastrack/i.test(course.title) ? "Fastrack" : "Complete");
 }
+function batchOf(course: KhazanaCourseItem) {
+  return (course.batchLabel || course.subtitle?.split(";")[1] || "").trim();
+}
 function initials(name: string) {
   const parts = name.split(/\s+/).filter(Boolean);
   return (parts.length ? parts.slice(0, 2).map(x => x[0]).join("") : "∞").toUpperCase();
 }
-function courseMatches(course: KhazanaCourseItem, query: string, teacher: string, year: string, type: string) {
+function courseMatches(course: KhazanaCourseItem, query: string, teacher: string, year: string, type: string, batch: string) {
   const searchText = [course.title, course.subtitle, teacherName(course), course.batchLabel].join(" ").toLowerCase();
   return (!query || searchText.includes(query.toLowerCase())) &&
     (!teacher || teacherName(course) === teacher) &&
     (!year || yearOf(course) === year) &&
-    (!type || typeOf(course) === type);
+    (!type || typeOf(course) === type) &&
+    (!batch || batchOf(course) === batch);
 }
 
 export function KhazanaCourseTile({course, subject, subjectIndex, onOpen}: {
@@ -85,6 +89,7 @@ export default function KhazanaCourseHome({
   const [teacher, setTeacher] = useState("");
   const [year, setYear] = useState("");
   const [courseType, setCourseType] = useState("");
+  const [batchFilter, setBatchFilter] = useState("");
   const allCourses = useMemo(() => subjects.flatMap(subject =>
     (groups[subject.id]?.items || []).map(course => ({subject, course}))
   ), [groups, subjects]);
@@ -102,14 +107,17 @@ export default function KhazanaCourseHome({
       .sort((a, b) => b.localeCompare(a)), [allCourses]);
   const courseTypes = useMemo(() =>
     [...new Set(allCourses.map(({course}) => typeOf(course)))].sort(), [allCourses]);
+  const batches = useMemo(() =>
+    [...new Set(allCourses.map(({course}) => batchOf(course)).filter(Boolean))].sort(),
+    [allCourses]);
   const visibleGroups = subjects.filter(subject => !subjectId || subject.id === subjectId)
     .map(subject => ({
       subject, group: groups[subject.id],
       filtered: (groups[subject.id]?.items || []).filter(course =>
-        courseMatches(course, query.trim(), teacher, year, courseType))
+        courseMatches(course, query.trim(), teacher, year, courseType, batchFilter))
     }))
     .filter(row =>
-      !query && !teacher && !year && !courseType || row.filtered.length > 0);
+      !query && !teacher && !year && !courseType && !batchFilter || row.filtered.length > 0);
   const filteredCount = visibleGroups.reduce((n, row) => n + row.filtered.length, 0);
 
   return (
@@ -150,9 +158,15 @@ export default function KhazanaCourseHome({
             {years.map(y => <option value={y} key={y}>{y}</option>)}
           </select>
         </label>
-        {(query || subjectId || teacher || year || courseType) && (
+        <label>Batch
+          <select aria-label="Filter batch" value={batchFilter} onChange={e => setBatchFilter(e.target.value)}>
+            <option value="">All batches</option>
+            {batches.map(value => <option value={value} key={value}>{value}</option>)}
+          </select>
+        </label>
+        {(query || subjectId || teacher || year || courseType || batchFilter) && (
           <button className="ilm-filter-reset" type="button" onClick={() => {
-            setQuery(""); setSubjectId(""); setTeacher(""); setYear(""); setCourseType("");
+            setQuery(""); setSubjectId(""); setTeacher(""); setYear(""); setCourseType(""); setBatchFilter("");
           }}>Reset filters</button>
         )}
       </div>
@@ -197,7 +211,11 @@ export default function KhazanaCourseHome({
             {teachers.slice(0, 12).map(([name, course], index) => (
               <button type="button" key={name}
                 className={"ilm-teacher-card" + (teacher === name ? " selected" : "")}
-                onClick={() => { setTeacher(name === teacher ? "" : name); setSubjectId(""); }}>
+                onClick={() => {
+                  setTeacher(name === teacher ? "" : name);
+                  setSubjectId("");
+                  document.getElementById("khazana-courses")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}>
                 <span className={"ilm-teacher-portrait ilm-course-poster-" + (index % 4)}>
                   {course.imageUrl ?
                     <img src={course.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" /> :
