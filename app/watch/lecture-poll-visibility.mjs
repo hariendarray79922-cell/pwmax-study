@@ -58,3 +58,13 @@ export function recordedPollLeaderboardEligible(poll, answer, currentTime) {
   return recordedPollHasAnswer(poll, answer) &&
     recordedPollRevealReady(poll, currentTime);
 }
+
+// Provider VPD already contains the HISTORICAL top-ten leaderboard. Once the
+// learner submits this poll locally, these recorded ranks may be viewed
+// immediately (as in PW). No answer means no ranks; no provider rows means no
+// fabricated leaderboard. Correct-answer/vote-result UI still follows the
+// original playback result timestamp via recordedPollLeaderboardEligible.
+export function recordedPollRankingEligible(poll, answer) {
+  return recordedPollHasAnswer(poll, answer) &&
+    Array.isArray(poll?.leaderboard) && poll.leaderboard.length > 0;
+}
