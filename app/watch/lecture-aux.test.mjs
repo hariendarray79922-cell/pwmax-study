@@ -7,7 +7,7 @@ const watch = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
 test("recorded aux fetches comments + timeline on first tab open in one HTTP call",()=>{
   assert.match(watch,/recordedAuxLoadedRef/);
   assert.match(watch,/playbackKind !== "recorded"/);
-  assert.match(watch,/activePanel !== "chat" && activePanel !== "timeline"/);
+  assert.match(watch,/const recordedAuxVisible = activePanel === "chat" \|\| activePanel === "timeline"/);
   assert.match(watch,/fetch\("\/api\/lecture-aux\?" \+ qs\.toString\(\)/);
   assert.match(watch,/body\.chat/);
   assert.match(watch,/body\.timeline/);
