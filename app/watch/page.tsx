@@ -9,6 +9,7 @@ import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
+import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -175,7 +176,8 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; // Timeline (slides) refresh
-const LIVE_CHAT_SYNC_MS = 6_000; // Fast chat-only WebSocket sync
+const LIVE_CHAT_SYNC_MS = 6_000; // Bounded provider refresh (not genuine push)
+const LIVE_CHAT_BACKGROUND_MS = 15_000; // Preserve history while Watch Page is open
 const LIVE_CHAT_FALLBACK_MS = 15_000; // Slower single-GET fallback if WS fails
 let shakaLoadPromise: Promise<any> | null = null;
 
@@ -291,6 +293,7 @@ function WatchVideoInner() {
   const chatQueueRef = useRef<ChatMessage[]>([]);
   const chatStickToBottomRef = useRef(true);
   const liveChatInitialLoadedRef = useRef(false);
+  const liveChatCacheScopeRef = useRef("");
   const liveChatFetchInFlightRef = useRef(false);
   const recordedAuxLoadedRef = useRef(false);
   const recordedSlidesLoadedRef = useRef(false);
@@ -1586,9 +1589,37 @@ function WatchVideoInner() {
     params.videoId,applyTimelineData,extractChatRows,normalizeChatRows,mergeChatProfiles
   ]);
 
-  const liveAuxVisible = chatLiveMode && (activePanel === "chat" || activePanel === "timeline");
+  // Keep the authenticated live chat socket running even when Chat/Timeline
+  // are closed. This ensures comments arriving while watching video are kept.
+  const liveAuxVisible = chatLiveMode && Boolean(params.parentId && params.childId);
   // The socket stays connected when switching between Comments and Timeline.
   // A ref selects what channel to refresh next without reconnecting it.
+  const liveChatCacheKey = chatLiveMode
+    ? liveChatStorageKey(params.parentId, params.childId) : "";
+  // Restore recent messages from this lecture if Chat was closed/reopened.
+  // Bounded, device-local cache; no bearer tokens or raw provider responses.
+  useEffect(() => {
+    if (!liveChatCacheKey) return;
+    liveChatCacheScopeRef.current = liveChatCacheKey;
+    const cached = loadLiveChatCache(window.localStorage, liveChatCacheKey);
+    if (cached.length) {
+      liveChatInitialLoadedRef.current = true;
+      setChatMessages(existing => {
+        const ids = new Set(cached.map(row => row.id));
+        return [...cached, ...existing.filter(row => !ids.has(row.id))].slice(-500);
+      });
+    }
+  }, [liveChatCacheKey]);
+  useEffect(() => {
+    if (!liveChatCacheKey || liveChatCacheScopeRef.current !== liveChatCacheKey ||
+        !chatMessages.length) return;
+    // Debounce localStorage writes when many comments arrive together.
+    const timer = window.setTimeout(() => {
+      saveLiveChatCache(window.localStorage, liveChatCacheKey, chatMessages);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [liveChatCacheKey, chatMessages]);
+
   const liveAuxPanelRef = useRef(activePanel);
   liveAuxPanelRef.current = activePanel;
   // LIVE: one authorized browser WebSocket multiplexes both channels.
@@ -1648,7 +1679,7 @@ function WatchVideoInner() {
         // After WebSocket failure retain one browser request per refresh,
         // but don't fetch slides every time only chat is visible.
         const scopedQs = new URLSearchParams(qs);
-        scopedQs.set("scope",liveAuxPanelRef.current === "chat" ? "chat" : "timeline");
+        scopedQs.set("scope",liveAuxPanelRef.current === "timeline" ? "timeline" : "chat");
         const response = await fetch("/api/lecture-aux?" + scopedQs.toString(),{
           credentials:"include",cache:"no-store"
         });
@@ -1667,8 +1698,8 @@ function WatchVideoInner() {
       lastFallbackAt = Date.now();
       void runFallback();
       fallbackInterval = setInterval(() => {
-        const delay = liveAuxPanelRef.current === "chat" ?
-          LIVE_CHAT_FALLBACK_MS : LIVE_AUX_POLL_MS;
+        const delay = liveAuxPanelRef.current === "timeline" ? LIVE_AUX_POLL_MS :
+          liveAuxPanelRef.current === "chat" ? LIVE_CHAT_FALLBACK_MS : LIVE_CHAT_BACKGROUND_MS;
         if (Date.now()-lastFallbackAt >= delay) {
           lastFallbackAt = Date.now();
           void runFallback();
@@ -1708,8 +1739,10 @@ function WatchVideoInner() {
           interval = setInterval(() => {
             if (cancelled || document.visibilityState !== "visible" ||
                 ws.readyState !== WebSocket.OPEN) return;
+            const isTimeline = liveAuxPanelRef.current === "timeline";
             const isChat = liveAuxPanelRef.current === "chat";
-            const wait = isChat ? LIVE_CHAT_SYNC_MS : LIVE_AUX_POLL_MS;
+            const wait = isTimeline ? LIVE_AUX_POLL_MS :
+              isChat ? LIVE_CHAT_SYNC_MS : LIVE_CHAT_BACKGROUND_MS;
             const now = Date.now();
             // A connected-but-stalled WS should not leave chat frozen forever.
             // Retry with a fresh ticket, then switch to bounded HTTP fallback.
@@ -1719,7 +1752,7 @@ function WatchVideoInner() {
             }
             if (now-lastSyncAt < wait) return;
             lastSyncAt = now;
-            ws.send(JSON.stringify({type:"sync",scope:isChat ? "chat" : "timeline"}));
+            ws.send(JSON.stringify({type:"sync",scope:isTimeline ? "timeline" : "chat"}));
           }, 1_000);
         };
         ws.onmessage = (event) => {
