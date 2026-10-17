@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady } from "./lecture-poll-visibility.mjs";
+import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady, recordedPollLeaderboardEligible } from "./lecture-poll-visibility.mjs";
 
 const poll = {
   startSeconds: 100, votingDurationSeconds: 15, stopSeconds: 115,
@@ -51,4 +51,20 @@ test("countdown follows video playback and clamps unsafe values", () => {
   assert.equal(recordedPollClock(poll,110).remaining,5);
   assert.equal(recordedPollClock(poll,1000).progress,100);
   assert.equal(recordedPollClock({...poll,votingDurationSeconds:0},105).open,false);
+});
+
+test("skip or timeout cannot unlock leaderboard, even after provider result appears", () => {
+  const ended = 999;
+  assert.equal(recordedPollLeaderboardEligible(poll, undefined, ended), false);
+  assert.equal(recordedPollLeaderboardEligible(poll, {choices:[]}, ended), false);
+  assert.equal(recordedPollLeaderboardEligible(poll, {choices:[2]}, 119.99), false);
+  assert.equal(recordedPollLeaderboardEligible(poll, {choices:[2]}, 120), true);
+  assert.equal(recordedPollLeaderboardEligible({...poll,resultSeconds:null},{choices:[2]}, ended), false);
+});
+
+test("each poll requires its own submitted answer", () => {
+  const differentPoll={...poll,id:"other"};
+  const answers={first:{choices:[1]}};
+  assert.equal(recordedPollLeaderboardEligible(differentPoll,answers[differentPoll.id],120),false);
+  assert.equal(recordedPollLeaderboardEligible(poll,answers.first,120),true);
 });
