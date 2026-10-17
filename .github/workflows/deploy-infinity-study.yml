@@ -7,6 +7,7 @@ on:
       - ".github/workflows/deploy-infinity-study.yml"
       - "app/study/batches/[batchId]/page.tsx"
       - "components/InfinityLearningPanel.tsx"
+      - "components/KhazanaCourseHome.tsx"
       - "components/infinityLearning.css"
       - "tests/infinity-tab.test.mjs"
       - "tests/public-khazana-catalog.test.mjs"
@@ -67,5 +68,5 @@ jobs:
           test "$code" = "200"
           test -s /tmp/pwmax-infinity-batch.html
           version_body=$(curl --max-time 30 --retry 3 --retry-all-errors -fsS             -H 'Cache-Control: no-cache'             "https://study.pwmax.live/api/infinity-ui-version?check=${GITHUB_SHA}")
-          echo "$version_body" | grep -Fq '"release":"khazana-teacher-course-home-20261017-v1"'
+          echo "$version_body" | grep -Fq '"release":"khazana-teacher-carousel-20261017-v2"'
           echo "Infinity browser metadata fallback version is LIVE"
