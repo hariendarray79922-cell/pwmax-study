@@ -1823,6 +1823,8 @@ function WatchVideoInner() {
             const message = JSON.parse(event.data);
             if (message.type === "live-poll") {
               applyLivePoll(message.poll);
+            } else if (message.type === "live-profiles") {
+              mergeChatProfiles(message.profiles);
             } else if (message.type === "snapshot") {
               if (message.success) {
                 attempts = 0;
