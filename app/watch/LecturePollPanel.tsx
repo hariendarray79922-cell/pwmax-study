@@ -294,10 +294,10 @@ export default function LecturePollPanel(props: Props) {
             outcome === "wrong" ? "Review your answer" : "Your answer has been recorded"}</strong>
           <small>Saved practice response · {saved.responseSeconds}s response time</small>
         </div>
-        <button type="button" className="pw-poll-see-leaderboard"
+        {canViewActiveRanks ? <button type="button" className="pw-poll-see-leaderboard"
           onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
           See Leaderboard
-        </button>
+        </button> : <small className="pw-poll-result-note">Provider rankings were not supplied for this poll.</small>}
         <small className="pw-poll-result-note">Leaderboard uses real historical VPD rows when supplied. Your practice answer is local.</small>
       </div> : <>
         {active.type === "THUMBS" ? <div className="pw-poll-thumbs-entry" role="group" aria-label="Thumbs up or thumbs down feedback">
