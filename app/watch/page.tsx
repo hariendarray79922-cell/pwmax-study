@@ -20,9 +20,10 @@ type ChatMessage = {
   sortTs?: number;
   badge1?: number;
   badge2?: number;
+  likes?: number;
   isLocal?: boolean;
 };
-type PwAuthorProfile = { level:number|null; top3:number|null; streak:number|null; avatar:string };
+type PwAuthorProfile = { level:number|null; top3:number|null; streak:number|null; xp:number|null; avatar:string };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
 type LiveReactionPop = { id: number; label: string; x: number };
@@ -142,6 +143,17 @@ function formatChatTime(value: unknown, liveMode: boolean) {
   return sameDay
     ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : d.toLocaleDateString([], { day: "2-digit", month: "short" });
+}
+
+function formatChatRelativeTime(value: unknown) {
+  const ms = chatTimeMs(value);
+  if (!ms) return s(value) === "now" ? "now" : "";
+  const elapsed = Math.max(0,Date.now()-ms);
+  if (elapsed < 60_000) return "now";
+  if (elapsed < 3_600_000) return Math.floor(elapsed/60_000) + "m";
+  if (elapsed < 86_400_000) return Math.floor(elapsed/3_600_000) + "h";
+  if (elapsed < 7*86_400_000) return Math.floor(elapsed/86_400_000) + "d";
+  return new Date(ms).toLocaleDateString([], {day:"numeric",month:"short"});
 }
 
 function chatInitials(name: string) {
@@ -357,7 +369,10 @@ function WatchVideoInner() {
       const p = value as Record<string, unknown>;
       const safe = (v:unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
       const avatar = typeof p.avatar === "string" && p.avatar.startsWith("https://") ? p.avatar : "";
-      valid[id.toLowerCase()] = {level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),avatar};
+      valid[id.toLowerCase()] = {
+        level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),
+        xp:safe(p.xp),avatar
+      };
     }
     if (Object.keys(valid).length) setChatProfiles(previous => ({...previous,...valid}));
   }, []);
@@ -1413,18 +1428,23 @@ function WatchVideoInner() {
 
       const message = s(c?.message || c?.text || c?.comment);
       const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
-      const badge = Number(c?.badge1 ?? c?.badge ?? c?.likes ?? c?.likeCount);
+      const badge = Number(c?.badge1 ?? c?.badge);
+      const badge2 = Number(c?.badge2);
+      const rawLikes = c?.likeCount ?? c?.likes ?? c?.totalLikes ?? c?.reactions?.likes;
+      const likes = rawLikes == null ? null : Number(rawLikes);
       const explicitId = s(c?._id || c?.id || c?.commentId || c?.messageId);
 
       return {
         id: explicitId || stableChatFallbackId(userName, message, rawTime || index),
         user: userName,
-        userId: s(c?.userId?._id || c?.userId || c?.createdBy?._id ||
-          c?.user?._id || c?.user?.id || "").toLowerCase(),
+        userId: s(c?.userId?._id || c?.userId || c?.user_id?._id || c?.user_id ||
+          c?.createdBy?._id || c?.user?._id || c?.user?.id || "").toLowerCase(),
         text: message,
         time: s(rawTime) || "now",
         sortTs: chatTimeMs(rawTime),
-        badge1: Number.isFinite(badge) && badge > 0 ? badge : undefined,
+        badge1: Number.isSafeInteger(badge) && badge > 0 ? badge : undefined,
+        badge2: Number.isSafeInteger(badge2) && badge2 > 0 ? badge2 : undefined,
+        likes: likes !== null && Number.isSafeInteger(likes) && likes >= 0 ? likes : undefined,
         isLocal: false,
       } as ChatMessage;
     }).filter((m: ChatMessage) => Boolean(m.text));
@@ -2984,29 +3004,47 @@ function WatchVideoInner() {
                     </div>
                   ) : (
                     chatMessages.map(msg => (
-                      <div key={msg.id} className={`chat-msg ${msg.isLocal ? 'chat-msg-local' : ''}`}>
-                        <button type="button" className="chat-avatar pw-chat-author-button"
-                          aria-label={"View " + msg.user + " profile"}
-                          disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
-                          onClick={() => setSelectedChatProfile(msg.userId || null)}>
-                          {msg.userId && chatProfiles[msg.userId]?.avatar
-                            ? <img src={chatProfiles[msg.userId].avatar} alt="" loading="lazy"/>
-                            : chatInitials(msg.user)}
-                        </button>
-                        <div className="chat-message-main">
-                          <div className="chat-meta">
-                            <button type="button" className="user pw-chat-author-button"
-                              disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
-                              onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
-                            {msg.userId && chatProfiles[msg.userId]?.level != null &&
-                              <span className="pw-chat-author-level" title="PW gamification level">Lv {chatProfiles[msg.userId].level}</span>}
-                            {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
-                            <span className="time">• {formatChatTime(msg.time, chatLiveMode)}</span>
-                            {msg.isLocal && <span className="local-preview">on this device</span>}
+                      <article key={msg.id} className={`chat-msg pw-original-comment ${msg.isLocal ? 'chat-msg-local' : ''}`}>
+                        <div className="pw-comment-row">
+                          <button type="button" className="chat-avatar pw-chat-author-button"
+                            aria-label={"View " + msg.user + " profile"}
+                            disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                            onClick={() => setSelectedChatProfile(msg.userId || null)}>
+                            {msg.userId && chatProfiles[msg.userId]?.avatar
+                              ? <img src={chatProfiles[msg.userId].avatar} alt="" loading="lazy" />
+                              : chatInitials(msg.user)}
+                          </button>
+                          <div className="chat-message-main">
+                            <div className="chat-meta">
+                              <button type="button" className="user pw-chat-author-button"
+                                disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                                onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
+                              {msg.userId && chatProfiles[msg.userId]?.level != null &&
+                                <span className="pw-chat-author-level" title="PW student level">
+                                  ★ {chatProfiles[msg.userId].level}
+                                </span>}
+                              {msg.userId && chatProfiles[msg.userId]?.top3 != null &&
+                                <span className="pw-chat-top-three" title="PW Top 3 finishes">
+                                  🏅 {chatProfiles[msg.userId].top3}
+                                </span>}
+                              {msg.badge1 !== undefined && <span className="pw-chat-real-badge" title="Provider badge">✦ {msg.badge1}</span>}
+                              {msg.badge2 !== undefined && <span className="pw-chat-real-badge is-second" title="Provider badge">✦ {msg.badge2}</span>}
+                              <span className="time" title={msg.time}>· {formatChatRelativeTime(msg.time)}</span>
+                              {msg.isLocal && <span className="local-preview">on this device</span>}
+                            </div>
+                            <div className="text">{msg.text}</div>
                           </div>
-                          <div className="text">{msg.text}</div>
                         </div>
-                      </div>
+                        <div className="pw-comment-footer">
+                          <span className="pw-comment-likes" aria-label={(msg.likes ?? 0) + " likes"}>
+                            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"
+                              fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                              <path d="M7 10v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Zm0 0 5-8a2 2 0 0 1 2 2v5h5a3 3 0 0 1 3 3l-1.5 7a3 3 0 0 1-3 2H7" />
+                            </svg>
+                            {msg.likes ?? 0}
+                          </span>
+                        </div>
+                      </article>
                     ))
                   )}
 
@@ -3045,23 +3083,20 @@ function WatchVideoInner() {
                       className="pw-chat-profile-card" onClick={event => event.stopPropagation()}>
                       <div className="pw-chat-profile-portrait">
                         {chatProfiles[selectedChatProfile]?.avatar
-                          ? <img src={chatProfiles[selectedChatProfile].avatar} alt="" loading="lazy"/>
+                          ? <img src={chatProfiles[selectedChatProfile].avatar} alt="" loading="lazy" />
                           : <span>{chatInitials(chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student")}</span>}
                       </div>
                       <div className="pw-chat-profile-cover">
                         <strong>{chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student"}</strong>
-                        <span>PW Student Profile</span>
                       </div>
-                      <div className="pw-chat-profile-stats">
-                        {chatProfiles[selectedChatProfile]?.level != null &&
-                          <div><b>{chatProfiles[selectedChatProfile].level}</b><small>Level</small></div>}
-                        {chatProfiles[selectedChatProfile]?.top3 != null &&
-                          <div><b>{chatProfiles[selectedChatProfile].top3}</b><small>Top 3 finishes</small></div>}
-                        {chatProfiles[selectedChatProfile]?.streak != null &&
-                          <div><b>{chatProfiles[selectedChatProfile].streak}</b><small>Current streak</small></div>}
-                        {!chatProfiles[selectedChatProfile] &&
-                          <p>Profile details are unavailable for this student.</p>}
-                      </div>
+                      {chatProfiles[selectedChatProfile] ? (
+                        <div className="pw-chat-profile-stats" aria-label="Published PW student gamification">
+                          <div><span className="pw-profile-stat-icon">🏅</span><b>{chatProfiles[selectedChatProfile].level ?? "—"}</b><small>Current Level</small></div>
+                          <div><span className="pw-profile-stat-icon">🌟</span><b>{chatProfiles[selectedChatProfile].top3 ?? "—"}</b><small>Top 3 Finishes</small></div>
+                          <div><span className="pw-profile-stat-icon">⬡</span><b>{chatProfiles[selectedChatProfile].xp?.toLocaleString() ?? "—"}</b><small>PW Total XP</small></div>
+                          <div><span className="pw-profile-stat-icon">🔥</span><b>{chatProfiles[selectedChatProfile].streak ?? "—"}</b><small>Current Streak</small></div>
+                        </div>
+                      ) : <p className="pw-profile-unavailable">PW profile details are unavailable for this student.</p>}
                       <button type="button" className="pw-chat-profile-close"
                         onClick={() => setSelectedChatProfile(null)} aria-label="Close profile">×</button>
                     </div>
@@ -3376,6 +3411,107 @@ function WatchVideoInner() {
           white-space:pre-wrap;
           word-break:break-word;
         }
+
+
+        /* Original PW comment-list styling: narrow avatars, thin dividers,
+           unobtrusive source badges, likes count and a two-column profile card. */
+        .chat-msg.pw-original-comment {
+          display:block;padding:10px 13px 9px;margin:0;background:#fff;
+          border-bottom:1px solid #e6e6eb;transition:background .15s ease;
+        }
+        .chat-msg.pw-original-comment:hover {background:#fafafb}
+        .pw-original-comment .pw-comment-row{display:flex;gap:7px;align-items:flex-start}
+        .pw-original-comment .chat-avatar.pw-chat-author-button{
+          flex:0 0 20px;width:20px;height:20px;min-width:20px;
+          font-size:9px;color:#9d9da6;background:#e8e8ed;
+          border-radius:50%;margin-top:1px
+        }
+        .pw-original-comment .chat-message-main{flex:1;min-width:0}
+        .pw-original-comment .chat-meta{
+          display:flex;align-items:center;gap:4px;flex-wrap:wrap;
+          min-height:18px;line-height:1.3
+        }
+        .pw-original-comment .chat-meta .user {
+          font-size:11px;font-weight:650;color:#65646d;max-width:150px
+        }
+        .pw-original-comment .chat-meta .time{font-size:10px;color:#999aa4;font-weight:400}
+        .pw-original-comment .text{
+          margin:8px 0 1px;font-size:12px;line-height:1.56;
+          color:#25252d;white-space:pre-wrap;overflow-wrap:anywhere
+        }
+        .pw-original-comment .pw-chat-author-level,
+        .pw-original-comment .pw-chat-top-three,
+        .pw-original-comment .pw-chat-real-badge{
+          display:inline-flex;align-items:center;gap:2px;border:0;
+          border-radius:8px;font-size:9px;font-weight:700;padding:2px 4px;
+          line-height:1.2
+        }
+        .pw-original-comment .pw-chat-author-level{background:#ffeede;color:#e0752f}
+        .pw-original-comment .pw-chat-top-three{background:#fff3d6;color:#a77822}
+        .pw-original-comment .pw-chat-real-badge{background:#eaf4e6;color:#629a3e}
+        .pw-original-comment .pw-chat-real-badge.is-second{background:#eef2fb;color:#667eb5}
+        .pw-comment-footer{display:flex;align-items:center;justify-content:flex-start;
+          margin:6px 0 0 0;min-height:20px}
+        .pw-comment-likes{
+          display:inline-flex;align-items:center;gap:4px;min-width:38px;
+          padding:4px 8px;border-radius:12px;background:#f3f3f6;
+          color:#53535b;font-size:10px;font-variant-numeric:tabular-nums
+        }
+        .pw-comment-likes svg{width:13px;height:13px}
+        .pw-chat-profile-backdrop{
+          position:absolute;inset:0;z-index:80;display:grid;
+          place-items:center;padding:30px 12px;background:rgba(0,0,0,.76)
+        }
+        .pw-chat-profile-card{
+          position:relative;width:100%;max-width:370px;margin:24px 0 18px;
+          border:1px solid #b5a14b;border-radius:12px;background:#fff;
+          box-shadow:0 18px 48px rgba(0,0,0,.22);text-align:center;overflow:visible
+        }
+        .pw-chat-profile-portrait{
+          position:absolute;z-index:3;top:-37px;left:50%;transform:translateX(-50%);
+          width:74px;height:74px;border:2px solid #c5a63a;border-radius:50%;
+          display:grid;place-items:center;overflow:hidden;background:#ebebef;
+          color:#9a9aa3;font-size:21px;font-weight:800
+        }
+        .pw-chat-profile-portrait img{width:100%;height:100%;object-fit:cover}
+        .pw-chat-profile-cover{
+          position:relative;display:flex;align-items:center;justify-content:flex-end;
+          min-height:116px;padding:66px 12px 17px;border-radius:10px 10px 0 0;
+          background-color:#394c0b;
+          background-image:repeating-linear-gradient(45deg,transparent 0 26px,rgba(0,0,0,.42) 26px 28px,transparent 28px 54px),
+            repeating-linear-gradient(-45deg,transparent 0 26px,rgba(0,0,0,.42) 26px 28px,transparent 28px 54px);
+          color:#fff
+        }
+        .pw-chat-profile-cover strong{
+          color:#fff;font-size:17px;font-weight:650;line-height:1.25
+        }
+        .pw-chat-profile-stats{
+          display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+          gap:9px;padding:15px 13px 13px;justify-content:stretch
+        }
+        .pw-chat-profile-stats>div{
+          display:grid;grid-template-columns:31px minmax(0,1fr);
+          grid-template-rows:auto auto;align-items:center;
+          min-width:0;min-height:60px;column-gap:6px;row-gap:2px;
+          padding:9px 7px;border:1px solid #d3d5df;border-radius:5px;
+          background:linear-gradient(#fff,#f1f2f6);text-align:left
+        }
+        .pw-profile-stat-icon{grid-row:1 / 3;align-self:center;font-size:25px;text-align:center}
+        .pw-chat-profile-stats b{min-width:0;font-size:13px;color:#292a33;
+          font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+        .pw-chat-profile-stats small{min-width:0;font-size:10px;color:#777984}
+        .pw-profile-unavailable{padding:18px 12px 22px;font-size:12px;color:#777984}
+        .pw-chat-profile-close{
+          position:absolute;top:calc(100% + 15px);right:calc(50% - 15px);
+          width:30px;height:30px;border-radius:50%;border:none;background:#e8e8ed;
+          color:#35353c;display:grid;place-items:center;cursor:pointer;font-size:21px
+        }
+        @media(max-width:470px){
+          .chat-msg.pw-original-comment{padding:9px 10px}
+          .pw-chat-profile-card{max-width:345px}
+          .pw-chat-profile-stats{padding:13px 10px;gap:7px}
+        }
+        @media(prefers-reduced-motion:reduce){.chat-msg.pw-original-comment{transition:none}}
 
         .chat-refresh-note {
           margin:8px 10px;

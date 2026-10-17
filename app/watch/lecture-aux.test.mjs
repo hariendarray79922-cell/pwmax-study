@@ -48,3 +48,31 @@ test("recorded comments pagination and live WS merge author profiles", () => {
   assert.match(watch, /const auxQs = new URLSearchParams/);
   assert.match(watch, /selectedChatProfile && \(/);
 });
+
+test("PW original comment rows show real author avatars, relative timestamps and provider likes",()=>{
+  assert.match(watch, /pw-original-comment/);
+  assert.match(watch, /className="pw-comment-row"/);
+  assert.match(watch, /formatChatRelativeTime\(msg\.time\)/);
+  assert.match(watch, /className="pw-comment-likes"/);
+  assert.match(watch, /likes: likes !== null && Number\.isSafeInteger\(likes\)/);
+  assert.match(watch, /className="pw-chat-top-three"/);
+  assert.match(watch, /className="pw-chat-real-badge"/);
+  assert.match(watch, /userId: s\(c\?\.userId\?\._id/);
+});
+test("PW author profile popup uses per-comment userId and actual optional XP",()=>{
+  assert.match(watch, /const \[selectedChatProfile, setSelectedChatProfile\]/);
+  assert.match(watch, /onClick=\{\(\) => setSelectedChatProfile\(msg\.userId \|\| null\)\}/);
+  assert.match(watch, /selectedChatProfile && \(/);
+  assert.match(watch, /PW Total XP/);
+  assert.match(watch, /chatProfiles\[selectedChatProfile\]\.xp\?\.toLocaleString\(\)/);
+  assert.match(watch, /className="pw-chat-profile-stats"/);
+  assert.match(watch, /className="pw-chat-profile-cover"/);
+  assert.match(watch, /className="pw-chat-profile-close"/);
+});
+test("new recorded pagination and live WS chat merge profile metadata without extra browser calls",()=>{
+  assert.match(watch, /mergeChatProfiles\(body\.profiles\)/);
+  assert.match(watch, /mergeChatProfiles\(payload\.profiles\)/);
+  assert.match(watch, /mergeChatProfiles\(json\.profiles\)/);
+  assert.match(watch, /fetch\(`\/api\/lecture-aux\?\$\{auxQs\.toString\(\)\}`/);
+  assert.doesNotMatch(watch, /fetch\(`\/api\/student-engagement-core/);
+});
