@@ -11,6 +11,8 @@ on:
       - "tests/khazana-teacher-api.test.mjs"
       - "components/KhazanaMaterials.tsx"
       - "tests/khazana-materials.test.mjs"
+      - "app/api/infinity-tree/route.ts"
+      - "tests/khazana-api-proxy.test.mjs"
       - "tests/infinity-tab.test.mjs"
       - "tests/public-khazana-catalog.test.mjs"
       - "tests/khazana-pagination.test.mjs"
@@ -35,6 +37,6 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
       - name: Verify interactive Khazana home and safe public catalogue
-        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs tests/khazana-pagination.test.mjs tests/khazana-teacher-api.test.mjs tests/khazana-materials.test.mjs
+        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs tests/khazana-pagination.test.mjs tests/khazana-teacher-api.test.mjs tests/khazana-materials.test.mjs tests/khazana-api-proxy.test.mjs
       - name: Typecheck frontend
         run: npx tsc --noEmit
