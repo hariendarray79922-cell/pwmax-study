@@ -64,7 +64,7 @@ test("Khazana home mirrors PW's grouped course catalogue, not four subject-cover
   assert.match(home, /setTeacher\(/);
   assert.match(home, /setSubjectId\(/);
   assert.match(home, /setYear\(/);
-  assert.match(home, /onOpen\(\)/);
+  assert.match(home, /onClick=\{onOpen\}/);
   assert.doesNotMatch(home, /localStorage|sessionStorage|Bearer\s/);
   const parsed = ts.createSourceFile("KhazanaCourseHome.tsx",
     home, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
