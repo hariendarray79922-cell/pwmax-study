@@ -1652,7 +1652,12 @@ function WatchVideoInner() {
       const saved=readPollAnswers(window.localStorage,key) as Record<string,SavedPollAnswer>;
       alreadyAnswered=recordedPollHasAnswer(poll,saved[poll.id]);
     } catch {}
-    if (!alreadyAnswered) {
+    const startedAt = Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
+      ? source.startedAtMs : Date.now();
+    const stillVoting = Date.now() < startedAt + poll.votingDurationSeconds * 1000;
+    // Only interrupt the video for a currently-answerable poll. Historical
+    // active-poll API responses must not reopen a finished poll unexpectedly.
+    if (!alreadyAnswered && stillVoting && !poll.isResultGenerated) {
       setSelectedPollId(poll.id);
       setActivePanel("polls");
     }
