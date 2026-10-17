@@ -1,0 +1,30 @@
+// Pure presentation gates for video-synced recorded practice polls.
+// Never reveal a provider-supplied answer before its recorded result event.
+export function recordedPollRevealReady(poll, currentTime) {
+  return poll?.resultSeconds != null &&
+    Number.isFinite(currentTime) && currentTime >= poll.resultSeconds;
+}
+
+export function recordedPollOutcome(poll, saved, currentTime) {
+  if (!saved?.choices?.length) return "unanswered";
+  if (!recordedPollRevealReady(poll, currentTime) || !poll?.correctOptionIds?.length) return "pending";
+  const actual = [...new Set(saved.choices)].sort((a, b) => a - b);
+  const expected = [...new Set(poll.correctOptionIds)].sort((a, b) => a - b);
+  return actual.length === expected.length &&
+    actual.every((id, index) => id === expected[index]) ? "correct" : "wrong";
+}
+
+export function recordedPollClock(poll, currentTime) {
+  const start = Number.isFinite(Number(poll?.startSeconds)) ? Number(poll.startSeconds) : 0;
+  const duration = Math.max(0, Number(poll?.votingDurationSeconds) || 0);
+  const stop = poll?.stopSeconds == null ? Infinity : Number(poll.stopSeconds);
+  const end = Math.min(start + duration, Number.isFinite(stop) && stop >= start ? stop : Infinity);
+  const started = Number.isFinite(currentTime) && currentTime >= start;
+  const elapsed = Math.max(0, Number(currentTime) - start || 0);
+  const remaining = duration > 0 && started ? Math.max(0, Math.ceil(end - currentTime)) : 0;
+  const progress = duration > 0 && started
+    ? Math.max(0, Math.min(100, 100 * (Math.min(currentTime, end) - start) / duration))
+    : 0;
+  return { start, duration, elapsed, remaining, progress, started,
+    open: duration > 0 && started && remaining > 0 };
+}
