@@ -46,3 +46,14 @@ test("poll TSX parses, is responsive and supports reduced motion", () => {
   assert.match(styles, /@media\(max-width:470px\)/);
   assert.match(styles, /@media\(prefers-reduced-motion:reduce\)/);
 });
+
+test("PW MAX supports integer poll question without A-D options", () => {
+  assert.match(component, /Integer Type Poll/);
+  assert.match(component, /active.type === "INTEGER" \? <div className="pw-poll-integer-entry"/);
+  assert.match(component, /inputMode="numeric"/);
+  assert.match(component, /onAnswerInteger\(active.id, integerInput.trim\(\), Math.round\(elapsed\)\)/);
+  assert.match(component, /active.type === "INTEGER" \? <div className="pw-poll-integer-result"/);
+  assert.match(watch, /writePollIntegerAnswer/);
+  assert.match(styles, /\.pw-poll-integer-entry/);
+  assert.match(styles, /\.pw-poll-integer-result/);
+});
