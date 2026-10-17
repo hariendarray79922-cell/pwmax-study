@@ -68,7 +68,7 @@ async function getInfinityCatalog(
 function categoryFor(title: string): KhazanaMaterialTab | null {
   const label = String(title || "").toLowerCase();
   if (/dpp.*(?:sol|answer)|(?:solution|answer).*dpp/i.test(label)) return "Dpp's Sol";
-  if (/dpp|practice[\\s-]*sheet/i.test(label)) return "Dpp's";
+  if (/dpp|practice[\s-]*sheet/i.test(label)) return "Dpp's";
   if (/note|pdf.*lecture/i.test(label)) return "Notes";
   if (/lecture|video/i.test(label)) return "Lectures";
   return null;
@@ -394,8 +394,7 @@ export default function InfinityLearningPanel({
             )}
             {shownItems.length === 0 && !isCourseHome && level !== "subtopics" && level !== "contents" && (
               <div className="ilm-empty">
-                No {level === "contents" ? activeCategory.toLowerCase() : level} found on this page.
-                {level === "contents" && " Try another resource tab."}
+                No {level} found on this page.
               </div>
             )}
 
