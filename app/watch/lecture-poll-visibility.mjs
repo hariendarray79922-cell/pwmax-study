@@ -68,3 +68,19 @@ export function recordedPollRankingEligible(poll, answer) {
   return recordedPollHasAnswer(poll, answer) &&
     Array.isArray(poll?.leaderboard) && poll.leaderboard.length > 0;
 }
+
+
+// A PW recorded poll starts when playback first reaches its timeline event.
+// Once started, the countdown uses wall time; seeking, pausing, or rewinding
+// must never restart or extend the student's original voting window.
+export function recordedPollWallClock(poll, startedAtMs, nowMs) {
+  const duration = Math.max(0, Number(poll?.votingDurationSeconds) || 0);
+  const start = Number(startedAtMs);
+  const now = Number(nowMs);
+  const started = Number.isFinite(start) && start > 0;
+  const elapsed = started && Number.isFinite(now) ? Math.max(0, (now-start)/1000) : 0;
+  const remaining = started ? Math.max(0, Math.ceil(duration-elapsed)) : 0;
+  return { started, duration, elapsed, remaining,
+    open: started && duration > 0 && elapsed < duration,
+    ended: started && duration > 0 && elapsed >= duration };
+}
