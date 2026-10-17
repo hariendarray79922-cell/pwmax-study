@@ -62,3 +62,18 @@ test("Teacher catalogue Load More can fetch real next pages once local teacher l
   assert.match(home, /Show Less/);
   assert.match(home, /teachersLoading/);
 });
+
+test("Browse By Teachers Load More expands vertically, unlike horizontally scrolling course rows", () => {
+  const home = readFileSync(new URL("../components/KhazanaCourseHome.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../components/infinityLearning.css", import.meta.url), "utf8");
+  assert.match(home, /teachers\.slice\(0, visibleTeacherCount\)/);
+  assert.match(home, /setVisibleTeacherCount\(\(count\) => count \+ 12\)/);
+  assert.match(home, /aria-live="polite"/);
+  assert.match(css, /\.ilm-teacher-row\{display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(css, /\.ilm-teacher-row\{[^}]*overflow-x:auto/);
+  assert.doesNotMatch(css, /\.ilm-teacher-row\{[^}]*scroll-snap-type:x/);
+  assert.match(css, /@media\(max-width:570px\)\{\.ilm-teacher-row\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css, /@media\(max-width:370px\)\{\.ilm-teacher-row\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  // Only subject-wise teacher course previews retain their independent horizontal carousel.
+  assert.match(css, /\.ilm-khazana-card-row\{display:flex;overflow-x:auto/);
+});
