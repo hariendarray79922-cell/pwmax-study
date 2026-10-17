@@ -31,7 +31,7 @@ test("only submitted polls expose leaderboard; results require the result timest
   assert.match(component, /showPollLeaderboard && <div className="pw-poll-actions"/);
   assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
   assert.match(component, /disabled=\{!voting \|\|/);
-  assert.match(component, /anonymous recorded votes only/);
+  assert.match(component, /Provider-recorded results appear only for polls you answered/);
 });
 
 test("desktop poll width remains separate from chat/timeline", () => {
@@ -74,4 +74,17 @@ test("thumb vote UI offers both directions without inventing a score or PW submi
   assert.match(component, /outcome === "voted"/);
   assert.match(component, /const graded = submitted.filter/);
   assert.match(styles, /\.pw-poll-thumbs-choices/);
+});
+
+test("actual VPD ranked leaderboard and integer vote share display only after reveal", () => {
+  assert.match(component, /eligiblePolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
+  assert.match(component, /p.leaderboard\?\.length/);
+  assert.match(component, /PW VPD/);
+  assert.match(component, /row.name/);
+  assert.match(component, /row.points.toFixed\(2\)/);
+  assert.match(component, /row.timeTakenMs \/ 1000/);
+  assert.match(component, /active.correctVoteSummary\?\.percentage/);
+  assert.match(component, /active.correctVoteSummary.voteCount.toLocaleString\(\)/);
+  assert.match(component, /local answer is not submitted to PW/);
+  assert.match(styles, /\.pw-poll-official-leaderboard/);
 });
