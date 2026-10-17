@@ -30,7 +30,7 @@ test("only submitted polls expose leaderboard; results require the result timest
   assert.match(component, /setLeaderboardPollId\(active.id\); setTab\("leaderboard"\); onSelect\(null\)/);
   assert.match(component, /showPollLeaderboard && <div className="pw-poll-actions"/);
   assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
-  assert.match(component, /disabled=\{!voting\}/);
+  assert.match(component, /disabled=\{!voting \|\|/);
   assert.match(component, /anonymous recorded votes only/);
 });
 
