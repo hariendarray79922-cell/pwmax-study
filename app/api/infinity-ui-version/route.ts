@@ -6,7 +6,7 @@ export function GET() {
   return new Response(JSON.stringify({
     success: true,
     component: "InfinityLearningPanel",
-    release: "khazana-teacher-api-advanced-filters-20261017-v6"
+    release: "khazana-clean-teacher-ui-20261017-v7"
   }), {
     status: 200,
     headers: {

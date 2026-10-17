@@ -362,13 +362,12 @@ export default function InfinityLearningPanel({
 
         {!loading && !error && level !== "overview" && data && (
           <>
-            {data.source === "browser-public-metadata" && (
-              <p className="ilm-catalog-source">Public Khazana catalogue loaded from your browser. Videos and PDF files require authorized access.</p>
+            {data.source === "browser-public-metadata" && !isCourseHome && (
+              <p className="ilm-catalog-source">Public catalogue · Some materials require access</p>
             )}
             {data.source === "user-har-metadata-snapshot" && (
               <p className="ilm-catalog-source" role="status">
-                Partial Khazana catalogue from the 16 Oct 2026 capture. These are saved names and IDs, not the complete live list.
-                Videos, PDFs and any uncaptured chapters still require authorized access.
+                Saved preview (16 Oct 2026) · Some courses and materials may be missing.
               </p>
             )}
             {isCourseHome && (

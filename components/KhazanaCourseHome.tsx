@@ -214,7 +214,7 @@ export default function KhazanaCourseHome({
     <div className="ilm-khazana-home">
       <div className="ilm-khazana-banner" aria-label="Khazana course catalogue">
         <span aria-hidden="true">✦</span>
-        <div><strong>Khazana</strong><small>Entire Syllabus. One Destination.</small></div>
+        <div><strong>Khazana</strong></div>
         <span aria-hidden="true">✦</span>
       </div>
       <div className="ilm-khazana-search">
@@ -225,8 +225,8 @@ export default function KhazanaCourseHome({
         {query && <button type="button" onClick={() => setQuery("")}>Clear</button>}
       </div>
       <div className="ilm-khazana-heading">
-        <div><h3>All Courses</h3><p>Explore courses by subject and teacher</p></div>
-        <span className="ilm-catalog-count">{filteredCount} courses loaded <span aria-hidden="true">•</span> {subjects.length} subjects</span>
+        <div><h3>All Courses</h3></div>
+        <span className="ilm-catalog-count">{filteredCount} courses</span>
       </div>
       <div className="ilm-khazana-filters" aria-label="Khazana catalogue filters">
         <label>Subjects
@@ -276,7 +276,7 @@ export default function KhazanaCourseHome({
         {visibleGroups.map(({subject, group, filtered}, index) => (
           <section className="ilm-khazana-group" key={subject.id} aria-label={subject.title}>
             <div className="ilm-khazana-group-head">
-              <h4>{subject.title}<small>{filtered.length ? " · " + filtered.length + " courses" : ""}</small></h4>
+              <h4>{subject.title}</h4>
               <button type="button" onClick={() => onViewSubject(subject)}>View All <span aria-hidden="true">›</span></button>
             </div>
             {group?.source === "user-har-metadata-snapshot" && (
@@ -296,7 +296,7 @@ export default function KhazanaCourseHome({
           </section>
         ))}
         {!loading && visibleGroups.length === 0 && (
-          <div className="ilm-empty">No captured courses match those filters. Clear filters or browse another subject.</div>
+          <div className="ilm-empty">No matching courses.</div>
         )}
       </div>
       {teachers.length > 0 && (
@@ -305,7 +305,6 @@ export default function KhazanaCourseHome({
             <h4>Browse By Teachers</h4>
             {teacher && <button type="button" onClick={() => setTeacher("")}>All teachers <span aria-hidden="true">›</span></button>}
           </div>
-          <p className="ilm-khazana-teacher-helper">Tap a teacher to open all their Khazana courses, years and subject filters.</p>
           <div className="ilm-teacher-row">
             {teachers.slice(0, visibleTeacherCount).map(([name, course], index) => (
               <button type="button" key={name}
@@ -335,7 +334,7 @@ export default function KhazanaCourseHome({
             </div>
           )}
           <div className="ilm-teacher-load-actions">
-            <span aria-live="polite">{Math.min(visibleTeacherCount, teachers.length)} of {teachers.length} loaded teachers shown</span>
+            <span aria-live="polite">Showing {Math.min(visibleTeacherCount, teachers.length)} of {teachers.length}</span>
             {canLoadMoreTeachers && (
               <button type="button" className="ilm-load-more-button"
                 disabled={teachersLoading}
@@ -358,9 +357,6 @@ export default function KhazanaCourseHome({
           </div>
         </section>
       )}
-      <p className="ilm-khazana-footnote">
-        Course previews show the available catalogue metadata. Videos and PDFs require the provider's authorized access.
-      </p>
     </div>
   );
 }

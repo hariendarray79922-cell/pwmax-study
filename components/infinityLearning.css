@@ -247,3 +247,60 @@
   .ilm-teacher-filter-panel{padding:11px}
   .ilm-teacher-filter-panel .ilm-khazana-filters label{width:calc(50% - 5px);max-width:none}
 }
+
+
+/* Clean catalogue presentation: single back action on teacher detail. */
+.ilm-card:has(.ilm-khazana-home) > .ilm-section-head,
+.ilm-card:has(.ilm-teacher-detail) > .ilm-section-head{display:none}
+.ilm-card:has(.ilm-teacher-detail) > .ilm-heading .ilm-back{display:none}
+.ilm-khazana-home .ilm-khazana-heading{margin-top:14px;margin-bottom:14px;align-items:center}
+.ilm-khazana-home .ilm-khazana-heading h3{font-size:20px;letter-spacing:-.025em}
+.ilm-khazana-home .ilm-khazana-banner{min-height:105px;margin-bottom:23px;border-radius:13px}
+.ilm-khazana-home .ilm-khazana-banner strong{font-size:33px}
+.ilm-khazana-home .ilm-khazana-group{padding:4px 0 7px}
+.ilm-khazana-home .ilm-khazana-group-head{margin-bottom:12px}
+.ilm-khazana-home .ilm-khazana-group-head h4{font-size:17px}
+.ilm-khazana-home .ilm-khazana-filters{margin-bottom:29px}
+.ilm-khazana-home .ilm-catalog-count{background:transparent;border:0;color:var(--muted,#64748b);padding:5px 0;font-weight:650}
+.ilm-khazana-home .ilm-teacher-row{margin-top:10px}
+.ilm-khazana-home .ilm-teacher-card{border-radius:12px}
+.ilm-khazana-home .ilm-khazana-teachers{padding-top:4px}
+.ilm-teacher-detail-head{
+  background:linear-gradient(108deg,#f5f2ff 0%,#f5f9ff 72%,#f4fbf8 100%);
+  border:1px solid #e6e3f4;
+  border-radius:15px;
+  min-height:92px;
+  padding:17px 21px;
+  gap:15px;
+  margin-bottom:17px;
+  box-shadow:0 6px 20px rgba(62,52,115,.045)
+}
+.ilm-teacher-detail-head>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:9px 14px}
+.ilm-teacher-detail-head h3{font-size:22px;font-weight:800;line-height:1.3;margin:0;overflow-wrap:anywhere}
+.ilm-teacher-course-count{border-radius:30px;background:#ece9fb;border:1px solid #e0dbf7;color:#5e55a9;padding:5px 10px;font-size:11px;font-weight:800;white-space:nowrap}
+.ilm-teacher-back{
+  display:inline-flex;align-items:center;justify-content:center;
+  border-radius:10px;padding:10px 14px;min-height:39px;
+  color:#5a50ad;white-space:nowrap;
+  box-shadow:0 2px 7px rgba(70,60,125,.04)
+}
+.ilm-teacher-back:focus-visible{outline:3px solid #aca2f3;outline-offset:2px}
+.ilm-teacher-filter-panel{padding:14px 16px;margin-bottom:18px;box-shadow:0 5px 18px rgba(28,39,76,.035)}
+.ilm-teacher-filter-panel .ilm-khazana-search{margin-bottom:12px;min-height:44px}
+.ilm-teacher-filter-panel .ilm-khazana-filters{gap:9px}
+.ilm-teacher-results{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:3px 0 13px}
+.ilm-teacher-results strong{font-size:16px;letter-spacing:-.015em}
+.ilm-teacher-results span{color:var(--muted,#64748b);font-size:11px;font-weight:650}
+.ilm-teacher-course-entry .ilm-course-meta{gap:7px}
+.ilm-teacher-course-entry .ilm-course-meta strong{font-size:13px}
+.ilm-teacher-course-entry .ilm-course-meta small{font-size:11px}
+.ilm-teacher-detail .ilm-catalog-source{margin-bottom:12px}
+@media(max-width:570px){
+  .ilm-teacher-detail-head{min-height:0;padding:13px;gap:11px}
+  .ilm-teacher-detail-head h3{font-size:19px}
+  .ilm-teacher-back{padding:8px 11px;min-height:36px;font-size:11px}
+  .ilm-teacher-course-count{padding:4px 8px}
+  .ilm-khazana-home .ilm-khazana-banner{min-height:88px}
+  .ilm-khazana-home .ilm-khazana-banner strong{font-size:27px}
+  .ilm-khazana-home .ilm-khazana-group-head h4{font-size:15px}
+}
