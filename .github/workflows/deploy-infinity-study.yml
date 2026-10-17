@@ -11,6 +11,8 @@ on:
       - "components/infinityLearning.css"
       - "tests/infinity-tab.test.mjs"
       - "tests/public-khazana-catalog.test.mjs"
+      - "tests/khazana-pagination.test.mjs"
+      - "lib/khazana-pagination.ts"
       - "lib/public-khazana-catalog.ts"
       - "app/api/infinity-ui-version/route.ts"
   workflow_dispatch:
@@ -38,7 +40,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Verify Infinity button and hierarchy integration
-        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs
+        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs tests/khazana-pagination.test.mjs
       - name: Verify frontend TypeScript
         run: npx tsc --noEmit
       - name: Build current Study frontend for Cloudflare
@@ -68,5 +70,5 @@ jobs:
           test "$code" = "200"
           test -s /tmp/pwmax-infinity-batch.html
           version_body=$(curl --max-time 30 --retry 3 --retry-all-errors -fsS             -H 'Cache-Control: no-cache'             "https://study.pwmax.live/api/infinity-ui-version?check=${GITHUB_SHA}")
-          echo "$version_body" | grep -Fq '"release":"khazana-teacher-carousel-20261017-v2"'
+          echo "$version_body" | grep -Fq '"release":"khazana-load-more-20261017-v3"'
           echo "Infinity browser metadata fallback version is LIVE"

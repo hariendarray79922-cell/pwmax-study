@@ -16,6 +16,8 @@ export type KhazanaSubjectItem = { id: string; title: string };
 export type KhazanaCourseGroup = {
   items: KhazanaCourseItem[];
   source?: string;
+  page?: number;
+  hasMore?: boolean;
   error?: string;
 };
 type Props = {
@@ -25,6 +27,9 @@ type Props = {
   onViewSubject: (subject: KhazanaSubjectItem) => void;
   onOpenCourse: (subject: KhazanaSubjectItem, course: KhazanaCourseItem) => void;
   onRetry: () => void;
+  onLoadMoreTeachers: () => void;
+  teachersLoading: boolean;
+  teachersLoadError: string;
 };
 
 function teacherName(course: KhazanaCourseItem) {
@@ -131,7 +136,8 @@ function TeacherCourseRow({courses, subject, subjectIndex, onOpenCourse}: {
 }
 
 export default function KhazanaCourseHome({
-  subjects, groups, loading, onViewSubject, onOpenCourse, onRetry
+  subjects, groups, loading, onViewSubject, onOpenCourse, onRetry,
+  onLoadMoreTeachers, teachersLoading, teachersLoadError
 }: Props) {
   const [query, setQuery] = useState("");
   const [subjectId, setSubjectId] = useState("");
@@ -139,6 +145,7 @@ export default function KhazanaCourseHome({
   const [year, setYear] = useState("");
   const [courseType, setCourseType] = useState("");
   const [batchFilter, setBatchFilter] = useState("");
+  const [visibleTeacherCount, setVisibleTeacherCount] = useState(12);
   const allCourses = useMemo(() => subjects.flatMap(subject =>
     (groups[subject.id]?.items || []).map(course => ({subject, course}))
   ), [groups, subjects]);
@@ -168,6 +175,9 @@ export default function KhazanaCourseHome({
     .filter(row =>
       !query && !teacher && !year && !courseType && !batchFilter || row.filtered.length > 0);
   const filteredCount = visibleGroups.reduce((n, row) => n + row.filtered.length, 0);
+  const moreLocalTeachers = teachers.length > visibleTeacherCount;
+  const moreRemoteTeachers = subjects.some((subject) => Boolean(groups[subject.id]?.hasMore));
+  const canLoadMoreTeachers = moreLocalTeachers || moreRemoteTeachers;
 
   return (
     <div className="ilm-khazana-home">
@@ -185,7 +195,7 @@ export default function KhazanaCourseHome({
       </div>
       <div className="ilm-khazana-heading">
         <div><h3>All Courses</h3><p>Explore courses by subject and teacher</p></div>
-        <span>{filteredCount} courses in this preview</span>
+        <span className="ilm-catalog-count">{filteredCount} courses loaded <span aria-hidden="true">•</span> {subjects.length} subjects</span>
       </div>
       <div className="ilm-khazana-filters" aria-label="Khazana catalogue filters">
         <label>Subjects
@@ -257,8 +267,9 @@ export default function KhazanaCourseHome({
             <h4>Browse By Teachers</h4>
             {teacher && <button type="button" onClick={() => setTeacher("")}>All teachers <span aria-hidden="true">›</span></button>}
           </div>
+          <p className="ilm-khazana-teacher-helper">Choose a teacher to see their courses above.</p>
           <div className="ilm-teacher-row">
-            {teachers.slice(0, 12).map(([name, course], index) => (
+            {teachers.slice(0, visibleTeacherCount).map(([name, course], index) => (
               <button type="button" key={name}
                 className={"ilm-teacher-card" + (teacher === name ? " selected" : "")}
                 onClick={() => {
@@ -270,6 +281,34 @@ export default function KhazanaCourseHome({
                 <small>{name}</small>
               </button>
             ))}
+          </div>
+          {teachersLoadError && (
+            <div className="ilm-load-more-error" role="alert">
+              Couldn’t load more teacher courses: {teachersLoadError}
+              <button type="button" onClick={onLoadMoreTeachers}>Retry</button>
+            </div>
+          )}
+          <div className="ilm-teacher-load-actions">
+            <span>{Math.min(visibleTeacherCount, teachers.length)} of {teachers.length} loaded teachers shown</span>
+            {canLoadMoreTeachers && (
+              <button type="button" className="ilm-load-more-button"
+                disabled={teachersLoading}
+                onClick={() => {
+                  if (moreLocalTeachers) {
+                    setVisibleTeacherCount((count) => count + 12);
+                  } else {
+                    setVisibleTeacherCount((count) => count + 12);
+                    onLoadMoreTeachers();
+                  }
+                }}>
+                {teachersLoading ? "Loading teachers…" : "Load More Teachers"} {!teachersLoading && <span aria-hidden="true">↓</span>}
+              </button>
+            )}
+            {visibleTeacherCount > 12 && (
+              <button type="button" className="ilm-show-less" onClick={() => setVisibleTeacherCount(12)}>
+                Show Less
+              </button>
+            )}
           </div>
         </section>
       )}

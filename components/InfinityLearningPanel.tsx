@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import "./infinityLearning.css";
 import { fetchPublicKhazanaCatalog } from "../lib/public-khazana-catalog";
+import { mergeKhazanaItems, hasMoreKhazanaItems } from "../lib/khazana-pagination";
 import KhazanaCourseHome, { KhazanaCourseTile, type KhazanaCourseGroup } from "./KhazanaCourseHome";
 
 type Level = "overview" | "subjects" | "chapters" | "topics" | "subtopics" | "contents";
@@ -85,11 +86,16 @@ export default function InfinityLearningPanel({
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ApiResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState("");
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [subtopicItems, setSubtopicItems] = useState<Item[]>([]);
   const [courseGroups, setCourseGroups] = useState<Record<string, KhazanaCourseGroup>>({});
   const [coursesLoading, setCoursesLoading] = useState(false);
+  const [teachersLoading, setTeachersLoading] = useState(false);
+  const [teachersLoadError, setTeachersLoadError] = useState("");
+  const teacherRequest = useRef<AbortController | null>(null);
 
   const level = LEVELS[Math.min(path.length, LEVELS.length - 1)];
   const currentTitle = path[path.length - 1]?.title || batchName || "Infinity Learning";
@@ -101,25 +107,54 @@ export default function InfinityLearningPanel({
     setError("");
     setSubtopicItems([]);
     setCourseGroups({});
+    setLoadMoreError("");
+    setTeachersLoadError("");
+    teacherRequest.current?.abort();
   }, [batchId]);
 
   useEffect(() => {
     if (!ID_PATTERN.test(batchId || "")) return;
     const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    setData(null);
+    if (page === 1) {
+      setLoading(true);
+      setError("");
+      setData(null);
+      setLoadMoreError("");
+    } else {
+      // Preserve already loaded Lectures, Notes, DPPs, Topics and courses.
+      setLoadingMore(true);
+      setLoadMoreError("");
+    }
     void getInfinityCatalog(batchId, level, path, page, controller.signal, level === "chapters")
       .then((payload) => {
         if (controller.signal.aborted) return;
-        setData(payload);
+        setData((previous) => {
+          if (page === 1 || !previous) return payload;
+          const previousItems = previous.items || [];
+          const nextItems = payload.items || [];
+          return {
+            ...payload,
+            items: mergeKhazanaItems(previousItems, nextItems),
+            hasMore: hasMoreKhazanaItems(previousItems, nextItems, Boolean(payload.hasMore))
+          };
+        });
         if (level === "subtopics" && page === 1) setSubtopicItems(payload.items || []);
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
-        setError(reason instanceof Error ? reason.message : "Unable to load Infinity Learning.");
+        const message = reason instanceof Error ? reason.message : "Unable to load Infinity Learning.";
+        if (page > 1) {
+          setLoadMoreError(message);
+        } else {
+          setError(message);
+        }
       })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      });
     return () => controller.abort();
   }, [batchId, path, level, page, refresh]);
 
@@ -129,16 +164,22 @@ export default function InfinityLearningPanel({
     if (level !== "subjects" || path.length !== 1 || !data?.items) return;
     const subjects = data.items.filter((subject) => ID_PATTERN.test(subject.id)).slice(0, 8);
     const controller = new AbortController();
+    teacherRequest.current?.abort();
+    setTeachersLoading(false);
+    setTeachersLoadError("");
     setCoursesLoading(true);
     setCourseGroups({});
     void Promise.all(subjects.map(async subject => {
       const selections = [path[0], { id: subject.id, title: subject.title }];
       try {
         const result = await getInfinityCatalog(batchId, "chapters", selections, 1, controller.signal, true);
-        return { id: subject.id, value: { items: result.items || [], source: result.source } };
+        return { id: subject.id, value: {
+          items: result.items || [], source: result.source,
+          page: 1, hasMore: Boolean(result.hasMore)
+        } };
       } catch (reason) {
         return { id: subject.id, value: {
-          items: [],
+          items: [], page: 1, hasMore: false,
           error: reason instanceof Error ? reason.message : "Courses unavailable"
         } };
       }
@@ -152,6 +193,62 @@ export default function InfinityLearningPanel({
     });
     return () => controller.abort();
   }, [batchId, data, level, path, refresh]);
+
+  // Browse By Teachers can request additional authorized/public catalogue
+  // pages only for subjects that report hasMore. Abort when navigating away.
+  useEffect(() => () => teacherRequest.current?.abort(), [batchId, path]);
+
+  async function loadMoreTeachers() {
+    if (teachersLoading || level !== "subjects" || path.length !== 1) return;
+    const available = (data?.items || []).filter((subject) =>
+      ID_PATTERN.test(subject.id) && Boolean(courseGroups[subject.id]?.hasMore));
+    if (available.length === 0) return;
+    teacherRequest.current?.abort();
+    const controller = new AbortController();
+    teacherRequest.current = controller;
+    setTeachersLoading(true);
+    setTeachersLoadError("");
+    try {
+      const results = await Promise.allSettled(available.map(async (subject) => {
+        const group = courseGroups[subject.id];
+        const result = await getInfinityCatalog(
+          batchId, "chapters", [path[0], subject], (group.page || 1) + 1,
+          controller.signal, true
+        );
+        return { subjectId: subject.id, payload: result };
+      }));
+      if (controller.signal.aborted) return;
+      const completed = results.filter((entry): entry is PromiseFulfilledResult<{
+        subjectId: string; payload: ApiResult
+      }> => entry.status === "fulfilled");
+      setCourseGroups((previous) => {
+        const updated = { ...previous };
+        for (const { subjectId, payload } of completed.map((entry) => entry.value)) {
+          const group = previous[subjectId];
+          if (!group) continue;
+          const nextItems = payload.items || [];
+          updated[subjectId] = {
+            ...group,
+            items: mergeKhazanaItems(group.items, nextItems),
+            page: (group.page || 1) + 1,
+            hasMore: hasMoreKhazanaItems(group.items, nextItems, Boolean(payload.hasMore)),
+            source: payload.source
+          };
+        }
+        return updated;
+      });
+      const failures = results.filter((entry) => entry.status === "rejected");
+      if (failures.length > 0) {
+        setTeachersLoadError(failures.length + " subject course list(s) could not load. Retry to fetch remaining courses.");
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setTeachersLoadError(reason instanceof Error ? reason.message : "More teachers unavailable.");
+      }
+    } finally {
+      if (!controller.signal.aborted) setTeachersLoading(false);
+    }
+  }
 
   function openSubject(subject: Selection) {
     if (!ID_PATTERN.test(subject.id) || path.length < 1) return;
@@ -241,7 +338,7 @@ export default function InfinityLearningPanel({
             <div>
               <h3>{currentTitle}</h3>
               <p>{level === "subjects" ? "Explore courses by subject and teacher" :
-                level === "chapters" ? "Choose a chapter" :
+                level === "chapters" ? "Choose a teacher's course" :
                 level === "topics" ? "Choose a topic" :
                 level === "subtopics" ? "Choose a section" : "Study material"}</p>
             </div>
@@ -282,6 +379,9 @@ export default function InfinityLearningPanel({
                 onViewSubject={openSubject}
                 onOpenCourse={openCourse}
                 onRetry={() => setRefresh((value) => value + 1)}
+                onLoadMoreTeachers={loadMoreTeachers}
+                teachersLoading={teachersLoading}
+                teachersLoadError={teachersLoadError}
               />
             )}
             {(level === "subtopics" || level === "contents") && tabItems.length > 0 && (
@@ -351,11 +451,21 @@ export default function InfinityLearningPanel({
               </div>
             )}
 
-            {(page > 1 || data.hasMore) && (
-              <div className="ilm-pager">
-                <button type="button" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>← Previous</button>
-                <span>Page {page}</span>
-                <button type="button" disabled={!data.hasMore} onClick={() => setPage((p) => p + 1)}>Next →</button>
+            {loadMoreError && (
+              <div className="ilm-load-more-error" role="alert">
+                Couldn’t load more items: {loadMoreError}
+                <button type="button" onClick={() => setRefresh((n) => n + 1)}>Retry</button>
+              </div>
+            )}
+            {data.hasMore && (
+              <div className="ilm-load-more-area">
+                <span>{items.length} items loaded</span>
+                <button type="button" className="ilm-load-more-button"
+                  disabled={loading || loadingMore || Boolean(loadMoreError)}
+                  onClick={() => setPage((previous) => previous + 1)}>
+                  {loadingMore ? "Loading more…" : "Load More"}
+                  {!loadingMore && <span aria-hidden="true"> ↓</span>}
+                </button>
               </div>
             )}
           </>

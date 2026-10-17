@@ -9,6 +9,8 @@ on:
       - "lib/public-khazana-catalog.ts"
       - "tests/infinity-tab.test.mjs"
       - "tests/public-khazana-catalog.test.mjs"
+      - "tests/khazana-pagination.test.mjs"
+      - "lib/khazana-pagination.ts"
       - ".github/workflows/verify-khazana-home.yml"
   workflow_dispatch:
 
@@ -29,6 +31,6 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
       - name: Verify interactive Khazana home and safe public catalogue
-        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs
+        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs tests/khazana-pagination.test.mjs
       - name: Typecheck frontend
         run: npx tsc --noEmit

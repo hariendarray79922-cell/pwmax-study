@@ -191,7 +191,7 @@ test("Malformed IDs cannot be used to construct arbitrary cross-origin paths", a
 
 test("Neither helper nor Infinity panel handles provider cookies, JWTs or session storage", () => {
   const panel = readFileSync(new URL("../components/InfinityLearningPanel.tsx", import.meta.url), "utf8");
-  assert.match(panel, /fetchPublicKhazanaCatalog\(level, path, page, controller.signal\)/);
+  assert.match(panel, /fetchPublicKhazanaCatalog\(level, path, page, signal\)/);
   assert.match(panel, /browser-public-metadata/);
   assert.doesNotMatch(source + panel, /localStorage|sessionStorage|Bearer [A-Za-z0-9]/);
 });
