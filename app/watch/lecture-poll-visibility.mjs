@@ -6,6 +6,13 @@ export function recordedPollRevealReady(poll, currentTime) {
 }
 
 export function recordedPollHasAnswer(poll, saved) {
+  // Even when the Watch Page stays open, expired local practice answers
+  // must not keep the Poll Leaderboard unlocked. Older in-memory test
+  // fixtures lacking this optional field retain their existing semantics.
+  if (saved?.expiresAt != null) {
+    const expiresAt = Number(saved.expiresAt);
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
+  }
   if (poll?.type === "INTEGER") return typeof saved?.numericAnswer === "string" &&
     /^[+-]?\d{1,13}$/.test(saved.numericAnswer);
   if (poll?.type === "NUMERICAL") return typeof saved?.numericAnswer === "string" &&
