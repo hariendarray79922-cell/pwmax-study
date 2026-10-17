@@ -105,3 +105,17 @@ test("Khazana course tiles avoid unreachable chapters branch after a separate ch
     "TypeScript TS2367: chapters is impossible after level !== chapters");
   assert.match(panel, /level === "topics" \|\| level === "subtopics" \? "ilm-tile-grid"/);
 });
+
+test("Khazana course cards fit the Study panel and remain readable like the screenshot", () => {
+  const css = readFileSync(new URL("../components/infinityLearning.css", import.meta.url), "utf8");
+  const home = readFileSync(new URL("../components/KhazanaCourseHome.tsx", import.meta.url), "utf8");
+  assert.match(css, /\.ilm-khazana-home\{width:100%;overflow-x:clip\}/);
+  assert.match(css, /\.ilm-course-carousel\{position:relative;width:100%;overflow:hidden\}/);
+  assert.match(css, /\.ilm-khazana-card-row\{[\s\S]*?overflow-x:auto/);
+  assert.match(css, /\.ilm-course-row-item\{[\s\S]*?max-width:245px/);
+  assert.match(css, /\.ilm-carousel-controls\{[\s\S]*?pointer-events:none/);
+  assert.match(css, /\.ilm-carousel-controls button\{[\s\S]*?pointer-events:auto/);
+  assert.match(css, /@media\(max-width:560px\)/);
+  assert.match(home, /<TeacherCourseRow courses=\{filtered\}/);
+  assert.match(home, /<div className="ilm-teacher-row">/);
+});
