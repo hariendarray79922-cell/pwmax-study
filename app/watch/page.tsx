@@ -1452,7 +1452,9 @@ function WatchVideoInner() {
       const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
       const badge = Number(c?.badge1 ?? c?.badge);
       const badge2 = Number(c?.badge2);
-      const rawLikes = c?.likeCount ?? c?.likes ?? c?.totalLikes ?? c?.reactions?.likes;
+      // Captured PW comment feed calls this field upvoteCount.
+      const rawLikes = c?.upvoteCount ?? c?.likeCount ?? c?.likes ??
+        c?.totalLikes ?? c?.reactions?.likes;
       const likes = rawLikes == null ? null : Number(rawLikes);
       const explicitId = s(c?._id || c?.id || c?.commentId || c?.messageId);
 
