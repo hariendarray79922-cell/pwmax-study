@@ -18,6 +18,22 @@ type Paged = { items: KhazanaEntry[]; page: number; hasMore: boolean };
 const title = (item: KhazanaEntry) => item.title.toLowerCase();
 const norm = (value?: string) => String(value || "").toLowerCase();
 
+function TeacherCoursePhoto({course, teacherName}: {course: KhazanaEntry; teacherName: string}) {
+  const [failed, setFailed] = useState(false);
+  const initials = teacherName.split(/\\s+/).filter(Boolean).slice(0,2)
+    .map((part) => part[0]).join("").toUpperCase() || "∞";
+  return (
+    <span className="ilm-course-poster ilm-course-poster-0">
+      <span className="ilm-course-status">{course.courseType || "Complete"}</span>
+      {course.imageUrl && !failed ?
+        <img className="ilm-course-photo" src={course.imageUrl} alt=""
+          loading="lazy" referrerPolicy="no-referrer"
+          onError={() => setFailed(true)} /> :
+        <span className="ilm-course-avatar" aria-hidden="true">{initials}</span>}
+    </span>
+  );
+}
+
 export default function KhazanaTeacherCourses({
   teacherId, teacherName, programId, subjects, onBack, onOpenCourse
 }: Props) {
@@ -185,13 +201,7 @@ export default function KhazanaTeacherCourses({
             <div className="ilm-teacher-course-entry" role="listitem" key={course.id}>
               <button type="button" className="ilm-course-card" disabled={!s}
                 onClick={() => { if (s) onOpenCourse(s, course); }}>
-                <span className="ilm-course-poster ilm-course-poster-0">
-                  <span className="ilm-course-status">{course.courseType || "Complete"}</span>
-                  {course.imageUrl ?
-                    <img className="ilm-course-photo" src={course.imageUrl} alt="" loading="lazy"
-                      referrerPolicy="no-referrer" /> :
-                    <span className="ilm-course-avatar">∞</span>}
-                </span>
+                <TeacherCoursePhoto course={course} teacherName={course.teacherName || teacherName} />
                 <span className="ilm-course-meta">
                   <strong>{course.title}</strong>
                   <small>By {course.teacherName || teacherName}</small>
