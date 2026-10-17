@@ -44,9 +44,9 @@
 .ilm-khazana-placeholder{min-height:90px;border-radius:8px;border:1px dashed var(--border,#e2e8f0);display:flex;align-items:center;gap:12px;justify-content:center;font-size:12px;color:var(--muted,#64748b)}
 .ilm-khazana-placeholder button{border:0;background:transparent;font-weight:800;color:#5c55ad;cursor:pointer}
 .ilm-khazana-teachers{margin-top:38px}
-.ilm-teacher-row{display:flex;gap:14px;overflow-x:auto;padding:5px 0 12px;scrollbar-width:thin}
-.ilm-teacher-card{border:0;background:transparent;display:flex;flex-direction:column;gap:7px;align-items:center;min-width:108px;width:108px;cursor:pointer;color:var(--text,#111827);padding:0 0 7px}
-.ilm-teacher-portrait{display:grid;place-items:center;width:105px;height:96px;border-radius:8px;overflow:hidden}
+.ilm-teacher-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px 12px;overflow:visible;padding:6px 0 15px;align-items:start}
+.ilm-teacher-card{border:1px solid transparent;border-radius:12px;background:transparent;display:flex;flex-direction:column;gap:8px;align-items:center;justify-self:center;min-width:0;width:100%;max-width:128px;cursor:pointer;color:var(--text,#111827);padding:7px 5px 10px;transition:background .16s,border-color .16s}
+.ilm-teacher-portrait{display:grid;place-items:center;width:100%;max-width:112px;height:100px;border-radius:10px;overflow:hidden}
 .ilm-teacher-portrait img{width:100%;height:100%;object-fit:contain;object-position:center bottom}
 .ilm-teacher-portrait>span{font-size:23px;font-weight:800;opacity:.7}
 .ilm-teacher-card small{font-size:11px;text-align:center;line-height:1.3;font-weight:700}
@@ -117,9 +117,15 @@
 .ilm-khazana-full-courses{gap:15px}
 .ilm-content-grid .ilm-file{border-radius:11px;transition:border-color .15s,box-shadow .15s}
 .ilm-content-grid .ilm-file:hover{border-color:#9b94e0;box-shadow:0 6px 16px rgba(31,41,77,.07)}
-.ilm-teacher-row{padding-bottom:16px;scroll-snap-type:x proximity}
-.ilm-teacher-card{scroll-snap-align:start}
+.ilm-teacher-row{padding-bottom:16px}
+.ilm-teacher-card:hover{background:var(--ilm-accent-soft,rgba(105,91,222,.09));border-color:var(--border,#e2e8f0)}
 .ilm-khazana-footnote{border-top:1px solid var(--border,#e4e7ef);padding-top:16px;margin-top:22px}
 @media(max-width:760px){.ilm-course-poster{height:118px}.ilm-catalog-count{font-size:10px}.ilm-khazana-filters{gap:7px}.ilm-khazana-group-head h4{font-size:14px}}
 @media(max-width:540px){.ilm-course-poster{height:115px}.ilm-teacher-load-actions,.ilm-load-more-area{gap:10px}.ilm-load-more-button{width:100%;min-width:0}.ilm-show-less{width:100%}.ilm-khazana-heading{align-items:center}.ilm-catalog-count{white-space:normal;max-width:145px;text-align:center}.ilm-teacher-row{gap:10px}}
 @media(prefers-reduced-motion:reduce){.ilm-load-more-button,.ilm-khazana-search,.ilm-course-card{transition:none}}
+
+/* Browse By Teachers grows DOWN when Load More reveals additional portrait cards. */
+@media(max-width:1000px){.ilm-teacher-row{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:790px){.ilm-teacher-row{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 10px}}
+@media(max-width:570px){.ilm-teacher-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px}.ilm-teacher-card{max-width:120px}}
+@media(max-width:370px){.ilm-teacher-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
