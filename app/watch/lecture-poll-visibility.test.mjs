@@ -91,3 +91,13 @@ test("numerical decimal attempts are answer-gated and reveal-synced", () => {
   assert.equal(recordedPollLeaderboardEligible(numerical,answer,120),true);
   assert.equal(recordedPollOutcome(numerical,{choices:[],numericAnswer:"2.7"},120),"wrong");
 });
+
+test("thumb vote is an ungraded attempt; skip and pre-result cannot show percentages", () => {
+  const vote={...poll,type:"THUMBS",correctOptionIds:[1],resultSeconds:120};
+  assert.equal(recordedPollOutcome(vote,undefined,130),"unanswered");
+  assert.equal(recordedPollLeaderboardEligible(vote,undefined,130),false);
+  assert.equal(recordedPollOutcome(vote,{choices:[1]},119),"pending");
+  assert.equal(recordedPollLeaderboardEligible(vote,{choices:[1]},119),false);
+  assert.equal(recordedPollOutcome(vote,{choices:[2]},130),"voted");
+  assert.equal(recordedPollLeaderboardEligible(vote,{choices:[2]},130),true);
+});
