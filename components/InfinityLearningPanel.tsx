@@ -30,6 +30,9 @@ const PUBLIC_CACHE_CAP = 80;
 // Only anonymous/public metadata is stored here. Authenticated catalogue
 // responses are deliberately never cached or shared between students.
 const publicCatalogCache = new Map<string, { until: number; result: ApiResult }>();
+// Keep a brief negative hint for failed anonymous reads, rather than
+// repeatedly probing the same denied/CORS-blocked public endpoint.
+const publicCatalogFailures = new Map<string, number>();
 
 // Bound concurrent upstream requests, including "Browse by teachers". This
 // avoids simultaneously bursting every subject's catalogue endpoint.
@@ -64,18 +67,28 @@ async function getInfinityCatalog(
     const cached = publicCatalogCache.get(key);
     if (cached && cached.until > Date.now() && !signal.aborted) return cached.result;
     if (cached) publicCatalogCache.delete(key);
-    try {
-      publicAttempted = true;
-      const direct = await fetchPublicKhazanaCatalog(level, path, page, signal);
-      // A genuine empty page is valid. Do not make a second Worker request
-      // or resurrect stale snapshot items to replace it.
-      if (publicCatalogCache.size >= PUBLIC_CACHE_CAP) {
-        publicCatalogCache.delete(publicCatalogCache.keys().next().value!);
+    if ((publicCatalogFailures.get(key) || 0) <= Date.now()) {
+      try {
+        publicAttempted = true;
+        const direct = await fetchPublicKhazanaCatalog(level, path, page, signal);
+        // A genuine empty page is valid. Do not make a second Worker request
+        // or resurrect stale snapshot items to replace it.
+        if (publicCatalogCache.size >= PUBLIC_CACHE_CAP) {
+          publicCatalogCache.delete(publicCatalogCache.keys().next().value!);
+        }
+        publicCatalogCache.set(key, { until: Date.now() + PUBLIC_CATALOG_TTL_MS, result: direct });
+        publicCatalogFailures.delete(key);
+        return direct;
+      } catch (e) {
+        if (signal.aborted) throw e;
+        // Rate limiting is a stop signal, not a reason to immediately hit
+        // another endpoint with the same request.
+        if (/HTTP 429\b/.test(e instanceof Error ? e.message : "")) throw e;
+        if (publicCatalogFailures.size >= PUBLIC_CACHE_CAP) {
+          publicCatalogFailures.delete(publicCatalogFailures.keys().next().value!);
+        }
+        publicCatalogFailures.set(key, Date.now() + 30_000);
       }
-      publicCatalogCache.set(key, { until: Date.now() + PUBLIC_CATALOG_TTL_MS, result: direct });
-      return direct;
-    } catch (e) {
-      if (signal.aborted) throw e;
     }
   }
   const search = new URLSearchParams({
