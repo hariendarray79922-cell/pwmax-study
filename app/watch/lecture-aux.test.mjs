@@ -98,7 +98,7 @@ test("live bursts display together without 75ms delay for every message",()=>{
 
 test("stalled live socket refreshes ticket then falls back without frozen chat",()=>{
   assert.match(watch, /if \(now-lastSnapshotAt > 25_000\)/);
-  assert.match(watch, /ws.close\(1011, "Live feed timeout"\)/);
+  assert.match(watch, /ws.close\(4001, "Live feed timeout"\)/);
   assert.match(watch, /if \(attempts < 3\) retryTimer=setTimeout/);
   assert.match(watch, /else startFallback\(\)/);
   assert.match(watch, /if \(message.success\) \{/);
