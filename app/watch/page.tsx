@@ -1108,13 +1108,14 @@ function WatchVideoInner() {
       return { start: seekableStart, end: seekableEnd, source: 'media' as const };
     }
 
+    // On live HLS, media.duration can appear finite while old segments are
+    // unavailable. Only Shaka.seekRange() or media.seekable proves DVR support.
+    // Do not advertise a fake 0..duration history to the student.
+    if (isLiveStream) return { start: current, end: current, source: 'no-dvr' as const };
     const duration = Number(video?.duration);
     if (Number.isFinite(duration) && duration > 0 && duration <= MAX_REASONABLE_LIVE_WINDOW) {
       return { start: 0, end: duration, source: 'duration' as const };
     }
-    // An unknown live DVR window must not become a fake seekable second.
-    // Wait for Shaka.seekRange() or media.seekable to expose a real range.
-    if (isLiveStream) return { start: current, end: current, source: 'no-dvr' as const };
     return { start: Math.max(0, current - 1), end: Math.max(0, current), source: 'fallback' as const };
   }
 
