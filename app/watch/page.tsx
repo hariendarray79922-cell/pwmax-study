@@ -3116,7 +3116,8 @@ function WatchVideoInner() {
                   <div className="pw-chat-profile-backdrop" role="presentation"
                     onClick={() => setSelectedChatProfile(null)}>
                     <div role="dialog" aria-modal="true" aria-label="PW student profile"
-                      className="pw-chat-profile-card" onClick={event => event.stopPropagation()}>
+                      className={"pw-chat-profile-card" + ((chatProfiles[selectedChatProfile]?.level ?? 0) >= 10 ? " is-advanced" : "")}
+                      onClick={event => event.stopPropagation()}>
                       <div className="pw-chat-profile-portrait">
                         {chatProfiles[selectedChatProfile]?.avatar || chatMessages.find(m => m.userId === selectedChatProfile)?.avatar
                           ? <img src={chatProfiles[selectedChatProfile]?.avatar || chatMessages.find(m => m.userId === selectedChatProfile)?.avatar} alt="" loading="lazy" />
@@ -3503,6 +3504,10 @@ function WatchVideoInner() {
           border:1px solid #b5a14b;border-radius:12px;background:#fff;
           box-shadow:0 18px 48px rgba(0,0,0,.22);text-align:center;overflow:visible
         }
+        /* PW-inspired warm profile card accent for high-level accounts. */
+        .pw-chat-profile-card.is-advanced{border-color:#c8a23b}
+        .pw-chat-profile-card.is-advanced .pw-chat-profile-cover{background-color:#624216}
+        .pw-chat-profile-card.is-advanced .pw-chat-profile-portrait{border-color:#e3b72e}
         .pw-chat-profile-portrait{
           position:absolute;z-index:3;top:-37px;left:50%;transform:translateX(-50%);
           width:74px;height:74px;border:2px solid #c5a63a;border-radius:50%;
