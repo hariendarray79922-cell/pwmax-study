@@ -6,15 +6,17 @@ export function recordedPollRevealReady(poll, currentTime) {
 }
 
 export function recordedPollHasAnswer(poll, saved) {
-  return poll?.type === "INTEGER" ?
-    typeof saved?.numericAnswer === "string" && /^[+-]?\d{1,13}$/.test(saved.numericAnswer) :
-    Boolean(saved?.choices?.length);
+  if (poll?.type === "INTEGER") return typeof saved?.numericAnswer === "string" &&
+    /^[+-]?\d{1,13}$/.test(saved.numericAnswer);
+  if (poll?.type === "NUMERICAL") return typeof saved?.numericAnswer === "string" &&
+    /^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(saved.numericAnswer);
+  return Boolean(saved?.choices?.length);
 }
 
 export function recordedPollOutcome(poll, saved, currentTime) {
   if (!recordedPollHasAnswer(poll, saved)) return "unanswered";
   if (!recordedPollRevealReady(poll, currentTime)) return "pending";
-  if (poll?.type === "INTEGER") {
+  if (poll?.type === "INTEGER" || poll?.type === "NUMERICAL") {
     if (typeof poll.correctNumericAnswer !== "string") return "pending";
     return Number(saved.numericAnswer) === Number(poll.correctNumericAnswer) ? "correct" : "wrong";
   }
