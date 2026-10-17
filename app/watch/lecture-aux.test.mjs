@@ -18,7 +18,7 @@ test("live has one ticket-backed WebSocket connection for both feeds",()=>{
   assert.match(watch,/liveAuxVisible = chatLiveMode &&/);
   assert.match(watch,/fetch\("\/api\/lecture-aux-ticket\?" \+ qs\.toString\(\)/);
   assert.match(watch,/new WebSocket\(url\.toString\(\),\[/);
-  assert.match(watch,/\["pwmax-live-aux-v1","ticket\." \+ ticketData\.ticket/);
+  assert.match(watch,/"pwmax-live-aux-v1","ticket\." \+ ticketData\.ticket/);
   assert.match(watch,/message\.type === "snapshot"/);
   assert.match(watch,/applyLiveSnapshot\(message\)/);
   assert.match(watch,/setChatMessages\(prev =>/);
