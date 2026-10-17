@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady, recordedPollLeaderboardEligible } from "./lecture-poll-visibility.mjs";
+import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady, recordedPollLeaderboardEligible, recordedPollRankingEligible } from "./lecture-poll-visibility.mjs";
 
 const poll = {
   startSeconds: 100, votingDurationSeconds: 15, stopSeconds: 115,
@@ -111,4 +111,20 @@ test("two-hour saved answers stop unlocking rankings after expiration", () => {
   assert.equal(recordedPollLeaderboardEligible(poll,saved,120),true);
   assert.equal(recordedPollLeaderboardEligible(poll,{...saved,expiresAt:Date.now()-100},130),false);
   assert.equal(recordedPollLeaderboardEligible(poll,{...saved,expiresAt:"invalid"},130),false);
+});
+
+test("recorded leaderboard unlocks right after this viewer submits, not waiting two minutes for video reveal", () => {
+  const realPoll = {
+    id:"6ad2263183f8e2e645e21394",type:"INTEGER",
+    startSeconds:2520.16,resultSeconds:2662.757,correctNumericAnswer:"3",
+    leaderboard:[{rank:1,name:"Example Student",points:141.87,timeTakenMs:1627}]
+  };
+  const saved={choices:[],numericAnswer:"3",responseSeconds:4,expiresAt:Date.now()+10000};
+  assert.equal(recordedPollRankingEligible(realPoll,undefined),false);
+  assert.equal(recordedPollRankingEligible(realPoll,saved),true);
+  // Correct answer stays gated by the original result timestamp.
+  assert.equal(recordedPollLeaderboardEligible(realPoll,saved,2521),false);
+  assert.equal(recordedPollLeaderboardEligible(realPoll,saved,2662.757),true);
+  assert.equal(recordedPollRankingEligible({...realPoll,leaderboard:[]},saved),false);
+  assert.equal(recordedPollRankingEligible(realPoll,{...saved,expiresAt:Date.now()-100}),false);
 });
