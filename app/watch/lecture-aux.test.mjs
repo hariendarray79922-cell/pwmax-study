@@ -76,3 +76,31 @@ test("new recorded pagination and live WS chat merge profile metadata without ex
   assert.match(watch, /fetch\(`\/api\/lecture-aux\?\$\{auxQs\.toString\(\)\}`/);
   assert.doesNotMatch(watch, /fetch\(`\/api\/student-engagement-core/);
 });
+
+test("live comment updates use faster scoped WS sync while timelines remain 30s",()=>{
+  assert.match(watch, /const LIVE_CHAT_SYNC_MS = 6_000/);
+  assert.match(watch, /const LIVE_CHAT_FALLBACK_MS = 15_000/);
+  assert.match(watch, /ws.send\(JSON.stringify\(\{type:"sync",scope:"all"\}\)\)/);
+  assert.match(watch, /const isChat = liveAuxPanelRef.current === "chat"/);
+  assert.match(watch, /const wait = isChat \? LIVE_CHAT_SYNC_MS : LIVE_AUX_POLL_MS/);
+  assert.match(watch, /scope:isChat \? "chat" : "timeline"/);
+  assert.match(watch, /scopedQs.set\("scope",liveAuxPanelRef.current === "chat" \? "chat" : "timeline"\)/);
+  assert.match(watch, /const liveAuxPanelRef = useRef\(activePanel\)/);
+});
+
+test("live bursts display together without 75ms delay for every message",()=>{
+  assert.match(watch, /chatQueueRef.current.splice\(0, chatLiveMode \? 120 : 1\)/);
+  assert.match(watch, /const ids = new Set\(prev.map\(row => row.id\)\)/);
+  assert.match(watch, /return fresh.length \? \[\.\.\.prev, \.\.\.fresh\].slice\(-500\) : prev/);
+  assert.match(watch, /chatStickToBottomRef.current/);
+  assert.match(watch, /setUnreadChatCount\(n => Math.min\(99, n \+ incoming.length\)\)/);
+});
+
+test("stalled live socket refreshes ticket then falls back without frozen chat",()=>{
+  assert.match(watch, /if \(now-lastSnapshotAt > 25_000\)/);
+  assert.match(watch, /ws.close\(4001, "Live feed timeout"\)/);
+  assert.match(watch, /if \(attempts < 3\) retryTimer=setTimeout/);
+  assert.match(watch, /else startFallback\(\)/);
+  assert.match(watch, /if \(message.success\) \{/);
+  assert.match(watch, /lastSnapshotAt = Date.now\(\)/);
+});
