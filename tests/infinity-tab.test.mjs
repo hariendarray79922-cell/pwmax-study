@@ -59,7 +59,7 @@ test("Khazana home mirrors PW's grouped course catalogue, not four subject-cover
   for (const label of [
     "All Courses", "Browse By Teachers", "View All",
     "Search courses or teachers", "Filter subjects",
-    "Filter teachers", "Filter course type", "Filter year"
+    "Filter teachers", "Filter course type", "Filter year", "Filter batch"
   ]) assert.ok(home.includes(label), "Expected functional home control: " + label);
   assert.match(home, /setTeacher\(/);
   assert.match(home, /setSubjectId\(/);
