@@ -1698,8 +1698,8 @@ function WatchVideoInner() {
           if (cancelled) return;
           if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
           setChatError("");
-          attempts = 0;
           let lastSyncAt = Date.now();
+          let lastSnapshotAt = Date.now();
           // One initial snapshot fetches both feeds; later syncs request only
           // the active channel. Keeps live chat ~6s without 5x slide requests.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
@@ -1709,6 +1709,12 @@ function WatchVideoInner() {
             const isChat = liveAuxPanelRef.current === "chat";
             const wait = isChat ? LIVE_CHAT_SYNC_MS : LIVE_AUX_POLL_MS;
             const now = Date.now();
+            // A connected-but-stalled WS should not leave chat frozen forever.
+            // Retry with a fresh ticket, then switch to bounded HTTP fallback.
+            if (now-lastSnapshotAt > 25_000) {
+              ws.close(1011, "Live feed timeout");
+              return;
+            }
             if (now-lastSyncAt < wait) return;
             lastSyncAt = now;
             ws.send(JSON.stringify({type:"sync",scope:isChat ? "chat" : "timeline"}));
@@ -1718,7 +1724,15 @@ function WatchVideoInner() {
           if (cancelled || typeof event.data !== "string") return;
           try {
             const message = JSON.parse(event.data);
-            if (message.type === "snapshot") applyLiveSnapshot(message);
+            if (message.type === "snapshot") {
+              if (message.success) {
+                attempts = 0;
+                // Healthy provider response confirms socket liveness even
+                // when no student wrote a new message this interval.
+                lastSnapshotAt = Date.now();
+              }
+              applyLiveSnapshot(message);
+            }
           } catch {}
         };
         ws.onerror = () => { /* close controls retry/fallback */ };
