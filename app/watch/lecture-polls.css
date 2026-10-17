@@ -313,3 +313,35 @@
 @media(prefers-reduced-motion:reduce){
   .pw-poll-thumb-choice{transition:none}
 }
+
+/* Genuine recorded VPD rankings: shown only for a locally answered poll once
+   playback reaches the result event. Never imply the local viewer was ranked. */
+.pw-poll-official-leaderboard{
+  margin:16px 0;padding:10px 10px 12px;border:1px solid #e6e3f2;
+  border-radius:9px;background:#fff
+}
+.pw-poll-official-leaderboard .pw-poll-section-title{margin:1px 2px 13px}
+.pw-poll-rank-head,.pw-poll-rank-row{
+  display:grid;grid-template-columns:38px minmax(0,1fr) 59px 49px;
+  gap:6px;align-items:center;text-align:left
+}
+.pw-poll-rank-head{font-size:9px;font-weight:800;text-transform:uppercase;
+  letter-spacing:.04em;color:#7d7b8f;padding:8px 7px}
+.pw-poll-rank-list{list-style:none;padding:0;margin:0}
+.pw-poll-rank-row{padding:10px 7px;border-top:1px solid #f0edf6;
+  font-variant-numeric:tabular-nums;font-size:11px;color:#404155}
+.pw-poll-rank-row b{color:#6850c2}
+.pw-poll-rank-name{overflow-wrap:anywhere;font-weight:650}
+.pw-poll-rank-row>span:nth-last-child(-n+2){text-align:right}
+.pw-poll-official-leaderboard>small{display:block;line-height:1.5;margin:10px 1px 0}
+.pw-poll-numeric-vote-summary{
+  display:flex;flex-direction:column;align-items:center;gap:5px;width:100%;
+  margin:6px 0 3px;padding:13px;background:#f0f8f3;border-radius:7px;
+  color:#22764d;text-align:center
+}
+.pw-poll-numeric-vote-summary b{font-size:24px;font-variant-numeric:tabular-nums}
+.pw-poll-numeric-vote-summary span{font-size:10px}
+@media(max-width:440px){
+  .pw-poll-rank-head,.pw-poll-rank-row{grid-template-columns:32px minmax(0,1fr) 52px 43px;gap:4px}
+  .pw-poll-rank-row{font-size:10px}
+}
