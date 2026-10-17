@@ -367,3 +367,132 @@
  .ilm-material-copy strong{font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){.ilm-material-tab,.ilm-material-card.attachment-item{transition:none}}
+
+
+/* Infinity library refresh — original PW MAX design, inspired by modern
+   course-catalogue navigation; no third-party imagery or brand assets. */
+.ilm-khazana-home{width:100%;overflow-x:clip}
+.ilm-khazana-banner.ilm-khazana-banner-v2{
+  isolation:isolate;position:relative;display:flex;justify-content:space-between;
+  align-items:center;text-align:left;gap:18px;min-height:206px;
+  padding:30px 34px;overflow:hidden;border:1px solid #b9acf7;
+  border-radius:18px;margin:0 0 25px;
+  background:linear-gradient(119deg,#16153c 0%,#352187 51%,#7850c7 100%);
+  color:#fff;box-shadow:0 12px 32px rgba(49,31,120,.13);
+}
+.ilm-khazana-banner-v2:after{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.26;z-index:-1;
+  background:radial-gradient(circle at 88% 30%,#daabff 0%,transparent 39%);
+}
+.ilm-khazana-banner-v2 .ilm-hero-copy{
+  display:flex;flex-direction:column;align-items:flex-start;gap:10px;
+  min-width:0;max-width:590px;z-index:1;
+}
+.ilm-hero-eyebrow{font-size:10px;letter-spacing:.15em;font-weight:850;color:#ddd2ff}
+.ilm-khazana-banner-v2 .ilm-hero-title{
+  display:block;margin:0;color:#fff;font:inherit;
+  font-weight:850;font-size:clamp(23px,3vw,34px);letter-spacing:-.045em;line-height:1.12;
+}
+.ilm-khazana-banner-v2 .ilm-hero-copy p{
+  margin:0;font-size:13px;line-height:1.55;max-width:440px;color:#e4ddff;
+}
+.ilm-hero-stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ilm-hero-stats>span{
+  display:flex;gap:6px;align-items:center;padding:8px 11px;
+  background:#ffffff16;border:1px solid #ffffff29;border-radius:999px;
+  color:#f2edff;font-size:11px;font-weight:650;white-space:nowrap;
+}
+.ilm-hero-stats b{font-size:13px;color:#fff}
+.ilm-khazana-banner-v2 .ilm-hero-art{
+  flex:none;display:grid;place-items:center;position:relative;width:166px;height:166px;z-index:0;
+}
+.ilm-hero-infinity{font-family:Georgia,serif;font-size:128px;line-height:1;color:#e6d5ff;
+  text-shadow:0 10px 28px #25145299;transform:rotate(-12deg)}
+.ilm-hero-orbit{position:absolute;border:1px solid #f2e7ff55;border-radius:50%;pointer-events:none}
+.ilm-hero-orbit-a{width:145px;height:145px}
+.ilm-hero-orbit-b{width:188px;height:188px;opacity:.55}
+.ilm-subject-quick-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 11px;
+}
+.ilm-subject-quick-head strong{font-weight:850;font-size:14px;color:var(--text,#18243d)}
+.ilm-subject-quick-head button{
+  border:none;background:transparent;color:#6554c9;font-size:11px;font-weight:750;
+  cursor:pointer;padding:7px;
+}
+.ilm-subject-quick-row{
+  display:flex;gap:9px;overflow-x:auto;scrollbar-width:thin;
+  padding:2px 2px 12px;margin:0 0 15px;max-width:100%;
+}
+.ilm-subject-chip{
+  flex:none;display:flex;gap:7px;align-items:center;
+  min-height:37px;padding:8px 15px;border:1px solid var(--border,#dddfea);
+  border-radius:999px;background:var(--panel,#fff);color:var(--text,#18243d);
+  cursor:pointer;white-space:nowrap;font-size:12px;font-weight:750;
+  transition:background .15s,border-color .15s,box-shadow .15s;
+}
+.ilm-subject-chip:hover,.ilm-subject-chip:focus-visible{
+  border-color:#8272da;box-shadow:0 3px 10px #6359b521;
+}
+.ilm-subject-chip.active{background:#5847be;border-color:#5847be;color:white}
+.ilm-subject-chip span{font-size:14px;opacity:.85}
+.ilm-khazana-home .ilm-khazana-search{
+  max-width:none;min-height:51px;margin-bottom:22px;border-radius:12px;
+  box-shadow:0 3px 12px #141b3210;
+}
+.ilm-khazana-home .ilm-khazana-search:focus-within{
+  border-color:#8874e5;box-shadow:0 0 0 3px #8874e522;
+}
+.ilm-khazana-home .ilm-khazana-search input{font-size:13px;min-height:45px}
+.ilm-khazana-home .ilm-khazana-heading{margin:3px 0 17px}
+.ilm-khazana-home .ilm-khazana-heading h3{font-size:20px}
+.ilm-khazana-home .ilm-catalog-count{
+  padding:7px 11px;border-radius:999px;white-space:nowrap;
+  border:1px solid var(--border,#e1e3eb);
+  background:var(--panel2,#f8fafc);font-weight:750;font-size:11px;
+}
+.ilm-khazana-home .ilm-khazana-filters{margin-bottom:25px}
+.ilm-khazana-home .ilm-khazana-group{
+  padding:18px;border:1px solid var(--border,#e1e6ee);
+  border-radius:15px;background:var(--panel,#fff);
+  box-shadow:0 4px 17px rgba(20,26,55,.035);
+}
+.ilm-khazana-home .ilm-khazana-sections{gap:16px}
+.ilm-subject-title{display:flex;align-items:center;gap:11px;min-width:0}
+.ilm-subject-title h4{overflow-wrap:anywhere}
+.ilm-subject-dot{flex:none;width:9px;height:9px;background:#7b62e7;
+  border-radius:50%;box-shadow:0 0 0 4px #7b62e720}
+.ilm-course-loading{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%}
+.ilm-course-loading span{height:100px;border-radius:9px;background:linear-gradient(100deg,
+  var(--panel2,#eef0f7) 15%,var(--border,#e0e2ef) 50%,var(--panel2,#eef0f7) 85%);
+  background-size:220% 100%;animation:ilmcoursepulse 1.5s ease-in-out infinite}
+.ilm-course-loading span:nth-child(2){animation-delay:.12s}
+.ilm-course-loading span:nth-child(3){animation-delay:.24s}
+@keyframes ilmcoursepulse{to{background-position-x:-220%}}
+.ilm-khazana-home button:focus-visible,.ilm-subject-quick-head button:focus-visible{
+  outline:3px solid #afa1ff;outline-offset:2px;
+}
+@media(max-width:760px){
+  .ilm-khazana-banner.ilm-khazana-banner-v2{padding:23px;min-height:186px}
+  .ilm-khazana-banner-v2 .ilm-hero-art{width:100px;height:100px}
+  .ilm-hero-infinity{font-size:90px}
+  .ilm-hero-orbit-a{width:100px;height:100px}
+  .ilm-hero-orbit-b{width:130px;height:130px}
+}
+@media(max-width:540px){
+  .ilm-khazana-banner.ilm-khazana-banner-v2{padding:21px 18px;min-height:184px;border-radius:14px}
+  .ilm-khazana-banner-v2 .ilm-hero-title{font-size:25px}
+  .ilm-khazana-banner-v2 .ilm-hero-copy p{font-size:11px}
+  .ilm-khazana-banner-v2 .ilm-hero-art{display:none}
+  .ilm-hero-stats{gap:5px}
+  .ilm-hero-stats>span{font-size:10px;padding:6px 8px}
+  .ilm-hero-stats b{font-size:11px}
+  .ilm-khazana-home .ilm-khazana-group{padding:12px;border-radius:12px}
+  .ilm-subject-chip{font-size:11px;min-height:34px;padding:7px 11px}
+  .ilm-course-loading span{height:78px}
+  .ilm-course-loading span:last-child{display:none}
+  .ilm-course-loading{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){
+  .ilm-course-loading span{animation:none}
+  .ilm-subject-chip{transition:none}
+}
