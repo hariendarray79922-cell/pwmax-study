@@ -1657,7 +1657,7 @@ function WatchVideoInner() {
     const stillVoting = Date.now() < startedAt + poll.votingDurationSeconds * 1000;
     // Only interrupt the video for a currently-answerable poll. Historical
     // active-poll API responses must not reopen a finished poll unexpectedly.
-    if (!alreadyAnswered && stillVoting && !poll.isResultGenerated) {
+    if (!alreadyAnswered && stillVoting) {
       setSelectedPollId(poll.id);
       setActivePanel("polls");
     }
