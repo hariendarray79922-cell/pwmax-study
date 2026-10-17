@@ -207,7 +207,7 @@ export default function LecturePollPanel(props: Props) {
         </div>
         {active.correctOptionIds.length > 0 && <div className="pw-poll-result-answer">
           <strong>Correct Answer is {active.correctOptionIds.map(id =>
-            active.options.find((o, i) => o.id === id ? true : false)?.label || String(id)).join(", ")}</strong>
+            String.fromCharCode(65 + Math.max(0, active.options.findIndex(o => o.id === id)))).join(", ")}</strong>
         </div>}
         <div className={"pw-poll-result-feedback pw-poll-result-feedback-" + outcome}>
           <strong>{outcome === "correct" ? "✓ Answered correctly!" :
@@ -259,13 +259,13 @@ export default function LecturePollPanel(props: Props) {
       </>}
     </div>
     <div className="pw-poll-reference-footer">
-      <div className="pw-poll-actions">
+      {!showPollLeaderboard && <div className="pw-poll-actions">
         <button type="button" className="pw-poll-seek" onClick={onSkip}>Skip Poll</button>
         <button type="button" className="pw-poll-save" disabled={!voting || selected.length === 0}
           onClick={() => { if (voting && selected.length) onAnswer(active.id, selected, Math.round(elapsed)); }}>
           {submitted ? "Answer Submitted" : "Submit Answer"}
         </button>
-      </div>
+      </div>}
       <div className="pw-poll-reference-small-print">
         <button type="button" onClick={() => onSelect(null)}>Poll List</button>
         <span>PW MAX practice · Answers stay on this device for 2 hours</span>
