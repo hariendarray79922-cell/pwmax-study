@@ -117,3 +117,13 @@ test("numerical decimals persist without rounding and integer parser stays stric
   assert.equal(normalizePollNumericalInput("-0.5"),"-0.5");
   assert.equal(normalizePollNumericalInput("1e2"),null);
 });
+
+test("thumbs vote saves one option and locks it for the full TTL", () => {
+  const storage=memoryStorage();
+  const key=pollStorageKey("batch", "thumb-vote-lecture","viewer");
+  const now=1_790_000_000_000;
+  const stored=writePollAnswer(storage,key,"thumb-vote",[2],4,now);
+  assert.deepEqual(stored["thumb-vote"].choices,[2]);
+  assert.deepEqual(writePollAnswer(storage,key,"thumb-vote",[1],7,now+1000)["thumb-vote"].choices,[2]);
+  assert.deepEqual(readPollAnswers(storage,key,now+POLL_ANSWER_TTL_MS),{});
+});
