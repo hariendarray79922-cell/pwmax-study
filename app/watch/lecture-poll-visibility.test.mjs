@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady } from "./lecture-poll-visibility.mjs";
+
+const poll = {
+  startSeconds: 100, votingDurationSeconds: 15, stopSeconds: 115,
+  resultSeconds: 120, correctOptionIds: [2], options: [{id:1,label:"A"},{id:2,label:"B"}]
+};
+const answer = {choices:[1],responseSeconds:6};
+
+test("submitted answers do not reveal correct/wrong before the video result event", () => {
+  assert.equal(recordedPollRevealReady(poll, 119), false);
+  assert.equal(recordedPollOutcome(poll, answer, 106), "pending");
+  assert.equal(recordedPollOutcome(poll, answer, 119.9), "pending");
+  assert.equal(recordedPollOutcome(poll, answer, 120), "wrong");
+  assert.equal(recordedPollOutcome(poll, {choices:[2]}, 120), "correct");
+});
+
+test("unknown result stays saved/pending rather than revealing from hidden correct IDs", () => {
+  assert.equal(recordedPollOutcome({...poll,resultSeconds:null},answer,10_000), "pending");
+  assert.equal(recordedPollOutcome({...poll,correctOptionIds:[]},answer,120), "pending");
+  assert.equal(recordedPollOutcome(poll, undefined, 120), "unanswered");
+});
+
+test("multi-select answers compare as sets regardless of order", () => {
+  const multi={...poll,correctOptionIds:[2,4]};
+  assert.equal(recordedPollOutcome(multi,{choices:[4,2]},120),"correct");
+  assert.equal(recordedPollOutcome(multi,{choices:[4]},120),"wrong");
+});
+
+test("voting only opens inside the provider's recorded window", () => {
+  assert.equal(recordedPollClock(poll,99.5).open,false);
+  assert.equal(recordedPollClock(poll,100).open,true);
+  assert.equal(recordedPollClock(poll,114.5).remaining,1);
+  assert.equal(recordedPollClock(poll,115).open,false);
+  assert.equal(recordedPollClock(poll,117).open,false);
+});
+
+test("early provider STOP closes voting even before nominal expiry", () => {
+  const early={...poll,stopSeconds:106};
+  assert.equal(recordedPollClock(early,105).open,true);
+  assert.equal(recordedPollClock(early,106).open,false);
+  assert.equal(recordedPollClock(early,108).remaining,0);
+});
+
+test("countdown follows video playback and clamps unsafe values", () => {
+  const earlier=recordedPollClock(poll,100);
+  const later=recordedPollClock(poll,109);
+  assert.equal(earlier.remaining,15);
+  assert.equal(later.remaining,6);
+  assert.equal(recordedPollClock(poll,110).remaining,5);
+  assert.equal(recordedPollClock(poll,1000).progress,100);
+  assert.equal(recordedPollClock({...poll,votingDurationSeconds:0},105).open,false);
+});
