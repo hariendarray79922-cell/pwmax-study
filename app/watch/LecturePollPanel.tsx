@@ -83,9 +83,9 @@ export default function LecturePollPanel(props: Props) {
   // for a new lecture or another viewer's current answered poll.
   const visibleLeaderboardPollId = leaderboardPollId && attemptedPolls.some(p =>
     p.id === leaderboardPollId) ? leaderboardPollId : null;
-  const displayedRankedPoll = (visibleLeaderboardPollId ?
-    rankedPolls.find(p => p.id === visibleLeaderboardPollId) : null) ||
-    rankedPolls[rankedPolls.length - 1] || null;
+  const displayedRankedPoll = visibleLeaderboardPollId
+    ? (rankedPolls.find(p => p.id === visibleLeaderboardPollId) || null)
+    : (rankedPolls[rankedPolls.length - 1] || null);
   const [selected, setSelected] = useState<number[]>([]);
   const [integerInput, setIntegerInput] = useState("");
   useEffect(() => {
