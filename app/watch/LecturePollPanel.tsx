@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
-import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer } from "./lecture-poll-visibility.mjs";
+import { recordedPollWallClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer } from "./lecture-poll-visibility.mjs";
 
 export type LecturePoll = {
   id: string;
@@ -30,6 +30,7 @@ export type SavedPollAnswer = {
 type Props = {
   polls: LecturePoll[];
   currentTime: number;
+  pollStartedAt: Record<string, number>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onSeek: (seconds: number) => void;
@@ -63,7 +64,12 @@ function percent(num: number, total: number) {
 }
 
 export default function LecturePollPanel(props: Props) {
-  const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, error, diagnostics, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
+  const { polls, currentTime, pollStartedAt, selectedId, onSelect, onSeek, onSkip, live, loading, error, diagnostics, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
+  const [wallNow, setWallNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setWallNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, []);
   const [tab, setTab] = useState<"list" | "leaderboard">("list");
   const [leaderboardPollId, setLeaderboardPollId] = useState<string | null>(null);
   const active = polls.find(p => p.id === selectedId) || null;
@@ -202,12 +208,16 @@ export default function LecturePollPanel(props: Props) {
 
   const saved = answers[active.id];
   const submitted = recordedPollHasAnswer(active, saved);
-  const clock = recordedPollClock(active, currentTime);
+  const clock = recordedPollWallClock(active, pollStartedAt[active.id], wallNow);
   const { started, duration, remaining, elapsed } = clock;
   const voting = clock.open && !submitted;
   const outcome = recordedPollOutcome(active, saved, currentTime);
   const warning = voting && remaining <= 10;
-  const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
+  // Submitted historical ranks can be shown immediately; no answer -> no ranks.
+  // Source correct answer becomes visible to everyone only once their
+  // original poll countdown ends, independently of video seek.
+  const showPollLeaderboard = submitted && (clock.ended ||
+    recordedPollLeaderboardEligible(active, saved, currentTime));
   // Let submitted users navigate to the leaderboard even when the upstream
   // VPD has no ranks; show an explicit provider-data empty state there.
   const canOpenLeaderboard = submitted;
@@ -329,11 +339,20 @@ export default function LecturePollPanel(props: Props) {
             </button>;
           })}
         </div>}
+        {clock.ended && !submitted && <div className="pw-poll-timeout-answer" role="status">
+          <strong>Time's up</strong>
+          {numericType && active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined
+            ? <span>Correct Answer: {active.correctNumericAnswer}</span>
+            : active.type !== "THUMBS" && active.correctOptionIds.length ?
+              <span>Correct Answer: {active.correctOptionIds.map(id =>
+                active.options.find(option => option.id === id)?.label || String(id)).join(", ")}</span>
+            : <span>Poll closed</span>}
+        </div>}
         {submitted && <div className="pw-poll-feedback pw-poll-feedback-pending" role="status">
           <strong>✓ Answer saved on this device</strong>
           <span>Selected: {numericType ? saved.numericAnswer :
             saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
-          <small>Correct answers and vote percentages unlock at the recorded reveal timestamp.</small>
+          <small>Voting is saved locally. You can view the recorded leaderboard.</small>
         </div>}
         {canOpenLeaderboard && <button type="button" className="pw-poll-see-leaderboard"
           onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
