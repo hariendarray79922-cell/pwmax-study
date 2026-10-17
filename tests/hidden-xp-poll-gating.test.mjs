@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const watch = readFileSync(new URL("../app/watch/page.tsx", import.meta.url), "utf8");
 const profile = readFileSync(new URL("../app/profile/page.tsx", import.meta.url), "utf8");
 const poll = readFileSync(new URL("../app/watch/LecturePollPanel.tsx", import.meta.url), "utf8");
+const assessments = readFileSync(new URL("../app/study/tests/[testId]/page.tsx", import.meta.url), "utf8");
 
 test("poll leaderboard requires own locally saved answer and recorded reveal", () => {
   assert.match(poll, /const eligiblePolls = attemptedPolls.filter\(p =>/);
@@ -29,4 +30,9 @@ test("profile shows no XP balance/reward card but leaves local background data a
   assert.doesNotMatch(profile, /<p className="xp-note"/);
   assert.match(profile, /readXpSnapshot\(\)/);
   assert.match(profile, /logoutAndClearPwmax\(\)/);
+});
+
+test("Test and DPP result dialogs award local XP silently", () => {
+  assert.match(assessments, /await awardAssessmentXp\(\{/);
+  assert.doesNotMatch(assessments, /XP earned\.|xpAward\.awarded/);
 });
