@@ -52,6 +52,20 @@ function courseMatches(course: KhazanaCourseItem, query: string, teacher: string
     (!batch || batchOf(course) === batch);
 }
 
+function TeacherPortrait({course, name, index}: {
+  course: KhazanaCourseItem; name: string; index: number
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={"ilm-teacher-portrait ilm-course-poster-" + (index % 4)}>
+      {course.imageUrl && !failed ?
+        <img src={course.imageUrl} alt="" loading="lazy"
+          referrerPolicy="no-referrer" onError={() => setFailed(true)} /> :
+        <span aria-hidden="true">{initials(name)}</span>}
+    </span>
+  );
+}
+
 export function KhazanaCourseTile({course, subject, subjectIndex, onOpen}: {
   course: KhazanaCourseItem;
   subject: KhazanaSubjectItem;
@@ -216,11 +230,7 @@ export default function KhazanaCourseHome({
                   setSubjectId("");
                   document.getElementById("khazana-courses")?.scrollIntoView({ behavior: "smooth", block: "start" });
                 }}>
-                <span className={"ilm-teacher-portrait ilm-course-poster-" + (index % 4)}>
-                  {course.imageUrl ?
-                    <img src={course.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" /> :
-                    <span aria-hidden="true">{initials(name)}</span>}
-                </span>
+                <TeacherPortrait course={course} name={name} index={index} />
                 <small>{name}</small>
               </button>
             ))}
