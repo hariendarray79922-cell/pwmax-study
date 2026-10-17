@@ -114,79 +114,85 @@ export default function LecturePollPanel(props: Props) {
           ignored {diagnostics.ignoredStarts ?? 0}, unmatched result events {diagnostics.unmatchedResults ?? 0}.
         </div>
       ) : null}
-      <div className="pw-poll-summary">
-        <div className="pw-poll-summary-heading">
-          <span className="pw-poll-summary-eyebrow">✦ MY PRACTICE REPORT</span>
-          <span className="pw-poll-summary-local">This device</span>
+      <div className="pw-poll-overview" aria-label="Your Result">
+        <span className="pw-poll-overview-pill">Your Result</span>
+        <div className="pw-poll-overview-stats">
+          <div><span>Attempted</span><strong>{metrics.attempted}<small>/{polls.length}</small></strong></div>
+          <div><span>Correct</span><strong>{metrics.correct}</strong></div>
+          <div><span>Avg. Time</span><strong>{metrics.attempted ? metrics.average + "s" : "—"}</strong></div>
         </div>
-        <strong className="pw-poll-summary-title">Keep your streak going</strong>
-        <p className="pw-poll-summary-subtitle">Your recorded-class poll activity</p>
-        <div className="pw-poll-stats">
-          <span><small>Attempted</small><b>{metrics.attempted}<em>/{polls.length}</em></b></span>
-          <span><small>Correct</small><b className="pw-poll-green">{metrics.correct}</b></span>
-          <span><small>Accuracy</small><b>{metrics.graded ? String(metrics.accuracy) + "%" : "—"}</b></span>
-        </div>
-        <div className="pw-poll-progress-label"><span>Polls completed</span><b>{percent(metrics.attempted, polls.length)}%</b></div>
-        <div className="pw-poll-progress" role="progressbar" aria-label="Poll completion" aria-valuenow={percent(metrics.attempted, polls.length)} aria-valuemin={0} aria-valuemax={100}><span style={{width: String(percent(metrics.attempted, polls.length)) + "%"}} /></div>
-        <small className="pw-poll-summary-caption">{metrics.average}s avg response · Answers saved locally for 2 hours
-          {metrics.pending ? " · " + metrics.pending + " awaiting answer data" : ""}
-        </small>
       </div>
       {visibleTab === "list" ? <div className="pw-poll-list">
-        <div className="pw-poll-section-title"><strong>Recorded polls</strong><span>{polls.length} total</span></div>
-        {loading ? <p className="pw-poll-muted">Loading recorded polls…</p> :
+        {loading ? <p className="pw-poll-muted" role="status">Loading recorded polls…</p> :
           polls.length === 0 ? <p className="pw-poll-muted">No recorded polls available.</p> :
           polls.map(p => {
             const outcome = recordedPollOutcome(p, answers[p.id], currentTime);
+            const isAnswered = recordedPollHasAnswer(p, answers[p.id]);
+            const revealReady = recordedPollLeaderboardEligible(p, answers[p.id], currentTime);
+            const marked = p.type === "INTEGER" || p.type === "NUMERICAL"
+              ? answers[p.id]?.numericAnswer
+              : answers[p.id]?.choices?.map(id =>
+                  p.options.find(option => option.id === id)?.label || String(id)).join(", ");
+            const correct = p.type === "INTEGER" || p.type === "NUMERICAL"
+              ? p.correctNumericAnswer
+              : p.type === "THUMBS" ? null :
+                p.correctOptionIds.map(id =>
+                  p.options.find(option => option.id === id)?.label || String(id)).join(", ");
             return <button key={p.id} type="button" className="pw-poll-list-row" onClick={() => openPoll(p)}
               aria-label={"Poll " + p.sequence + ", jump to " + timeLabel(p.startSeconds)}>
-              <span className="pw-poll-chart" aria-hidden="true"><span>▮</span><span>▮</span><span>▮</span></span>
+              <span className="pw-poll-chart" aria-hidden="true"><span /><span /><span /></span>
               <span className="pw-poll-list-label">
                 <b>Poll {p.sequence}</b>
-                <small><span aria-hidden="true">◷ </span>{timeLabel(p.startSeconds)} · {Math.max(0,p.votingDurationSeconds || 0)}s answer window</small>
+                <span className="pw-poll-list-meta">
+                  <span>At {timeLabel(p.startSeconds)}</span>
+                  {isAnswered && marked !== undefined && marked !== "" &&
+                    <span className="pw-poll-marked">Marked: {marked}</span>}
+                  {revealReady && correct !== null && correct !== undefined && correct !== "" &&
+                    <span className="pw-poll-correct-answer">Correct: {correct}</span>}
+                  {isAnswered && outcome === "voted" && <span className="pw-poll-voted">Voted</span>}
+                </span>
               </span>
-              <span className={"pw-poll-chip pw-poll-chip-" + outcome}>
-                {outcome === "correct" ? "✓ Correct" : outcome === "wrong" ? "✕ Wrong" :
-                  outcome === "pending" ? "● Saved" :
-                  outcome === "voted" ? "✓ Voted" : "Try poll"}
-              </span>
-              <span className="pw-poll-arrow" aria-hidden="true">›</span>
+              <span className="pw-poll-arrow" aria-hidden="true">→</span>
             </button>;
           })}
       </div> : <div className="pw-poll-leaderboard">
-        <div className="pw-poll-section-title"><strong>{leaderboardPollId ? "Poll result" : "Your practice stats"}</strong><span>This device</span></div>
-        <div className="pw-poll-leader-card">
-          <span className="pw-poll-leader-symbol">★</span>
-          <div><b>Your Result</b><small>{metrics.attempted} answered · {metrics.correct} correct</small></div>
-          <strong>{metrics.graded ? String(metrics.accuracy) + "%" : "—"}</strong>
+        <div className="pw-poll-leaderboard-title">
+          <strong>{leaderboardPollId ? "Poll Leaderboard" : "Leaderboard"}</strong>
+          <span>Recorded results</span>
         </div>
-        <p className="pw-poll-muted">
-          Provider-recorded results appear only for polls you answered after their
-          result timestamp. This local practice attempt is not added to PW's rankings.
+        <p className="pw-poll-muted pw-poll-leaderboard-intro">
+          Provider-recorded results appear only for polls you answered after the result timestamp.
+          Your local answer is not submitted to PW.
         </p>
         {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) &&
           (p.leaderboard?.length || 0) > 0).map(p =>
-          <section key={"ranks-" + p.id} className="pw-poll-official-leaderboard" aria-label={"Recorded leaderboard for poll " + p.sequence}>
+          <section key={"ranks-" + p.id} className="pw-poll-official-leaderboard"
+            aria-label={"Recorded leaderboard for poll " + p.sequence}>
             <div className="pw-poll-section-title">
-              <strong>Poll {p.sequence} · Recorded top 10</strong>
-              <span>PW VPD</span>
+              <strong>Poll {p.sequence}</strong>
+              <span>Top {p.leaderboard?.length || 0}</span>
             </div>
             <div className="pw-poll-rank-head" aria-hidden="true">
-              <span>Rank</span><span>Student</span><span>Points</span><span>Time</span>
+              <span>Rank</span><span>Name</span><span>Points</span><span>Time</span>
             </div>
             <ol className="pw-poll-rank-list">
               {(p.leaderboard || []).map(row =>
                 <li key={row.rank} className="pw-poll-rank-row">
-                  <b>#{row.rank}</b>
+                  <span className={"pw-poll-rank-number" + (row.rank <= 3 ? " is-top" : "")}>{row.rank}</span>
                   <span className="pw-poll-rank-name">{row.name}</span>
                   <span>{row.points === null ? "—" : row.points.toFixed(2)}</span>
                   <span>{row.timeTakenMs === null ? "—" : (row.timeTakenMs / 1000).toFixed(2) + "s"}</span>
                 </li>
               )}
             </ol>
-            <small className="pw-poll-muted">Historical provider leaderboard. Your local answer is not submitted to PW.</small>
+            <small className="pw-poll-muted pw-poll-leaderboard-note">PW VPD historical rankings · Your local answer is not submitted to PW.</small>
           </section>
         )}
+        {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) &&
+          (p.leaderboard?.length || 0) > 0).length === 0 &&
+          <p className="pw-poll-muted pw-poll-empty-leaderboard">
+            Submit a poll and wait for its recorded result to see the available leaderboard.
+          </p>}
         <div className="pw-poll-section-title"><strong>Community results</strong><span>Answered polls only</span></div>
         {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) && p.votes.length).length === 0 ?
           <p className="pw-poll-muted">Submit an answer and wait for the recorded result to see community vote percentages.</p> :
