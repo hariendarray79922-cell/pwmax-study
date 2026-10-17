@@ -1,0 +1,34 @@
+name: Validate Khazana course home
+
+on:
+  pull_request:
+    paths:
+      - "components/InfinityLearningPanel.tsx"
+      - "components/KhazanaCourseHome.tsx"
+      - "components/infinityLearning.css"
+      - "lib/public-khazana-catalog.ts"
+      - "tests/infinity-tab.test.mjs"
+      - "tests/public-khazana-catalog.test.mjs"
+      - ".github/workflows/verify-khazana-home.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  khazana-home:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify interactive Khazana home and safe public catalogue
+        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs
+      - name: Typecheck frontend
+        run: npx tsc --noEmit
