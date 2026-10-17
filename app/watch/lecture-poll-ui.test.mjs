@@ -79,13 +79,13 @@ test("thumb vote UI offers both directions without inventing a score or PW submi
 test("actual VPD ranks show after local submit while integer vote share waits for reveal", () => {
   assert.match(component, /const displayedRankedPoll = \(visibleLeaderboardPollId \?/);
   assert.match(component, /displayedRankedPoll.leaderboard \|\| \[\]/);
-  assert.match(component, /PW VPD/);
+  assert.match(component, /Leaderboard is based on live class attempts/);
   assert.match(component, /row.name/);
   assert.match(component, /row.timeTakenMs === null/);
   assert.match(component, /row.timeTakenMs \/ 1000/);
   assert.match(component, /active.correctVoteSummary\?\.percentage/);
   assert.match(component, /active.correctVoteSummary.voteCount.toLocaleString\(\)/);
-  assert.match(component, /local answer is not submitted to PW/);
+  assert.match(component, /Your practice answer is local/);
   assert.match(styles, /\.pw-poll-pw-rank-row/);
   assert.doesNotMatch(component, /row\.points|<span>Points<\/span>/);
 });
