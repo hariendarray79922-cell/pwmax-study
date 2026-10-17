@@ -67,7 +67,11 @@ async function getInfinityCatalog(
     const cached = publicCatalogCache.get(key);
     if (cached && cached.until > Date.now() && !signal.aborted) return cached.result;
     if (cached) publicCatalogCache.delete(key);
-    if ((publicCatalogFailures.get(key) || 0) <= Date.now()) {
+    // A recent failed public read counts as already attempted for the
+    // fallback path too; do not immediately re-hit it after backend 502.
+    const knownPublicFailure = (publicCatalogFailures.get(key) || 0) > Date.now();
+    if (knownPublicFailure) publicAttempted = true;
+    if (!knownPublicFailure) {
       try {
         publicAttempted = true;
         const direct = await fetchPublicKhazanaCatalog(level, path, page, signal);
