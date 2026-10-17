@@ -21,17 +21,17 @@ test("PW reference keeps white square options, timer and skip/submit actions", (
 });
 
 test("only submitted polls expose leaderboard; results require the result timestamp", () => {
-  assert.match(component, /const canShowLeaderboard = eligiblePolls.length > 0/);
+  assert.match(component, /const canShowLeaderboard = rankedPolls.length > 0/);
   assert.match(component, /\{canShowLeaderboard && <button type="button" role="tab"/);
   assert.match(component, /const visibleTab = canShowLeaderboard \? tab : "list"/);
   assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
   assert.match(component, /\{showPollLeaderboard \? <div className="pw-poll-result-screen"/);
-  assert.match(component, /eligiblePolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
+  assert.match(component, /rankedPolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
   assert.match(component, /setLeaderboardPollId\(active.id\); setTab\("leaderboard"\); onSelect\(null\)/);
   assert.match(component, /!showPollLeaderboard && <div className="pw-poll-actions"/);
   assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
   assert.match(component, /disabled=\{!voting \|\|/);
-  assert.match(component, /Provider-recorded results appear only for polls you answered/);
+  assert.match(component, /Recorded ranks unlock after you submit a poll/);
 });
 
 test("desktop poll width remains separate from chat/timeline", () => {
@@ -76,8 +76,8 @@ test("thumb vote UI offers both directions without inventing a score or PW submi
   assert.match(styles, /\.pw-poll-thumbs-choices/);
 });
 
-test("actual VPD ranked leaderboard and integer vote share display only after reveal", () => {
-  assert.match(component, /eligiblePolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
+test("actual VPD ranks show after local submit while integer vote share waits for reveal", () => {
+  assert.match(component, /rankedPolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
   assert.match(component, /p.leaderboard\?\.length/);
   assert.match(component, /PW VPD/);
   assert.match(component, /row.name/);
@@ -121,15 +121,27 @@ test("PW-style poll row never reveals provider answer before own submission plus
   assert.match(component, /\{revealReady && correct !== null && correct !== undefined && correct !== "" &&/);
   assert.match(component, /\{isAnswered && marked !== undefined && marked !== "" &&/);
   assert.match(component, /const eligiblePolls = attemptedPolls.filter/);
-  assert.match(component, /\(p.leaderboard\?\.length \|\| 0\) > 0/);
+  assert.match(component, /recordedPollRankingEligible\(p, answers\[p.id\]\)/);
   assert.match(component, /\{canShowLeaderboard && <button type="button" role="tab"/);
 });
 
-test("Leaderboard tab requires own answer AND the recorded result timestamp", () => {
+test("Leaderboard tab requires own submitted answer and real recorded ranks", () => {
   assert.match(component, /const eligiblePolls = attemptedPolls.filter\(p =>/);
   assert.match(component, /recordedPollLeaderboardEligible\(p, answers\[p.id\], currentTime\)/);
-  assert.match(component, /const canShowLeaderboard = eligiblePolls.length > 0/);
+  assert.match(component, /const canShowLeaderboard = rankedPolls.length > 0/);
   assert.match(component, /pw-poll-tabs-single/);
   assert.match(component, /const visibleTab = canShowLeaderboard \? tab : "list"/);
   assert.doesNotMatch(component, /\{hasAnswered && <button/);
+});
+
+test("recorded ranked polls unlock immediately on own submit, never when unanswered", () => {
+  assert.match(component, /const rankedPolls = attemptedPolls.filter\(p =>/);
+  assert.match(component, /recordedPollRankingEligible\(p, answers\[p.id\]\)/);
+  assert.match(component, /const canShowLeaderboard = rankedPolls.length > 0/);
+  assert.match(component, /const canViewActiveRanks = recordedPollRankingEligible\(active, saved\)/);
+  assert.match(component, /\{canViewActiveRanks && <button type="button" className="pw-poll-see-leaderboard"/);
+  assert.match(component, /\{canViewActiveRanks \? <button type="button" className="pw-poll-see-leaderboard"/);
+  assert.match(component, /Provider rankings were not supplied for this poll/);
+  assert.match(component, /if \(!recordedPollHasAnswer\(p, answers\[p.id\]\)\) onSeek\(p.startSeconds\)/);
+  assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
 });

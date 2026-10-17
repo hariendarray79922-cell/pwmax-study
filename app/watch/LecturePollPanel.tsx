@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
-import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollHasAnswer } from "./lecture-poll-visibility.mjs";
+import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer } from "./lecture-poll-visibility.mjs";
 
 export type LecturePoll = {
   id: string;
@@ -65,10 +65,12 @@ export default function LecturePollPanel(props: Props) {
   const attemptedPolls = polls.filter(p => recordedPollHasAnswer(p, answers[p.id]));
   const eligiblePolls = attemptedPolls.filter(p =>
     recordedPollLeaderboardEligible(p, answers[p.id], currentTime));
-  // Hide the entire Leaderboard tab until THIS viewer has submitted at least
-  // one poll AND playback has reached its provider result timestamp.
-  // Seeking backwards or expiry immediately hides previously unlocked ranks.
-  const canShowLeaderboard = eligiblePolls.length > 0;
+  // Historical provider ranks are already in the recorded VPD.
+  // Local submission unlocks ONLY ranks immediately; correct answer and vote
+  // percentages still wait for the provider's playback reveal event.
+  const rankedPolls = attemptedPolls.filter(p =>
+    recordedPollRankingEligible(p, answers[p.id]));
+  const canShowLeaderboard = rankedPolls.length > 0;
   const visibleTab = canShowLeaderboard ? tab : "list";
   const [selected, setSelected] = useState<number[]>([]);
   const [integerInput, setIntegerInput] = useState("");
@@ -90,7 +92,8 @@ export default function LecturePollPanel(props: Props) {
   }, [polls, answers, currentTime]);
 
   const openPoll = (p: LecturePoll) => {
-    onSeek(p.startSeconds);
+    // Rewinding an already-answered poll hid its reveal again.
+    if (!recordedPollHasAnswer(p, answers[p.id])) onSeek(p.startSeconds);
     onSelect(p.id);
     setLeaderboardPollId(null);
     setTab("list");
@@ -163,11 +166,11 @@ export default function LecturePollPanel(props: Props) {
           <span>Recorded results</span>
         </div>
         <p className="pw-poll-muted pw-poll-leaderboard-intro">
-          Provider-recorded results appear only for polls you answered after the result timestamp.
+          Recorded ranks unlock after you submit a poll. Correct answers and
+          vote percentages still follow the video result timestamp.
           Your local answer is not submitted to PW.
         </p>
-        {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) &&
-          (p.leaderboard?.length || 0) > 0).map(p =>
+        {rankedPolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId)).map(p =>
           <section key={"ranks-" + p.id} className="pw-poll-official-leaderboard"
             aria-label={"Recorded leaderboard for poll " + p.sequence}>
             <div className="pw-poll-section-title">
@@ -190,10 +193,9 @@ export default function LecturePollPanel(props: Props) {
             <small className="pw-poll-muted pw-poll-leaderboard-note">PW VPD historical rankings · Your local answer is not submitted to PW.</small>
           </section>
         )}
-        {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) &&
-          (p.leaderboard?.length || 0) > 0).length === 0 &&
+        {rankedPolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId)).length === 0 &&
           <p className="pw-poll-muted pw-poll-empty-leaderboard">
-            Submit a poll and wait for its recorded result to see the available leaderboard.
+            Submit a poll that has recorded rankings to unlock its leaderboard.
           </p>}
         <div className="pw-poll-section-title"><strong>Community results</strong><span>Answered polls only</span></div>
         {eligiblePolls.filter(p => (!leaderboardPollId || p.id === leaderboardPollId) && p.votes.length).length === 0 ?
@@ -223,6 +225,7 @@ export default function LecturePollPanel(props: Props) {
   const outcome = recordedPollOutcome(active, saved, currentTime);
   const warning = voting && remaining <= 10;
   const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
+  const canViewActiveRanks = recordedPollRankingEligible(active, saved);
   const numericType = active.type === "INTEGER" || active.type === "NUMERICAL";
   const typeLabel = active.type === "INTEGER" ? "Integer Type Poll" :
     active.type === "NUMERICAL" ? "Numerical Type Poll" :
@@ -291,10 +294,10 @@ export default function LecturePollPanel(props: Props) {
             outcome === "wrong" ? "Review your answer" : "Your answer has been recorded"}</strong>
           <small>Saved practice response · {saved.responseSeconds}s response time</small>
         </div>
-        <button type="button" className="pw-poll-see-leaderboard"
+        {canViewActiveRanks ? <button type="button" className="pw-poll-see-leaderboard"
           onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
           See Leaderboard
-        </button>
+        </button> : <small className="pw-poll-result-note">Provider rankings were not supplied for this poll.</small>}
         <small className="pw-poll-result-note">Leaderboard uses real historical VPD rows when supplied. Your practice answer is local.</small>
       </div> : <>
         {active.type === "THUMBS" ? <div className="pw-poll-thumbs-entry" role="group" aria-label="Thumbs up or thumbs down feedback">
@@ -345,8 +348,12 @@ export default function LecturePollPanel(props: Props) {
           <strong>✓ Answer saved on this device</strong>
           <span>Selected: {numericType ? saved.numericAnswer :
             saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
-          <small>Results and leaderboard unlock only at the recorded reveal timestamp.</small>
+          <small>Correct answers and vote percentages unlock at the recorded reveal timestamp.</small>
         </div>}
+        {canViewActiveRanks && <button type="button" className="pw-poll-see-leaderboard"
+          onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
+          See Leaderboard
+        </button>}
         <div className={"pw-poll-reference-clock" + (warning ? " is-urgent" : "")}
           role="status" aria-live="off">
           <div className="pw-poll-reference-time">
