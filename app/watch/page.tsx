@@ -8,7 +8,7 @@ import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
-import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer } from "./lecture-poll-storage.mjs";
+import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -2832,7 +2832,13 @@ function WatchVideoInner() {
                   } catch {
                     setPollAnswers({});
                   }
-                }}              />
+                }}
+                onAnswerNumerical={(pollId, answer, responseSeconds) => {
+                  const key = pollStorageKey(params.parentId, params.childId, pollViewerScope(document.cookie));
+                  const next = writePollNumericalAnswer(window.localStorage, key, pollId, answer, responseSeconds);
+                  setPollAnswers(next as Record<string, SavedPollAnswer>);
+                }}
+              />
             )}
 
             {activePanel === 'chat' && (
