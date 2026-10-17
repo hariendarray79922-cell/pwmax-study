@@ -5,7 +5,9 @@ import {
   pollStorageKey,
   pollViewerScope,
   readPollAnswers,
-  writePollAnswer
+  writePollAnswer,
+  writePollIntegerAnswer,
+  normalizePollIntegerInput
 } from "./lecture-poll-storage.mjs";
 
 function memoryStorage() {
@@ -77,4 +79,26 @@ test("invalid selections do not get persisted", () => {
   const key = pollStorageKey("batchA", "lecture1");
   assert.deepEqual(writePollAnswer(storage,key,"poll1",["option"],5,100), {});
   assert.deepEqual(writePollAnswer(storage,key,"",[],5,100), {});
+});
+
+test("integer answers including 0 and negatives save and lock for two hours", () => {
+  const storage=memoryStorage();
+  const key=pollStorageKey("batch", "integer-lecture", "viewer");
+  const now=1_790_000_000_000;
+  const saved=writePollIntegerAnswer(storage,key,"integer-poll","-2",11,now);
+  assert.equal(saved["integer-poll"].numericAnswer,"-2");
+  assert.deepEqual(saved["integer-poll"].choices,[]);
+  assert.equal(readPollAnswers(storage,key,now+1000)["integer-poll"].numericAnswer,"-2");
+  const duplicate=writePollIntegerAnswer(storage,key,"integer-poll","5",15,now+1000);
+  assert.equal(duplicate["integer-poll"].numericAnswer,"-2");
+  assert.deepEqual(readPollAnswers(storage,key,now+POLL_ANSWER_TTL_MS),{});
+  const zero=writePollIntegerAnswer(storage,key,"integer-poll","0",2,now+POLL_ANSWER_TTL_MS);
+  assert.equal(zero["integer-poll"].numericAnswer,"0");
+});
+
+test("malformed numerical text is never treated as a poll submission", () => {
+  for(const raw of ["1.2","abc","", "1e6","999999999999999999999","<img>",null]){
+    assert.equal(normalizePollIntegerInput(raw),null);
+  }
+  assert.equal(normalizePollIntegerInput(" +003 "),"3");
 });
