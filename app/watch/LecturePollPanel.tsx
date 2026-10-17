@@ -183,7 +183,7 @@ export default function LecturePollPanel(props: Props) {
       {showPollLeaderboard ? <div className="pw-poll-result-screen" role="region" aria-label="Submitted poll results">
         <div className="pw-poll-result-banner">
           <span>Rate the last poll to help us improve your experience.</span>
-          <button type="button" onClick={() => {}} disabled aria-label="Poll feedback unavailable">Rate</button>
+          <span className="pw-poll-result-rate" aria-label="Rate unavailable">Rate</span>
         </div>
         <strong className="pw-poll-result-title">{typeLabel}</strong>
         <div className="pw-poll-result-options">
