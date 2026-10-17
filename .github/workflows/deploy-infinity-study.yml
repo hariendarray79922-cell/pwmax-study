@@ -72,5 +72,5 @@ jobs:
           test "$code" = "200"
           test -s /tmp/pwmax-infinity-batch.html
           version_body=$(curl --max-time 30 --retry 3 --retry-all-errors -fsS             -H 'Cache-Control: no-cache'             "https://study.pwmax.live/api/infinity-ui-version?check=${GITHUB_SHA}")
-          echo "$version_body" | grep -Fq '"release":"khazana-responsive-reference-ui-20261017-v5"'
+          echo "$version_body" | grep -Fq '"release":"khazana-teacher-api-advanced-filters-20261017-v6"'
           echo "Infinity browser metadata fallback version is LIVE"
