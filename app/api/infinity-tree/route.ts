@@ -8,16 +8,29 @@ const ID = /^[a-f0-9]{24}$/i;
 const LEVELS = new Set(["overview", "subjects", "chapters", "topics", "subtopics", "contents"]);
 const BACKEND = "https://pwmax.live/api/infinity-tree";
 
-function json(data: unknown, status: number) {
+function json(data: unknown, status: number, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "private, no-store, max-age=0",
       "cdn-cache-control": "no-store",
-      "x-content-type-options": "nosniff"
+      "x-content-type-options": "nosniff",
+      ...extraHeaders
     }
   });
+}
+
+// Never relay untrusted upstream retry values verbatim. Bound 429 backoff so
+// the frontend can tell students when to retry instead of hammering the API.
+function retryAfterSeconds(raw: string | null): number {
+  if (!raw) return 30;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) return Math.max(1, Math.min(120, Math.ceil(seconds)));
+  const date = Date.parse(raw);
+  return Number.isFinite(date)
+    ? Math.max(1, Math.min(120, Math.ceil((date - Date.now()) / 1000)))
+    : 30;
 }
 
 export async function GET(request: Request) {
@@ -77,7 +90,10 @@ export async function GET(request: Request) {
         code: typeof data.code === "string" ? data.code.slice(0, 80) : "BACKEND_UNAVAILABLE",
         message: typeof data.message === "string"
           ? data.message.slice(0, 240) : "Khazana catalogue unavailable."
-      }, response.ok ? 502 : response.status);
+      }, response.ok ? 502 : response.status,
+        response.status === 429
+          ? { "retry-after": String(retryAfterSeconds(response.headers.get("retry-after"))) }
+          : {});
     }
     const items = Array.isArray(data.items) ? data.items.slice(0, 50).map((raw) => {
       const row = raw && typeof raw === "object" && !Array.isArray(raw)
