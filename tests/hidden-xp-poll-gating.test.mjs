@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const watch = readFileSync(new URL("../app/watch/page.tsx", import.meta.url), "utf8");
 const profile = readFileSync(new URL("../app/profile/page.tsx", import.meta.url), "utf8");
+const study = readFileSync(new URL("../app/study/page.tsx", import.meta.url), "utf8");
 const poll = readFileSync(new URL("../app/watch/LecturePollPanel.tsx", import.meta.url), "utf8");
 const assessments = readFileSync(new URL("../app/study/tests/[testId]/page.tsx", import.meta.url), "utf8");
 
@@ -35,4 +36,11 @@ test("profile shows no XP balance/reward card but leaves local background data a
 test("Test and DPP result dialogs award local XP silently", () => {
   assert.match(assessments, /await awardAssessmentXp\(\{/);
   assert.doesNotMatch(assessments, /XP earned\.|xpAward\.awarded/);
+});
+
+test("study home hides XP balance but keeps profile loading and saved progress", () => {
+  assert.doesNotMatch(study, /className="pw-xp-pill"|\$\{xpTotal\} XP|xpTotal\.toLocaleString\(\)/);
+  assert.doesNotMatch(study, /setXpTotal|subscribeXp\(/);
+  assert.match(study, /fetchXpProfile\(\)/);
+  assert.match(study, /className="pw-profile-static"/);
 });
