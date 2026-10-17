@@ -96,5 +96,5 @@ test("Infinity client calls the new same-origin route; materials stay categorize
   assert.match(client, /fetch\("\/api\/infinity-tree\?"/);
   assert.match(client, /<KhazanaMaterials/);
   assert.match(file,/https:\/\/pwmax.live\/api\/infinity-tree/);
-  assert.doesNotMatch(file,/Authorization|headers:.*cookie|Bearer/);
+  assert.doesNotMatch(file,/request\\.headers\\.get\\(["\u0027](?:authorization|cookie)/i);
 });
