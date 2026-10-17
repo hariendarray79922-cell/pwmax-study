@@ -26,12 +26,12 @@ test("only submitted polls expose leaderboard; results require the result timest
   assert.match(component, /const visibleTab = canShowLeaderboard \? tab : "list"/);
   assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
   assert.match(component, /\{showPollLeaderboard \? <div className="pw-poll-result-screen"/);
-  assert.match(component, /rankedPolls.filter\(p => \(!visibleLeaderboardPollId \|\| p.id === visibleLeaderboardPollId\)/);
+  assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
   assert.match(component, /setLeaderboardPollId\(active.id\); setTab\("leaderboard"\); onSelect\(null\)/);
   assert.match(component, /!showPollLeaderboard && <div className="pw-poll-actions"/);
   assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
   assert.match(component, /disabled=\{!voting \|\|/);
-  assert.match(component, /Recorded ranks unlock after you submit a poll/);
+  assert.match(component, /Leaderboard is based on live class attempts/);
 });
 
 test("desktop poll width remains separate from chat/timeline", () => {
@@ -77,16 +77,17 @@ test("thumb vote UI offers both directions without inventing a score or PW submi
 });
 
 test("actual VPD ranks show after local submit while integer vote share waits for reveal", () => {
-  assert.match(component, /rankedPolls.filter\(p => \(!visibleLeaderboardPollId \|\| p.id === visibleLeaderboardPollId\)/);
-  assert.match(component, /p.leaderboard\?\.length/);
-  assert.match(component, /PW VPD/);
+  assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
+  assert.match(component, /displayedRankedPoll.leaderboard \|\| \[\]/);
+  assert.match(component, /Leaderboard is based on live class attempts/);
   assert.match(component, /row.name/);
-  assert.match(component, /row.points.toFixed\(2\)/);
+  assert.match(component, /row.timeTakenMs === null/);
   assert.match(component, /row.timeTakenMs \/ 1000/);
   assert.match(component, /active.correctVoteSummary\?\.percentage/);
   assert.match(component, /active.correctVoteSummary.voteCount.toLocaleString\(\)/);
-  assert.match(component, /local answer is not submitted to PW/);
-  assert.match(styles, /\.pw-poll-official-leaderboard/);
+  assert.match(component, /Your practice answer is local/);
+  assert.match(styles, /\.pw-poll-pw-rank-row/);
+  assert.doesNotMatch(component, /row\.points|<span>Points<\/span>/);
 });
 
 test("watch page fetches VPD even when recorded lecture has an explicit source URL", () => {
@@ -107,13 +108,13 @@ test("PW reference visual system uses matching summary, list and ranking structu
     "pw-poll-overview", "pw-poll-overview-pill", "Your Result",
     "Attempted", "Correct", "Avg. Time", "pw-poll-list-row",
     "pw-poll-list-meta", "Marked: ", "Correct: ",
-    "pw-poll-rank-number", "pw-poll-official-leaderboard"
+    "pw-poll-pw-rank-icon", "pw-poll-pw-rank-row"
   ]) assert.ok(component.includes(text), text);
   assert.match(styles, /\.pw-poll-overview-pill\{/);
   assert.match(styles, /background:#050505;color:#fff/);
   assert.match(styles, /\.pw-poll-root \.pw-poll-tabs button\.pw-poll-tab-active/);
   assert.match(styles, /\.pw-poll-root \.pw-poll-chart span/);
-  assert.match(styles, /\.pw-poll-rank-number\.is-top/);
+  assert.match(styles, /\.pw-poll-pw-rank-icon\.is-medal/);
 });
 
 test("PW-style poll row never reveals provider answer before own submission plus result", () => {
@@ -141,8 +142,9 @@ test("own submitted answers unlock Leaderboard navigation, never on unanswered",
   assert.match(component, /const canOpenLeaderboard = submitted/);
   assert.match(component, /\{canOpenLeaderboard && <button type="button" className="pw-poll-see-leaderboard"/);
   assert.match(component, /\{canOpenLeaderboard \? <button type="button" className="pw-poll-see-leaderboard"/);
-  assert.match(component, /the provider has not supplied historical rankings for it/);
-  assert.match(component, /if \(!recordedPollHasAnswer\(p, answers\[p.id\]\)\) onSeek\(p.startSeconds\)/);
+  assert.match(component, /No recorded leaderboard available for this submitted poll/);
+  assert.match(component, /onSeek\(p.startSeconds\)/);
+  assert.match(component, /onSelect\(recordedPollHasAnswer\(p, answers\[p.id\]\) \? null : p.id\)/);
   assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
 });
 
@@ -151,9 +153,42 @@ test("submitting a poll always reveals leaderboard navigation with honest empty 
   assert.match(component, /const canOpenLeaderboard = submitted/);
   assert.match(component, /const visibleLeaderboardPollId = leaderboardPollId && attemptedPolls.some/);
   assert.match(component, /p.id === leaderboardPollId\) \? leaderboardPollId : null/);
-  assert.match(component, /the provider has not supplied historical rankings for it/);
-  assert.match(component, /No student ranks are generated by PW MAX/);
+  assert.match(component, /No recorded leaderboard available for this submitted poll/);
+  assert.match(component, /No recorded leaderboard available for this submitted poll/);
   assert.match(component, /rankedPolls = attemptedPolls.filter/);
   assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
   assert.match(component, /\{canOpenLeaderboard && <button type="button" className="pw-poll-see-leaderboard"/);
+});
+
+test("PW leaderboard reference shows medal, student name and time, no points", () => {
+  assert.match(component, /Leaderboard is based on live class attempts\./);
+  assert.match(component, /pw-poll-pw-ranks/);
+  assert.match(component, /row.rank === 1 \? "🥇"/);
+  assert.match(component, /row.rank === 2 \? "🥈"/);
+  assert.match(component, /row.rank === 3 \? "🥉"/);
+  assert.match(component, /pw-poll-pw-rank-name/);
+  assert.match(component, /pw-poll-pw-rank-time/);
+  assert.match(component, /\(row.timeTakenMs \/ 1000\).toFixed\(2\) \+ "s"/);
+  assert.doesNotMatch(component, /row.points|<span>Points<\/span>|Community results|Recorded results/);
+  assert.match(styles, /grid-template-columns:50px minmax\(0,1fr\) auto/);
+});
+
+test("clicking a submitted poll seeks without reopening answer editor", () => {
+  assert.match(component, /const openPoll = \(p: LecturePoll\) => \{/);
+  assert.match(component, /onSeek\(p.startSeconds\);/);
+  assert.match(component, /onSelect\(recordedPollHasAnswer\(p, answers\[p.id\]\) \? null : p.id\)/);
+});
+
+test("recorded poll event uses video HH:MM:SS and MM:SS countdown", () => {
+  assert.match(component, /return String\(h\).padStart\(2, "0"\) \+ ":"/);
+  assert.match(component, /function countdownLabel\(sec: number\)/);
+  assert.match(component, /duration > 0 \? countdownLabel\(remaining\) : "—"/);
+  assert.match(component, /recordedPollClock\(active, currentTime\)/);
+  assert.match(component, /At \{timeLabel\(p.startSeconds\)\}/);
+});
+
+test("explicitly requested Poll N leaderboard never falls back to ranks of another poll", () => {
+  assert.match(component, /const displayedRankedPoll = visibleLeaderboardPollId/);
+  assert.match(component, /rankedPolls\.find\(p => p.id === visibleLeaderboardPollId\) \|\| null/);
+  assert.match(component, /rankedPolls\[rankedPolls.length - 1\] \|\| null/);
 });
