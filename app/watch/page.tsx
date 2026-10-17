@@ -15,6 +15,7 @@ type ChatMessage = {
   id: string;
   user: string;
   userId?: string;
+  avatar?: string;
   text: string;
   time: string;
   sortTs?: number;
@@ -292,6 +293,7 @@ function WatchVideoInner() {
   const recordedAuxLoadedRef = useRef(false);
   const recordedSlidesLoadedRef = useRef(false);
   const recordedChatLoadedRef = useRef(false);
+  const recordedChatCursorRef = useRef("");
   const lastSlidePopupIdRef = useRef("");
   const slidePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
@@ -783,6 +785,7 @@ function WatchVideoInner() {
     recordedAuxLoadedRef.current = false;
     recordedSlidesLoadedRef.current = false;
     recordedChatLoadedRef.current = false;
+    recordedChatCursorRef.current = "";
     liveChatInitialLoadedRef.current = false;
     liveChatFetchInFlightRef.current = false;
     chatStickToBottomRef.current = true;
@@ -1417,6 +1420,25 @@ function WatchVideoInner() {
     return [];
   }, []);
 
+  // PW comment author photos are image objects (baseUrl + key), not the
+  // gamification profile fields. Only render verified provider/CDN hosts.
+  const safePwCommentImage = useCallback((input: unknown): string => {
+    if (!input) return "";
+    const item = input as any;
+    const base = typeof item === "string" ? item :
+      typeof item?.baseUrl === "string" ? item.baseUrl : "";
+    const key = typeof item?.key === "string" ? item.key.trim() : "";
+    const combined = key ? (base || "https://d2bps9p1kiy4ka.cloudfront.net")
+      .replace(/\/+$/, "") + "/" + key.replace(/^\/+/, "") : base;
+    if (!combined || combined.length > 2048) return "";
+    try {
+      const url = new URL(combined);
+      if (url.protocol !== "https:" || url.username || url.password) return "";
+      if (!/(?:^|\.)(?:pw\.live|physicswallah\.com|cloudfront\.net)$/.test(url.hostname)) return "";
+      return url.toString();
+    } catch { return ""; }
+  }, []);
+
   const normalizeChatRows = useCallback((rows: any[]): ChatMessage[] => {
     const mapped = rows.map((c: any, index: number) => {
       const userName =
@@ -1430,7 +1452,9 @@ function WatchVideoInner() {
       const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
       const badge = Number(c?.badge1 ?? c?.badge);
       const badge2 = Number(c?.badge2);
-      const rawLikes = c?.likeCount ?? c?.likes ?? c?.totalLikes ?? c?.reactions?.likes;
+      // Captured PW comment feed calls this field upvoteCount.
+      const rawLikes = c?.upvoteCount ?? c?.likeCount ?? c?.likes ??
+        c?.totalLikes ?? c?.reactions?.likes;
       const likes = rawLikes == null ? null : Number(rawLikes);
       const explicitId = s(c?._id || c?.id || c?.commentId || c?.messageId);
 
@@ -1439,6 +1463,7 @@ function WatchVideoInner() {
         user: userName,
         userId: s(c?.userId?._id || c?.userId || c?.user_id?._id || c?.user_id ||
           c?.createdBy?._id || c?.user?._id || c?.user?.id || "").toLowerCase(),
+        avatar: safePwCommentImage(c?.createdBy?.image ?? c?.user?.image ?? c?.avatar),
         text: message,
         time: s(rawTime) || "now",
         sortTs: chatTimeMs(rawTime),
@@ -1453,10 +1478,10 @@ function WatchVideoInner() {
       if (a.sortTs && b.sortTs) return a.sortTs - b.sortTs;
       return 0;
     });
-  }, []);
+  }, [safePwCommentImage]);
 
   // Convert the old two HTTP auxiliary feeds into a single watch-page
-  // snapshot. Existing comment pagination remains a separate user gesture.
+  // snapshot. Recorded pagination follows the provider's lastSeenId cursor.
   const applyTimelineData = useCallback((json: any) => {
     if (!json) return;
     if (json?.data?.slug) setScheduleSlug(json.data.slug);
@@ -1519,10 +1544,15 @@ function WatchVideoInner() {
         const explicitOff = chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false;
         setIsChatOff(Boolean(explicitOff));
-        const messages = normalizeChatRows(extractChatRows(chat));
+        const rawComments = extractChatRows(chat);
+        const messages = normalizeChatRows(rawComments);
+        const last = rawComments[rawComments.length - 1];
+        recordedChatCursorRef.current = /^[a-f0-9]{24}$/i.test(String(last?._id || "")) ?
+          String(last._id) : "";
         recordedChatLoadedRef.current = true;
         setRecordedChatPage(1);
-        setHasMoreRecordedComments(messages.length > 0);
+        setHasMoreRecordedComments(messages.length >= Math.max(1,Number(chat?.paginate?.limit) || 20) &&
+          Boolean(recordedChatCursorRef.current));
         setChatMessages(previous => {
           const locals = previous.filter(row => row.isLocal);
           const localIds = new Set(locals.map(row => row.id));
@@ -1707,6 +1737,7 @@ function WatchVideoInner() {
         batchId:params.parentId,scheduleId:params.childId,page:String(nextPage)
       });
       if (params.subjectId) auxQs.set("subjectId",params.subjectId);
+      if (recordedChatCursorRef.current) auxQs.set("lastSeenId",recordedChatCursorRef.current);
       const res = await fetch(`/api/lecture-aux?${auxQs.toString()}`, {
         credentials: 'include',
         cache: 'no-store',
@@ -1717,8 +1748,11 @@ function WatchVideoInner() {
       mergeChatProfiles(json.profiles);
       const rows = extractChatRows(json.chat);
       const messages = normalizeChatRows(rows);
-
-      if (!messages.length) {
+      const previousCursor = recordedChatCursorRef.current;
+      const lastRow = rows[rows.length - 1];
+      const nextCursor = /^[a-f0-9]{24}$/i.test(String(lastRow?._id || "")) ?
+        String(lastRow._id) : "";
+      if (!messages.length || !nextCursor || nextCursor === previousCursor) {
         setHasMoreRecordedComments(false);
         return;
       }
@@ -1729,6 +1763,8 @@ function WatchVideoInner() {
         if (!older.length) setHasMoreRecordedComments(false);
         return [...older, ...prev].slice(-900);
       });
+      recordedChatCursorRef.current = nextCursor;
+      setHasMoreRecordedComments(messages.length >= Math.max(1,Number(json.chat?.paginate?.limit) || 20));
       setRecordedChatPage(nextPage);
 
       requestAnimationFrame(() => {
@@ -3010,8 +3046,8 @@ function WatchVideoInner() {
                             aria-label={"View " + msg.user + " profile"}
                             disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
                             onClick={() => setSelectedChatProfile(msg.userId || null)}>
-                            {msg.userId && chatProfiles[msg.userId]?.avatar
-                              ? <img src={chatProfiles[msg.userId].avatar} alt="" loading="lazy" />
+                            {(msg.userId && chatProfiles[msg.userId]?.avatar) || msg.avatar
+                              ? <img src={(msg.userId && chatProfiles[msg.userId]?.avatar) || msg.avatar} alt="" loading="lazy" />
                               : chatInitials(msg.user)}
                           </button>
                           <div className="chat-message-main">
@@ -3080,10 +3116,11 @@ function WatchVideoInner() {
                   <div className="pw-chat-profile-backdrop" role="presentation"
                     onClick={() => setSelectedChatProfile(null)}>
                     <div role="dialog" aria-modal="true" aria-label="PW student profile"
-                      className="pw-chat-profile-card" onClick={event => event.stopPropagation()}>
+                      className={"pw-chat-profile-card" + ((chatProfiles[selectedChatProfile]?.level ?? 0) >= 10 ? " is-advanced" : "")}
+                      onClick={event => event.stopPropagation()}>
                       <div className="pw-chat-profile-portrait">
-                        {chatProfiles[selectedChatProfile]?.avatar
-                          ? <img src={chatProfiles[selectedChatProfile].avatar} alt="" loading="lazy" />
+                        {chatProfiles[selectedChatProfile]?.avatar || chatMessages.find(m => m.userId === selectedChatProfile)?.avatar
+                          ? <img src={chatProfiles[selectedChatProfile]?.avatar || chatMessages.find(m => m.userId === selectedChatProfile)?.avatar} alt="" loading="lazy" />
                           : <span>{chatInitials(chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student")}</span>}
                       </div>
                       <div className="pw-chat-profile-cover">
@@ -3467,6 +3504,10 @@ function WatchVideoInner() {
           border:1px solid #b5a14b;border-radius:12px;background:#fff;
           box-shadow:0 18px 48px rgba(0,0,0,.22);text-align:center;overflow:visible
         }
+        /* PW-inspired warm profile card accent for high-level accounts. */
+        .pw-chat-profile-card.is-advanced{border-color:#c8a23b}
+        .pw-chat-profile-card.is-advanced .pw-chat-profile-cover{background-color:#624216}
+        .pw-chat-profile-card.is-advanced .pw-chat-profile-portrait{border-color:#e3b72e}
         .pw-chat-profile-portrait{
           position:absolute;z-index:3;top:-37px;left:50%;transform:translateX(-50%);
           width:74px;height:74px;border:2px solid #c5a63a;border-radius:50%;
