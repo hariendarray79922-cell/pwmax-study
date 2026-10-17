@@ -212,10 +212,40 @@ export default function KhazanaCourseHome({
 
   return (
     <div className="ilm-khazana-home">
-      <div className="ilm-khazana-banner" aria-label="Khazana course catalogue">
-        <span aria-hidden="true">✦</span>
-        <div><strong>Khazana</strong></div>
-        <span aria-hidden="true">✦</span>
+      <div className="ilm-khazana-banner ilm-khazana-banner-v2" aria-label="Infinity learning catalogue">
+        <div className="ilm-hero-copy">
+          <span className="ilm-hero-eyebrow"><span aria-hidden="true">✦</span> PW MAX · INFINITY LIBRARY</span>
+          <strong className="ilm-hero-title">All your learning, one place.</strong>
+          <p>Find the right teacher, explore courses, and continue studying — subject by subject.</p>
+          <div className="ilm-hero-stats" aria-label="Catalogue overview">
+            <span><b>{subjects.length}</b> Subjects</span>
+            <span><b>{allCourses.length}</b> Courses loaded</span>
+            <span><b>{teachers.length}</b> Teachers loaded</span>
+          </div>
+        </div>
+        <div className="ilm-hero-art" aria-hidden="true">
+          <span className="ilm-hero-infinity">∞</span>
+          <span className="ilm-hero-orbit ilm-hero-orbit-a" />
+          <span className="ilm-hero-orbit ilm-hero-orbit-b" />
+        </div>
+      </div>
+      <div className="ilm-subject-quick-head">
+        <strong>Explore by subject</strong>
+        {subjectId && <button type="button" onClick={() => setSubjectId("")}>Show all subjects ↗</button>}
+      </div>
+      <div className="ilm-subject-quick-row" role="group" aria-label="Quick subject filters">
+        <button type="button" className={"ilm-subject-chip" + (!subjectId ? " active" : "")}
+          aria-pressed={!subjectId} onClick={() => setSubjectId("")}>
+          <span aria-hidden="true">✦</span> All subjects
+        </button>
+        {subjects.map((subject) => (
+          <button type="button" key={subject.id}
+            className={"ilm-subject-chip" + (subjectId === subject.id ? " active" : "")}
+            aria-pressed={subjectId === subject.id}
+            onClick={() => setSubjectId(subjectId === subject.id ? "" : subject.id)}>
+            <span aria-hidden="true">◈</span> {subject.title}
+          </button>
+        ))}
       </div>
       <div className="ilm-khazana-search">
         <span aria-hidden="true">⌕</span>
@@ -225,8 +255,8 @@ export default function KhazanaCourseHome({
         {query && <button type="button" onClick={() => setQuery("")}>Clear</button>}
       </div>
       <div className="ilm-khazana-heading">
-        <div><h3>All Courses</h3></div>
-        <span className="ilm-catalog-count">{filteredCount} courses</span>
+        <div><h3>All Courses</h3><p>Find lectures and guided courses from your favourite teachers</p></div>
+        <span className="ilm-catalog-count" aria-live="polite">{filteredCount} courses</span>
       </div>
       <div className="ilm-khazana-filters" aria-label="Khazana catalogue filters">
         <label>Subjects
@@ -276,7 +306,7 @@ export default function KhazanaCourseHome({
         {visibleGroups.map(({subject, group, filtered}, index) => (
           <section className="ilm-khazana-group" key={subject.id} aria-label={subject.title}>
             <div className="ilm-khazana-group-head">
-              <h4>{subject.title}</h4>
+              <div className="ilm-subject-title"><span className="ilm-subject-dot" aria-hidden="true" /><h4>{subject.title}</h4></div>
               <button type="button" onClick={() => onViewSubject(subject)}>View All <span aria-hidden="true">›</span></button>
             </div>
             {group?.source === "user-har-metadata-snapshot" && (
@@ -287,9 +317,12 @@ export default function KhazanaCourseHome({
                 subjectIndex={index} onOpenCourse={onOpenCourse} />
             ) : (
               <div className="ilm-khazana-placeholder">
-                {loading && !group ? "Loading courses…" :
-                  group?.error ? "Live courses unavailable. Try View All or retry." :
-                  "No courses available in this preview."}
+                {loading && !group ? (
+                  <div className="ilm-course-loading" role="status" aria-label={"Loading " + subject.title + " courses"}>
+                    <span /><span /><span />
+                  </div>
+                ) : group?.error ? "Courses unavailable. Try View All or retry." :
+                  "No courses available for this subject."}
                 {group?.error && <button type="button" onClick={onRetry}>Retry</button>}
               </div>
             )}
