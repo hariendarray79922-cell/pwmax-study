@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { normalizeDvrWindow, clampDvrTarget, seekTargetFromRatio } from "./live-seek-logic.mjs";
+import { readFileSync } from "node:fs";
+
+const watch = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+
+test("DVR slider maps left/middle/right within a captured window", () => {
+  const captured = normalizeDvrWindow(900, 1200);
+  assert.deepEqual(captured, {start:900,end:1200});
+  assert.equal(seekTargetFromRatio(captured,0,true),900);
+  assert.equal(seekTargetFromRatio(captured,0.5,true),1050);
+  assert.equal(seekTargetFromRatio(captured,1,true),1199.25);
+  assert.equal(seekTargetFromRatio(captured,1,false),1200);
+});
+
+test("DVR targets are safely clamped after the edge slides forward",()=>{
+  const current=normalizeDvrWindow(930,1230);
+  assert.equal(clampDvrTarget(current,900,true),930);
+  assert.equal(clampDvrTarget(current,1100,true),1100);
+  assert.equal(clampDvrTarget(current,2000,true),1229.25);
+  assert.equal(seekTargetFromRatio(current,-10,true),930);
+  assert.equal(seekTargetFromRatio(current,100,true),1229.25);
+});
+
+test("invalid or unavailable seek windows cannot create fake rewind",()=>{
+  assert.equal(normalizeDvrWindow(0,0),null);
+  assert.equal(normalizeDvrWindow(Infinity,100),null);
+  assert.equal(normalizeDvrWindow(100,50),null);
+  assert.equal(clampDvrTarget({start:0,end:0},10,true),null);
+  assert.equal(seekTargetFromRatio({start:0,end:0},0.5,true),null);
+  assert.equal(clampDvrTarget({start:1,end:10},NaN,true),null);
+});
+
+test("live scrub freezes range and does not pause 6 seconds or seek on cancel",()=>{
+  assert.match(watch,/progressDragWindowRef = useRef/);
+  assert.match(watch,/progressDragWindowRef\.current = window/);
+  assert.match(watch,/if \(!progressDraggingRef\.current\) \{/);
+  assert.match(watch,/progressDragWindowRef\.current = null/);
+  assert.match(watch,/onPointerCancel=\{handleProgressPointerCancel\}/);
+  assert.match(watch,/seekedCleanupRef\.current\?\.\(\)/);
+  assert.match(watch,/setTimeout\(\(\) => finish\(\), 2800\)/);
+  assert.doesNotMatch(watch,/if \(behindLive && shouldPlay\) \{\s*try \{ video\.pause/);
+});
+
+test("no fake 1-second live seek if provider gives no DVR window",()=>{
+  assert.match(watch,/source: 'no-dvr'/);
+  assert.match(watch,/window\.end - window\.start < 2/);
+  assert.match(watch,/const seek = clampSeekTarget\(rawTarget\)/);
+  assert.match(watch,/if \(!seek\) return/);
+});
