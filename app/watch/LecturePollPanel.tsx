@@ -209,7 +209,7 @@ export default function LecturePollPanel(props: Props) {
             "Correct Answer" : "Correct answer unavailable"}</span>
           {active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined &&
             <strong className="pw-poll-integer-correct">{active.correctNumericAnswer}</strong>}
-          <small>Provider does not supply A–D percentage bars for integer polls.</small>
+          <small>Numerical and integer polls do not have A–D vote bars.</small>
         </div> : <div className="pw-poll-result-options">
           {active.options.map((option, index) => {
             const letter = String.fromCharCode(65 + index);
@@ -219,7 +219,7 @@ export default function LecturePollPanel(props: Props) {
             const pct = Math.max(0, Math.min(100, Number(vote?.percentage) || 0));
             return <div key={option.id}
               className={"pw-poll-result-option" + (right ? " is-correct" : "") +
-                (picked && !right ? " is-wrong" : "")}>
+                (active.type !== "THUMBS" && picked && !right ? " is-wrong" : "")}>
               <span className="pw-poll-result-fill" style={{width: pct + "%"}} aria-hidden="true" />
               <span className="pw-poll-result-option-content">
                 <span className="pw-poll-reference-checkbox" aria-hidden="true">{picked ? "✓" : ""}</span>
@@ -268,7 +268,7 @@ export default function LecturePollPanel(props: Props) {
           <input id={"poll-integer-" + active.id} type="text"
             inputMode={active.type === "INTEGER" ? "numeric" : "decimal"}
             autoComplete="off" pattern={active.type === "INTEGER" ? "[+-]?[0-9]+" : "[+-]?[0-9]+([.][0-9]+)?"} maxLength={20}
-            placeholder="Enter integer answer" value={integerInput}
+            placeholder={active.type === "INTEGER" ? "Enter integer answer" : "Enter numerical answer"} value={integerInput}
             disabled={!voting} onChange={e => setIntegerInput(e.target.value)}
             aria-describedby={"poll-integer-help-" + active.id} />
           <small id={"poll-integer-help-" + active.id}>{active.type === "INTEGER"
