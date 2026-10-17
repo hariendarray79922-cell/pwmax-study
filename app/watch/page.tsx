@@ -2988,10 +2988,21 @@ function WatchVideoInner() {
                   ) : (
                     chatMessages.map(msg => (
                       <div key={msg.id} className={`chat-msg ${msg.isLocal ? 'chat-msg-local' : ''}`}>
-                        <div className="chat-avatar">{chatInitials(msg.user)}</div>
+                        <button type="button" className="chat-avatar pw-chat-author-button"
+                          aria-label={"View " + msg.user + " profile"}
+                          disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                          onClick={() => setSelectedChatProfile(msg.userId || null)}>
+                          {msg.userId && chatProfiles[msg.userId]?.avatar
+                            ? <img src={chatProfiles[msg.userId].avatar} alt="" loading="lazy"/>
+                            : chatInitials(msg.user)}
+                        </button>
                         <div className="chat-message-main">
                           <div className="chat-meta">
-                            <span className="user">{msg.user}</span>
+                            <button type="button" className="user pw-chat-author-button"
+                              disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                              onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
+                            {msg.userId && chatProfiles[msg.userId]?.level != null &&
+                              <span className="pw-chat-author-level" title="PW gamification level">Lv {chatProfiles[msg.userId].level}</span>}
                             {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
                             <span className="time">• {formatChatTime(msg.time, chatLiveMode)}</span>
                             {msg.isLocal && <span className="local-preview">on this device</span>}
@@ -3029,6 +3040,36 @@ function WatchVideoInner() {
                     </button>
                   )}
                 </div>
+
+                {selectedChatProfile && (
+                  <div className="pw-chat-profile-backdrop" role="presentation"
+                    onClick={() => setSelectedChatProfile(null)}>
+                    <div role="dialog" aria-modal="true" aria-label="PW student profile"
+                      className="pw-chat-profile-card" onClick={event => event.stopPropagation()}>
+                      <div className="pw-chat-profile-portrait">
+                        {chatProfiles[selectedChatProfile]?.avatar
+                          ? <img src={chatProfiles[selectedChatProfile].avatar} alt="" loading="lazy"/>
+                          : <span>{chatInitials(chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student")}</span>}
+                      </div>
+                      <div className="pw-chat-profile-cover">
+                        <strong>{chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student"}</strong>
+                        <span>PW Student Profile</span>
+                      </div>
+                      <div className="pw-chat-profile-stats">
+                        {chatProfiles[selectedChatProfile]?.level != null &&
+                          <div><b>{chatProfiles[selectedChatProfile].level}</b><small>Level</small></div>}
+                        {chatProfiles[selectedChatProfile]?.top3 != null &&
+                          <div><b>{chatProfiles[selectedChatProfile].top3}</b><small>Top 3 finishes</small></div>}
+                        {chatProfiles[selectedChatProfile]?.streak != null &&
+                          <div><b>{chatProfiles[selectedChatProfile].streak}</b><small>Current streak</small></div>}
+                        {!chatProfiles[selectedChatProfile] &&
+                          <p>Profile details are unavailable for this student.</p>}
+                      </div>
+                      <button type="button" className="pw-chat-profile-close"
+                        onClick={() => setSelectedChatProfile(null)} aria-label="Close profile">×</button>
+                    </div>
+                  </div>
+                )}
 
                 {chatLiveMode && reactionPops.length > 0 && (
                   <div className="live-reaction-float-layer" aria-hidden="true">
@@ -3300,6 +3341,26 @@ function WatchVideoInner() {
         .chat-meta .user { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; color:#2e2e33; }
         .chat-meta .time { color:#aaa; font-size:10px; }
         .chat-meta .badge { padding:2px 6px; border-radius:10px; color:#fff; font-size:9px; font-weight:800; }
+        .pw-chat-author-button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-align:left}
+        .pw-chat-author-button:disabled{cursor:default}
+        .pw-chat-author-button:not(:disabled):hover{text-decoration:underline}
+        .chat-avatar.pw-chat-author-button{display:grid;place-items:center;overflow:hidden;border-radius:50%}
+        .chat-avatar.pw-chat-author-button img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+        .pw-chat-author-level{background:#eef5ea;color:#54813c;border-radius:10px;font-size:9px;font-weight:750;padding:2px 5px}
+        .pw-chat-profile-backdrop{position:absolute;inset:0;z-index:70;background:rgba(0,0,0,.70);display:grid;place-items:center;padding:12px}
+        .pw-chat-profile-card{position:relative;width:100%;max-width:355px;margin-top:25px;background:#fff;border-radius:14px;border:1px solid #eadb9d;box-shadow:0 12px 40px rgba(0,0,0,.2);text-align:center}
+        .pw-chat-profile-portrait{position:absolute;top:-35px;left:50%;transform:translateX(-50%);width:72px;height:72px;border-radius:50%;background:#f1f1f3;border:3px solid #fff;display:grid;place-items:center;color:#676777;font-size:21px;font-weight:750;overflow:hidden}
+        .pw-chat-profile-portrait img{width:100%;height:100%;object-fit:cover}
+        .pw-chat-profile-cover{border-radius:14px 14px 0 0;padding:44px 12px 17px;display:flex;flex-direction:column;gap:5px;color:#fff;background:linear-gradient(135deg,#394f17,#687931)}
+        .pw-chat-profile-cover strong{font-size:16px}
+        .pw-chat-profile-cover span{font-size:11px;opacity:.85}
+        .pw-chat-profile-stats{padding:17px 12px 21px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+        .pw-chat-profile-stats>div{background:#f3f3f6;border:1px solid #e3e3eb;border-radius:8px;min-width:91px;padding:12px 8px;display:flex;flex-direction:column;gap:4px}
+        .pw-chat-profile-stats b{font-size:18px;color:#30303a}
+        .pw-chat-profile-stats small{font-size:10px;color:#7e7e88}
+        .pw-chat-profile-stats p{font-size:12px;color:#81818b;padding:0 10px}
+        .pw-chat-profile-close{position:absolute;right:6px;top:6px;border:0;background:rgba(0,0,0,.3);color:#fff;font-size:21px;width:30px;height:30px;border-radius:50%;cursor:pointer}
+
         .badge-purple { background:#7a63ff; }
         .local-preview {
           font-size:9px;
