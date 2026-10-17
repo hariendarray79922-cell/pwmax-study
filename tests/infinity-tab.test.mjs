@@ -19,9 +19,10 @@ test("hierarchy and resource tabs match captured Khazana navigation", () => {
   for (const value of ["overview", "subjects", "chapters", "topics", "subtopics", "contents"]) {
     assert.ok(panel.includes(value));
   }
-  for (const value of ["Lectures", "Lecture Notes", "DPP PDF", "DPP Solution"]) {
+  for (const value of ["Lectures", "Notes", "Dpp's", "Dpp's Sol"]) {
     assert.ok(panel.includes(value));
   }
+  assert.match(panel, /<KhazanaMaterials/);
   assert.doesNotMatch(panel, /Authorization: Bearer|localStorage|sessionStorage/);
 });
 
@@ -74,7 +75,7 @@ test("Khazana home mirrors PW's grouped course catalogue, not four subject-cover
 });
 
 test("real course metadata requests prioritize public chapters, retain backend/snapshot fallback", () => {
-  assert.match(panel, /preferPublic && level === "chapters"/);
+  assert.match(panel, /preferPublic \|\| level === "subtopics" \|\| level === "contents"/);
   assert.match(panel, /fetchPublicKhazanaCatalog\(level, path, page, signal\)/);
   assert.match(panel, /getInfinityCatalog\(batchId, "chapters"/);
   assert.match(panel, /setCourseGroups\(/);
