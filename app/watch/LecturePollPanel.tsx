@@ -36,6 +36,11 @@ type Props = {
   onSkip: () => void;
   live: boolean;
   loading: boolean;
+  error?: string;
+  diagnostics?: {
+    vpdStartEvents?:number; parsedPolls?:number; ignoredStarts?:number;
+    unmatchedResults?:number; vpdResultEvents?:number; rankedPolls?:number;
+  } | null;
   answers: Record<string, SavedPollAnswer>;
   onAnswer: (pollId: string, selected: number[], responseSeconds: number) => void;
   onAnswerInteger: (pollId: string, answer: string, responseSeconds: number) => void;
@@ -53,7 +58,7 @@ function percent(num: number, total: number) {
 }
 
 export default function LecturePollPanel(props: Props) {
-  const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
+  const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, error, diagnostics, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
   const [tab, setTab] = useState<"list" | "leaderboard">("list");
   const [leaderboardPollId, setLeaderboardPollId] = useState<string | null>(null);
   const active = polls.find(p => p.id === selectedId) || null;
@@ -102,6 +107,13 @@ export default function LecturePollPanel(props: Props) {
       {hasAnswered && <button type="button" role="tab" aria-selected={visibleTab === "leaderboard"} className={visibleTab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => { setLeaderboardPollId(null); setTab("leaderboard"); }}>Leaderboard</button>}
     </div>
     <div className="pw-poll-scroll" role="tabpanel">
+      {error && <div className="pw-poll-load-error" role="alert">{error}</div>}
+      {diagnostics && (diagnostics.ignoredStarts || diagnostics.unmatchedResults) ? (
+        <div className="pw-poll-diagnostics" role="status">
+          Source detected {diagnostics.vpdStartEvents ?? 0} poll starts, parsed {diagnostics.parsedPolls ?? polls.length},
+          ignored {diagnostics.ignoredStarts ?? 0}, unmatched result events {diagnostics.unmatchedResults ?? 0}.
+        </div>
+      ) : null}
       <div className="pw-poll-summary">
         <div className="pw-poll-summary-heading">
           <span className="pw-poll-summary-eyebrow">✦ MY PRACTICE REPORT</span>
