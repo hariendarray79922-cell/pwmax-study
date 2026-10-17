@@ -7,7 +7,7 @@ import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible
 export type LecturePoll = {
   id: string;
   sequence: number;
-  type: "SINGLE" | "MULTIPLE" | "INTEGER";
+  type: "SINGLE" | "MULTIPLE" | "INTEGER" | "NUMERICAL";
   startSeconds: number;
   votingDurationSeconds: number;
   resultSeconds: number | null;
@@ -37,6 +37,7 @@ type Props = {
   answers: Record<string, SavedPollAnswer>;
   onAnswer: (pollId: string, selected: number[], responseSeconds: number) => void;
   onAnswerInteger: (pollId: string, answer: string, responseSeconds: number) => void;
+  onAnswerNumerical: (pollId: string, answer: string, responseSeconds: number) => void;
 };
 
 function timeLabel(sec: number) {
@@ -50,7 +51,7 @@ function percent(num: number, total: number) {
 }
 
 export default function LecturePollPanel(props: Props) {
-  const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, answers, onAnswer, onAnswerInteger } = props;
+  const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
   const [tab, setTab] = useState<"list" | "leaderboard">("list");
   const [leaderboardPollId, setLeaderboardPollId] = useState<string | null>(null);
   const active = polls.find(p => p.id === selectedId) || null;
@@ -175,10 +176,15 @@ export default function LecturePollPanel(props: Props) {
   const outcome = recordedPollOutcome(active, saved, currentTime);
   const warning = voting && remaining <= 10;
   const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
+  const numericType = active.type === "INTEGER" || active.type === "NUMERICAL";
   const typeLabel = active.type === "INTEGER" ? "Integer Type Poll" :
+    active.type === "NUMERICAL" ? "Numerical Type Poll" :
     active.type === "MULTIPLE" ? "Multiple Type Choice Poll" : "Single Type Choice Poll";
   const validInteger = /^[+-]?\d{1,13}$/.test(integerInput.trim()) &&
     Number.isSafeInteger(Number(integerInput.trim()));
+  const validNumerical = /^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(integerInput.trim()) &&
+    Number.isFinite(Number(integerInput.trim()));
+  const validNumericInput = active.type === "INTEGER" ? validInteger : validNumerical;
 
   return <div className="pw-poll-root pw-poll-root-detail pw-poll-reference-layout">
     <div className="pw-poll-active-heading">
@@ -193,7 +199,7 @@ export default function LecturePollPanel(props: Props) {
           <span className="pw-poll-result-rate" aria-label="Rate unavailable">Rate</span>
         </div>
         <strong className="pw-poll-result-title">{typeLabel}</strong>
-        {active.type === "INTEGER" ? <div className="pw-poll-integer-result">
+        {numericType ? <div className="pw-poll-integer-result">
           <span>Your Answer</span>
           <strong>{saved.numericAnswer ?? "—"}</strong>
           <span>{active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined ?
@@ -220,7 +226,7 @@ export default function LecturePollPanel(props: Props) {
             </div>;
           })}
         </div>}
-        {active.type !== "INTEGER" && active.correctOptionIds.length > 0 && <div className="pw-poll-result-answer">
+        {!numericType && active.correctOptionIds.length > 0 && <div className="pw-poll-result-answer">
           <strong>Correct Answer is {active.correctOptionIds.map(id =>
             String.fromCharCode(65 + Math.max(0, active.options.findIndex(o => o.id === id)))).join(", ")}</strong>
         </div>}
@@ -235,14 +241,17 @@ export default function LecturePollPanel(props: Props) {
         </button>
         <small className="pw-poll-result-note">Local statistics and anonymous recorded votes only; no official student ranking.</small>
       </div> : <>
-        {active.type === "INTEGER" ? <div className="pw-poll-integer-entry">
+        {numericType ? <div className="pw-poll-integer-entry">
           <label htmlFor={"poll-integer-" + active.id}>Your Answer</label>
-          <input id={"poll-integer-" + active.id} type="text" inputMode="numeric"
-            autoComplete="off" pattern="[+-]?[0-9]+" maxLength={14}
+          <input id={"poll-integer-" + active.id} type="text"
+            inputMode={active.type === "INTEGER" ? "numeric" : "decimal"}
+            autoComplete="off" pattern={active.type === "INTEGER" ? "[+-]?[0-9]+" : "[+-]?[0-9]+([.][0-9]+)?"} maxLength={20}
             placeholder="Enter integer answer" value={integerInput}
             disabled={!voting} onChange={e => setIntegerInput(e.target.value)}
             aria-describedby={"poll-integer-help-" + active.id} />
-          <small id={"poll-integer-help-" + active.id}>Enter a whole number, such as 0, 12 or -3.</small>
+          <small id={"poll-integer-help-" + active.id}>{active.type === "INTEGER"
+            ? "Enter a whole number, such as 0, 12 or -3."
+            : "Enter a numeric answer, such as 2.75 or -0.5."}</small>
         </div> : <div className="pw-poll-active-options" data-poll-type={active.type === "MULTIPLE" ? "multiple" : "single"}
           role="group" aria-label={active.type === "MULTIPLE" ? "Select all correct answers" : "Select one correct answer"}>
           {active.options.map((option, index) => {
@@ -261,7 +270,7 @@ export default function LecturePollPanel(props: Props) {
         </div>}
         {submitted && <div className="pw-poll-feedback pw-poll-feedback-pending" role="status">
           <strong>✓ Answer saved on this device</strong>
-          <span>Selected: {active.type === "INTEGER" ? saved.numericAnswer :
+          <span>Selected: {numericType ? saved.numericAnswer :
             saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
           <small>Results and leaderboard unlock only at the recorded reveal timestamp.</small>
         </div>}
@@ -286,11 +295,12 @@ export default function LecturePollPanel(props: Props) {
       {!showPollLeaderboard && <div className="pw-poll-actions">
         <button type="button" className="pw-poll-seek" onClick={onSkip}>Skip Poll</button>
         <button type="button" className="pw-poll-save"
-          disabled={!voting || (active.type === "INTEGER" ? !validInteger : selected.length === 0)}
+          disabled={!voting || (numericType ? !validNumericInput : selected.length === 0)}
           onClick={() => {
             if (!voting) return;
             if (active.type === "INTEGER" && validInteger) onAnswerInteger(active.id, integerInput.trim(), Math.round(elapsed));
-            else if (active.type !== "INTEGER" && selected.length) onAnswer(active.id, selected, Math.round(elapsed));
+            else if (active.type === "NUMERICAL" && validNumerical) onAnswerNumerical(active.id, integerInput.trim(), Math.round(elapsed));
+            else if (!numericType && selected.length) onAnswer(active.id, selected, Math.round(elapsed));
           }}>
           {submitted ? "Answer Submitted" : "Submit Answer"}
         </button>
