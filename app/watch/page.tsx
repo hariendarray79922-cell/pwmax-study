@@ -176,9 +176,9 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; // Timeline (slides) refresh
-const LIVE_CHAT_SYNC_MS = 6_000; // Bounded provider refresh (not genuine push)
-const LIVE_CHAT_BACKGROUND_MS = 15_000; // Preserve history while Watch Page is open
-const LIVE_CHAT_FALLBACK_MS = 15_000; // Slower single-GET fallback if WS fails
+const LIVE_CHAT_SYNC_MS = 4_500; // Bounded provider refresh; not native push
+const LIVE_CHAT_BACKGROUND_MS = 7_500; // Keep collecting while Watch Page is open
+const LIVE_CHAT_FALLBACK_MS = 8_000; // Combined-GET fallback when WS fails
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1394,7 +1394,7 @@ function WatchVideoInner() {
   }, [activeSlideId, activePanel, displayCurrent, isLiveStream, playbackKind, slides]);
 
   useEffect(() => {
-    const speed = chatLiveMode ? 75 : 350;
+    const speed = chatLiveMode ? 25 : 350;
     const chatInterval = setInterval(() => {
       if (!chatQueueRef.current.length) return;
       // Live snapshots may contain dozens of new messages. Render the whole
@@ -1652,7 +1652,12 @@ function WatchVideoInner() {
       const saved=readPollAnswers(window.localStorage,key) as Record<string,SavedPollAnswer>;
       alreadyAnswered=recordedPollHasAnswer(poll,saved[poll.id]);
     } catch {}
-    if (!alreadyAnswered) {
+    const startedAt = Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
+      ? source.startedAtMs : Date.now();
+    const stillVoting = Date.now() < startedAt + poll.votingDurationSeconds * 1000;
+    // Only interrupt the video for a currently-answerable poll. Historical
+    // active-poll API responses must not reopen a finished poll unexpectedly.
+    if (!alreadyAnswered && stillVoting) {
       setSelectedPollId(poll.id);
       setActivePanel("polls");
     }
@@ -1748,7 +1753,7 @@ function WatchVideoInner() {
       void runPollFallback();
       let lastPollFallback=Date.now();
       fallbackInterval = setInterval(() => {
-        if(Date.now()-lastPollFallback >= 12_000){
+        if(Date.now()-lastPollFallback >= 8_000){
           lastPollFallback=Date.now();
           void runPollFallback();
         }
@@ -1800,7 +1805,7 @@ function WatchVideoInner() {
             const wait = isTimeline ? LIVE_AUX_POLL_MS :
               isChat ? LIVE_CHAT_SYNC_MS : LIVE_CHAT_BACKGROUND_MS;
             const now = Date.now();
-            if(now-lastPollAt >= 12_000){
+            if(now-lastPollAt >= 8_000){
               lastPollAt=now;
               ws.send(JSON.stringify({type:"poll"}));
             }
