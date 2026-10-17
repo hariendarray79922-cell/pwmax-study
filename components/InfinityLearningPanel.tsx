@@ -32,7 +32,7 @@ async function getInfinityCatalog(
 ): Promise<ApiResult> {
   // Public teacher/course thumbnails are only read from the provider's
   // permitted catalogue API. Backend remains the fallback for snapshots.
-  if (preferPublic && level === "chapters") {
+  if (preferPublic || level === "subtopics" || level === "contents") {
     try {
       const direct = await fetchPublicKhazanaCatalog(level, path, page, signal);
       if (direct.items.length) return direct;
@@ -408,11 +408,7 @@ export default function InfinityLearningPanel({
               </div>
             )}
             {shownItems.length > 0 && level !== "chapters" && (
-              <div className={
-                level === "subjects" ? "ilm-subject-grid" :
-                level === "topics" || level === "subtopics" ? "ilm-tile-grid" :
-                "ilm-content-grid"
-              }>
+              <div className={level === "subjects" ? "ilm-subject-grid" : "ilm-tile-grid"}>
                 {shownItems.map((item, index) => (
                   level === "subjects" ? (
                     <button className="ilm-subject" key={item.id + index} type="button" onClick={() => openItem(item)}>
@@ -422,14 +418,6 @@ export default function InfinityLearningPanel({
                       <strong>{item.title}</strong>
                       <span>Explore →</span>
                     </button>
-                  ) : level === "contents" ? (
-                    <article className="ilm-file" key={item.id + index}>
-                      <span className="ilm-file-icon" aria-hidden="true">▤</span>
-                      <div><strong>{item.title}</strong><small>{item.duration || item.type || activeCategory}</small></div>
-                      {item.url ? (
-                        <a className="ilm-open" href={item.url} target="_blank" rel="noopener noreferrer">Open ↗</a>
-                      ) : <span className="ilm-muted">Preview unavailable</span>}
-                    </article>
                   ) : (
                     <button className="ilm-tile" key={item.id + index} type="button" onClick={() => openItem(item)}>
                       <span className="ilm-tile-accent" aria-hidden="true" />
