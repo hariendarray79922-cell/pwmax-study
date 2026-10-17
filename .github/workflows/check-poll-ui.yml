@@ -23,5 +23,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Verify two-hour persistence, replay and answer locking
         run: node --test app/watch/lecture-poll-storage.test.mjs
+      - name: Check provider-synced grading and poll UI
+        run: node --test app/watch/lecture-poll-visibility.test.mjs app/watch/lecture-poll-ui.test.mjs
       - name: Check TypeScript
         run: npx tsc --noEmit

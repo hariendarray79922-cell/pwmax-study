@@ -1,0 +1,53 @@
+// Pure presentation gates for video-synced recorded practice polls.
+// Never reveal a provider-supplied answer before its recorded result event.
+export function recordedPollRevealReady(poll, currentTime) {
+  return poll?.resultSeconds != null &&
+    Number.isFinite(currentTime) && currentTime >= poll.resultSeconds;
+}
+
+export function recordedPollHasAnswer(poll, saved) {
+  if (poll?.type === "INTEGER") return typeof saved?.numericAnswer === "string" &&
+    /^[+-]?\d{1,13}$/.test(saved.numericAnswer);
+  if (poll?.type === "NUMERICAL") return typeof saved?.numericAnswer === "string" &&
+    /^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(saved.numericAnswer);
+  return Boolean(saved?.choices?.length);
+}
+
+export function recordedPollOutcome(poll, saved, currentTime) {
+  if (!recordedPollHasAnswer(poll, saved)) return "unanswered";
+  if (!recordedPollRevealReady(poll, currentTime)) return "pending";
+  // Thumb feedback is a preference vote, never a scored exam question.
+  if (poll?.type === "THUMBS") return "voted";
+  if (poll?.type === "INTEGER" || poll?.type === "NUMERICAL") {
+    if (typeof poll.correctNumericAnswer !== "string") return "pending";
+    return Number(saved.numericAnswer) === Number(poll.correctNumericAnswer) ? "correct" : "wrong";
+  }
+  if (!poll?.correctOptionIds?.length) return "pending";
+  const actual = [...new Set(saved.choices)].sort((a, b) => a - b);
+  const expected = [...new Set(poll.correctOptionIds)].sort((a, b) => a - b);
+  return actual.length === expected.length &&
+    actual.every((id, index) => id === expected[index]) ? "correct" : "wrong";
+}
+
+export function recordedPollClock(poll, currentTime) {
+  const start = Number.isFinite(Number(poll?.startSeconds)) ? Number(poll.startSeconds) : 0;
+  const duration = Math.max(0, Number(poll?.votingDurationSeconds) || 0);
+  const stop = poll?.stopSeconds == null ? Infinity : Number(poll.stopSeconds);
+  const end = Math.min(start + duration, Number.isFinite(stop) && stop >= start ? stop : Infinity);
+  const started = Number.isFinite(currentTime) && currentTime >= start;
+  const elapsed = Math.max(0, Number(currentTime) - start || 0);
+  const remaining = duration > 0 && started ? Math.max(0, Math.ceil(end - currentTime)) : 0;
+  const progress = duration > 0 && started
+    ? Math.max(0, Math.min(100, 100 * (Math.min(currentTime, end) - start) / duration))
+    : 0;
+  return { start, duration, elapsed, remaining, progress, started,
+    open: duration > 0 && started && remaining > 0 };
+}
+
+// A result is eligible for a learner's leaderboard only if the learner
+// actually submitted THIS poll and playback reached its recorded result.
+// Skipping, timing out or seeking past the reveal cannot unlock it.
+export function recordedPollLeaderboardEligible(poll, answer, currentTime) {
+  return recordedPollHasAnswer(poll, answer) &&
+    recordedPollRevealReady(poll, currentTime);
+}

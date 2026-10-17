@@ -26,6 +26,23 @@ export function pollStorageKey(batchId, lectureId, viewerScope = "browser") {
   return ["pwmax", "lecture-polls", "v2", safeSegment(viewerScope), batch, lecture].join(":");
 }
 
+export function normalizePollIntegerInput(input) {
+  const raw = String(input ?? "").trim();
+  if (!/^[+-]?\d{1,13}$/.test(raw)) return null;
+  const numeric = Number(raw);
+  return Number.isSafeInteger(numeric) ? String(numeric) : null;
+}
+
+// Decimal answers are accepted ONLY by the numerical-input UI. Integers use
+// their stricter parser; storage preserves both in the existing v2 records.
+export function normalizePollNumericalInput(input) {
+  const raw = String(input ?? "").trim();
+  if (!/^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(raw)) return null;
+  const number = Number(raw);
+  return Number.isFinite(number) && Math.abs(number) <= 9_999_999_999_999
+    ? String(number) : null;
+}
+
 function validatedRecords(value, now) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const result = {};
@@ -35,11 +52,15 @@ function validatedRecords(value, now) {
     const choices = Array.isArray(answer.choices)
       ? [...new Set(answer.choices.filter(n => Number.isInteger(n) && n >= 0 && n < 1000))]
       : [];
-    if (!choices.length || choices.length > 30 || !Number.isFinite(expiresAt) ||
-        expiresAt <= now || expiresAt > now + POLL_ANSWER_TTL_MS) continue;
+    const numericAnswer = typeof answer.numericAnswer === "string" ?
+      normalizePollNumericalInput(answer.numericAnswer) : null;
+    if ((!choices.length && numericAnswer === null) || choices.length > 30 ||
+        !Number.isFinite(expiresAt) || expiresAt <= now ||
+        expiresAt > now + POLL_ANSWER_TTL_MS) continue;
     const responseSeconds = Number(answer.responseSeconds);
     result[pollId] = {
       choices,
+      ...(numericAnswer !== null ? {numericAnswer} : {}),
       responseSeconds: Number.isFinite(responseSeconds)
         ? Math.max(0, Math.min(3600, responseSeconds)) : 0,
       expiresAt
@@ -86,5 +107,43 @@ export function writePollAnswer(storage, key, pollId, selected, responseSeconds,
   try {
     storage?.setItem(key, JSON.stringify({version:2, answers:next}));
   } catch {}
+  return next;
+}
+
+export function writePollIntegerAnswer(storage, key, pollId, rawAnswer, responseSeconds, now = Date.now()) {
+  const previous = readPollAnswers(storage, key, now);
+  if (!key || !safeSegment(pollId) || previous[pollId]) return previous;
+  const numericAnswer = normalizePollIntegerInput(rawAnswer);
+  if (numericAnswer === null) return previous;
+  const next = {
+    ...previous,
+    [pollId]: {
+      choices: [],
+      numericAnswer,
+      responseSeconds: Number.isFinite(responseSeconds)
+        ? Math.max(0, Math.min(3600, responseSeconds)) : 0,
+      expiresAt: now + POLL_ANSWER_TTL_MS
+    }
+  };
+  try { storage?.setItem(key, JSON.stringify({version:2,answers:next})); } catch {}
+  return next;
+}
+
+export function writePollNumericalAnswer(storage, key, pollId, rawAnswer, responseSeconds, now = Date.now()) {
+  const previous = readPollAnswers(storage, key, now);
+  if (!key || !safeSegment(pollId) || previous[pollId]) return previous;
+  const numericAnswer = normalizePollNumericalInput(rawAnswer);
+  if (numericAnswer === null) return previous;
+  const next = {
+    ...previous,
+    [pollId]: {
+      choices: [],
+      numericAnswer,
+      responseSeconds: Number.isFinite(responseSeconds)
+        ? Math.max(0, Math.min(3600, responseSeconds)) : 0,
+      expiresAt: now + POLL_ANSWER_TTL_MS
+    }
+  };
+  try { storage?.setItem(key, JSON.stringify({version:2,answers:next})); } catch {}
   return next;
 }

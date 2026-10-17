@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+
+const component = readFileSync(new URL("./LecturePollPanel.tsx", import.meta.url), "utf8");
+const styles = readFileSync(new URL("./lecture-polls.css", import.meta.url), "utf8");
+const watch = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+
+test("PW reference keeps white square options, timer and skip/submit actions", () => {
+  for (const label of [
+    "Multiple Type Choice Poll", "Single Type Choice Poll",
+    "Polling started", "Skip Poll", "Submit Answer",
+    "pw-poll-reference-clock", "pw-poll-reference-checkbox",
+    "pw-poll-result-screen", "See Leaderboard"
+  ]) assert.ok(component.includes(label), label);
+  assert.match(styles, /pw-poll-reference-checkbox\{width:20px;height:20px/);
+  assert.doesNotMatch(component, /pw-poll-question-card|pw-poll-timer-ring/);
+  assert.match(component, /onClick=\{onSkip\}>Skip Poll/);
+  assert.match(component, /aria-pressed=\{picked\}/);
+});
+
+test("only submitted polls expose leaderboard; results require the result timestamp", () => {
+  assert.match(component, /const hasAnswered = attemptedPolls.length > 0/);
+  assert.match(component, /\{hasAnswered && <button type="button" role="tab"/);
+  assert.match(component, /const visibleTab = hasAnswered \? tab : "list"/);
+  assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
+  assert.match(component, /\{showPollLeaderboard \? <div className="pw-poll-result-screen"/);
+  assert.match(component, /eligiblePolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
+  assert.match(component, /setLeaderboardPollId\(active.id\); setTab\("leaderboard"\); onSelect\(null\)/);
+  assert.match(component, /showPollLeaderboard && <div className="pw-poll-actions"/);
+  assert.match(component, /recordedPollOutcome\(active, saved, currentTime\)/);
+  assert.match(component, /disabled=\{!voting \|\|/);
+  assert.match(component, /Provider-recorded results appear only for polls you answered/);
+});
+
+test("desktop poll width remains separate from chat/timeline", () => {
+  assert.match(watch, /side-panel side-panel-polls/);
+  assert.match(watch, /\.side-panel\.side-panel-polls \{ width: 396px; max-width: 42vw; \}/);
+  assert.match(watch, /onSkip=\{\(\) => \{ setSelectedPollId\(null\); setActivePanel\('none'\); \}\}/);
+});
+
+test("poll TSX parses, is responsive and supports reduced motion", () => {
+  const parsed = ts.createSourceFile("LecturePollPanel.tsx", component, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  assert.deepEqual(parsed.parseDiagnostics.map(e => ts.flattenDiagnosticMessageText(e.messageText, "\n")), []);
+  assert.match(styles, /@media\(max-width:470px\)/);
+  assert.match(styles, /@media\(prefers-reduced-motion:reduce\)/);
+});
+
+test("PW MAX supports integer poll question without A-D options", () => {
+  assert.match(component, /Integer Type Poll/);
+  assert.ok(component.includes('numericType ? <div className="pw-poll-integer-entry"'));
+  assert.match(component, /inputMode=\{active.type === "INTEGER" \? "numeric" : "decimal"\}/);
+  assert.match(component, /onAnswerInteger\(active.id, integerInput.trim\(\), Math.round\(elapsed\)\)/);
+  assert.ok(component.includes('numericType ? <div className="pw-poll-integer-result"'));
+  assert.match(watch, /writePollIntegerAnswer/);
+  assert.match(styles, /\.pw-poll-integer-entry/);
+  assert.match(styles, /\.pw-poll-integer-result/);
+});
+
+test("Numerical Type Poll offers a decimal input and local answer callback", () => {
+  assert.match(component, /Numerical Type Poll/);
+  assert.match(component, /active.type === "NUMERICAL" && validNumerical/);
+  assert.match(component, /onAnswerNumerical\(active.id, integerInput.trim\(\), Math.round\(elapsed\)\)/);
+  assert.match(watch, /writePollNumericalAnswer/);
+});
+
+test("thumb vote UI offers both directions without inventing a score or PW submission", () => {
+  assert.match(component, /Thumbs Up \/ Down Vote/);
+  assert.match(component, /pw-poll-thumbs-entry/);
+  assert.match(component, /pw-poll-thumb-choice/);
+  assert.match(component, /How was this part of the lecture/);
+  assert.match(component, /saved on this device only, not sent to PW/);
+  assert.match(component, /outcome === "voted"/);
+  assert.match(component, /const graded = submitted.filter/);
+  assert.match(styles, /\.pw-poll-thumbs-choices/);
+});
+
+test("actual VPD ranked leaderboard and integer vote share display only after reveal", () => {
+  assert.match(component, /eligiblePolls.filter\(p => \(!leaderboardPollId \|\| p.id === leaderboardPollId\)/);
+  assert.match(component, /p.leaderboard\?\.length/);
+  assert.match(component, /PW VPD/);
+  assert.match(component, /row.name/);
+  assert.match(component, /row.points.toFixed\(2\)/);
+  assert.match(component, /row.timeTakenMs \/ 1000/);
+  assert.match(component, /active.correctVoteSummary\?\.percentage/);
+  assert.match(component, /active.correctVoteSummary.voteCount.toLocaleString\(\)/);
+  assert.match(component, /local answer is not submitted to PW/);
+  assert.match(styles, /\.pw-poll-official-leaderboard/);
+});
+
+test("watch page fetches VPD even when recorded lecture has an explicit source URL", () => {
+  assert.match(watch, /if \(playbackKind !== 'recorded' \|\| !params.parentId \|\| !params.childId \|\|/);
+  const start=watch.indexOf("// Recorded polls use sanitized provider VPD timeline events.");
+  const end=watch.indexOf("// Open once at the timestamp;",start);
+  const section=watch.slice(start,end);
+  assert.ok(section.includes("setLecturePollsDiagnostic"));
+  assert.ok(section.includes("setLecturePollsError"));
+  assert.doesNotMatch(section,/Boolean\(params.sourceUrl\)/);
+  assert.match(component, /error && <div className="pw-poll-load-error"/);
+  assert.match(component, /diagnostics\.ignoredStarts/);
+  assert.match(styles, /\.pw-poll-load-error/);
+});

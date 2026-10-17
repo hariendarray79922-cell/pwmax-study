@@ -7,7 +7,8 @@ import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
-import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer } from "./lecture-poll-storage.mjs";
+import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
+import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -332,6 +333,11 @@ function WatchVideoInner() {
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments' | 'polls'>('none');
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
+  const [lecturePollsError, setLecturePollsError] = useState("");
+  const [lecturePollsDiagnostic, setLecturePollsDiagnostic] = useState<{
+    vpdStartEvents?:number; parsedPolls?:number; ignoredStarts?:number;
+    unmatchedResults?:number; vpdResultEvents?:number; rankedPolls?:number;
+  } | null>(null);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
   const [pollAnswers, setPollAnswers] = useState<Record<string, SavedPollAnswer>>({});
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
@@ -756,6 +762,8 @@ function WatchVideoInner() {
     setSlidePopup(null);
     setLecturePolls([]);
     setLecturePollsLoading(false);
+    setLecturePollsError("");
+    setLecturePollsDiagnostic(null);
     setSelectedPollId(null);
     setPollAnswers({});
     autoOpenedPollsRef.current.clear();
@@ -798,32 +806,54 @@ function WatchVideoInner() {
 
   const recordedPollVotingNow = playbackKind === 'recorded' && (playing || displayCurrent > 0) &&
     lecturePolls.some(p =>
-      !pollAnswers[p.id]?.choices?.length &&
-      displayCurrent >= p.startSeconds &&
-      displayCurrent < p.startSeconds + Math.max(1, Number(p.votingDurationSeconds) || 1)
+      !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
+      recordedPollClock(p, displayCurrent).open
     );
 
   // Recorded polls use sanitized provider VPD timeline events.
   useEffect(() => {
     if (playbackKind !== 'recorded' || !params.parentId || !params.childId ||
-        isYoutubeVideo || Boolean(params.sourceUrl)) return;
+        isYoutubeVideo) return;
     const controller = new AbortController();
     setLecturePollsLoading(true);
+    setLecturePollsError("");
+    setLecturePollsDiagnostic(null);
     const q = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId });
     fetch('/api/lecture-polls?' + q.toString(), {
       credentials:'include', cache:'no-store', signal:controller.signal
     }).then(async response => {
-      if (!response.ok) throw Error('Poll timeline not available');
-      const data = await response.json();
-      if (!data?.success || !Array.isArray(data.polls)) throw Error('No poll data');
-      if (!controller.signal.aborted) setLecturePolls(data.polls);
-    }).catch(() => {
-      if (!controller.signal.aborted) setLecturePolls([]);
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success || !Array.isArray(data.polls)) {
+        // Errors should not be disguised as an empty, successful lecture.
+        const stage = String(data?.errorCode || ("HTTP_" + response.status))
+          .replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
+        throw Error("Poll timeline could not load (" + stage + ")");
+      }
+      if (!controller.signal.aborted) {
+        setLecturePolls(data.polls);
+        const d = data.diagnostics;
+        if (d && typeof d === "object") setLecturePollsDiagnostic({
+          vpdStartEvents:Number(d.vpdStartEvents) || 0,
+          parsedPolls:Number(d.parsedPolls) || 0,
+          ignoredStarts:Number(d.ignoredStarts) || 0,
+          unmatchedResults:Number(d.unmatchedResults) || 0,
+          vpdResultEvents:Number(d.vpdResultEvents) || 0,
+          rankedPolls:Number(d.rankedPolls) || 0
+        });
+        if (!data.polls.length && d?.vpdStartEvents > 0) {
+          setLecturePollsError("VPD has poll events but none were recognized. Check poll diagnostics.");
+        }
+      }
+    }).catch(error => {
+      if (!controller.signal.aborted) {
+        setLecturePolls([]);
+        setLecturePollsError(error instanceof Error ? error.message : "Poll timeline unavailable");
+      }
     }).finally(() => {
       if (!controller.signal.aborted) setLecturePollsLoading(false);
     });
     return () => controller.abort();
-  }, [params.parentId, params.childId, params.sourceUrl, playbackKind, isYoutubeVideo]);
+  }, [params.parentId, params.childId, playbackKind, isYoutubeVideo]);
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
@@ -831,10 +861,8 @@ function WatchVideoInner() {
         activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
     const event = lecturePolls.find(p =>
       !autoOpenedPollsRef.current.has(p.id) &&
-      !pollAnswers[p.id]?.choices?.length &&
-      Number(p.votingDurationSeconds) > 0 &&
-      displayCurrent >= p.startSeconds &&
-      displayCurrent < p.startSeconds + p.votingDurationSeconds
+      !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
+      recordedPollClock(p, displayCurrent).open
     );
     if (!event) return;
     autoOpenedPollsRef.current.add(event.id);
@@ -2784,7 +2812,7 @@ function WatchVideoInner() {
         </div>
 
         {activePanel !== 'none' && (
-          <div className="side-panel">
+          <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel'}>
             <div className="panel-head">
                <span>
                  {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
@@ -2799,10 +2827,13 @@ function WatchVideoInner() {
               <LecturePollPanel
                 polls={lecturePolls}
                 loading={lecturePollsLoading}
+                error={lecturePollsError}
+                diagnostics={lecturePollsDiagnostic}
                 live={playbackKind === 'live'}
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
                 onSelect={setSelectedPollId}
+                onSkip={() => { setSelectedPollId(null); setActivePanel('none'); }}
                 onSeek={seconds => {
                   if (videoRef.current) {
                     const target = Math.max(0, seconds);
@@ -2823,6 +2854,21 @@ function WatchVideoInner() {
                       [pollId]: { choices:selected, responseSeconds, expiresAt:Date.now() + 7_200_000 }
                     });
                   }
+                }}
+
+                onAnswerInteger={(pollId, answer, responseSeconds) => {
+                  const key = pollStorageKey(params.parentId, params.childId, pollViewerScope(document.cookie));
+                  try {
+                    const next = writePollIntegerAnswer(window.localStorage, key, pollId, answer, responseSeconds);
+                    setPollAnswers(next as Record<string, SavedPollAnswer>);
+                  } catch {
+                    setPollAnswers({});
+                  }
+                }}
+                onAnswerNumerical={(pollId, answer, responseSeconds) => {
+                  const key = pollStorageKey(params.parentId, params.childId, pollViewerScope(document.cookie));
+                  const next = writePollNumericalAnswer(window.localStorage, key, pollId, answer, responseSeconds);
+                  setPollAnswers(next as Record<string, SavedPollAnswer>);
                 }}
               />
             )}
@@ -3028,6 +3074,10 @@ function WatchVideoInner() {
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
+        /* Poll gets wider desktop sidebar; other auxiliary panels stay unchanged. */
+        @media (min-width: 901px) {
+          .side-panel.side-panel-polls { width: 396px; max-width: 42vw; }
+        }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
