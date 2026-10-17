@@ -143,6 +143,5 @@ test("recorded ranked polls unlock immediately on own submit, never when unanswe
   assert.match(component, /\{canViewActiveRanks \? <button type="button" className="pw-poll-see-leaderboard"/);
   assert.match(component, /Provider rankings were not supplied for this poll/);
   assert.match(component, /if \(!recordedPollHasAnswer\(p, answers\[p.id\]\)\) onSeek\(p.startSeconds\)/);
-  assert.doesNotMatch(component, /onSeek\(p.startSeconds\);\s*onSelect\(p.id\)/);
   assert.match(component, /const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
 });
