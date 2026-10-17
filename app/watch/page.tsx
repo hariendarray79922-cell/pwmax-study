@@ -1443,11 +1443,12 @@ function WatchVideoInner() {
     setSlides(validSlides);
   }, []);
 
+  const recordedAuxVisible = activePanel === "chat" || activePanel === "timeline";
   // RECORDED: first opening Comments OR Timeline loads both in ONE GET.
-  // Avoid fetching two provider feeds for users who never open these tabs.
+  // Switching between the two tabs must NOT abort or repeat the shared GET.
   useEffect(() => {
     if (playbackKind !== "recorded" || chatLiveMode ||
-        (activePanel !== "chat" && activePanel !== "timeline") ||
+        !recordedAuxVisible ||
         !params.parentId || !params.childId || recordedAuxLoadedRef.current) return;
     const abort = new AbortController();
     let cancelled = false;
@@ -1505,7 +1506,7 @@ function WatchVideoInner() {
         recordedAuxLoadedRef.current = false;
     };
   }, [
-    activePanel,playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
+    recordedAuxVisible,playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
     params.videoId,applyTimelineData,extractChatRows,normalizeChatRows
   ]);
 
