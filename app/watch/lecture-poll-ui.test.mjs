@@ -88,3 +88,16 @@ test("actual VPD ranked leaderboard and integer vote share display only after re
   assert.match(component, /local answer is not submitted to PW/);
   assert.match(styles, /\.pw-poll-official-leaderboard/);
 });
+
+test("watch page fetches VPD even when recorded lecture has an explicit source URL", () => {
+  assert.match(watch, /if \(playbackKind !== 'recorded' \|\| !params.parentId \|\| !params.childId \|\|/);
+  const start=watch.indexOf("// Recorded polls use sanitized provider VPD timeline events.");
+  const end=watch.indexOf("// Open once at the timestamp;",start);
+  const section=watch.slice(start,end);
+  assert.ok(section.includes("setLecturePollsDiagnostic"));
+  assert.ok(section.includes("setLecturePollsError"));
+  assert.doesNotMatch(section,/Boolean\(params.sourceUrl\)/);
+  assert.match(component, /error && <div className="pw-poll-load-error"/);
+  assert.match(component, /diagnostics\.ignoredStarts/);
+  assert.match(styles, /\.pw-poll-load-error/);
+});
