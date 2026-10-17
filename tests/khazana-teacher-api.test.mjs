@@ -142,9 +142,20 @@ test("teacher UI uses teacher-specific endpoint, advanced filters, and photo fal
   for(const label of ["Teacher filter subject","Teacher filter year","Teacher filter course type",
     "Teacher filter batch","Sort teacher courses","Clear all filters","Load More Courses"])
     assert.ok(detail.includes(label),label);
-  assert.match(detail,/onError=\{\(\) => setFailed\(true\)\}/);
+  assert.match(detail,/onError=\{\(\) => setPhotoStep\(\(v\) => v \+ 1\)\}/);
   assert.match(detail,/if \(s\) onOpenCourse\(s, course\)/);
   const parsed=ts.createSourceFile("KhazanaTeacherCourses.tsx",detail,
     ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
   assert.deepEqual(parsed.parseDiagnostics.map(x=>ts.flattenDiagnosticMessageText(x.messageText,"\n")),[]);
+});
+
+test("teacher and course cards try a secondary public portrait if the first image breaks", () => {
+  const home=readFileSync(new URL("../components/KhazanaCourseHome.tsx", import.meta.url),"utf8");
+  const detail=readFileSync(new URL("../components/KhazanaTeacherCourses.tsx", import.meta.url),"utf8");
+  for(const source of [home,detail]) {
+    assert.match(source, /fallbackImageUrl/);
+    assert.match(source, /course.imageUrl !== course.fallbackImageUrl/);
+    assert.match(source, /photoStep === 0 \? primary : photoStep === 1 \? alternate/);
+  }
+  assert.match(detail,/fallbackCourses=|fallbackCourses\.length/);
 });
