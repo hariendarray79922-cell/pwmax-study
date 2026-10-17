@@ -77,3 +77,49 @@
 @media(max-width:760px){.ilm-course-row-item{flex-basis:calc((100% - 24px)/3)}.ilm-khazana-banner{min-height:100px}}
 @media(max-width:540px){.ilm-course-row-item{flex-basis:calc((100% - 10px)/2);min-width:132px}.ilm-khazana-card-row{gap:10px}.ilm-khazana-banner strong{font-size:26px}.ilm-khazana-banner{gap:14px;min-height:88px}}
 @media(prefers-reduced-motion:reduce){.ilm-khazana-card-row{scroll-behavior:auto}}
+
+
+/* Khazana catalogue polish — append-only resources and expandable teacher list. */
+.ilm-khazana-home{--ilm-accent:#5f57d7;--ilm-accent-soft:rgba(105,91,222,.09);--ilm-card-shadow:0 6px 22px rgba(31,41,77,.07)}
+.ilm-khazana-search{min-height:49px;max-width:790px;border-color:rgba(111,109,180,.22);box-shadow:0 4px 20px rgba(31,41,77,.045);transition:border-color .16s,box-shadow .16s}
+.ilm-khazana-search:focus-within{border-color:var(--ilm-accent);box-shadow:0 0 0 3px var(--ilm-accent-soft)}
+.ilm-khazana-heading{margin-top:5px;margin-bottom:16px}
+.ilm-khazana-heading h3{font-size:19px}
+.ilm-catalog-count{display:inline-flex;align-items:center;gap:6px;background:var(--panel2,#f8fafc);border:1px solid var(--border,#e4e7ef);border-radius:40px;padding:7px 10px;white-space:nowrap}
+.ilm-catalog-count span{color:var(--ilm-accent)}
+.ilm-khazana-filters label{transition:border-color .15s,background .15s}
+.ilm-khazana-filters label:focus-within{border-color:var(--ilm-accent);background:var(--ilm-accent-soft)}
+.ilm-khazana-group{padding:3px 0 7px}
+.ilm-khazana-group-head h4{font-size:15px}
+.ilm-khazana-group-head button{border-radius:7px;padding:7px 9px;transition:background .15s}
+.ilm-khazana-group-head button:hover{background:var(--ilm-accent-soft)}
+.ilm-course-card{border-radius:11px;box-shadow:var(--ilm-card-shadow);padding:5px;transition:border-color .18s,box-shadow .18s,transform .18s}
+.ilm-course-card:hover{border-color:var(--ilm-accent);box-shadow:0 12px 28px rgba(66,58,150,.14)}
+.ilm-course-card:active{transform:translateY(0)}
+.ilm-course-poster{height:126px;border-radius:8px}
+.ilm-course-status{border-radius:5px}
+.ilm-course-meta{gap:5px;padding:10px 7px 8px;min-height:75px}
+.ilm-course-meta strong{font-size:12px}
+.ilm-teacher-portrait{border-radius:11px}
+.ilm-teacher-card small{font-size:10.5px}
+.ilm-khazana-teacher-helper{font-size:11px;color:var(--muted,#64748b);margin:-6px 0 14px}
+.ilm-teacher-load-actions,.ilm-load-more-area{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:13px;padding:20px 8px 8px}
+.ilm-teacher-load-actions>span,.ilm-load-more-area>span{font-size:11px;color:var(--muted,#64748b);font-variant-numeric:tabular-nums}
+.ilm-load-more-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:166px;min-height:42px;background:linear-gradient(130deg,#695fe3,#5549ce);border:1px solid #6254d7;border-radius:12px;padding:10px 17px;color:#fff;font-weight:800;font-size:12px;box-shadow:0 5px 15px rgba(86,73,202,.18);cursor:pointer;transition:transform .15s,box-shadow .15s}
+.ilm-load-more-button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 8px 19px rgba(86,73,202,.25)}
+.ilm-load-more-button:focus-visible{outline:3px solid #a5b4fc;outline-offset:3px}
+.ilm-load-more-button:disabled{opacity:.62;cursor:wait}
+.ilm-load-more-button>span{font-size:16px;line-height:1}
+.ilm-show-less{border:1px solid var(--border,#dfe5ee);border-radius:10px;background:var(--panel,#fff);color:var(--text,#334155);padding:10px 16px;cursor:pointer;font-weight:750;font-size:12px;min-height:40px}
+.ilm-show-less:hover{border-color:#aaa1eb}
+.ilm-load-more-error{margin:15px 0 0;border:1px solid #e5b6a0;border-radius:9px;background:var(--panel,#fffaf5);color:var(--text,#94472e);padding:12px 14px;font-size:12px;line-height:1.5}
+.ilm-load-more-error button{margin-left:10px;border:0;background:none;color:#6755cd;font-size:12px;font-weight:800;cursor:pointer;text-decoration:underline}
+.ilm-khazana-full-courses{gap:15px}
+.ilm-content-grid .ilm-file{border-radius:11px;transition:border-color .15s,box-shadow .15s}
+.ilm-content-grid .ilm-file:hover{border-color:#9b94e0;box-shadow:0 6px 16px rgba(31,41,77,.07)}
+.ilm-teacher-row{padding-bottom:16px;scroll-snap-type:x proximity}
+.ilm-teacher-card{scroll-snap-align:start}
+.ilm-khazana-footnote{border-top:1px solid var(--border,#e4e7ef);padding-top:16px;margin-top:22px}
+@media(max-width:760px){.ilm-course-poster{height:118px}.ilm-catalog-count{font-size:10px}.ilm-khazana-filters{gap:7px}.ilm-khazana-group-head h4{font-size:14px}}
+@media(max-width:540px){.ilm-course-poster{height:115px}.ilm-teacher-load-actions,.ilm-load-more-area{gap:10px}.ilm-load-more-button{width:100%;min-width:0}.ilm-show-less{width:100%}.ilm-khazana-heading{align-items:center}.ilm-catalog-count{white-space:normal;max-width:145px;text-align:center}.ilm-teacher-row{gap:10px}}
+@media(prefers-reduced-motion:reduce){.ilm-load-more-button,.ilm-khazana-search,.ilm-course-card{transition:none}}
