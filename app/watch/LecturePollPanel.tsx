@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
-import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady, recordedPollLeaderboardEligible } from "./lecture-poll-visibility.mjs";
+import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible } from "./lecture-poll-visibility.mjs";
 
 export type LecturePoll = {
   id: string;
@@ -88,7 +88,7 @@ export default function LecturePollPanel(props: Props) {
   </div>;
 
   if (!active) return <div className="pw-poll-root">
-    <div className="pw-poll-tabs" role="tablist" aria-label="Poll sections">
+    <div className={hasAnswered ? "pw-poll-tabs" : "pw-poll-tabs pw-poll-tabs-single"} role="tablist" aria-label="Poll sections">
       <button type="button" role="tab" aria-selected={visibleTab === "list"} className={visibleTab === "list" ? "pw-poll-tab-active" : ""} onClick={() => setTab("list")}>Poll List</button>
       {hasAnswered && <button type="button" role="tab" aria-selected={visibleTab === "leaderboard"} className={visibleTab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => { setLeaderboardPollId(null); setTab("leaderboard"); }}>Leaderboard</button>}
     </div>
@@ -167,7 +167,6 @@ export default function LecturePollPanel(props: Props) {
   const clock = recordedPollClock(active, currentTime);
   const { started, duration, remaining, elapsed } = clock;
   const voting = clock.open && !submitted;
-  const resultReady = recordedPollRevealReady(active, currentTime);
   const outcome = recordedPollOutcome(active, saved, currentTime);
   const warning = voting && remaining <= 10;
   const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
