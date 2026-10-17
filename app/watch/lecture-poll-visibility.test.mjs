@@ -68,3 +68,16 @@ test("each poll requires its own submitted answer", () => {
   assert.equal(recordedPollLeaderboardEligible(differentPoll,answers[differentPoll.id],120),false);
   assert.equal(recordedPollLeaderboardEligible(poll,answers.first,120),true);
 });
+
+test("integer answers are graded only on provider result reveal", () => {
+  const integer={...poll,type:"INTEGER",correctOptionIds:[],
+    correctNumericAnswer:"-2",resultSeconds:120};
+  const answer={choices:[],numericAnswer:"-2"};
+  assert.equal(recordedPollOutcome(integer,answer,115),"pending");
+  assert.equal(recordedPollLeaderboardEligible(integer,answer,115),false);
+  assert.equal(recordedPollOutcome(integer,answer,120),"correct");
+  assert.equal(recordedPollLeaderboardEligible(integer,answer,120),true);
+  assert.equal(recordedPollOutcome(integer,{choices:[],numericAnswer:"4"},120),"wrong");
+  assert.equal(recordedPollOutcome(integer,undefined,120),"unanswered");
+  assert.equal(recordedPollLeaderboardEligible(integer,undefined,120),false);
+});
