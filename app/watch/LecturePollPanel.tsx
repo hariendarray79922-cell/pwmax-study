@@ -2,23 +2,25 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
-import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible } from "./lecture-poll-visibility.mjs";
+import { recordedPollClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollHasAnswer } from "./lecture-poll-visibility.mjs";
 
 export type LecturePoll = {
   id: string;
   sequence: number;
-  type: "SINGLE" | "MULTIPLE";
+  type: "SINGLE" | "MULTIPLE" | "INTEGER";
   startSeconds: number;
   votingDurationSeconds: number;
   resultSeconds: number | null;
   stopSeconds: number | null;
   options: Array<{id:number; label:string}>;
   correctOptionIds: number[];
+  correctNumericAnswer?: string | null;
   votes: Array<{id:number; percentage:number}>;
 };
 
 export type SavedPollAnswer = {
   choices: number[];
+  numericAnswer?: string;
   responseSeconds: number;
   expiresAt: number;
 };
@@ -34,6 +36,7 @@ type Props = {
   loading: boolean;
   answers: Record<string, SavedPollAnswer>;
   onAnswer: (pollId: string, selected: number[], responseSeconds: number) => void;
+  onAnswerInteger: (pollId: string, answer: string, responseSeconds: number) => void;
 };
 
 function timeLabel(sec: number) {
@@ -47,23 +50,25 @@ function percent(num: number, total: number) {
 }
 
 export default function LecturePollPanel(props: Props) {
-  const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, answers, onAnswer } = props;
+  const { polls, currentTime, selectedId, onSelect, onSeek, onSkip, live, loading, answers, onAnswer, onAnswerInteger } = props;
   const [tab, setTab] = useState<"list" | "leaderboard">("list");
   const [leaderboardPollId, setLeaderboardPollId] = useState<string | null>(null);
   const active = polls.find(p => p.id === selectedId) || null;
-  const attemptedPolls = polls.filter(p => Boolean(answers[p.id]?.choices?.length));
+  const attemptedPolls = polls.filter(p => recordedPollHasAnswer(p, answers[p.id]));
   const hasAnswered = attemptedPolls.length > 0;
   const eligiblePolls = attemptedPolls.filter(p =>
     recordedPollLeaderboardEligible(p, answers[p.id], currentTime));
   // A previous tab choice must not persist after local answers expire.
   const visibleTab = hasAnswered ? tab : "list";
   const [selected, setSelected] = useState<number[]>([]);
+  const [integerInput, setIntegerInput] = useState("");
   useEffect(() => {
     setSelected(active ? (answers[active.id]?.choices || []) : []);
+    setIntegerInput(active ? (answers[active.id]?.numericAnswer ?? "") : "");
   }, [active?.id, answers]);
 
   const metrics = useMemo(() => {
-    const submitted = polls.filter(p => Boolean(answers[p.id]?.choices?.length));
+    const submitted = polls.filter(p => recordedPollHasAnswer(p, answers[p.id]));
     const correct = submitted.filter(p => recordedPollOutcome(p, answers[p.id], currentTime) === "correct").length;
     const pending = submitted.filter(p => recordedPollOutcome(p, answers[p.id], currentTime) === "pending").length;
     const average = submitted.length ? Math.round(submitted.reduce((n,p) =>
@@ -163,14 +168,17 @@ export default function LecturePollPanel(props: Props) {
 
 
   const saved = answers[active.id];
-  const submitted = Boolean(saved?.choices?.length);
+  const submitted = recordedPollHasAnswer(active, saved);
   const clock = recordedPollClock(active, currentTime);
   const { started, duration, remaining, elapsed } = clock;
   const voting = clock.open && !submitted;
   const outcome = recordedPollOutcome(active, saved, currentTime);
   const warning = voting && remaining <= 10;
   const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
-  const typeLabel = active.type === "MULTIPLE" ? "Multiple Type Choice Poll" : "Single Type Choice Poll";
+  const typeLabel = active.type === "INTEGER" ? "Integer Type Poll" :
+    active.type === "MULTIPLE" ? "Multiple Type Choice Poll" : "Single Type Choice Poll";
+  const validInteger = /^[+-]?\d{1,13}$/.test(integerInput.trim()) &&
+    Number.isSafeInteger(Number(integerInput.trim()));
 
   return <div className="pw-poll-root pw-poll-root-detail pw-poll-reference-layout">
     <div className="pw-poll-active-heading">
@@ -185,7 +193,15 @@ export default function LecturePollPanel(props: Props) {
           <span className="pw-poll-result-rate" aria-label="Rate unavailable">Rate</span>
         </div>
         <strong className="pw-poll-result-title">{typeLabel}</strong>
-        <div className="pw-poll-result-options">
+        {active.type === "INTEGER" ? <div className="pw-poll-integer-result">
+          <span>Your Answer</span>
+          <strong>{saved.numericAnswer ?? "—"}</strong>
+          <span>{active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined ?
+            "Correct Answer" : "Correct answer unavailable"}</span>
+          {active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined &&
+            <strong className="pw-poll-integer-correct">{active.correctNumericAnswer}</strong>}
+          <small>Provider does not supply A–D percentage bars for integer polls.</small>
+        </div> : <div className="pw-poll-result-options">
           {active.options.map((option, index) => {
             const letter = String.fromCharCode(65 + index);
             const picked = saved.choices.includes(option.id);
@@ -203,8 +219,8 @@ export default function LecturePollPanel(props: Props) {
               </span>
             </div>;
           })}
-        </div>
-        {active.correctOptionIds.length > 0 && <div className="pw-poll-result-answer">
+        </div>}
+        {active.type !== "INTEGER" && active.correctOptionIds.length > 0 && <div className="pw-poll-result-answer">
           <strong>Correct Answer is {active.correctOptionIds.map(id =>
             String.fromCharCode(65 + Math.max(0, active.options.findIndex(o => o.id === id)))).join(", ")}</strong>
         </div>}
@@ -219,7 +235,15 @@ export default function LecturePollPanel(props: Props) {
         </button>
         <small className="pw-poll-result-note">Local statistics and anonymous recorded votes only; no official student ranking.</small>
       </div> : <>
-        <div className="pw-poll-active-options" data-poll-type={active.type === "MULTIPLE" ? "multiple" : "single"}
+        {active.type === "INTEGER" ? <div className="pw-poll-integer-entry">
+          <label htmlFor={"poll-integer-" + active.id}>Your Answer</label>
+          <input id={"poll-integer-" + active.id} type="text" inputMode="numeric"
+            autoComplete="off" pattern="[+-]?[0-9]+" maxLength={14}
+            placeholder="Enter integer answer" value={integerInput}
+            disabled={!voting} onChange={e => setIntegerInput(e.target.value)}
+            aria-describedby={"poll-integer-help-" + active.id} />
+          <small id={"poll-integer-help-" + active.id}>Enter a whole number, such as 0, 12 or -3.</small>
+        </div> : <div className="pw-poll-active-options" data-poll-type={active.type === "MULTIPLE" ? "multiple" : "single"}
           role="group" aria-label={active.type === "MULTIPLE" ? "Select all correct answers" : "Select one correct answer"}>
           {active.options.map((option, index) => {
             const picked = submitted ? saved.choices.includes(option.id) : selected.includes(option.id);
@@ -234,10 +258,11 @@ export default function LecturePollPanel(props: Props) {
               <span className="pw-poll-reference-label">{option.label || letter}</span>
             </button>;
           })}
-        </div>
+        </div>}
         {submitted && <div className="pw-poll-feedback pw-poll-feedback-pending" role="status">
           <strong>✓ Answer saved on this device</strong>
-          <span>Selected: {saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
+          <span>Selected: {active.type === "INTEGER" ? saved.numericAnswer :
+            saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
           <small>Results and leaderboard unlock only at the recorded reveal timestamp.</small>
         </div>}
         <div className={"pw-poll-reference-clock" + (warning ? " is-urgent" : "")}
@@ -260,8 +285,13 @@ export default function LecturePollPanel(props: Props) {
     <div className="pw-poll-reference-footer">
       {!showPollLeaderboard && <div className="pw-poll-actions">
         <button type="button" className="pw-poll-seek" onClick={onSkip}>Skip Poll</button>
-        <button type="button" className="pw-poll-save" disabled={!voting || selected.length === 0}
-          onClick={() => { if (voting && selected.length) onAnswer(active.id, selected, Math.round(elapsed)); }}>
+        <button type="button" className="pw-poll-save"
+          disabled={!voting || (active.type === "INTEGER" ? !validInteger : selected.length === 0)}
+          onClick={() => {
+            if (!voting) return;
+            if (active.type === "INTEGER" && validInteger) onAnswerInteger(active.id, integerInput.trim(), Math.round(elapsed));
+            else if (active.type !== "INTEGER" && selected.length) onAnswer(active.id, selected, Math.round(elapsed));
+          }}>
           {submitted ? "Answer Submitted" : "Submit Answer"}
         </button>
       </div>}
