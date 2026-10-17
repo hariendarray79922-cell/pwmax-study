@@ -164,6 +164,9 @@ export default function InfinityLearningPanel({
     if (level !== "subjects" || path.length !== 1 || !data?.items) return;
     const subjects = data.items.filter((subject) => ID_PATTERN.test(subject.id)).slice(0, 8);
     const controller = new AbortController();
+    teacherRequest.current?.abort();
+    setTeachersLoading(false);
+    setTeachersLoadError("");
     setCoursesLoading(true);
     setCourseGroups({});
     void Promise.all(subjects.map(async subject => {
