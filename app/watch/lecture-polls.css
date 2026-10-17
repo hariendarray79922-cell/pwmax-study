@@ -354,3 +354,128 @@
 }
 .pw-poll-load-error{background:#fff3f3;border:1px solid #edc4c8;color:#a93e4b}
 .pw-poll-diagnostics{background:#f6f4ff;border:1px solid #ded8ff;color:#6049b3}
+
+/* PW original-watch visual parity (reference screenshot, Oct 2026).
+   These intentionally override the previous purple gradient practice dashboard.
+   No polling/voting logic is changed; historical ranks remain answer-gated. */
+.pw-poll-root .pw-poll-tabs{
+  padding:0 14px;gap:0;background:#fff;
+  border-bottom:1px solid #dedee5
+}
+.pw-poll-root .pw-poll-tabs button{
+  min-height:62px;padding:18px 8px 13px;border-radius:0;
+  border-bottom:3px solid transparent;font-size:13px;font-weight:500;
+  line-height:1.3;color:#777781;background:#fff;box-shadow:none
+}
+.pw-poll-root .pw-poll-tabs button:hover{background:#faf9ff;color:#6350c9}
+.pw-poll-root .pw-poll-tabs button.pw-poll-tab-active{
+  color:#6648e9;background:#fff;border-bottom-color:#7657f7;font-weight:700
+}
+.pw-poll-overview{
+  position:relative;margin:37px 14px 15px;padding:23px 10px 17px;
+  background:#f8f8fa;border-radius:8px;min-height:93px;
+  border:0;box-shadow:none
+}
+.pw-poll-overview-pill{
+  position:absolute;left:50%;top:-11px;transform:translateX(-50%);
+  background:#050505;color:#fff;border-radius:100px;white-space:nowrap;
+  font-size:11px;line-height:20px;font-weight:700;min-width:87px;
+  text-align:center;padding:0 12px
+}
+.pw-poll-overview-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.pw-poll-overview-stats>div{
+  display:flex;flex-direction:column;align-items:center;min-width:0;gap:4px;text-align:center
+}
+.pw-poll-overview-stats span{font-size:10px;color:#56545d;line-height:1.3}
+.pw-poll-overview-stats strong{font-size:18px;font-weight:750;line-height:1.15;
+  color:#242531;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.pw-poll-overview-stats strong small{
+  font-size:16px;font-weight:600;color:#282933
+}
+.pw-poll-root .pw-poll-list{padding:0 14px 17px}
+.pw-poll-root .pw-poll-list-row{
+  display:flex;align-items:center;gap:11px;min-height:60px;
+  margin-bottom:8px;padding:10px 10px;border:1px solid #dfe0e7;
+  border-radius:5px;box-shadow:none;background:#fff;color:#282832;
+  transform:none
+}
+.pw-poll-root .pw-poll-list-row:hover{
+  border-color:#ac9bf9;background:#fcfbff;box-shadow:none;transform:none
+}
+.pw-poll-root .pw-poll-chart{
+  display:flex;align-items:flex-end;justify-content:center;gap:4px;
+  flex:none;width:32px;height:32px;border-radius:0;
+  background:transparent;padding:3px 1px;color:#bdc1ce
+}
+.pw-poll-root .pw-poll-chart span{
+  width:5px;background:#c0c5d0;border-radius:1px 1px 0 0
+}
+.pw-poll-root .pw-poll-chart span:nth-child(1){height:13px}
+.pw-poll-root .pw-poll-chart span:nth-child(2){height:22px}
+.pw-poll-root .pw-poll-chart span:nth-child(3){height:16px}
+.pw-poll-root .pw-poll-list-label{gap:7px}
+.pw-poll-root .pw-poll-list-label b{font-weight:650;font-size:13px;color:#24262e}
+.pw-poll-list-meta{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:3px;
+  font-size:10px;line-height:1.4;color:#8a8d98;font-variant-numeric:tabular-nums}
+.pw-poll-marked{color:#bd4559}
+.pw-poll-correct-answer{color:#248b4f}
+.pw-poll-voted{color:#6b52ce}
+.pw-poll-root .pw-poll-arrow{
+  flex:none;margin-left:auto;font-size:19px;line-height:1;color:#333541;
+  font-weight:500
+}
+.pw-poll-root .pw-poll-leaderboard{padding:4px 14px 20px}
+.pw-poll-leaderboard-title{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;margin:4px 1px 2px}
+.pw-poll-leaderboard-title strong{font-size:14px;font-weight:700;color:#2b2b34}
+.pw-poll-leaderboard-title span{color:#9999a6;font-size:10px}
+.pw-poll-leaderboard-intro{margin:2px 0 10px;padding:5px 1px 8px;
+  font-size:10px;line-height:1.5;color:#8b8c96}
+.pw-poll-root .pw-poll-official-leaderboard{
+  border:1px solid #e6e5ed;border-radius:5px;box-shadow:none;
+  padding:4px 8px 9px;margin:12px 0;background:#fff
+}
+.pw-poll-root .pw-poll-official-leaderboard .pw-poll-section-title{margin:7px 4px 10px}
+.pw-poll-root .pw-poll-official-leaderboard .pw-poll-section-title strong{
+  font-size:12px;font-weight:700
+}
+.pw-poll-root .pw-poll-official-leaderboard .pw-poll-section-title>span{
+  border-radius:100px;background:#f4f3fa;color:#78758d;padding:4px 8px;font-size:9px
+}
+.pw-poll-root .pw-poll-rank-head,.pw-poll-root .pw-poll-rank-row{
+  display:grid;grid-template-columns:36px minmax(0,1fr) 63px 47px;
+  gap:6px;align-items:center;padding:10px 5px;text-align:left
+}
+.pw-poll-root .pw-poll-rank-head{
+  background:#f7f7f9;color:#8b8c97;font-size:9px;
+  text-transform:none;font-weight:650;letter-spacing:0;border-radius:4px
+}
+.pw-poll-root .pw-poll-rank-row{
+  border-top:1px solid #efeff3;font-size:10px;color:#50505b;
+  font-variant-numeric:tabular-nums;min-height:41px
+}
+.pw-poll-rank-number{display:grid;place-items:center;width:27px;height:27px;
+  background:#f3f3f6;color:#4d4c59;border-radius:50%;font-weight:750;font-size:10px}
+.pw-poll-rank-number.is-top{background:#f0eaff;color:#6b4be3}
+.pw-poll-root .pw-poll-rank-name{color:#292b36;font-weight:600;overflow-wrap:anywhere}
+.pw-poll-leaderboard-note{display:block;margin:9px 3px 2px;
+  padding:0;font-size:9px;line-height:1.5;color:#9696a1}
+.pw-poll-empty-leaderboard{padding:14px 10px;border:1px dashed #e1dfe7;
+  border-radius:5px;background:#fbfbfc;text-align:center}
+.pw-poll-root .pw-poll-leaderboard .pw-poll-section-title:not(.pw-poll-official-leaderboard .pw-poll-section-title){
+  margin:17px 3px 10px
+}
+.pw-poll-root .pw-poll-vote-card{border-radius:5px;border-color:#e7e7ed;box-shadow:none}
+@media(max-width:470px){
+  .pw-poll-root .pw-poll-tabs button{min-height:54px;padding:15px 7px 11px}
+  .pw-poll-overview{margin:31px 12px 13px;padding:22px 7px 15px}
+  .pw-poll-root .pw-poll-list,.pw-poll-root .pw-poll-leaderboard{padding-left:11px;padding-right:11px}
+  .pw-poll-root .pw-poll-list-row{gap:7px;padding:9px}
+  .pw-poll-list-meta{column-gap:6px;font-size:9px}
+  .pw-poll-root .pw-poll-rank-head,.pw-poll-root .pw-poll-rank-row{
+    grid-template-columns:31px minmax(0,1fr) 54px 44px;gap:4px
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .pw-poll-root .pw-poll-tabs button,.pw-poll-root .pw-poll-list-row{transition:none}
+}
