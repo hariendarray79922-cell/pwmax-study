@@ -5,7 +5,7 @@ import "./study.css";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { fetchXpProfile, logoutAndClearPwmax, readXpSnapshot, subscribeXp } from "../../lib/pwmax-xp";
+import { fetchXpProfile, logoutAndClearPwmax } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
 
@@ -2191,14 +2191,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [theme, setTheme] = useState("system");
   const [profileName, setProfileName] = useState("PW MAX User");
-  const [xpTotal, setXpTotal] = useState(0);
-
-  useEffect(() => {
-    const cached = readXpSnapshot();
-    setXpTotal(cached.total);
-    return subscribeXp((snapshot) => setXpTotal(snapshot.total));
-  }, []);
-
   useEffect(() => {
     const clearTimer = () => {
       if (networkToastTimerRef.current !== null) {
@@ -2256,7 +2248,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       // XP is device-local; this reads storage without contacting Worker/D1.
       const profile = await fetchXpProfile().catch(() => null);
       if (!profile || cancelled) return;
-      if (profile.snapshot) setXpTotal(profile.snapshot.total);
+      
       const nextName = safeString(profile.name !== "PW MAX User" ? profile.name : cachedName || "PW MAX User");
       if (nextName) {
         setProfileName(nextName);
@@ -2340,10 +2332,6 @@ function Shell({ children }: { children: React.ReactNode }) {
               <span className="pw-network-text">{isOnline ? "Online" : "Offline"}</span>
             </div>
 
-            <Link href="/profile" className="pw-xp-pill" aria-label={`${xpTotal} XP`} title="Your XP">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 2 4.5 13H11l-1 9L19.5 11H13V2Z"/></svg>
-              <b>{xpTotal.toLocaleString()}</b><span>XP</span>
-            </Link>
             <div className="pw-profile-menu-wrap">
               <button
                 type="button"
