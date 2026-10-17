@@ -11,6 +11,8 @@ on:
       - "components/infinityLearning.css"
       - "tests/infinity-tab.test.mjs"
       - "tests/public-khazana-catalog.test.mjs"
+      - "tests/khazana-pagination.test.mjs"
+      - "lib/khazana-pagination.ts"
       - "lib/public-khazana-catalog.ts"
       - "app/api/infinity-ui-version/route.ts"
   workflow_dispatch:
@@ -38,7 +40,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Verify Infinity button and hierarchy integration
-        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs
+        run: node --test tests/infinity-tab.test.mjs tests/public-khazana-catalog.test.mjs tests/khazana-pagination.test.mjs
       - name: Verify frontend TypeScript
         run: npx tsc --noEmit
       - name: Build current Study frontend for Cloudflare
