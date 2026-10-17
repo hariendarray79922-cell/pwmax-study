@@ -16,6 +16,8 @@ export type KhazanaEntry = {
   duration?: string;
   url?: string;
   teacherName?: string;
+  teacherId?: string;
+  subjectId?: string;
   imageUrl?: string;
   year?: string;
   courseType?: string;
@@ -70,17 +72,24 @@ function bodyList(value: unknown, level: KhazanaLevel): unknown[] | null {
   }
   return null;
 }
-function safeTeacherImage(item: ObjectLike): string {
-  const image = obj(obj(item.teacher).imageId);
-  const base = str(image.baseUrl, 80);
+function publicImage(imageValue: unknown): string {
+  const image = obj(imageValue);
+  const base = str(image.baseUrl, 120);
   const key = str(image.key, 420);
-  // Allow only known public PW teacher thumbnails, never image/file keys
-  // from protected lecture resources or signed query strings.
+  // Restrict to public PW static images. No signed resources, API URLs,
+  // traversal, arbitrary hosts, credentials, or user-provided media links.
   if (base !== "https://static.pw.live/" ||
-      !/^[a-zA-Z0-9/._-]+[.](?:png|webp|jpe?g)$/i.test(key) ||
-      key.includes("..")) return "";
+      !/^[a-zA-Z0-9/._-]+[.](?:png|webp|jpe?g|avif)$/i.test(key) ||
+      key.includes("..") || key.startsWith("/")) return "";
   return base + key;
 }
+function safeTeacherImage(item: ObjectLike): string {
+  // Some legacy Khazana courses omit teacher.imageId but have a public
+  // thumbnail at their top-level imageId.
+  return publicImage(obj(item.teacher).imageId) ||
+    publicImage(item.imageId);
+}
+
 function mapEntry(value: unknown, level: KhazanaLevel): KhazanaEntry | null {
   const item = obj(value);
   const content = obj(item.data);
@@ -98,6 +107,10 @@ function mapEntry(value: unknown, level: KhazanaLevel): KhazanaEntry | null {
     duration: level === "contents" ? field(obj(content.videoDetails), ["duration"]) : "",
     teacherName: level === "chapters" ? field(item, ["teacherName"]) ||
       [field(obj(item.teacher), ["firstName"]), field(obj(item.teacher), ["lastName"])].filter(Boolean).join(" ") : "",
+    teacherId: level === "chapters" && ID.test(field(obj(item.teacher), ["_id", "id"]))
+      ? field(obj(item.teacher), ["_id", "id"]) : "",
+    subjectId: level === "chapters" && ID.test(field(item, ["subjectId"]))
+      ? field(item, ["subjectId"]) : "",
     imageUrl: level === "chapters" ? safeTeacherImage(item) : "",
     year: level === "chapters" ? field(obj(item.year), ["name", "value"]) : "",
     courseType: level === "chapters" ? field(obj(item.courseType), ["name", "value"]) : "",
@@ -183,4 +196,82 @@ export async function fetchPublicKhazanaCatalog(
       : level === "subjects" ? false : entries.length >= limit;
   return { success: true, level, page, hasMore, items,
     source: "browser-public-metadata", authMode: "public-browser" };
+}
+
+
+/**
+ * User-supplied PW request: GET /v2/programs/:program/teacher/:teacherId/chapters?page=N.
+ * The catalogue endpoint is sometimes public. Do not forward a visitor JWT;
+ * a denied response stays denied. No media/file links are ever returned.
+ */
+export async function fetchPublicKhazanaTeacherCourses(
+  programId: string, teacherId: string, page: number, signal: AbortSignal
+): Promise<KhazanaCatalog> {
+  if (![programId, teacherId].every((id) => ID.test(id)) ||
+      !Number.isSafeInteger(page) || page < 1 || page > 200) {
+    throw new Error("Invalid Khazana teacher or page.");
+  }
+  const url = new URL(
+    "/v2/programs/" + programId + "/teacher/" + teacherId + "/chapters", API_BASE
+  );
+  url.searchParams.set("page", String(page));
+  const response = await fetch(url.toString(), {
+    method: "GET", mode: "cors", credentials: "omit",
+    redirect: "error", cache: "no-store", signal,
+    headers: { Accept: "application/json" }
+  });
+  if (!response.ok) throw new Error("PW teacher catalogue HTTP " + response.status);
+  const body: unknown = await response.json();
+  if (obj(body).success === false) throw new Error("PW teacher catalogue unavailable.");
+  const entries = bodyList(body, "chapters");
+  if (!entries) throw new Error("Unrecognized teacher catalogue response.");
+  const items = entries.slice(0, MAX_ITEMS)
+    .map((value) => mapEntry(value, "chapters"))
+    .filter((value): value is KhazanaEntry => value !== null);
+  const data = obj(obj(body).data);
+  const pager = obj(data.pagination);
+  const flag = [data.hasMore, data.hasNextPage, obj(body).hasMore, pager.hasNextPage]
+    .find((value) => typeof value === "boolean");
+  const total = [data.total, data.totalCount, obj(body).total, pager.total]
+    .find((value) => typeof value === "number" && Number.isFinite(value)) as number | undefined;
+  // Provider pages are capped at ten rows in the captured endpoint. A short
+  // or empty page terminates fallback pagination (dedupe additionally guards
+  // repeated pages upstream).
+  const hasMore = typeof flag === "boolean" ? flag
+    : total !== undefined ? page * 10 < total : entries.length >= 10;
+  return { success: true, level: "chapters", page, hasMore,
+    items, source: "browser-public-metadata", authMode: "public-browser" };
+}
+
+/**
+ * GET /v2/programs/:id/filters?teacherId=:teacherId may return HTTP 400 to
+ * anonymous browsers. Missing/denied facets are not fabricated: callers
+ * derive filters from already fetched courses, and can retry when permitted.
+ */
+export async function fetchPublicKhazanaTeacherFilters(
+  programId: string, teacherId: string, signal: AbortSignal
+): Promise<Record<string, string[]>> {
+  if (![programId, teacherId].every((id) => ID.test(id))) {
+    throw new Error("Invalid Khazana teacher filters.");
+  }
+  const url = new URL("/v2/programs/" + programId + "/filters", API_BASE);
+  url.searchParams.set("teacherId", teacherId);
+  const response = await fetch(url.toString(), {
+    method: "GET", mode: "cors", credentials: "omit",
+    redirect: "error", cache: "no-store", signal,
+    headers: { Accept: "application/json" }
+  });
+  if (!response.ok) throw new Error("PW teacher filters HTTP " + response.status);
+  const body: unknown = await response.json();
+  const data = obj(obj(body).data);
+  const facets: Record<string, string[]> = {};
+  for (const filter of Array.isArray(data.filters) ? data.filters : []) {
+    const item = obj(filter);
+    const key = field(item, ["key", "name"]);
+    if (!/^(subjectId|courseType|year|batchType)$/i.test(key)) continue;
+    const values = Array.isArray(item.options) ? item.options : [];
+    facets[key] = values.map((value) => field(obj(value), ["name", "label", "value"]))
+      .filter(Boolean);
+  }
+  return facets;
 }
