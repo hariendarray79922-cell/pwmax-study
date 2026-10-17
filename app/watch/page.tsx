@@ -10,6 +10,7 @@ import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./Lect
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
+import { clampDvrTarget, normalizeDvrWindow, seekTargetFromRatio } from "./live-seek-logic.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -278,6 +279,8 @@ function WatchVideoInner() {
   const chatInputRef = useRef<HTMLInputElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const progressDraggingRef = useRef(false);
+  const progressDragWindowRef = useRef<{ start: number; end: number } | null>(null);
+  const seekedCleanupRef = useRef<(() => void) | null>(null);
   const pendingSeekTargetRef = useRef<number | null>(null);
   const wasPlayingBeforeSeekRef = useRef(false);
   
@@ -1105,6 +1108,10 @@ function WatchVideoInner() {
       return { start: seekableStart, end: seekableEnd, source: 'media' as const };
     }
 
+    // On live HLS, media.duration can appear finite while old segments are
+    // unavailable. Only Shaka.seekRange() or media.seekable proves DVR support.
+    // Do not advertise a fake 0..duration history to the student.
+    if (isLiveStream) return { start: current, end: current, source: 'no-dvr' as const };
     const duration = Number(video?.duration);
     if (Number.isFinite(duration) && duration > 0 && duration <= MAX_REASONABLE_LIVE_WINDOW) {
       return { start: 0, end: duration, source: 'duration' as const };
@@ -2248,8 +2255,12 @@ function WatchVideoInner() {
 
         if (isNaN(c) || c < 0) c = 0;
 
-        setSeekRangeStart(start);
-        setSeekRangeEnd(end);
+        // Keep the slider geometry fixed throughout a drag. Shaka's live
+        // DVR window slides every segment and otherwise shifts the thumb.
+        if (!progressDraggingRef.current) {
+          setSeekRangeStart(start);
+          setSeekRangeEnd(end);
+        }
         
         if (!isDragging) {
           const pending = pendingSeekTargetRef.current;
@@ -2322,6 +2333,7 @@ function WatchVideoInner() {
     if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
     if (slidePopupTimerRef.current) clearTimeout(slidePopupTimerRef.current);
     if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
+    seekedCleanupRef.current?.();
   }, []);
 
   const togglePlay = () => {
@@ -2361,19 +2373,19 @@ function WatchVideoInner() {
 
   const clampSeekTarget = (target: number) => {
     const range = getAvailableSeekWindow();
-    let start = Number(range.start || 0);
-    let end = Number(range.end || target);
-    if (!Number.isFinite(start)) start = 0;
-    if (!Number.isFinite(end) || end < start) end = target;
-    const edge = isLiveStream ? Math.max(start, end - 0.75) : end;
-    return { start, end, target: Math.max(start, Math.min(edge, target)) };
+    const safe = normalizeDvrWindow(range.start, range.end);
+    if (!safe) return null;
+    const clamped = clampDvrTarget(safe, target, isLiveStream);
+    return clamped === null ? null : { ...safe, target: clamped };
   };
 
   const commitSeek = (rawTarget: number, autoPlay = false) => {
     const video = videoRef.current;
     if (!video || !Number.isFinite(rawTarget)) return;
 
-    const { end, target } = clampSeekTarget(rawTarget);
+    const seek = clampSeekTarget(rawTarget);
+    if (!seek) return; // no real Shaka/media DVR window available
+    const { end, target } = seek;
     const behindLive = isLiveStream && target < end - 3;
     pendingSeekTargetRef.current = target;
 
@@ -2392,15 +2404,20 @@ function WatchVideoInner() {
     if (isLiveStream) setShowGoLive(behindLive);
 
     const shouldPlay = autoPlay || !video.paused;
-    if (behindLive && shouldPlay) {
-      try { video.pause(); } catch {}
-    }
+    // Pausing the stream before seeking caused 6s stalls, especially on HLS.
+    // Let the media element seek while playing; Shaka handles rebuffering.
     if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
+    seekedCleanupRef.current?.();
+    seekedCleanupRef.current = null;
 
     let settled = false;
     const finish = () => {
       if (settled) return;
       settled = true;
+      if (seekCommitTimerRef.current) clearTimeout(seekCommitTimerRef.current);
+      seekCommitTimerRef.current = null;
+      seekedCleanupRef.current?.();
+      seekedCleanupRef.current = null;
       const v = videoRef.current;
       if (!v) return;
       pendingSeekTargetRef.current = null;
@@ -2415,6 +2432,7 @@ function WatchVideoInner() {
 
     const onSeeked = () => finish();
     video.addEventListener("seeked", onSeeked, { once: true });
+    seekedCleanupRef.current = () => video.removeEventListener("seeked", onSeeked);
 
     try {
       video.currentTime = target;
@@ -2423,10 +2441,8 @@ function WatchVideoInner() {
       return;
     }
 
-    seekCommitTimerRef.current = setTimeout(() => {
-      try { video.removeEventListener("seeked", onSeeked); } catch {}
-      finish();
-    }, 6000);
+    // Release UI immediately if the browser never dispatches seeked.
+    seekCommitTimerRef.current = setTimeout(() => finish(), 2800);
   };
 
   const previewSeekFromPointer = (clientX: number) => {
@@ -2435,25 +2451,34 @@ function WatchVideoInner() {
     const rect = el.getBoundingClientRect();
     if (!rect.width) return null;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const range = getAvailableSeekWindow();
-    const start = isLiveStream ? Number(range.start || 0) : 0;
-    const end = isLiveStream ? Number(range.end || start) : Number(displayDuration || 0);
-    if (!(end > start)) return null;
-    const target = start + ratio * (end - start);
-    const clamped = clampSeekTarget(target);
-    pendingSeekTargetRef.current = clamped.target;
-    setDisplayCurrent(clamped.target);
-    if (isLiveStream) setShowGoLive(clamped.target < clamped.end - 3);
-    return clamped.target;
+    const available = progressDragWindowRef.current || (
+      isLiveStream ? normalizeDvrWindow(getAvailableSeekWindow().start, getAvailableSeekWindow().end)
+        : normalizeDvrWindow(0, Number(displayDuration || 0))
+    );
+    if (!available) return null;
+    const target = seekTargetFromRatio(available, ratio, isLiveStream);
+    if (target === null) return null;
+    pendingSeekTargetRef.current = target;
+    setDisplayCurrent(target);
+    if (isLiveStream) setShowGoLive(target < available.end - 3);
+    return target;
   };
 
   const handleProgressPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const range = getAvailableSeekWindow();
+    const window = isLiveStream ? normalizeDvrWindow(range.start, range.end)
+      : normalizeDvrWindow(0, Number(displayDuration || range.end));
+    // Do not capture pointer when the live origin has no seekable DVR history.
+    if (!window || (isLiveStream && window.end - window.start < 2)) return;
     e.preventDefault();
     e.stopPropagation();
     const video = videoRef.current;
     wasPlayingBeforeSeekRef.current = Boolean(video && !video.paused);
+    progressDragWindowRef.current = window;
     progressDraggingRef.current = true;
     setIsDragging(true);
+    setSeekRangeStart(window.start);
+    setSeekRangeEnd(window.end);
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     previewSeekFromPointer(e.clientX);
   };
@@ -2471,9 +2496,21 @@ function WatchVideoInner() {
     e.stopPropagation();
     const target = previewSeekFromPointer(e.clientX) ?? pendingSeekTargetRef.current;
     progressDraggingRef.current = false;
+    progressDragWindowRef.current = null;
     setIsDragging(false);
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
     if (target != null) commitSeek(target, wasPlayingBeforeSeekRef.current);
+  };
+
+  const handleProgressPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!progressDraggingRef.current) return;
+    progressDraggingRef.current = false;
+    progressDragWindowRef.current = null;
+    pendingSeekTargetRef.current = null;
+    setIsDragging(false);
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+    const video = videoRef.current;
+    if (video) setDisplayCurrent(video.currentTime);
   };
 
   const seekSliderChange = (e: any) => {
@@ -2990,7 +3027,7 @@ function WatchVideoInner() {
                   onPointerDown={handleProgressPointerDown}
                   onPointerMove={handleProgressPointerMove}
                   onPointerUp={handleProgressPointerUp}
-                  onPointerCancel={handleProgressPointerUp}
+                  onPointerCancel={handleProgressPointerCancel}
                 >
                   <div className="progress-bg"></div>
                   <div className="progress-buffer" style={{ width: `${bufferPercent}%` }}></div>
