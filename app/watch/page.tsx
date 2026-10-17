@@ -7,7 +7,8 @@ import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
-import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer } from "./lecture-poll-storage.mjs";
+import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
+import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer } from "./lecture-poll-storage.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type ChatMessage = {
@@ -798,9 +799,8 @@ function WatchVideoInner() {
 
   const recordedPollVotingNow = playbackKind === 'recorded' && (playing || displayCurrent > 0) &&
     lecturePolls.some(p =>
-      !pollAnswers[p.id]?.choices?.length &&
-      displayCurrent >= p.startSeconds &&
-      displayCurrent < p.startSeconds + Math.max(1, Number(p.votingDurationSeconds) || 1)
+      !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
+      recordedPollClock(p, displayCurrent).open
     );
 
   // Recorded polls use sanitized provider VPD timeline events.
@@ -831,10 +831,8 @@ function WatchVideoInner() {
         activePanel === 'polls' || !Number.isFinite(displayCurrent)) return;
     const event = lecturePolls.find(p =>
       !autoOpenedPollsRef.current.has(p.id) &&
-      !pollAnswers[p.id]?.choices?.length &&
-      Number(p.votingDurationSeconds) > 0 &&
-      displayCurrent >= p.startSeconds &&
-      displayCurrent < p.startSeconds + p.votingDurationSeconds
+      !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
+      recordedPollClock(p, displayCurrent).open
     );
     if (!event) return;
     autoOpenedPollsRef.current.add(event.id);
@@ -2825,7 +2823,16 @@ function WatchVideoInner() {
                     });
                   }
                 }}
-              />
+
+                onAnswerInteger={(pollId, answer, responseSeconds) => {
+                  const key = pollStorageKey(params.parentId, params.childId, pollViewerScope(document.cookie));
+                  try {
+                    const next = writePollIntegerAnswer(window.localStorage, key, pollId, answer, responseSeconds);
+                    setPollAnswers(next as Record<string, SavedPollAnswer>);
+                  } catch {
+                    setPollAnswers({});
+                  }
+                }}              />
             )}
 
             {activePanel === 'chat' && (
