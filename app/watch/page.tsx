@@ -1652,7 +1652,8 @@ function WatchVideoInner() {
     let alreadyAnswered = false;
     try {
       const key=pollStorageKey(params.parentId,params.childId,pollViewerScope(document.cookie));
-      alreadyAnswered=recordedPollHasAnswer(poll,readPollAnswers(window.localStorage,key)?.[poll.id]);
+      const saved=readPollAnswers(window.localStorage,key) as Record<string,SavedPollAnswer>;
+      alreadyAnswered=recordedPollHasAnswer(poll,saved[poll.id]);
     } catch {}
     if (!alreadyAnswered) {
       setSelectedPollId(poll.id);
