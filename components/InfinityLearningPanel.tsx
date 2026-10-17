@@ -206,7 +206,7 @@ export default function InfinityLearningPanel({
     setTeachersLoading(true);
     setTeachersLoadError("");
     try {
-      const results = await Promise.all(available.map(async (subject) => {
+      const results = await Promise.allSettled(available.map(async (subject) => {
         const group = courseGroups[subject.id];
         const result = await getInfinityCatalog(
           batchId, "chapters", [path[0], subject], (group.page || 1) + 1,
@@ -215,9 +215,12 @@ export default function InfinityLearningPanel({
         return { subjectId: subject.id, payload: result };
       }));
       if (controller.signal.aborted) return;
+      const completed = results.filter((entry): entry is PromiseFulfilledResult<{
+        subjectId: string; payload: ApiResult
+      }> => entry.status === "fulfilled");
       setCourseGroups((previous) => {
         const updated = { ...previous };
-        for (const { subjectId, payload } of results) {
+        for (const { subjectId, payload } of completed.map((entry) => entry.value)) {
           const group = previous[subjectId];
           if (!group) continue;
           const nextItems = payload.items || [];
@@ -231,6 +234,10 @@ export default function InfinityLearningPanel({
         }
         return updated;
       });
+      const failures = results.filter((entry) => entry.status === "rejected");
+      if (failures.length > 0) {
+        setTeachersLoadError(failures.length + " subject course list(s) could not load. Retry to fetch remaining courses.");
+      }
     } catch (reason) {
       if (!controller.signal.aborted) {
         setTeachersLoadError(reason instanceof Error ? reason.message : "More teachers unavailable.");
@@ -328,7 +335,7 @@ export default function InfinityLearningPanel({
             <div>
               <h3>{currentTitle}</h3>
               <p>{level === "subjects" ? "Explore courses by subject and teacher" :
-                level === "chapters" ? "Choose a chapter" :
+                level === "chapters" ? "Choose a teacher's course" :
                 level === "topics" ? "Choose a topic" :
                 level === "subtopics" ? "Choose a section" : "Study material"}</p>
             </div>
