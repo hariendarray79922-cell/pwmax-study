@@ -83,6 +83,23 @@ test("provider errors stay errors and backend messages are bounded, with no sens
   });
 });
 
+test("upstream Infinity 429 returns a bounded Retry-After without relaying secrets", async () => {
+  await withFetch(async () => new Response(JSON.stringify({
+    success:false,code:"RATE_LIMIT",message:"Upstream rate limit",privateToken:"hidden"
+  }), {
+    status:429,headers:{"content-type":"application/json","retry-after":"99999",
+      "x-private-token":"do-not-forward"}
+  }), async () => {
+    const response=await GET(href());
+    const data=await response.json();
+    assert.equal(response.status,429);
+    assert.equal(response.headers.get("retry-after"),"120");
+    assert.equal(response.headers.get("x-private-token"),null);
+    assert.equal(data.code,"RATE_LIMIT");
+    assert.doesNotMatch(JSON.stringify(data),/hidden|do-not-forward/);
+  });
+});
+
 test("missing credentials cause controlled backend error rather than exposing raw fetch state", async () => {
   await withFetch(async () => { throw Error("origin unavailable"); },async () => {
     const r=await GET(href());
