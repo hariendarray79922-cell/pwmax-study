@@ -3004,29 +3004,47 @@ function WatchVideoInner() {
                     </div>
                   ) : (
                     chatMessages.map(msg => (
-                      <div key={msg.id} className={`chat-msg ${msg.isLocal ? 'chat-msg-local' : ''}`}>
-                        <button type="button" className="chat-avatar pw-chat-author-button"
-                          aria-label={"View " + msg.user + " profile"}
-                          disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
-                          onClick={() => setSelectedChatProfile(msg.userId || null)}>
-                          {msg.userId && chatProfiles[msg.userId]?.avatar
-                            ? <img src={chatProfiles[msg.userId].avatar} alt="" loading="lazy"/>
-                            : chatInitials(msg.user)}
-                        </button>
-                        <div className="chat-message-main">
-                          <div className="chat-meta">
-                            <button type="button" className="user pw-chat-author-button"
-                              disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
-                              onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
-                            {msg.userId && chatProfiles[msg.userId]?.level != null &&
-                              <span className="pw-chat-author-level" title="PW gamification level">Lv {chatProfiles[msg.userId].level}</span>}
-                            {msg.badge1 !== undefined && <span className="badge badge-purple">{msg.badge1}</span>}
-                            <span className="time">• {formatChatTime(msg.time, chatLiveMode)}</span>
-                            {msg.isLocal && <span className="local-preview">on this device</span>}
+                      <article key={msg.id} className={`chat-msg pw-original-comment ${msg.isLocal ? 'chat-msg-local' : ''}`}>
+                        <div className="pw-comment-row">
+                          <button type="button" className="chat-avatar pw-chat-author-button"
+                            aria-label={"View " + msg.user + " profile"}
+                            disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                            onClick={() => setSelectedChatProfile(msg.userId || null)}>
+                            {msg.userId && chatProfiles[msg.userId]?.avatar
+                              ? <img src={chatProfiles[msg.userId].avatar} alt="" loading="lazy" />
+                              : chatInitials(msg.user)}
+                          </button>
+                          <div className="chat-message-main">
+                            <div className="chat-meta">
+                              <button type="button" className="user pw-chat-author-button"
+                                disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
+                                onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
+                              {msg.userId && chatProfiles[msg.userId]?.level != null &&
+                                <span className="pw-chat-author-level" title="PW student level">
+                                  ★ {chatProfiles[msg.userId].level}
+                                </span>}
+                              {msg.userId && chatProfiles[msg.userId]?.top3 != null &&
+                                <span className="pw-chat-top-three" title="PW Top 3 finishes">
+                                  🏅 {chatProfiles[msg.userId].top3}
+                                </span>}
+                              {msg.badge1 !== undefined && <span className="pw-chat-real-badge" title="Provider badge">✦ {msg.badge1}</span>}
+                              {msg.badge2 !== undefined && <span className="pw-chat-real-badge is-second" title="Provider badge">✦ {msg.badge2}</span>}
+                              <span className="time" title={msg.time}>· {formatChatRelativeTime(msg.time)}</span>
+                              {msg.isLocal && <span className="local-preview">on this device</span>}
+                            </div>
+                            <div className="text">{msg.text}</div>
                           </div>
-                          <div className="text">{msg.text}</div>
                         </div>
-                      </div>
+                        <div className="pw-comment-footer">
+                          <span className="pw-comment-likes" aria-label={(msg.likes ?? 0) + " likes"}>
+                            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"
+                              fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                              <path d="M7 10v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Zm0 0 5-8a2 2 0 0 1 2 2v5h5a3 3 0 0 1 3 3l-1.5 7a3 3 0 0 1-3 2H7" />
+                            </svg>
+                            {msg.likes ?? 0}
+                          </span>
+                        </div>
+                      </article>
                     ))
                   )}
 
@@ -3065,23 +3083,20 @@ function WatchVideoInner() {
                       className="pw-chat-profile-card" onClick={event => event.stopPropagation()}>
                       <div className="pw-chat-profile-portrait">
                         {chatProfiles[selectedChatProfile]?.avatar
-                          ? <img src={chatProfiles[selectedChatProfile].avatar} alt="" loading="lazy"/>
+                          ? <img src={chatProfiles[selectedChatProfile].avatar} alt="" loading="lazy" />
                           : <span>{chatInitials(chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student")}</span>}
                       </div>
                       <div className="pw-chat-profile-cover">
                         <strong>{chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student"}</strong>
-                        <span>PW Student Profile</span>
                       </div>
-                      <div className="pw-chat-profile-stats">
-                        {chatProfiles[selectedChatProfile]?.level != null &&
-                          <div><b>{chatProfiles[selectedChatProfile].level}</b><small>Level</small></div>}
-                        {chatProfiles[selectedChatProfile]?.top3 != null &&
-                          <div><b>{chatProfiles[selectedChatProfile].top3}</b><small>Top 3 finishes</small></div>}
-                        {chatProfiles[selectedChatProfile]?.streak != null &&
-                          <div><b>{chatProfiles[selectedChatProfile].streak}</b><small>Current streak</small></div>}
-                        {!chatProfiles[selectedChatProfile] &&
-                          <p>Profile details are unavailable for this student.</p>}
-                      </div>
+                      {chatProfiles[selectedChatProfile] ? (
+                        <div className="pw-chat-profile-stats" aria-label="Published PW student gamification">
+                          <div><span className="pw-profile-stat-icon">🏅</span><b>{chatProfiles[selectedChatProfile].level ?? "—"}</b><small>Current Level</small></div>
+                          <div><span className="pw-profile-stat-icon">🌟</span><b>{chatProfiles[selectedChatProfile].top3 ?? "—"}</b><small>Top 3 Finishes</small></div>
+                          <div><span className="pw-profile-stat-icon">⬡</span><b>{chatProfiles[selectedChatProfile].xp?.toLocaleString() ?? "—"}</b><small>PW Total XP</small></div>
+                          <div><span className="pw-profile-stat-icon">🔥</span><b>{chatProfiles[selectedChatProfile].streak ?? "—"}</b><small>Current Streak</small></div>
+                        </div>
+                      ) : <p className="pw-profile-unavailable">PW profile details are unavailable for this student.</p>}
                       <button type="button" className="pw-chat-profile-close"
                         onClick={() => setSelectedChatProfile(null)} aria-label="Close profile">×</button>
                     </div>
