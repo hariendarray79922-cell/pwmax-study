@@ -1425,10 +1425,10 @@ function WatchVideoInner() {
     for (let i = 0; i < fetchedSlides.length; i++) {
       const row = fetchedSlides[i];
       let rawUrl = "";
-      if (row.img?.baseUrl && row.img?.key) rawUrl = String(row.img.baseUrl).trim().replace(/\\/+$/, "") + "/" +
-        String(row.img.key).trim().replace(/^\\/+/, "");
+      if (row.img?.baseUrl && row.img?.key) rawUrl = String(row.img.baseUrl).trim().replace(/\/+$/, "") + "/" +
+        String(row.img.key).trim().replace(/^\/+/, "");
       else if (row.img?.key) rawUrl = "https://d2bps9p1kiy4ka.cloudfront.net/" +
-        String(row.img.key).trim().replace(/^\\/+/, "");
+        String(row.img.key).trim().replace(/^\/+/, "");
       else if (row.url || row.imageUrl || row.image) rawUrl = String(row.url || row.imageUrl || row.image).trim();
       if (!rawUrl) continue;
       rawUrl += (rawUrl.includes("?") ? "&" : "?") + "pwfix=12";
