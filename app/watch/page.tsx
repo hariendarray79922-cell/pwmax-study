@@ -1429,12 +1429,12 @@ function WatchVideoInner() {
       typeof item?.baseUrl === "string" ? item.baseUrl : "";
     const key = typeof item?.key === "string" ? item.key.trim() : "";
     const combined = key ? (base || "https://d2bps9p1kiy4ka.cloudfront.net")
-      .replace(/\\/+$/, "") + "/" + key.replace(/^\\/+/, "") : base;
+      .replace(/\/+$/, "") + "/" + key.replace(/^\/+/, "") : base;
     if (!combined || combined.length > 2048) return "";
     try {
       const url = new URL(combined);
       if (url.protocol !== "https:" || url.username || url.password) return "";
-      if (!/(?:^|\\.)(?:pw\\.live|physicswallah\\.com|cloudfront\\.net)$/.test(url.hostname)) return "";
+      if (!/(?:^|\.)(?:pw\.live|physicswallah\.com|cloudfront\.net)$/.test(url.hostname)) return "";
       return url.toString();
     } catch { return ""; }
   }, []);
