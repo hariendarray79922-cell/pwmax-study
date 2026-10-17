@@ -77,7 +77,7 @@ function safeTeacherImage(item: ObjectLike): string {
   // Allow only known public PW teacher thumbnails, never image/file keys
   // from protected lecture resources or signed query strings.
   if (base !== "https://static.pw.live/" ||
-      !/^[a-zA-Z0-9/._-]+\\.(?:png|webp|jpe?g)$/i.test(key) ||
+      !/^[a-zA-Z0-9/._-]+[.](?:png|webp|jpe?g)$/i.test(key) ||
       key.includes("..")) return "";
   return base + key;
 }
