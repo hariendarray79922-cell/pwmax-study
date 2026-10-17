@@ -355,7 +355,7 @@ function WatchVideoInner() {
     for (const [id, value] of Object.entries(rows)) {
       if (!/^[a-f0-9]{24}$/i.test(id) || !value || typeof value !== "object") continue;
       const p = value as Record<string, unknown>;
-      const safe = (v:unknown) => Number.isSafeInteger(v) && Number(v) >= 0 ? Number(v) : null;
+      const safe = (v:unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
       const avatar = typeof p.avatar === "string" && p.avatar.startsWith("https://") ? p.avatar : "";
       valid[id.toLowerCase()] = {level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),avatar};
     }
