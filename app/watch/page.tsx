@@ -275,6 +275,7 @@ function WatchVideoInner() {
   const chatStickToBottomRef = useRef(true);
   const liveChatInitialLoadedRef = useRef(false);
   const liveChatFetchInFlightRef = useRef(false);
+  const recordedAuxLoadedRef = useRef(false);
   const recordedSlidesLoadedRef = useRef(false);
   const recordedChatLoadedRef = useRef(false);
   const lastSlidePopupIdRef = useRef("");
@@ -751,6 +752,7 @@ function WatchVideoInner() {
     signedDashProbeRef.current = null;
     resolvedDirectStreamRef.current = "";
     setMediaProbe({ key: "", finished: false });
+    recordedAuxLoadedRef.current = false;
     recordedSlidesLoadedRef.current = false;
     recordedChatLoadedRef.current = false;
     liveChatInitialLoadedRef.current = false;
@@ -1329,67 +1331,6 @@ function WatchVideoInner() {
   }, [params.parentId, params.childId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, manualDeviceChoice, manualWaitingForReview]);
 
   useEffect(() => {
-    let cancelled = false;
-    let interval: ReturnType<typeof setInterval> | null = null;
-
-    const fetchTimelineAndSlug = async () => {
-      if (!params.parentId || !params.childId) return;
-      try {
-        const fetchUrl = `/api/get-timeline?batchId=${params.parentId}&scheduleId=${params.childId}&subjectId=${params.subjectId}&_t=${Date.now()}`;
-        const res = await fetch(fetchUrl, { credentials: 'include', cache: 'no-store' });
-        const json = await res.json().catch(() => ({}));
-        if (cancelled) return;
-
-        if (json?.data?.slug) setScheduleSlug(json.data.slug);
-        let fetchedSlides: any[] = [];
-        if (Array.isArray(json?.data?.slides)) fetchedSlides = json.data.slides;
-        else if (Array.isArray(json?.slides)) fetchedSlides = json.slides;
-        else if (Array.isArray(json?.data)) fetchedSlides = json.data;
-        else if (Array.isArray(json)) fetchedSlides = json;
-
-        const validSlides: Slide[] = [];
-        for (let i = 0; i < fetchedSlides.length; i++) {
-          const row = fetchedSlides[i];
-          let rawUrl = "";
-          if (row.img?.baseUrl && row.img?.key) rawUrl = `${String(row.img.baseUrl).trim().replace(/\/+$/, '')}/${String(row.img.key).trim().replace(/^\/+/, '')}`;
-          else if (row.img?.key) rawUrl = `https://d2bps9p1kiy4ka.cloudfront.net/${String(row.img.key).trim().replace(/^\/+/, '')}`;
-          else if (row.url || row.imageUrl || row.image) rawUrl = String(row.url || row.imageUrl || row.image).trim();
-          if (!rawUrl) continue;
-
-          const connector = rawUrl.includes("?") ? "&" : "?";
-          rawUrl += connector + "pwfix=12";
-          let time = parseInt(row.timeStamp || row.time || row.timestamp || "0", 10);
-          if (time > 10000000) time = Math.floor(time / 1000);
-          validSlides.push({
-            id: String(row._id || row.id || `slide-${i}`),
-            url: rawUrl,
-            time,
-            label: `Slide ${row.serialNumber || i + 1}`,
-          });
-        }
-        validSlides.sort((a, b) => a.time - b.time);
-        setSlides(validSlides);
-      } catch {}
-    };
-
-    const liveMode = playbackKind === 'live' || isLiveStream;
-    if (liveMode) {
-      void fetchTimelineAndSlug();
-      interval = setInterval(() => {
-        if (document.visibilityState === "visible") void fetchTimelineAndSlug();
-      }, LIVE_AUX_POLL_MS);
-    } else if (activePanel === 'timeline' && !recordedSlidesLoadedRef.current) {
-      recordedSlidesLoadedRef.current = true;
-      void fetchTimelineAndSlug();
-    }
-
-    return () => {
-      cancelled = true;
-      if (interval) clearInterval(interval);
-    };
-  }, [params.parentId, params.childId, params.subjectId, playbackKind, isLiveStream, activePanel]);
-
-  useEffect(() => {
     if (activePanel !== 'timeline' || !activeSlideId) return;
     const el = document.getElementById(`slide-${activeSlideId}`);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1472,119 +1413,233 @@ function WatchVideoInner() {
     });
   }, []);
 
-  useEffect(() => {
-    if (activePanel !== 'chat') return;
-    let cancelled = false;
-    let interval: ReturnType<typeof setInterval> | null = null;
-
-    const fetchChatPage = async (page = 1, liveMode = false) => {
-      if (!params.parentId || !params.childId) return;
-      if (liveMode && liveChatFetchInFlightRef.current) return;
-
-      if (liveMode) liveChatFetchInFlightRef.current = true;
-      if (!liveChatInitialLoadedRef.current && !recordedChatLoadedRef.current) {
-        setChatLoading(true);
-      }
-
-      try {
-        const qs = new URLSearchParams({
-          parentId: params.parentId,
-          childId: params.childId,
-          videoId: params.videoId,
-          page: String(page),
-        });
-
-        const res = await fetch(`/api/get-chat?${qs.toString()}`, {
-          credentials: 'include',
-          cache: 'no-store',
-        });
-
-        if (!res.ok) throw new Error(`Chat HTTP ${res.status}`);
-        const json = await res.json().catch(() => ({}));
-        if (cancelled) return;
-
-        const explicitOff =
-          json?.chatEnabled === false ||
-          json?.data?.chatEnabled === false ||
-          json?.isChatEnabled === false ||
-          json?.data?.isChatEnabled === false;
-
-        setIsChatOff(Boolean(explicitOff));
-        setChatError("");
-
-        const rows = extractChatRows(json);
-        const messages = normalizeChatRows(rows);
-
-        if (liveMode) {
-          if (!liveChatInitialLoadedRef.current) {
-            liveChatInitialLoadedRef.current = true;
-            setChatMessages(prev => {
-              const locals = prev.filter(m => m.isLocal);
-              const existing = new Set(locals.map(m => m.id));
-              const fresh = messages.filter(m => !existing.has(m.id)).slice(-120);
-              return [...fresh, ...locals].slice(-500);
-            });
-            requestAnimationFrame(() => {
-              chatStickToBottomRef.current = true;
-              chatEndRef.current?.scrollIntoView({ behavior: "auto" });
-            });
-          } else {
-            const existingIds = new Set([
-              ...chatMessages,
-              ...chatQueueRef.current,
-            ].map(m => m.id));
-            const incoming = messages.filter(m => !existingIds.has(m.id));
-            if (incoming.length) {
-              chatQueueRef.current = [...chatQueueRef.current, ...incoming].slice(-200);
-            }
-          }
-        } else {
-          recordedChatLoadedRef.current = true;
-          setRecordedChatPage(1);
-          setHasMoreRecordedComments(messages.length > 0);
-          setChatMessages(prev => {
-            const locals = prev.filter(m => m.isLocal);
-            const localIds = new Set(locals.map(m => m.id));
-            return [...messages.filter(m => !localIds.has(m.id)), ...locals].slice(-700);
-          });
-          requestAnimationFrame(() => {
-            chatStickToBottomRef.current = true;
-            chatEndRef.current?.scrollIntoView({ behavior: "auto" });
-          });
-        }
-      } catch (err: any) {
-        if (!cancelled) setChatError(err?.message || "Could not refresh chat");
-      } finally {
-        if (!cancelled) setChatLoading(false);
-        if (liveMode) liveChatFetchInFlightRef.current = false;
-      }
-    };
-
-    if (chatLiveMode) {
-      recordedChatLoadedRef.current = false;
-      void fetchChatPage(1, true);
-      interval = setInterval(() => {
-        if (document.visibilityState === "visible") void fetchChatPage(1, true);
-      }, LIVE_AUX_POLL_MS);
-    } else if (!recordedChatLoadedRef.current) {
-      liveChatInitialLoadedRef.current = false;
-      chatQueueRef.current = [];
-      void fetchChatPage(1, false);
+  // Convert the old two HTTP auxiliary feeds into a single watch-page
+  // snapshot. Existing comment pagination remains a separate user gesture.
+  const applyTimelineData = useCallback((json: any) => {
+    if (!json) return;
+    if (json?.data?.slug) setScheduleSlug(json.data.slug);
+    const fetchedSlides: any[] = Array.isArray(json?.data?.slides) ? json.data.slides :
+      Array.isArray(json?.slides) ? json.slides :
+      Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+    const validSlides: Slide[] = [];
+    for (let i = 0; i < fetchedSlides.length; i++) {
+      const row = fetchedSlides[i];
+      let rawUrl = "";
+      if (row.img?.baseUrl && row.img?.key) rawUrl = String(row.img.baseUrl).trim().replace(/\/+$/, "") + "/" +
+        String(row.img.key).trim().replace(/^\/+/, "");
+      else if (row.img?.key) rawUrl = "https://d2bps9p1kiy4ka.cloudfront.net/" +
+        String(row.img.key).trim().replace(/^\/+/, "");
+      else if (row.url || row.imageUrl || row.image) rawUrl = String(row.url || row.imageUrl || row.image).trim();
+      if (!rawUrl) continue;
+      rawUrl += (rawUrl.includes("?") ? "&" : "?") + "pwfix=12";
+      let time = parseInt(row.timeStamp || row.time || row.timestamp || "0", 10);
+      if (time > 10000000) time = Math.floor(time/1000);
+      validSlides.push({
+        id:String(row._id || row.id || "slide-" + i), url:rawUrl,
+        time, label:"Slide " + (row.serialNumber || i+1)
+      });
     }
+    validSlides.sort((x,y) => x.time-y.time);
+    setSlides(validSlides);
+  }, []);
 
+  const recordedAuxVisible = activePanel === "chat" || activePanel === "timeline";
+  // RECORDED: first opening Comments OR Timeline loads both in ONE GET.
+  // Switching between the two tabs must NOT abort or repeat the shared GET.
+  useEffect(() => {
+    if (playbackKind !== "recorded" || chatLiveMode ||
+        !recordedAuxVisible ||
+        !params.parentId || !params.childId || recordedAuxLoadedRef.current) return;
+    const abort = new AbortController();
+    let cancelled = false;
+    recordedAuxLoadedRef.current = true;
+    setChatLoading(true);
+    const qs = new URLSearchParams({
+      batchId:params.parentId, scheduleId:params.childId,
+      page:"1"
+    });
+    if (params.subjectId) qs.set("subjectId",params.subjectId);
+    if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
+    void fetch("/api/lecture-aux?" + qs.toString(), {
+      credentials:"include",cache:"no-store",signal:abort.signal
+    }).then(async response => {
+      const body = await response.json().catch(() => null);
+      if (cancelled || !body || !response.ok || !body.success) {
+        throw Error("Lecture comments/timeline not available");
+      }
+      if (body.timeline) {
+        applyTimelineData(body.timeline);
+        recordedSlidesLoadedRef.current = true;
+      }
+      if (body.chat) {
+        const chat = body.chat;
+        const explicitOff = chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
+          chat.isChatEnabled === false || chat?.data?.isChatEnabled === false;
+        setIsChatOff(Boolean(explicitOff));
+        const messages = normalizeChatRows(extractChatRows(chat));
+        recordedChatLoadedRef.current = true;
+        setRecordedChatPage(1);
+        setHasMoreRecordedComments(messages.length > 0);
+        setChatMessages(previous => {
+          const locals = previous.filter(row => row.isLocal);
+          const localIds = new Set(locals.map(row => row.id));
+          return [...messages.filter(row => !localIds.has(row.id)), ...locals].slice(-700);
+        });
+        setChatError("");
+      } else {
+        setChatError("Recorded comments are temporarily unavailable");
+      }
+    }).catch(error => {
+      if (!cancelled) {
+        recordedAuxLoadedRef.current = false;
+        setChatError(error instanceof Error ? error.message : "Lecture auxiliary data unavailable");
+      }
+    }).finally(() => {
+      if (!cancelled) setChatLoading(false);
+    });
     return () => {
       cancelled = true;
-      if (interval) clearInterval(interval);
+      abort.abort();
+      // If a tab switch cancels the initial shared GET, allow the next tab
+      // to retry instead of leaving the lecture permanently marked as loaded.
+      if (!recordedChatLoadedRef.current && !recordedSlidesLoadedRef.current)
+        recordedAuxLoadedRef.current = false;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    params.parentId,
-    params.childId,
-    params.videoId,
-    activePanel,
-    chatLiveMode,
-    extractChatRows,
-    normalizeChatRows,
+    recordedAuxVisible,playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
+    params.videoId,applyTimelineData,extractChatRows,normalizeChatRows
+  ]);
+
+  const liveAuxVisible = chatLiveMode && (activePanel === "chat" || activePanel === "timeline");
+  // LIVE: one authorized browser WebSocket multiplexes both channels.
+  // A short-lived ticket is requested through the authenticated same-origin
+  // proxy; ticket is carried in a WS subprotocol, not a URL/query string.
+  useEffect(() => {
+    if (!liveAuxVisible || !params.parentId || !params.childId) return;
+    let cancelled = false;
+    let socket: WebSocket | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
+    let liveFallbackPending = false;
+    const qs = new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,page:"1"});
+    if (params.subjectId) qs.set("subjectId",params.subjectId);
+    if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
+    setChatLoading(true);
+
+    const applyLiveSnapshot = (payload: any) => {
+      if (cancelled || !payload) return;
+      if (payload.timeline) applyTimelineData(payload.timeline);
+      if (payload.chat) {
+        const chat = payload.chat;
+        setIsChatOff(chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
+          chat.isChatEnabled === false || chat?.data?.isChatEnabled === false);
+        const messages = normalizeChatRows(extractChatRows(chat));
+        if (!liveChatInitialLoadedRef.current) {
+          liveChatInitialLoadedRef.current = true;
+          setChatMessages(prev => {
+            const local = prev.filter(msg => msg.isLocal);
+            const existing = new Set(local.map(msg => msg.id));
+            return [...messages.filter(msg => !existing.has(msg.id)).slice(-120),...local].slice(-500);
+          });
+        } else {
+          setChatMessages(prev => {
+            const existing = new Set([...prev,...chatQueueRef.current].map(msg => msg.id));
+            const incoming = messages.filter(msg => !existing.has(msg.id));
+            if (incoming.length) chatQueueRef.current =
+              [...chatQueueRef.current,...incoming].slice(-200);
+            return prev;
+          });
+        }
+        setChatError("");
+      } else if (payload.errors?.chat) {
+        setChatError("Live comments temporarily unavailable");
+      }
+      setChatLoading(false);
+    };
+
+    const runFallback = async () => {
+      if (cancelled || liveFallbackPending || document.visibilityState !== "visible") return;
+      liveFallbackPending = true;
+      try {
+        const response = await fetch("/api/lecture-aux?" + qs.toString(),{
+          credentials:"include",cache:"no-store"
+        });
+        if (!response.ok) throw Error("Snapshot unavailable");
+        const body = await response.json();
+        if (body.success) applyLiveSnapshot(body);
+      } catch {
+        if (!cancelled) setChatError("Live connection unavailable; retrying…");
+      } finally {
+        liveFallbackPending = false;
+      }
+    };
+
+    const startFallback = () => {
+      if (cancelled || fallbackInterval) return;
+      void runFallback();
+      fallbackInterval = setInterval(() => {void runFallback();},LIVE_AUX_POLL_MS);
+    };
+
+    const startSocket = async () => {
+      if (cancelled) return;
+      attempts++;
+      try {
+        const ticketResponse = await fetch("/api/lecture-aux-ticket?" + qs.toString(),{
+          credentials:"include",cache:"no-store"
+        });
+        const ticketData = await ticketResponse.json().catch(() => null);
+        if (!ticketResponse.ok || !ticketData?.success ||
+            typeof ticketData.ticket !== "string") throw Error("No live ticket");
+        if (cancelled) return;
+        const url = new URL("https://pwmax.live/api/lecture-aux-live");
+        for (const [key,value] of qs) url.searchParams.set(key,value);
+        url.protocol = "wss:";
+        const ws = new WebSocket(url.toString(),[
+          "pwmax-live-aux-v1","ticket." + ticketData.ticket
+        ]);
+        socket = ws;
+        ws.onopen = () => {
+          if (cancelled) return;
+          setChatError("");
+          ws.send(JSON.stringify({type:"sync"}));
+          interval = setInterval(() => {
+            if (!cancelled && document.visibilityState === "visible" &&
+                ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"sync"}));
+          }, LIVE_AUX_POLL_MS);
+        };
+        ws.onmessage = (event) => {
+          if (cancelled || typeof event.data !== "string") return;
+          try {
+            const message = JSON.parse(event.data);
+            if (message.type === "snapshot") applyLiveSnapshot(message);
+          } catch {}
+        };
+        ws.onerror = () => { /* close controls retry/fallback */ };
+        ws.onclose = () => {
+          if (interval) {clearInterval(interval);interval=null;}
+          if (cancelled) return;
+          if (attempts < 3) retryTimer=setTimeout(() => {void startSocket();},4000);
+          else startFallback();
+        };
+      } catch {
+        if (cancelled) return;
+        if (attempts < 3) retryTimer=setTimeout(() => {void startSocket();},4000);
+        else startFallback();
+      }
+    };
+    void startSocket();
+    return () => {
+      cancelled = true;
+      if (socket) socket.close();
+      if (interval) clearInterval(interval);
+      if (fallbackInterval) clearInterval(fallbackInterval);
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [
+    liveAuxVisible,params.parentId,params.childId,params.subjectId,
+    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows
   ]);
 
   const loadMoreRecordedComments = async () => {
