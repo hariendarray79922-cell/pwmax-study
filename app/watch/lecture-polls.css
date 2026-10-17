@@ -544,3 +544,32 @@
   .pw-poll-root-detail .pw-poll-active-body{padding-left:10px;padding-right:10px}
   .pw-poll-root-detail .pw-poll-reference-option{padding:12px;font-size:14px}
 }
+
+/* PW-like live poll inside the existing Watch sidebar. */
+.pw-live-poll-root{background:#fff;min-height:100%;padding:0 14px 18px}
+.pw-live-poll-title{display:flex;justify-content:space-between;align-items:center;
+  border-bottom:1px solid #e8e8ef;padding:18px 2px;color:#252532;font-weight:750}
+.pw-live-poll-title span{color:#e63a4b;font-size:11px;letter-spacing:.07em}
+.pw-live-poll-content{display:flex;flex-direction:column;gap:13px;padding:14px 0}
+.pw-live-poll-countdown{display:flex;justify-content:space-between;gap:10px;align-items:center;
+  background:#f5f5fa;padding:14px;border-radius:7px}
+.pw-live-poll-countdown b{font-size:13px}
+.pw-live-poll-countdown span{font-size:20px;color:#7254e8;font-weight:800;font-variant-numeric:tabular-nums}
+.pw-live-poll-options{display:flex;flex-direction:column;gap:9px}
+.pw-live-poll-options button{display:flex;align-items:center;gap:11px;width:100%;text-align:left;
+  padding:12px;color:#282733;background:#fff;border:1px solid #dedee6;border-radius:5px}
+.pw-live-poll-options button.is-selected{border-color:#7254ed;background:#f7f3ff}
+.pw-live-poll-options button:disabled{opacity:.6;cursor:default}
+.pw-live-poll-number{display:flex;flex-direction:column;gap:9px;font-size:13px;font-weight:650}
+.pw-live-poll-number input{border:1px solid #dddde7;border-radius:5px;padding:12px;color:#202031;background:white}
+.pw-live-submit{width:100%;min-height:41px}
+.pw-live-poll-saved{color:#418350;background:#edf9f1;padding:9px;border-radius:5px;font-size:12px}
+.pw-live-poll-close{border:0;background:transparent;color:#777;font-size:12px;padding:10px;align-self:center}
+.pw-live-ranks{margin-top:12px;padding:10px 0;border-top:1px solid #e2e2e8}
+.pw-live-ranks h4{margin:0 0 10px;font-size:13px}
+.pw-live-rank{display:grid;grid-template-columns:42px minmax(0,1fr) 54px;gap:8px;
+  align-items:center;padding:10px 7px;margin-bottom:7px;border:1px solid #e6e6ee;border-radius:5px;font-size:12px}
+.pw-live-rank>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.pw-live-rank-badge{display:grid;place-items:center;background:#f1f1f5;border-radius:5px;width:30px;height:30px;font-weight:700}
+.pw-live-rank-badge.top{background:#fff4d4}
+.pw-live-ranks small{color:#9696a0;line-height:1.4}
