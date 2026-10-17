@@ -479,3 +479,46 @@
 @media(prefers-reduced-motion:reduce){
   .pw-poll-root .pw-poll-tabs button,.pw-poll-root .pw-poll-list-row{transition:none}
 }
+
+/* PW original watch leaderboard: live-class historical rankings.
+   Only rank medal/number, student name and elapsed response time. */
+.pw-poll-root .pw-poll-pw-leaderboard{padding:0 14px 20px}
+.pw-poll-leaderboard-source{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  margin:0 0 11px;padding:1px 0 3px;
+  font-size:11px;line-height:1.4;color:#81828a;text-align:center
+}
+.pw-poll-leaderboard-source span{color:#92949d;font-size:13px;line-height:1}
+.pw-poll-pw-ranks{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:7px}
+.pw-poll-root .pw-poll-pw-rank-row{
+  display:grid;grid-template-columns:50px minmax(0,1fr) auto;
+  align-items:center;column-gap:9px;min-height:60px;
+  padding:8px 13px 8px 10px;border:1px solid #e7e7ec;
+  border-radius:4px;background:#fff;color:#25252b
+}
+.pw-poll-pw-rank-icon{
+  display:grid;place-items:center;flex:none;width:35px;height:35px;
+  border-radius:4px;background:#f6f6f8;color:#2a2b33;
+  font-size:13px;font-weight:650;font-variant-numeric:tabular-nums
+}
+.pw-poll-pw-rank-icon.is-medal{
+  background:transparent;font-size:28px;line-height:1
+}
+.pw-poll-pw-rank-name{
+  font-size:12px;font-weight:650;color:#25262d;
+  overflow-wrap:anywhere;min-width:0
+}
+.pw-poll-pw-rank-time{
+  font-size:12px;font-weight:750;color:#37373f;
+  font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right
+}
+@media(max-width:470px){
+  .pw-poll-root .pw-poll-pw-leaderboard{padding:0 11px 17px}
+  .pw-poll-root .pw-poll-pw-rank-row{
+    grid-template-columns:39px minmax(0,1fr) auto;
+    gap:7px;min-height:56px;padding:8px 10px 8px 8px
+  }
+  .pw-poll-pw-rank-icon{width:32px;height:32px}
+  .pw-poll-pw-rank-icon.is-medal{font-size:25px}
+  .pw-poll-pw-rank-name,.pw-poll-pw-rank-time{font-size:11px}
+}
