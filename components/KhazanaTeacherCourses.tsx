@@ -46,7 +46,6 @@ export default function KhazanaTeacherCourses({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [facets, setFacets] = useState<Record<string, string[]>>({});
-  const [facetNote, setFacetNote] = useState("");
   const [snapshotNote, setSnapshotNote] = useState("");
   const [query, setQuery] = useState("");
   const [subject, setSubject] = useState("");
@@ -54,6 +53,7 @@ export default function KhazanaTeacherCourses({
   const [courseType, setCourseType] = useState("");
   const [batch, setBatch] = useState("");
   const [sort, setSort] = useState("newest");
+  const [refresh, setRefresh] = useState(0);
   const controller = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -75,19 +75,13 @@ export default function KhazanaTeacherCourses({
       } else {
         setError(courses.reason instanceof Error ? courses.reason.message : "Teacher courses unavailable.");
       }
-      if (filters.status === "fulfilled") {
-        setFacets(filters.value);
-        setFacetNote("");
-      } else {
-        // The filters endpoint often requires an authorized PW account.
-        // Filters remain usable from the safe course metadata already loaded.
-        setFacetNote("Filters based on loaded courses. PW's full teacher filters are not publicly available.");
-      }
+      // Unavailable PW facets are silently derived from loaded course metadata.
+      setFacets(filters.status === "fulfilled" ? filters.value : {});
     }).finally(() => {
       if (!abort.signal.aborted) setLoading(false);
     });
     return () => abort.abort();
-  }, [programId, teacherId]);
+  }, [programId, teacherId, refresh]);
 
   async function loadMore() {
     if (loading || loadingMore || !data.hasMore || data.page < 1) return;
@@ -144,17 +138,16 @@ export default function KhazanaTeacherCourses({
   return (
     <section className="ilm-teacher-detail" aria-label={teacherName + " Khazana courses"}>
       <div className="ilm-teacher-detail-head">
-        <button type="button" className="ilm-teacher-back" onClick={onBack}>← All Teachers</button>
+        <button type="button" className="ilm-teacher-back" onClick={onBack} aria-label="Back to teachers">← Teachers</button>
         <div>
-          <span className="ilm-teacher-eyebrow">KHAZANA · TEACHER COURSES</span>
           <h3>{teacherName}</h3>
-          <p>{data.items.length} loaded courses · Select a course to explore topics and materials</p>
+          <span className="ilm-teacher-course-count">{data.items.length} courses</span>
         </div>
       </div>
       <div className="ilm-teacher-filter-panel">
         <div className="ilm-khazana-search">
           <span aria-hidden="true">⌕</span>
-          <input aria-label="Search selected teacher courses" placeholder="Search this teacher's courses"
+          <input aria-label="Search selected teacher courses" placeholder="Search courses"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <div className="ilm-khazana-filters">
@@ -192,24 +185,24 @@ export default function KhazanaTeacherCourses({
           {(query || subject || year || courseType || batch || sort !== "newest") && (
             <button type="button" className="ilm-filter-reset" onClick={() => {
               setQuery(""); setSubject(""); setYear(""); setCourseType(""); setBatch(""); setSort("newest");
-            }}>Clear all filters</button>
+            }}>Clear filters</button>
           )}
         </div>
-        {facetNote && <p className="ilm-teacher-filter-note">{facetNote}</p>}
         {snapshotNote && <p className="ilm-teacher-filter-note" role="status">{snapshotNote}</p>}
-        {Object.keys(facets).length > 0 && (
-          <p className="ilm-teacher-filter-note">PW provided {Object.keys(facets).length} teacher filter categories.</p>
-        )}
       </div>
       {loading && <div className="ilm-loading" role="status">Loading teacher courses…</div>}
       {error && <div className="ilm-load-more-error" role="alert">
         {error}
-        {data.page === 0 ?
-          <button type="button" onClick={onBack}>Back to teachers</button> :
-          <button type="button" onClick={() => void loadMore()}>Retry</button>}
+        <button type="button" onClick={() => {
+          if (data.page === 0) setRefresh((n) => n + 1);
+          else void loadMore();
+        }}>Retry</button>
       </div>}
       {!loading && !error && filtered.length === 0 &&
-        <div className="ilm-empty">No courses match these filters. Try a different subject, year or batch.</div>}
+        <div className="ilm-empty">No matching courses.</div>}
+      {!loading && filtered.length > 0 && (
+        <div className="ilm-teacher-results"><strong>Courses</strong><span>{filtered.length} shown</span></div>
+      )}
       <div className="ilm-teacher-courses-grid" role="list">
         {filtered.map((course) => {
           const s = subjects.find((item) => item.id === course.subjectId);
@@ -220,8 +213,8 @@ export default function KhazanaTeacherCourses({
                 <TeacherCoursePhoto course={course} teacherName={course.teacherName || teacherName} />
                 <span className="ilm-course-meta">
                   <strong>{course.title}</strong>
-                  <small>By {course.teacherName || teacherName}</small>
-                  <span className="ilm-course-year">{s?.title || "Subject unavailable"} · {course.year || ""}</span>
+                  <small>{s?.title || "Subject unavailable"}</small>
+                  {course.year && <span className="ilm-course-year">{course.year}</span>}
                 </span>
               </button>
             </div>
@@ -237,7 +230,6 @@ export default function KhazanaTeacherCourses({
           </button>
         </div>
       )}
-      <p className="ilm-khazana-footnote">Only course names and public teacher images are displayed. Private lectures and PDFs require authorized access.</p>
     </section>
   );
 }
