@@ -129,8 +129,8 @@ export default function LecturePollPanel(props: Props) {
     const clock = poll ? recordedPollWallClock(poll,pollStartedAt[poll.id],wallNow) : null;
     const voting = Boolean(poll && clock?.open && !submitted);
     const numeric = poll?.type === "INTEGER" || poll?.type === "NUMERICAL";
-    const validNumeric = poll?.type === "INTEGER" ? /^[+-]?\\d{1,13}$/.test(integerInput.trim()) :
-      /^[+-]?\\d{1,13}(?:\\.\\d{1,6})?$/.test(integerInput.trim());
+    const validNumeric = poll?.type === "INTEGER" ? /^[+-]?\d{1,13}$/.test(integerInput.trim()) :
+      /^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(integerInput.trim());
     return <div className="pw-poll-root pw-live-poll-root">
       <div className="pw-live-poll-title">Live Poll <span>● LIVE</span></div>
       {!poll ? <div className="pw-poll-empty"><strong>No active poll</strong>
