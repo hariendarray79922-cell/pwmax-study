@@ -2784,7 +2784,7 @@ function WatchVideoInner() {
         </div>
 
         {activePanel !== 'none' && (
-          <div className="side-panel">
+          <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel'}>
             <div className="panel-head">
                <span>
                  {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
@@ -2803,6 +2803,7 @@ function WatchVideoInner() {
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
                 onSelect={setSelectedPollId}
+                onSkip={() => { setSelectedPollId(null); setActivePanel('none'); }}
                 onSeek={seconds => {
                   if (videoRef.current) {
                     const target = Math.max(0, seconds);
@@ -3028,6 +3029,10 @@ function WatchVideoInner() {
         .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
+        /* Poll gets wider desktop sidebar; other auxiliary panels stay unchanged. */
+        @media (min-width: 901px) {
+          .side-panel.side-panel-polls { width: 396px; max-width: 42vw; }
+        }
         .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
         .spinner-center { display: flex; justify-content: center; padding: 30px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
