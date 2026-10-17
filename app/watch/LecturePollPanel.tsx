@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import "./lecture-polls.css";
 import { recordedPollClock, recordedPollOutcome, recordedPollRevealReady } from "./lecture-poll-visibility.mjs";
 
@@ -61,6 +61,7 @@ export default function LecturePollPanel(props: Props) {
     const average = submitted.length ? Math.round(submitted.reduce((n,p) =>
       n + (answers[p.id]?.responseSeconds || 0), 0) / submitted.length) : 0;
     return { attempted:submitted.length, correct, pending, average,
+      graded: submitted.length - pending,
       accuracy:percent(correct, submitted.length - pending) };
   }, [polls, answers, currentTime]);
 
@@ -93,7 +94,7 @@ export default function LecturePollPanel(props: Props) {
         <div className="pw-poll-stats">
           <span><small>Attempted</small><b>{metrics.attempted}<em>/{polls.length}</em></b></span>
           <span><small>Correct</small><b className="pw-poll-green">{metrics.correct}</b></span>
-          <span><small>Accuracy</small><b>{metrics.pending && metrics.correct === 0 ? "—" : String(metrics.accuracy) + "%"}</b></span>
+          <span><small>Accuracy</small><b>{metrics.graded ? String(metrics.accuracy) + "%" : "—"}</b></span>
         </div>
         <div className="pw-poll-progress-label"><span>Polls completed</span><b>{percent(metrics.attempted, polls.length)}%</b></div>
         <div className="pw-poll-progress" role="progressbar" aria-label="Poll completion" aria-valuenow={percent(metrics.attempted, polls.length)} aria-valuemin={0} aria-valuemax={100}><span style={{width: String(percent(metrics.attempted, polls.length)) + "%"}} /></div>
@@ -227,7 +228,7 @@ export default function LecturePollPanel(props: Props) {
         </div>}
 
       <div className={"pw-poll-timer" + (warning && !submitted ? " pw-poll-timer-urgent" : "")}>
-        <div className="pw-poll-timer-ring" style={{"--pw-poll-progress": clock.progress + "%"} as React.CSSProperties} aria-hidden="true">
+        <div className="pw-poll-timer-ring" style={{"--pw-poll-progress": clock.progress + "%"} as CSSProperties} aria-hidden="true">
           <span>◷</span>
         </div>
         <div className="pw-poll-timer-copy">
