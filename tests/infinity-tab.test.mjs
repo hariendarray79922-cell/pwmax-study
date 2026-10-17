@@ -96,3 +96,12 @@ test("Khazana subjects render stacked teacher rows, not single subject cover box
   assert.match(css, /\.ilm-course-row-item\{flex:0 0/);
   assert.ok(css.includes("@media(max-width:540px)"), "Mobile teacher cards must be responsive");
 });
+
+test("Khazana course tiles avoid unreachable chapters branch after a separate chapters render", () => {
+  assert.match(panel, /level === "chapters" && shownItems\.length > 0/);
+  assert.match(panel, /shownItems\.length > 0 && level !== "chapters"/);
+  assert.doesNotMatch(panel,
+    /level === "chapters" \|\| level === "topics" \|\| level === "subtopics"/,
+    "TypeScript TS2367: chapters is impossible after level !== chapters");
+  assert.match(panel, /level === "topics" \|\| level === "subtopics" \? "ilm-tile-grid"/);
+});
