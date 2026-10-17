@@ -7,7 +7,7 @@ import { mergeKhazanaItems, hasMoreKhazanaItems } from "../lib/khazana-paginatio
 import KhazanaCourseHome, { KhazanaCourseTile, type KhazanaCourseGroup } from "./KhazanaCourseHome";
 
 type Level = "overview" | "subjects" | "chapters" | "topics" | "subtopics" | "contents";
-type Item = { id: string; title: string; subtitle?: string; type?: string; section?: string; duration?: string; url?: string; teacherName?: string; imageUrl?: string; year?: string; courseType?: string; batchLabel?: string };
+type Item = { id: string; title: string; subtitle?: string; type?: string; section?: string; duration?: string; url?: string; teacherName?: string; teacherId?: string; subjectId?: string; imageUrl?: string; year?: string; courseType?: string; batchLabel?: string };
 type Selection = { id: string; title: string };
 type ApiResult = {
   success: boolean;
@@ -374,6 +374,7 @@ export default function InfinityLearningPanel({
             {isCourseHome && (
               <KhazanaCourseHome
                 subjects={items}
+                programId={path[0]?.id || ""}
                 groups={courseGroups}
                 loading={coursesLoading}
                 onViewSubject={openSubject}
