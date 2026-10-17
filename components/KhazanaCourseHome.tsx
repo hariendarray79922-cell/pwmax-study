@@ -11,6 +11,7 @@ export type KhazanaCourseItem = {
   teacherId?: string;
   subjectId?: string;
   imageUrl?: string;
+  fallbackImageUrl?: string;
   year?: string;
   courseType?: string;
   batchLabel?: string;
@@ -64,12 +65,16 @@ function courseMatches(course: KhazanaCourseItem, query: string, teacher: string
 function TeacherPortrait({course, name, index}: {
   course: KhazanaCourseItem; name: string; index: number
 }) {
-  const [failed, setFailed] = useState(false);
+  const [photoStep, setPhotoStep] = useState(0);
+  const primary = course.imageUrl || course.fallbackImageUrl || "";
+  const alternate = course.imageUrl && course.fallbackImageUrl &&
+    course.imageUrl !== course.fallbackImageUrl ? course.fallbackImageUrl : "";
+  const src = photoStep === 0 ? primary : photoStep === 1 ? alternate : "";
   return (
     <span className={"ilm-teacher-portrait ilm-course-poster-" + (index % 4)}>
-      {course.imageUrl && !failed ?
-        <img src={course.imageUrl} alt="" loading="lazy"
-          referrerPolicy="no-referrer" onError={() => setFailed(true)} /> :
+      {src ?
+        <img src={src} alt="" loading="lazy"
+          referrerPolicy="no-referrer" onError={() => setPhotoStep((v) => v + 1)} /> :
         <span aria-hidden="true">{initials(name)}</span>}
     </span>
   );
@@ -81,16 +86,21 @@ export function KhazanaCourseTile({course, subject, subjectIndex, onOpen}: {
   subjectIndex: number;
   onOpen: () => void;
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
+  const [photoStep, setPhotoStep] = useState(0);
   const teacher = teacherName(course);
+  const primary = course.imageUrl || course.fallbackImageUrl || "";
+  const alternate = course.imageUrl && course.fallbackImageUrl &&
+    course.imageUrl !== course.fallbackImageUrl ? course.fallbackImageUrl : "";
+  const src = photoStep === 0 ? primary : photoStep === 1 ? alternate : "";
   return (
     <button className="ilm-course-card" type="button" onClick={onOpen}
       aria-label={course.title + (teacher ? " by " + teacher : "")}>
       <span className={"ilm-course-poster ilm-course-poster-" + (subjectIndex % 4)}>
         <span className="ilm-course-status">{typeOf(course)}</span>
-        {course.imageUrl && !imageFailed ? (
-          <img className="ilm-course-photo" src={course.imageUrl} alt=""
-            loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} />
+        {src ? (
+          <img className="ilm-course-photo" src={src} alt=""
+            loading="lazy" referrerPolicy="no-referrer"
+            onError={() => setPhotoStep((v) => v + 1)} />
         ) : (
           <span className="ilm-course-avatar" aria-hidden="true">{initials(teacher || course.title)}</span>
         )}
