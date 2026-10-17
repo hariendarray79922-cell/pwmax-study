@@ -95,3 +95,12 @@ test("live bursts display together without 75ms delay for every message",()=>{
   assert.match(watch, /chatStickToBottomRef.current/);
   assert.match(watch, /setUnreadChatCount\(n => Math.min\(99, n \+ incoming.length\)\)/);
 });
+
+test("stalled live socket refreshes ticket then falls back without frozen chat",()=>{
+  assert.match(watch, /if \(now-lastSnapshotAt > 25_000\)/);
+  assert.match(watch, /ws.close\(1011, "Live feed timeout"\)/);
+  assert.match(watch, /if \(attempts < 3\) retryTimer=setTimeout/);
+  assert.match(watch, /else startFallback\(\)/);
+  assert.match(watch, /if \(message.success\) \{/);
+  assert.match(watch, /lastSnapshotAt = Date.now\(\)/);
+});
