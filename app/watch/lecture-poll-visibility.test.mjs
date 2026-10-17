@@ -81,3 +81,13 @@ test("integer answers are graded only on provider result reveal", () => {
   assert.equal(recordedPollOutcome(integer,undefined,120),"unanswered");
   assert.equal(recordedPollLeaderboardEligible(integer,undefined,120),false);
 });
+
+test("numerical decimal attempts are answer-gated and reveal-synced", () => {
+  const numerical={...poll,type:"NUMERICAL",correctNumericAnswer:"2.75"};
+  const answer={choices:[],numericAnswer:"2.75"};
+  assert.equal(recordedPollOutcome(numerical,answer,119),"pending");
+  assert.equal(recordedPollLeaderboardEligible(numerical,answer,119),false);
+  assert.equal(recordedPollOutcome(numerical,answer,120),"correct");
+  assert.equal(recordedPollLeaderboardEligible(numerical,answer,120),true);
+  assert.equal(recordedPollOutcome(numerical,{choices:[],numericAnswer:"2.7"},120),"wrong");
+});
