@@ -134,19 +134,21 @@ test("LECTURE and NOTES nested data are safely listed without signed media or fi
   });
 });
 
-test("CORS/preflight network failure retries only a simple anonymous browser GET", async () => {
+test("simple CORS GET sends no client headers or cookies and never loops on network failure", async () => {
   let count = 0;
   await mockFetch(async (_url, opts) => {
     count++;
     assert.equal(opts.credentials, "omit");
-    if (count === 1) throw new TypeError("CORS preflight blocked");
+    assert.equal(opts.mode, "cors");
     assert.deepEqual(opts.headers, { Accept: "application/json" });
-    return json({ success: true, data: [{ _id: CHAPTER, name: "Physics" }] });
+    throw new TypeError("Browser CORS blocked");
   }, async () => {
-    const value = await fetchPublicKhazanaCatalog("chapters", selected, 1, controller().signal);
-    assert.equal(value.items.length, 1);
+    await assert.rejects(
+      fetchPublicKhazanaCatalog("chapters", selected, 1, controller().signal),
+      /Browser CORS blocked/
+    );
   });
-  assert.equal(count, 2);
+  assert.equal(count, 1);
 });
 
 test("An HTTP 403 does not trigger a second attempt to bypass access denial", async () => {
