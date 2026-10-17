@@ -268,3 +268,6 @@
 @media(prefers-reduced-motion:reduce){
   .pw-poll-result-fill{transition:none}
 }
+
+/* No attempted polls: only Poll List is present and spans the full tab bar. */
+.pw-poll-tabs.pw-poll-tabs-single{grid-template-columns:minmax(0,1fr)}
