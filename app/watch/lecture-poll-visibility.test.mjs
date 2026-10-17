@@ -101,3 +101,14 @@ test("thumb vote is an ungraded attempt; skip and pre-result cannot show percent
   assert.equal(recordedPollOutcome(vote,{choices:[2]},130),"voted");
   assert.equal(recordedPollLeaderboardEligible(vote,{choices:[2]},130),true);
 });
+
+test("two-hour saved answers stop unlocking rankings after expiration", () => {
+  const poll = {
+    startSeconds:100,resultSeconds:120,type:"INTEGER",correctNumericAnswer:"3"
+  };
+  const saved = {numericAnswer:"3",choices:[],responseSeconds:4,expiresAt:Date.now()+10_000};
+  assert.equal(recordedPollLeaderboardEligible(poll,saved,119),false);
+  assert.equal(recordedPollLeaderboardEligible(poll,saved,120),true);
+  assert.equal(recordedPollLeaderboardEligible(poll,{...saved,expiresAt:Date.now()-100},130),false);
+  assert.equal(recordedPollLeaderboardEligible(poll,{...saved,expiresAt:"invalid"},130),false);
+});
