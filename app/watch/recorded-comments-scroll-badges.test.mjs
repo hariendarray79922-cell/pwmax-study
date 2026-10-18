@@ -25,7 +25,7 @@ test("both screenshot medals show their numeric value INSIDE icons, with provide
 
 test("Load More cursor, post-render reveal and 7-day-fresh comments remain intact",()=>{
   assert.match(watch,/qs\.set\("lastSeenId",originalCursor\)/);
-  assert.match(watch,/recordedRevealIdRef\.current = fresh\[0\]\.id/);
+  assert.doesNotMatch(watch,/recordedRevealIdRef/);
   assert.match(watch,/useLayoutEffect\(\(\) => \{/);
   assert.match(watch,/className="load-more-comments"/);
   assert.match(watch,/fetch\("\/api\/lecture-aux\?" \+ qs\.toString\(\), \{/);

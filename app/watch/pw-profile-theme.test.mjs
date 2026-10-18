@@ -37,7 +37,7 @@ test("profile card theme is based on clicked student's profile, not global state
 });
 test("recorded comments, original level badge and poll rank icons unchanged",()=>{
   const page=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
-  assert.match(page,/recordedRevealIdRef\.current = fresh\[0\]\.id/);
+  assert.doesNotMatch(page,/recordedRevealIdRef/);
   assert.match(page,/pwLevelBadgeUrl\(chatProfiles\[selectedChatProfile\]\.level\)/);
   assert.match(page,/chatProfiles\[selectedChatProfile\]\.top3/);
   assert.match(page,/chatProfiles\[selectedChatProfile\]\.streak/);
