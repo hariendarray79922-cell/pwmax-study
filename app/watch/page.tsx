@@ -160,6 +160,21 @@ function formatChatRelativeTime(value: unknown) {
   return new Date(ms).toLocaleDateString([], {day:"numeric",month:"short"});
 }
 
+// Match PW's readable recorded-comment timestamps, while live stays compact.
+function formatRecordedCommentTime(value: unknown) {
+  const ms = chatTimeMs(value);
+  if (!ms) return s(value) === "now" ? "just now" : "";
+  const elapsed = Math.max(0,Date.now() - ms);
+  if (elapsed < 60_000) return "just now";
+  const mins = Math.floor(elapsed/60_000);
+  if (mins < 60) return mins === 1 ? "a minute ago" : mins + " minutes ago";
+  const hours = Math.floor(elapsed/3_600_000);
+  if (hours < 24) return hours === 1 ? "an hour ago" : hours + " hours ago";
+  const days = Math.floor(elapsed/86_400_000);
+  if (days < 7) return days === 1 ? "a day ago" : days + " days ago";
+  return new Date(ms).toLocaleDateString([], {day:"numeric",month:"short"});
+}
+
 function chatInitials(name: string) {
   const parts = s(name).split(/\s+/).filter(Boolean);
   if (!parts.length) return "S";
@@ -3242,7 +3257,7 @@ function WatchVideoInner() {
         </div>
 
         {activePanel !== 'none' && (
-          <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel'}>
+          <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel'}>
             <div className="panel-head">
                <span>
                  {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? `Live Chat • LIVE · ${chatMessages.length} recent` : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
@@ -3374,14 +3389,14 @@ function WatchVideoInner() {
                                 </span>}
                               {msg.badge1 !== undefined && <span className="pw-chat-real-badge" title="Provider badge">✦ {msg.badge1}</span>}
                               {msg.badge2 !== undefined && <span className="pw-chat-real-badge is-second" title="Provider badge">✦ {msg.badge2}</span>}
-                              <span className="time" title={msg.time}>· {formatChatRelativeTime(msg.time)}</span>
+                              <span className="time" title={msg.time}>{chatLiveMode ? formatChatRelativeTime(msg.time) : formatRecordedCommentTime(msg.time)}</span>
                               {msg.isLocal && <span className="local-preview">on this device</span>}
                             </div>
                             <div className="text">{msg.text}</div>
                           </div>
                         </div>
                         <div className="pw-comment-footer">
-                          <span className="pw-comment-likes" aria-label={(msg.likes ?? 0) + " likes"}>
+                          <span className="pw-comment-likes" aria-label={(msg.likes ?? 0) + " provider likes"} title="PW comment likes (read only)">
                             <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"
                               fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
                               <path d="M7 10v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Zm0 0 5-8a2 2 0 0 1 2 2v5h5a3 3 0 0 1 3 3l-1.5 7a3 3 0 0 1-3 2H7" />
@@ -3394,7 +3409,7 @@ function WatchVideoInner() {
                   )}
 
                   {!chatLiveMode && recordedChatLoadedRef.current && chatMessages.some(m => !m.isLocal) && (
-                    <div role="status" aria-live="polite" className="chat-refresh-note">
+                    <div role="status" aria-live="polite" className="pw-comments-count">
                       Showing {chatMessages.filter(m => !m.isLocal).length} comments
                     </div>
                   )}
@@ -3764,51 +3779,130 @@ function WatchVideoInner() {
         }
 
 
-        /* Original PW comment-list styling: narrow avatars, thin dividers,
-           unobtrusive source badges, likes count and a two-column profile card. */
+        /* PW-inspired comment proportions: natural height, not a shrunken
+           chat ticker. Only the Comments panel is widened on desktop. */
+        @media (min-width: 901px) {
+          .side-panel.side-panel-chat { width: 390px; max-width: 42vw; }
+        }
+        .side-panel-chat .pinned-chat {
+          padding: 9px 14px; gap: 9px; font-size: 12px;
+          line-height: 1.35; background:#f8f9fc;
+          box-shadow:none; border-color:#e9ebf1;
+        }
+        .side-panel-chat .pin-icon { font-size: 16px; }
+        .side-panel-chat .chat-body {
+          padding: 0 0 12px;
+          background: #fff;
+          scroll-behavior: auto;
+        }
+        .side-panel-chat .chat-skeleton { min-height: 76px; }
         .chat-msg.pw-original-comment {
-          display:block;padding:10px 13px 9px;margin:0;background:#fff;
-          border-bottom:1px solid #e6e6eb;transition:background .15s ease;
+          display:block;
+          margin:0;
+          padding:14px 16px 12px;
+          min-width:0;
+          background:#fff;
+          border-bottom:1px solid #eceef3;
+          transition:background .15s ease;
         }
-        .chat-msg.pw-original-comment:hover {background:#fafafb}
-        .pw-original-comment .pw-comment-row{display:flex;gap:7px;align-items:flex-start}
-        .pw-original-comment .chat-avatar.pw-chat-author-button{
-          flex:0 0 20px;width:20px;height:20px;min-width:20px;
-          font-size:9px;color:#9d9da6;background:#e8e8ed;
-          border-radius:50%;margin-top:1px
+        .chat-msg.pw-original-comment:hover { background:#fafbfe; }
+        .chat-msg.pw-original-comment.chat-msg-local { background:#f8f7ff; }
+        .pw-original-comment .pw-comment-row {
+          display:flex; align-items:flex-start; gap:11px; min-width:0;
         }
-        .pw-original-comment .chat-message-main{flex:1;min-width:0}
-        .pw-original-comment .chat-meta{
-          display:flex;align-items:center;gap:4px;flex-wrap:wrap;
-          min-height:18px;line-height:1.3
+        .pw-original-comment .chat-avatar.pw-chat-author-button {
+          flex:0 0 32px;
+          width:32px; height:32px; min-width:32px;
+          margin-top:1px;
+          border-radius:50%;
+          font-size:12px; font-weight:700;
+          color:#7b6ab3; background:#eeebf8;
+        }
+        .pw-original-comment .chat-message-main { flex:1; min-width:0; }
+        .pw-original-comment .chat-meta {
+          display:flex; flex-wrap:wrap; align-items:center;
+          gap:4px 6px; min-height:20px; line-height:1.4;
         }
         .pw-original-comment .chat-meta .user {
-          font-size:11px;font-weight:650;color:#65646d;max-width:150px
+          max-width:min(210px, 100%);
+          color:#30313d;
+          font-size:13px;
+          font-weight:650;
+          letter-spacing:0;
         }
-        .pw-original-comment .chat-meta .time{font-size:10px;color:#999aa4;font-weight:400}
-        .pw-original-comment .text{
-          margin:8px 0 1px;font-size:12px;line-height:1.56;
-          color:#25252d;white-space:pre-wrap;overflow-wrap:anywhere
+        .pw-original-comment .chat-meta .time {
+          color:#8b8f9b;
+          font-size:11px; font-weight:400;
+          white-space:nowrap;
+        }
+        .pw-original-comment .text {
+          margin:5px 0 0;
+          padding:0;
+          color:#282933;
+          font-size:14px;
+          line-height:1.52;
+          font-weight:400;
+          white-space:pre-wrap;
+          overflow-wrap:anywhere;
+          word-break:normal;
         }
         .pw-original-comment .pw-chat-author-level,
         .pw-original-comment .pw-chat-top-three,
-        .pw-original-comment .pw-chat-real-badge{
-          display:inline-flex;align-items:center;gap:2px;border:0;
-          border-radius:8px;font-size:9px;font-weight:700;padding:2px 4px;
-          line-height:1.2
+        .pw-original-comment .pw-chat-real-badge {
+          display:inline-flex; align-items:center; gap:3px;
+          border:0; border-radius:5px;
+          font-size:10px; font-weight:700; line-height:1.3;
+          padding:2px 5px; white-space:nowrap;
         }
-        .pw-original-comment .pw-chat-author-level{background:#ffeede;color:#e0752f}
-        .pw-original-comment .pw-chat-top-three{background:#fff3d6;color:#a77822}
-        .pw-original-comment .pw-chat-real-badge{background:#eaf4e6;color:#629a3e}
-        .pw-original-comment .pw-chat-real-badge.is-second{background:#eef2fb;color:#667eb5}
-        .pw-comment-footer{display:flex;align-items:center;justify-content:flex-start;
-          margin:6px 0 0 0;min-height:20px}
-        .pw-comment-likes{
-          display:inline-flex;align-items:center;gap:4px;min-width:38px;
-          padding:4px 8px;border-radius:12px;background:#f3f3f6;
-          color:#53535b;font-size:10px;font-variant-numeric:tabular-nums
+        .pw-original-comment .pw-chat-author-level { background:#f1f7eb;color:#5e873d; }
+        .pw-original-comment .pw-chat-top-three { background:#fff2d8;color:#a67919; }
+        .pw-original-comment .pw-chat-real-badge { background:#edf6e9;color:#5b9137; }
+        .pw-original-comment .pw-chat-real-badge.is-second { background:#edf1fb;color:#617db5; }
+        .pw-comment-footer {
+          display:flex; align-items:center;
+          margin:7px 0 0 43px;
+          padding:0;
+          min-height:18px;
         }
-        .pw-comment-likes svg{width:13px;height:13px}
+        .pw-comment-likes {
+          display:inline-flex; align-items:center; gap:6px;
+          min-width:0; padding:0; border:0; border-radius:0;
+          background:transparent;
+          color:#7b7f89; font-size:11px;
+          font-weight:500; line-height:1.3;
+          font-variant-numeric:tabular-nums;
+        }
+        .pw-comment-likes svg { width:15px; height:15px; flex-shrink:0; }
+        .pw-comments-count {
+          flex:0 0 auto;
+          align-self:center;
+          margin:12px auto 0;
+          padding:4px 10px;
+          border-radius:14px;
+          background:#f5f6f9;
+          color:#858998;
+          font-size:11px; font-weight:500;
+        }
+        .side-panel-chat .load-more-comments {
+          margin:11px auto 8px;
+          border-color:#e0d9fc;
+          padding:9px 17px;
+          font-size:12.5px;
+          border-radius:20px;
+        }
+        @media(max-width:470px) {
+          .chat-msg.pw-original-comment { padding:12px 14px 11px; }
+          .pw-original-comment .pw-comment-row { gap:10px; }
+          .pw-original-comment .chat-avatar.pw-chat-author-button {
+            width:31px; height:31px; min-width:31px; flex-basis:31px;
+          }
+          .pw-original-comment .chat-meta .user { font-size:12.5px; }
+          .pw-original-comment .text { font-size:13.5px; line-height:1.5; }
+          .pw-comment-footer { margin-left:41px; }
+        }
+        @media(prefers-reduced-motion:reduce) {
+          .chat-msg.pw-original-comment { transition:none; }
+        }
         .pw-chat-profile-backdrop{
           position:absolute;inset:0;z-index:80;display:grid;
           place-items:center;padding:30px 12px;background:rgba(0,0,0,.76)
@@ -3862,11 +3956,9 @@ function WatchVideoInner() {
           color:#35353c;display:grid;place-items:center;cursor:pointer;font-size:21px
         }
         @media(max-width:470px){
-          .chat-msg.pw-original-comment{padding:9px 10px}
           .pw-chat-profile-card{max-width:345px}
           .pw-chat-profile-stats{padding:13px 10px;gap:7px}
         }
-        @media(prefers-reduced-motion:reduce){.chat-msg.pw-original-comment{transition:none}}
 
         .chat-refresh-note {
           margin:8px 10px;
