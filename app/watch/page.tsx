@@ -755,9 +755,11 @@ function WatchVideoInner() {
     setYoutubeSettingsTab("root");
   };
 
-  const chatLiveMode =
-    isLiveStream ||
-    (playbackKind === 'live' && (loading || !playerRef.current));
+  // When switching from a live lecture to a recording, a stale player live
+  // flag must never trigger the live-chat scrollIntoView on Recorded Comments.
+  const chatLiveMode = playbackKind !== "recorded" && (
+    isLiveStream || (playbackKind === 'live' && (loading || !playerRef.current))
+  );
 
   useEffect(() => {
     xpPlayingRef.current = playing;
@@ -2064,7 +2066,8 @@ function WatchVideoInner() {
     setUnreadChatCount(0);
     // Keep the reset armed through async loading; the initial comments might
     // mount a frame later and otherwise preserve the bottom scroll position.
-    if (chatMessages.length > 0 || recordedChatLoadedRef.current || (chatError && !chatLoading))
+    if ((!chatLoading && recordedChatLoadedRef.current && chatMessages.length > 0) ||
+        (chatError && !chatLoading))
       recordedInitialScrollPendingRef.current = false;
   }, [activePanel,chatLiveMode,chatMessages,chatLoading,chatError]);
 
@@ -3409,18 +3412,20 @@ function WatchVideoInner() {
                               <button type="button" className="user pw-chat-author-button"
                                 disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
                                 onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
-                              {msg.userId && chatProfiles[msg.userId]?.level != null &&
-                                <span className="pw-chat-author-level" title="PW student level">
-                                  <span className="pw-badge-emblem pw-badge-emblem-level" aria-hidden="true">★</span>
-                                  {chatProfiles[msg.userId].level}
+                              {(chatProfiles[msg.userId || ""]?.level ?? msg.badge1) != null &&
+                                <span className="pw-chat-author-level"
+                                  title={`Current Level: ${chatProfiles[msg.userId || ""]?.level ?? msg.badge1}`}>
+                                  <span className="pw-badge-emblem pw-badge-emblem-level">
+                                    {chatProfiles[msg.userId || ""]?.level ?? msg.badge1}
+                                  </span>
                                 </span>}
-                              {msg.userId && chatProfiles[msg.userId]?.top3 != null &&
-                                <span className="pw-chat-top-three" title="PW Top 3 finishes">
-                                  <span className="pw-badge-emblem pw-badge-emblem-top" aria-hidden="true">✦</span>
-                                  {chatProfiles[msg.userId].top3}
+                              {(chatProfiles[msg.userId || ""]?.top3 ?? msg.badge2) != null &&
+                                <span className="pw-chat-top-three"
+                                  title={`Top 3 finishes: ${chatProfiles[msg.userId || ""]?.top3 ?? msg.badge2}`}>
+                                  <span className="pw-badge-emblem pw-badge-emblem-top">
+                                    {chatProfiles[msg.userId || ""]?.top3 ?? msg.badge2}
+                                  </span>
                                 </span>}
-                              {msg.badge1 !== undefined && <span className="pw-chat-real-badge" title="Provider badge">✦ {msg.badge1}</span>}
-                              {msg.badge2 !== undefined && <span className="pw-chat-real-badge is-second" title="Provider badge">✦ {msg.badge2}</span>}
                               <span className="time" title={msg.time}>{chatLiveMode ? formatChatRelativeTime(msg.time) : formatRecordedCommentTime(msg.time)}</span>
                               {msg.isLocal && <span className="local-preview">on this device</span>}
                             </div>
@@ -3821,6 +3826,8 @@ function WatchVideoInner() {
           padding: 0 0 12px;
           background: #fff;
           scroll-behavior: auto;
+          /* Prevent restored/async rows anchoring the view on Load More. */
+          overflow-anchor: none;
         }
         .side-panel-chat .chat-skeleton { min-height: 76px; }
         .chat-msg.pw-original-comment {
@@ -3877,20 +3884,21 @@ function WatchVideoInner() {
            colored rectangular star/count chips. Counts stay provider-derived. */
         .pw-original-comment .pw-chat-author-level,
         .pw-original-comment .pw-chat-top-three {
-          display:inline-flex; align-items:center; gap:3px;
+          display:inline-flex; align-items:center; justify-content:center;
           border:0; border-radius:0; background:transparent;
-          padding:0; font-size:10px; font-weight:650; line-height:1.1;
-          color:#777982; white-space:nowrap;
+          padding:0; line-height:1; white-space:nowrap;
         }
+        /* PW screenshot: two tiny orange/gold emblems, numbers INSIDE each. */
         .pw-badge-emblem {
-          display:inline-grid;place-items:center;
-          flex:0 0 15px;width:15px;height:17px;
-          color:white;font-size:10px;font-weight:800;line-height:1;
-          clip-path:polygon(50% 0%, 83% 15%, 100% 45%, 84% 80%, 50% 100%, 16% 80%, 0 45%, 17% 15%);
-          filter:drop-shadow(0 1px 1px rgba(55,39,14,.15));
+          display:inline-grid; place-items:center;
+          flex:0 0 19px; width:19px; height:18px;
+          color:#fff; font-size:9px; font-weight:800; line-height:1;
+          font-variant-numeric:tabular-nums;
+          text-shadow:0 1px 1px rgba(54,24,6,.40);
+          clip-path:polygon(50% 0%, 83% 14%, 100% 44%, 84% 82%, 50% 100%, 16% 82%, 0 44%, 17% 14%);
         }
-        .pw-badge-emblem-level { background:linear-gradient(145deg,#ffc56b 0%,#ff791c 55%,#e3441b 100%); }
-        .pw-badge-emblem-top { background:linear-gradient(145deg,#eec07b,#9f632e 65%,#6e3e24); }
+        .pw-badge-emblem-level { background:linear-gradient(140deg,#ffc95e 0%,#ff841c 40%,#f0491d 100%); }
+        .pw-badge-emblem-top { background:linear-gradient(145deg,#ffc76a 0%,#d89334 60%,#99602d 100%); }
         .pw-original-comment .pw-chat-real-badge {
           display:inline-flex;align-items:center;gap:2px;
           border:0;border-radius:4px;font-size:9px;font-weight:700;
