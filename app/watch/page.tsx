@@ -1687,6 +1687,58 @@ function WatchVideoInner() {
     }
   }, [params.parentId,params.childId]);
 
+  // Once a live poll was answered on THIS device and its countdown ended,
+  // check whether PW published historical ranks. Stop after six bounded
+  // attempts; do not fetch private leaderboards for unanswered polls.
+  const liveCurrentPoll = playbackKind === "live" ? lecturePolls[0] : null;
+  const liveCurrentPollId = liveCurrentPoll?.id || "";
+  const liveCurrentPollStarted = liveCurrentPollId ?
+    Number(pollStartedAt[liveCurrentPollId] || 0) : 0;
+  const liveCurrentPollDuration = liveCurrentPoll?.votingDurationSeconds || 30;
+  const liveCurrentPollAnswered = Boolean(liveCurrentPoll &&
+    recordedPollHasAnswer(liveCurrentPoll,pollAnswers[liveCurrentPollId]));
+  useEffect(() => {
+    if (!liveCurrentPollId || !liveCurrentPollAnswered ||
+        !liveCurrentPollStarted || liveRankings.length ||
+        !params.parentId || !params.childId) return;
+    let disposed = false;
+    let pending = false;
+    let attempts = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const update = async () => {
+      if (disposed || pending || attempts >= 6 ||
+          document.visibilityState !== "visible") return;
+      if (Date.now() < liveCurrentPollStarted + liveCurrentPollDuration*1000) return;
+      attempts++;
+      pending = true;
+      try {
+        const q = new URLSearchParams({
+          batchId:params.parentId,scheduleId:params.childId,leaderboard:"1"
+        });
+        const response = await fetch("/api/live-poll?" + q.toString(),{
+          credentials:"include",cache:"no-store"
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!disposed && Array.isArray(data?.leaderboard) && data.leaderboard.length) {
+          setLiveRankings(data.leaderboard);
+        }
+      } catch {} finally {
+        pending = false;
+        if (attempts >= 6 && timer) clearInterval(timer);
+      }
+    };
+    void update();
+    timer = setInterval(() => {void update();},12_000);
+    return () => {
+      disposed=true;
+      if (timer) clearInterval(timer);
+    };
+  }, [
+    liveCurrentPollId,liveCurrentPollAnswered,liveCurrentPollStarted,
+    liveCurrentPollDuration,liveRankings.length,params.parentId,params.childId
+  ]);
+
   const liveAuxPanelRef = useRef(activePanel);
   liveAuxPanelRef.current = activePanel;
   // LIVE: one authorized browser WebSocket multiplexes both channels.
