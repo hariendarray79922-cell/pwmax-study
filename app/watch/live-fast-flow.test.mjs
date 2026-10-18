@@ -38,3 +38,13 @@ test("latest provider comments are deduplicated before append",()=>{
   assert.match(watch,/new Set\(\[\.\.\.prev,\.\.\.chatQueueRef\.current\]\.map\(msg => msg.id\)\)/);
   assert.match(watch,/messages.filter\(msg => !existing.has\(msg.id\)\)/);
 });
+
+test("real live leaderboard is fetched only after local answer and poll expiry",()=>{
+  assert.match(watch,/const liveCurrentPollAnswered = Boolean\(liveCurrentPoll &&/);
+  assert.match(watch,/recordedPollHasAnswer\(liveCurrentPoll,pollAnswers\[liveCurrentPollId\]\)/);
+  assert.match(watch,/if \(!liveCurrentPollId \|\| !liveCurrentPollAnswered \|\|/);
+  assert.match(watch,/Date\.now\(\) < liveCurrentPollStarted \+ liveCurrentPollDuration\*1000/);
+  assert.match(watch,/leaderboard:"1"/);
+  assert.match(watch,/attempts >= 6/);
+  assert.match(watch,/12_000/);
+});
