@@ -12,11 +12,13 @@ test("recorded initial page and all subsequent pages use the correct PW comments
   assert.match(watch,/recordedCommentsHasMore\(chat,rawComments,messages\.length\)/);
 });
 
-test("Load More appends PW older page and reveals it after the React DOM commit",()=>{
-  assert.match(watch,/recordedRevealIdRef\.current = fresh\[0\]\.id/);
+test("Load More appends PW older page without moving the user's scroll position",()=>{
+  assert.doesNotMatch(watch,/recordedRevealIdRef/);
   assert.match(watch,/setChatMessages\(prev => mergeRecordedCommentPages\(prev,result\.messages,900\)\)/);
   assert.match(watch,/useLayoutEffect\(\(\) => \{/);
-  assert.match(watch,/node => node\.dataset\.commentId === id/);
+  const more = watch.slice(watch.indexOf("  const loadMoreRecordedComments = async () => {"),watch.indexOf("  // Opening Recorded Comments"));
+  assert.match(more,/recordedInitialScrollPendingRef\\.current = false/);
+  assert.doesNotMatch(more,/scrollTo\\(|scrollIntoView\\(|scrollTop\\s*[+]?=|getBoundingClientRect\\(|recordedRevealIdRef/);
   assert.match(watch,/data-comment-id=\{msg\.id\}/);
   assert.doesNotMatch(watch,/Showing \{chatMessages\.filter/);
   assert.match(watch,/\{loadingMoreComments \? 'Loading…' : 'Load More'\}/);
@@ -25,7 +27,8 @@ test("Load More appends PW older page and reveals it after the React DOM commit"
 test("recorded pagination does not trigger live chat autoscroll",()=>{
   assert.match(watch,/chatLiveMode &&\s*activePanel === 'chat' &&\s*chatStickToBottomRef/);
   assert.match(watch,/if \(activePanel !== 'chat' \|\| !chatLiveMode\) return/);
-  assert.match(watch,/container\.scrollTop = 0/);
+  assert.match(watch,/container\\.scrollTop = 0/);
+  assert.match(watch,/recordedPanelWasOpenRef\\.current = true/);
   assert.match(watch,/recordedInitialScrollPendingRef\.current = false/);
   assert.match(watch,/recordedPanelWasOpenRef\.current = false/);
   assert.match(watch,/if \(chatLiveMode && activePanel === 'chat'\)/);
