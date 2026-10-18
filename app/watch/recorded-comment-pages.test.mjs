@@ -22,20 +22,20 @@ test("cursor-less pages can still paginate using page size or explicit flags",()
 test("merges old OR newly arrived comments in timestamp order without duplicates",()=>{
   const existing=[{id:b,sortTs:200,text:"middle"},{id:c,sortTs:300,text:"newest"}];
   const result=mergeRecordedCommentPages(existing,[{id:a,sortTs:100,text:"old"},{id:b,sortTs:200,text:"duplicate"}]);
-  assert.deepEqual(result.map(row=>row.id),[a,b,c]);
+  assert.deepEqual(result.map(row=>row.id),[c,b,a]);
   const newer=mergeRecordedCommentPages(result,[{id:"d",sortTs:400,text:"later"}]);
-  assert.deepEqual(newer.map(row=>row.id),[a,b,c,"d"]);
+  assert.deepEqual(newer.map(row=>row.id),["d",c,b,a]);
 });
 test("pagination is bounded and falls back to provider order when timestamps absent",()=>{
   const merged=mergeRecordedCommentPages([{id:"present"}],[{id:"older"}],2);
-  assert.deepEqual(merged.map(x=>x.id),["older","present"]);
+  assert.deepEqual(merged.map(x=>x.id),["present","older"]);
   assert.equal(mergeRecordedCommentPages([{id:"present"}],[{id:"older"}],1).length,1);
 });
 
 test("bounded cache still reveals freshly requested older or newer pages",()=>{
   const before=[{id:"b",sortTs:200},{id:"c",sortTs:300}];
   assert.deepEqual(mergeRecordedCommentPages(before,[{id:"a",sortTs:100}],2)
-    .map(x=>x.id),["a","b"]);
+    .map(x=>x.id),["b","a"]);
   assert.deepEqual(mergeRecordedCommentPages(before,[{id:"d",sortTs:400}],2)
-    .map(x=>x.id),["c","d"]);
+    .map(x=>x.id),["d","c"]);
 });
