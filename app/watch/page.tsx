@@ -3404,7 +3404,7 @@ function WatchVideoInner() {
 
                   {showScrollDown && (
                     <button className="scroll-bottom-btn" onClick={scrollToBottom} aria-label={chatLiveMode ? "Jump to newest messages" : "Jump to latest recorded comments"}>
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" style={!chatLiveMode ? { transform:"rotate(180deg)" } : undefined}>
                         <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
                       </svg>
                       {unreadChatCount > 0 && <span>{unreadChatCount}</span>}
