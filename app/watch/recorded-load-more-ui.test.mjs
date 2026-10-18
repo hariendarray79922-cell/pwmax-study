@@ -18,11 +18,15 @@ test("Load More appends PW older page and reveals it after the React DOM commit"
   assert.match(watch,/useLayoutEffect\(\(\) => \{/);
   assert.match(watch,/node => node\.dataset\.commentId === id/);
   assert.match(watch,/data-comment-id=\{msg\.id\}/);
-  assert.match(watch,/Showing \{chatMessages\.filter\(m => !m\.isLocal\)\.length\} comments/);
+  assert.doesNotMatch(watch,/Showing \{chatMessages\.filter/);
+  assert.match(watch,/\{loadingMoreComments \? 'Loading…' : 'Load More'\}/);
 });
 
 test("recorded pagination does not trigger live chat autoscroll",()=>{
   assert.match(watch,/chatLiveMode &&\s*activePanel === 'chat' &&\s*chatStickToBottomRef/);
-  assert.match(watch,/if \(chatLiveMode\) chatEndRef\.current\?\.scrollIntoView/);
-  assert.match(watch,/else if \(chatBodyRef\.current\) chatBodyRef\.current\.scrollTop = 0/);
+  assert.match(watch,/if \(activePanel !== 'chat' \|\| !chatLiveMode\) return/);
+  assert.match(watch,/container\.scrollTop = 0/);
+  assert.match(watch,/recordedInitialScrollPendingRef\.current = false/);
+  assert.match(watch,/recordedPanelWasOpenRef\.current = false/);
+  assert.match(watch,/if \(chatLiveMode && activePanel === 'chat'\)/);
 });
