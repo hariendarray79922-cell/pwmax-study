@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
 import { recordedPollWallClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer } from "./lecture-poll-visibility.mjs";
+import { pwLeaderboardRankBadgeUrl } from "./pw-badge-assets.mjs";
 
 export type LecturePoll = {
   id: string;
@@ -170,7 +171,14 @@ export default function LecturePollPanel(props: Props) {
         {submitted && (liveRankings?.length||0)>0 && <div className="pw-live-ranks">
           <h4>Leaderboard</h4>
           {(liveRankings||[]).map(row=><div key={row.rank} className="pw-live-rank">
-            <span className={"pw-live-rank-badge"+(row.rank<=3?" top":"")}>{row.rank<=3?"🏅":row.rank}</span>
+            <span className={"pw-live-rank-badge"+(row.rank<=3?" top":"")} aria-label={"Rank "+row.rank}>
+              {row.rank === 1 ? "🥇" : row.rank === 2 ? "🥈" : row.rank === 3 ? "🥉" : row.rank}
+              {pwLeaderboardRankBadgeUrl(row.rank) && (
+                <img className="pw-official-rank-image" src={pwLeaderboardRankBadgeUrl(row.rank)}
+                  alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                  onError={event => { event.currentTarget.style.display = "none"; }} />
+              )}
+            </span>
             <strong>{row.name}</strong>
             <span>{row.timeTakenMs===null?"—":(row.timeTakenMs/1000).toFixed(2)+"s"}</span>
           </div>)}
@@ -249,6 +257,11 @@ export default function LecturePollPanel(props: Props) {
                   aria-label={"Rank " + row.rank}>
                   {row.rank === 1 ? "🥇" : row.rank === 2 ? "🥈" :
                     row.rank === 3 ? "🥉" : row.rank}
+                  {pwLeaderboardRankBadgeUrl(row.rank) && (
+                    <img className="pw-official-rank-image" src={pwLeaderboardRankBadgeUrl(row.rank)}
+                      alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                      onError={event => { event.currentTarget.style.display = "none"; }} />
+                  )}
                 </span>
                 <span className="pw-poll-pw-rank-name">{row.name}</span>
                 <strong className="pw-poll-pw-rank-time">{row.timeTakenMs === null ? "—" :

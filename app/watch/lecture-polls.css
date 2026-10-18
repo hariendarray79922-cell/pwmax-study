@@ -497,6 +497,7 @@
   border-radius:4px;background:#fff;color:#25252b
 }
 .pw-poll-pw-rank-icon{
+  position:relative;
   display:grid;place-items:center;flex:none;width:35px;height:35px;
   border-radius:4px;background:#f6f6f8;color:#2a2b33;
   font-size:13px;font-weight:650;font-variant-numeric:tabular-nums
@@ -570,6 +571,14 @@
 .pw-live-rank{display:grid;grid-template-columns:42px minmax(0,1fr) 54px;gap:8px;
   align-items:center;padding:10px 7px;margin-bottom:7px;border:1px solid #e6e6ee;border-radius:5px;font-size:12px}
 .pw-live-rank>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
-.pw-live-rank-badge{display:grid;place-items:center;background:#f1f1f5;border-radius:5px;width:30px;height:30px;font-weight:700}
+.pw-live-rank-badge{position:relative;display:grid;place-items:center;background:#f1f1f5;border-radius:5px;width:30px;height:30px;font-weight:700}
 .pw-live-rank-badge.top{background:#fff4d4}
+.pw-official-rank-image {
+  position:absolute;inset:0;display:block;
+  width:100%;height:100%;object-fit:contain;
+  /* The source PNGs are rank-specific; no fabricated names/positions. */
+}
+.pw-poll-pw-rank-icon.is-medal .pw-official-rank-image {
+  width:100%;height:100%;object-fit:contain;
+}
 .pw-live-ranks small{color:#9696a0;line-height:1.4}

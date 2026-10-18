@@ -11,6 +11,7 @@ import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibil
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
 import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
+import { pwLevelBadgeUrl } from "./pw-badge-assets.mjs";
 import { clampDvrTarget, normalizeDvrWindow, seekTargetFromRatio } from "./live-seek-logic.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
@@ -3417,6 +3418,12 @@ function WatchVideoInner() {
                                   title={`Current Level: ${chatProfiles[msg.userId || ""]?.level ?? msg.badge1}`}>
                                   <span className="pw-badge-emblem pw-badge-emblem-level">
                                     {chatProfiles[msg.userId || ""]?.level ?? msg.badge1}
+                                    {pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge1) && (
+                                      <img className="pw-level-badge-image"
+                                        src={pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge1)}
+                                        alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                                        onError={event => { event.currentTarget.style.display = "none"; }} />
+                                    )}
                                   </span>
                                 </span>}
                               {(chatProfiles[msg.userId || ""]?.top3 ?? msg.badge2) != null &&
@@ -3489,7 +3496,15 @@ function WatchVideoInner() {
                       </div>
                       {chatProfiles[selectedChatProfile] ? (
                         <div className="pw-chat-profile-stats" aria-label="Published PW student gamification">
-                          <div><span className="pw-profile-stat-icon pw-profile-stat-level" aria-hidden="true">🏅</span><b>{chatProfiles[selectedChatProfile].level ?? "—"}</b><small>Current Level</small></div>
+                          <div><span className="pw-profile-stat-icon pw-profile-stat-level" aria-hidden="true">
+                            🏅
+                            {pwLevelBadgeUrl(chatProfiles[selectedChatProfile].level) && (
+                              <img src={pwLevelBadgeUrl(chatProfiles[selectedChatProfile].level)}
+                                className="pw-profile-level-badge-image"
+                                alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                                onError={event => { event.currentTarget.style.display = "none"; }} />
+                            )}
+                          </span><b>{chatProfiles[selectedChatProfile].level ?? "—"}</b><small>Current Level</small></div>
                           <div><span className="pw-profile-stat-icon pw-profile-stat-wins" aria-hidden="true">🌟</span><b>{chatProfiles[selectedChatProfile].top3 ?? "—"}</b><small>Top 3 Finishes</small></div>
                           <div><span className="pw-profile-stat-icon pw-profile-stat-xp" aria-hidden="true">XP</span><b>{chatProfiles[selectedChatProfile].xp?.toLocaleString() ?? "—"}</b><small>PW Total XP</small></div>
                           <div><span className="pw-profile-stat-icon pw-profile-stat-streak" aria-hidden="true">🔥</span><b>{chatProfiles[selectedChatProfile].streak ?? "—"}</b><small>Current Streak</small></div>
@@ -3891,14 +3906,25 @@ function WatchVideoInner() {
         /* PW screenshot: two tiny orange/gold emblems, numbers INSIDE each. */
         .pw-badge-emblem {
           display:inline-grid; place-items:center;
-          flex:0 0 19px; width:19px; height:18px;
+          position:relative;
+          flex:0 0 21px; width:21px; height:21px;
           color:#fff; font-size:9px; font-weight:800; line-height:1;
           font-variant-numeric:tabular-nums;
           text-shadow:0 1px 1px rgba(54,24,6,.40);
+          background:transparent;
+          isolation:isolate;
+        }
+        .pw-badge-emblem::before {
+          content:""; position:absolute; inset:1px; z-index:-1;
           clip-path:polygon(50% 0%, 83% 14%, 100% 44%, 84% 82%, 50% 100%, 16% 82%, 0 44%, 17% 14%);
         }
-        .pw-badge-emblem-level { background:linear-gradient(140deg,#ffc95e 0%,#ff841c 40%,#f0491d 100%); }
-        .pw-badge-emblem-top { background:linear-gradient(145deg,#ffc76a 0%,#d89334 60%,#99602d 100%); }
+        .pw-badge-emblem-level::before { background:linear-gradient(140deg,#ffc95e 0%,#ff841c 40%,#f0491d 100%); }
+        .pw-badge-emblem-top::before { background:linear-gradient(145deg,#ffc76a 0%,#d89334 60%,#99602d 100%); }
+        .pw-level-badge-image {
+          display:block;position:absolute;inset:0;
+          width:100%;height:100%;object-fit:contain;
+          z-index:1;
+        }
         .pw-original-comment .pw-chat-real-badge {
           display:inline-flex;align-items:center;gap:2px;
           border:0;border-radius:4px;font-size:9px;font-weight:700;
@@ -4015,6 +4041,11 @@ function WatchVideoInner() {
           grid-row:1 / 3;align-self:center;justify-self:center;
           width:37px;min-height:37px;display:grid;place-items:center;
           font-size:29px;text-align:center;line-height:1;
+        }
+        .pw-profile-stat-level { position:relative; }
+        .pw-profile-level-badge-image {
+          display:block;position:absolute;inset:0;
+          width:100%;height:100%;object-fit:contain;
         }
         .pw-profile-stat-xp{
           width:37px;height:40px;min-height:40px;
