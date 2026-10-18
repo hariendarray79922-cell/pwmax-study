@@ -81,6 +81,9 @@ test("mobile video only toggles on a genuine video/background tap",()=>{
   assert.match(watch,/onPointerLeave=\{resetVideoPointer\}/);
   assert.match(watch,/onPointerCancel=\{resetVideoPointer\}/);
   assert.match(watch,/if \(e\.target === e\.currentTarget && !isYoutubeVideo\) togglePlay\(\)/);
+  assert.match(watch,/aria-label=\{playing \? "Pause video" : "Play video"\}/);
+  assert.match(watch,/\.video-area \.bottom-bar \.left-controls > \.ctrl-btn:first-child \{/);
+  assert.match(watch,/flex:0 0 36px/);
 });
 
 test("mobile panel closes using one accessible X, not a chevron",()=>{
