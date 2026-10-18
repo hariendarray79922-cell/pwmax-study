@@ -321,6 +321,8 @@ function WatchVideoInner() {
   const recordedChatPagingModeRef = useRef<"cursor" | "page">("cursor");
   const recordedMorePendingRef = useRef(false);
   const recordedRevealIdRef = useRef("");
+  const recordedPanelWasOpenRef = useRef(false);
+  const recordedInitialScrollPendingRef = useRef(true);
   const lastSlidePopupIdRef = useRef("");
   const slidePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
@@ -817,6 +819,8 @@ function WatchVideoInner() {
     recordedChatPagingModeRef.current = "cursor";
     recordedMorePendingRef.current = false;
     recordedRevealIdRef.current = "";
+    recordedPanelWasOpenRef.current = false;
+    recordedInitialScrollPendingRef.current = true;
     liveChatInitialLoadedRef.current = false;
     liveChatFetchInFlightRef.current = false;
     chatStickToBottomRef.current = true;
@@ -1435,7 +1439,7 @@ function WatchVideoInner() {
         return fresh.length ? [...prev, ...fresh].slice(-500) : prev;
       });
 
-      if (activePanel === 'chat') {
+      if (chatLiveMode && activePanel === 'chat') {
         if (chatStickToBottomRef.current) {
           requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: "auto" }));
         } else {
@@ -2037,14 +2041,40 @@ function WatchVideoInner() {
     }
   };
 
+  // Opening Recorded Comments must ALWAYS start at the newest comment.
+  // Do not let browser scroll anchoring / previous Load More / the chat-end
+  // sentinel move the list down when the first async page arrives.
+  useLayoutEffect(() => {
+    if (activePanel !== "chat" || chatLiveMode) {
+      recordedPanelWasOpenRef.current = false;
+      recordedInitialScrollPendingRef.current = true;
+      return;
+    }
+    if (!recordedPanelWasOpenRef.current) {
+      recordedPanelWasOpenRef.current = true;
+      recordedInitialScrollPendingRef.current = true;
+      recordedRevealIdRef.current = "";
+    }
+    if (!recordedInitialScrollPendingRef.current) return;
+    const container = chatBodyRef.current;
+    if (!container) return;
+    container.scrollTop = 0;
+    chatStickToBottomRef.current = false;
+    setShowScrollDown(false);
+    setUnreadChatCount(0);
+    // Keep the reset armed through async loading; the initial comments might
+    // mount a frame later and otherwise preserve the bottom scroll position.
+    if (chatMessages.length > 0 || recordedChatLoadedRef.current || (chatError && !chatLoading))
+      recordedInitialScrollPendingRef.current = false;
+  }, [activePanel,chatLiveMode,chatMessages,chatLoading,chatError]);
+
   useEffect(() => {
-    if (activePanel !== 'chat') return;
+    if (activePanel !== 'chat' || !chatLiveMode) return;
     requestAnimationFrame(() => {
-      chatStickToBottomRef.current = chatLiveMode;
+      chatStickToBottomRef.current = true;
       setUnreadChatCount(0);
       setShowScrollDown(false);
-      if (chatLiveMode) chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
-      else if (chatBodyRef.current) chatBodyRef.current.scrollTop = 0;
+      chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
     });
   }, [activePanel,chatLiveMode]);
 
@@ -3381,11 +3411,13 @@ function WatchVideoInner() {
                                 onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
                               {msg.userId && chatProfiles[msg.userId]?.level != null &&
                                 <span className="pw-chat-author-level" title="PW student level">
-                                  ★ {chatProfiles[msg.userId].level}
+                                  <span className="pw-badge-emblem pw-badge-emblem-level" aria-hidden="true">★</span>
+                                  {chatProfiles[msg.userId].level}
                                 </span>}
                               {msg.userId && chatProfiles[msg.userId]?.top3 != null &&
                                 <span className="pw-chat-top-three" title="PW Top 3 finishes">
-                                  🏅 {chatProfiles[msg.userId].top3}
+                                  <span className="pw-badge-emblem pw-badge-emblem-top" aria-hidden="true">✦</span>
+                                  {chatProfiles[msg.userId].top3}
                                 </span>}
                               {msg.badge1 !== undefined && <span className="pw-chat-real-badge" title="Provider badge">✦ {msg.badge1}</span>}
                               {msg.badge2 !== undefined && <span className="pw-chat-real-badge is-second" title="Provider badge">✦ {msg.badge2}</span>}
@@ -3408,18 +3440,13 @@ function WatchVideoInner() {
                     ))
                   )}
 
-                  {!chatLiveMode && recordedChatLoadedRef.current && chatMessages.some(m => !m.isLocal) && (
-                    <div role="status" aria-live="polite" className="pw-comments-count">
-                      Showing {chatMessages.filter(m => !m.isLocal).length} comments
-                    </div>
-                  )}
                   {!chatLiveMode && hasMoreRecordedComments && recordedChatLoadedRef.current && (
                     <button
                       className="load-more-comments"
                       onClick={loadMoreRecordedComments}
                       disabled={loadingMoreComments}
                     >
-                      {loadingMoreComments ? 'Loading comments…' : 'Load more comments'}
+                      {loadingMoreComments ? 'Loading…' : 'Load More'}
                     </button>
                   )}
 
@@ -3457,10 +3484,10 @@ function WatchVideoInner() {
                       </div>
                       {chatProfiles[selectedChatProfile] ? (
                         <div className="pw-chat-profile-stats" aria-label="Published PW student gamification">
-                          <div><span className="pw-profile-stat-icon">🏅</span><b>{chatProfiles[selectedChatProfile].level ?? "—"}</b><small>Current Level</small></div>
-                          <div><span className="pw-profile-stat-icon">🌟</span><b>{chatProfiles[selectedChatProfile].top3 ?? "—"}</b><small>Top 3 Finishes</small></div>
-                          <div><span className="pw-profile-stat-icon">⬡</span><b>{chatProfiles[selectedChatProfile].xp?.toLocaleString() ?? "—"}</b><small>PW Total XP</small></div>
-                          <div><span className="pw-profile-stat-icon">🔥</span><b>{chatProfiles[selectedChatProfile].streak ?? "—"}</b><small>Current Streak</small></div>
+                          <div><span className="pw-profile-stat-icon pw-profile-stat-level" aria-hidden="true">🏅</span><b>{chatProfiles[selectedChatProfile].level ?? "—"}</b><small>Current Level</small></div>
+                          <div><span className="pw-profile-stat-icon pw-profile-stat-wins" aria-hidden="true">🌟</span><b>{chatProfiles[selectedChatProfile].top3 ?? "—"}</b><small>Top 3 Finishes</small></div>
+                          <div><span className="pw-profile-stat-icon pw-profile-stat-xp" aria-hidden="true">XP</span><b>{chatProfiles[selectedChatProfile].xp?.toLocaleString() ?? "—"}</b><small>PW Total XP</small></div>
+                          <div><span className="pw-profile-stat-icon pw-profile-stat-streak" aria-hidden="true">🔥</span><b>{chatProfiles[selectedChatProfile].streak ?? "—"}</b><small>Current Streak</small></div>
                         </div>
                       ) : <p className="pw-profile-unavailable">PW profile details are unavailable for this student.</p>}
                       <button type="button" className="pw-chat-profile-close"
