@@ -4363,7 +4363,55 @@ function WatchVideoInner() {
           .player-wrapper.mobile-landscape-wide .video-element {
             width:100%;height:100%;object-fit:contain;transform:none;
           }
-          .player-wrapper.mobile-landscape-wide .side-panel { display:none; }
+          /* In wide mode the video and selected Comments/Timeline/Polls/
+             Attachments panel sit side by side, like desktop Watch.
+             Do NOT hide the panel: it previously made every panel button
+             appear broken while zoomed. */
+          .player-wrapper.mobile-landscape-wide .side-panel {
+            display:flex !important;
+            flex:0 0 clamp(220px, 39%, 320px) !important;
+            width:clamp(220px, 39%, 320px) !important;
+            max-width:42% !important;
+            min-width:0;
+            height:100% !important;
+            max-height:100% !important;
+            position:relative !important;
+            inset:auto !important;
+            align-self:stretch;
+            border-left:1px solid #e9e9ee;
+            border-top:0;
+            background:#fff;
+            z-index:60;
+            overflow:hidden;
+          }
+          .player-wrapper.mobile-landscape-wide.panel-open .video-area {
+            flex:1 1 0 !important;
+            width:auto !important;
+            min-width:0;
+            z-index:1;
+          }
+          .player-wrapper.mobile-landscape-wide .panel-head {
+            flex:0 0 auto;
+            padding:9px 12px;
+            min-height:39px;
+            font-size:13px;
+          }
+          .player-wrapper.mobile-landscape-wide .panel-body {
+            min-height:0;
+            overflow-y:auto;
+          }
+          /* Wide player is immersive: don't put the clock/time label
+             across the top of the enlarged video. The seek bar and
+             playback speed / live controls remain available. */
+          .player-wrapper.mobile-landscape-wide .time-row-above .time-display {
+            display:none !important;
+          }
+          .player-wrapper.mobile-landscape-wide .time-row-above {
+            margin-bottom:0;
+          }
+          .player-wrapper.mobile-landscape-wide .top-bar {
+            padding:8px 12px;
+          }
         }
 
         @media (max-width: 900px) and (orientation: portrait) {
