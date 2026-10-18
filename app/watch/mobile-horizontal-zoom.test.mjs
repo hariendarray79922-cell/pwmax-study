@@ -42,8 +42,10 @@ test("one non-YouTube expand button handles mobile landscape and desktop fullscr
   assert.ok(right > 0);
   assert.equal((dashToolbar.match(/onClick=\{zoomOrLandscape\}/g)||[]).length,1);
   assert.equal((dashToolbar.match(/onClick=\{fullscreen\}/g)||[]).length,0);
-  // YouTube player keeps its own single native fullscreen control.
-  assert.equal((watch.match(/onClick=\{fullscreen\}/g)||[]).length,1);
+  // Both lecture players have one responsive expand control; no second native button.
+  assert.equal((watch.match(/onClick=\{zoomOrLandscape\}/g)||[]).length,2);
+  assert.equal((watch.match(/onClick=\{fullscreen\}/g)||[]).length,0);
+  assert.equal((watch.match(/data-watch-expand/g)||[]).length >= 2,true);
   assert.doesNotMatch(watch,/setIsZoomed|const \[isZoomed/);
   assert.match(watch,/className=\{`player-wrapper \$\{activePanel !== 'none'/);
   assert.match(watch,/qs\.set\("lastSeenId",originalCursor\)/);
