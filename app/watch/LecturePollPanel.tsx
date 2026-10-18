@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
-import { recordedPollWallClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer, recordedPollRevealReady } from "./lecture-poll-visibility.mjs";
+import { recordedPollWallClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer, recordedPollRevealReady, recordedPollOpenIntent } from "./lecture-poll-visibility.mjs";
 import { pwLeaderboardRankBadgeUrl } from "./pw-badge-assets.mjs";
 
 export type LecturePoll = {
@@ -120,7 +120,7 @@ export default function LecturePollPanel(props: Props) {
     setTab("list");
     // Previously answered: replay at the poll timestamp, but never
     // reopen the poll form or an overlay. Keep the answer immutable.
-    if (recordedPollHasAnswer(p, answers[p.id])) {
+    if (recordedPollOpenIntent(p, answers[p.id]) === "seek-only") {
       onSelect(null);
       onSeek(p.startSeconds);
       onSkip();
