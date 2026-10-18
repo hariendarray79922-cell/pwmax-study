@@ -20,6 +20,12 @@ export function recordedPollHasAnswer(poll, saved) {
   return Boolean(saved?.choices?.length);
 }
 
+// Recorded poll list: answered entries replay video only; skipped/unanswered
+// entries open their form at the original timestamp, without resetting time.
+export function recordedPollOpenIntent(poll, saved) {
+  return recordedPollHasAnswer(poll, saved) ? "seek-only" : "reopen";
+}
+
 export function recordedPollOutcome(poll, saved, currentTime) {
   if (!recordedPollHasAnswer(poll, saved)) return "unanswered";
   if (!recordedPollRevealReady(poll, currentTime)) return "pending";
