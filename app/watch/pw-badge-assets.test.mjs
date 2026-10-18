@@ -52,5 +52,5 @@ test("comments, student profile and both poll leaderboards use official images w
   assert.equal(polls.split("pwLeaderboardRankBadgeUrl(row.rank)").length-1,4);
   assert.match(polls,/onError=\{event => \{ event\.currentTarget\.style\.display = "none"; \}\}/);
   assert.match(pollCss,/\.pw-official-rank-image\s*\{/);
-  assert.match(watch,/recordedRevealIdRef\.current = fresh\[0\]\.id/);
+  assert.doesNotMatch(watch,/recordedRevealIdRef/);
 });
