@@ -52,5 +52,13 @@ export function mergeRecordedCommentPages(previous, incoming, maximum = 900) {
   // Real timestamps put both older and newer provider pages in correct order.
   const combined = [...added,...previousRows];
   combined.sort((a,b)=>a.sortTs>0 && b.sortTs>0 ? a.sortTs-b.sortTs : 0);
-  return combined.slice(-Math.max(1,maximum));
+  const cap = Math.max(1,maximum);
+  if (combined.length<=cap) return combined;
+  // When a user requests OLDER history, never silently discard that page
+  // just because the retained window is full. For newer arrivals keep tail.
+  const addedTimes = added.map(row=>Number(row.sortTs)||0).filter(Boolean);
+  const priorTimes = previousRows.map(row=>Number(row.sortTs)||0).filter(Boolean);
+  const isOlderPage = addedTimes.length && priorTimes.length ?
+    Math.max(...addedTimes)<Math.min(...priorTimes) : true;
+  return isOlderPage ? combined.slice(0,cap) : combined.slice(-cap);
 }
