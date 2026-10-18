@@ -309,6 +309,7 @@ function WatchVideoInner() {
   const liveStartupSyncAttemptsRef = useRef(0);
   const seekCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const videoTapPointerIdRef = useRef<number | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatQueueRef = useRef<ChatMessage[]>([]);
@@ -2789,26 +2790,45 @@ function WatchVideoInner() {
     if (videoRef.current) { videoRef.current.volume = val; videoRef.current.muted = val === 0; }
   };
 
-  const handlePointerDown = (e: React.PointerEvent) => {
-    if (isYoutubeVideo) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return; 
-    holdTimerRef.current = setTimeout(() => {
-      isHoldingRef.current = true;
-      if (videoRef.current) { prevRateRef.current = rate; videoRef.current.playbackRate = 2; setRate(2); }
-      setShowHoldIndicator(true);
-    }, 300); 
-  };
-  
-  const handlePointerUp = (e: React.PointerEvent) => {
-    if (isYoutubeVideo) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const resetVideoPointer = () => {
+    videoTapPointerIdRef.current = null;
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = null;
     if (isHoldingRef.current) {
-      if (videoRef.current) { videoRef.current.playbackRate = prevRateRef.current; setRate(prevRateRef.current); }
-      setShowHoldIndicator(false); isHoldingRef.current = false;
-    } else {
-      togglePlay();
+      if (videoRef.current) {
+        videoRef.current.playbackRate = prevRateRef.current;
+        setRate(prevRateRef.current);
+      }
+      isHoldingRef.current = false;
+      setShowHoldIndicator(false);
     }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (isYoutubeVideo || (e.pointerType === "mouse" && e.button !== 0)) return;
+    // ONLY a direct tap on the picture/background is eligible. Buttons,
+    // polls, seek bars, menus and overlays must never toggle playback.
+    if (e.target !== e.currentTarget && e.target !== videoRef.current) return;
+    resetVideoPointer();
+    videoTapPointerIdRef.current = e.pointerId;
+    holdTimerRef.current = setTimeout(() => {
+      if (videoTapPointerIdRef.current !== e.pointerId) return;
+      isHoldingRef.current = true;
+      if (videoRef.current) {
+        prevRateRef.current = videoRef.current.playbackRate;
+        videoRef.current.playbackRate = 2;
+        setRate(2);
+      }
+      setShowHoldIndicator(true);
+    }, 300);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (isYoutubeVideo || videoTapPointerIdRef.current !== e.pointerId) return;
+    const eligible = e.target === e.currentTarget || e.target === videoRef.current;
+    const wasHolding = isHoldingRef.current;
+    resetVideoPointer();
+    if (eligible && !wasHolding) togglePlay();
   };
 
   const applyQuality = (val: string) => {
@@ -2907,8 +2927,8 @@ function WatchVideoInner() {
           className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""}`} 
           onPointerDown={handlePointerDown} 
           onPointerUp={handlePointerUp} 
-          onPointerLeave={handlePointerUp} 
-          onPointerCancel={handlePointerUp}
+          onPointerLeave={resetVideoPointer}
+          onPointerCancel={resetVideoPointer}
         >
           {((manualDeviceChoice === 'pending') ||
             (manualDeviceChoice === null && !manualMpdFlow && playbackKind === 'recorded' &&
@@ -2967,13 +2987,14 @@ function WatchVideoInner() {
             (playbackKind === 'recorded' && lecturePolls.length > 0)) && (
             <button type="button"
               aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
-              title={recordedPollVotingNow ? 'Poll is open — answer before time ends' : (playbackKind === 'live' ? 'Live polls' : 'Recorded polls (' + lecturePolls.length + ')')}
+              title={activePanel === 'polls' ? 'Close Poll' : 'Open Polls'}
               style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
                 display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
-                color:recordedPollVotingNow?'#fff':'#252535',
-                background:recordedPollVotingNow?'#4f62ef':'#fff',
+                color:recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null ? '#fff' : '#252535',
+                background:recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null ? '#4f62ef' : '#fff',
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
+              onPointerUp={e => e.stopPropagation()}
               onClick={e => {e.stopPropagation();setSelectedPollId(null);
                 setActivePanel(prev => prev === 'polls' ? 'none' : 'polls');}}>
               <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true">
@@ -3139,9 +3160,12 @@ function WatchVideoInner() {
             className={`controls-overlay ${isYoutubeVideo ? 'youtube-overlay' : ''} ${(showControls || !playing || isYoutubeVideo) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
             onPointerDown={e => e.stopPropagation()}
             onPointerUp={e => e.stopPropagation()}
-            onClick={e => e.stopPropagation()}
+            onClick={e => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget && !isYoutubeVideo) togglePlay();
+            }}
           >
-            
+
             <div className="top-bar">
               <button className="back-btn" onClick={handleBackBtn}>
                  <svg viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" fill="none" style={{width:'28px', height:'28px'}}>
@@ -3216,7 +3240,11 @@ function WatchVideoInner() {
                 
                 <div className="control-row">
                   <div className="left-controls">
-                    <button className="ctrl-btn" onClick={togglePlay}>
+                    <button className="ctrl-btn" type="button" onClick={togglePlay}
+                      aria-label={playing ? "Pause video" : "Play video"}
+                      title={playing ? "Pause" : "Play"}
+                      onPointerDown={e => e.stopPropagation()}
+                      onPointerUp={e => e.stopPropagation()}>
                       {playing ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg> 
                               : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>}
                     </button>
@@ -3299,10 +3327,13 @@ function WatchVideoInner() {
                <span>
                  {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? `Live Chat • LIVE · ${chatMessages.length} recent` : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
-               <div className="panel-actions" onClick={() => setActivePanel('none')}>
-                  <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-                  <svg className="cut-icon-mobile" viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
-               </div>
+               <button type="button" className="panel-actions panel-close-button"
+                 onClick={() => { setSelectedPollId(null); setActivePanel('none'); }}
+                 aria-label="Close panel" title="Close panel">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+                    <path d="M18.3 5.7 16.9 4.3 11.3 9.9 5.7 4.3 4.3 5.7 9.9 11.3 4.3 16.9 5.7 18.3 11.3 12.7 16.9 18.3 18.3 16.9 12.7 11.3z"/>
+                  </svg>
+               </button>
             </div>
 
             {activePanel === 'polls' && (
@@ -3331,7 +3362,12 @@ function WatchVideoInner() {
                   setSelectedPollId(id);
                 }}
                 pollStartedAt={pollStartedAt}
-                onSkip={() => { setSelectedPollId(null); setActivePanel('none'); }}
+                onSkip={() => {
+                  // Skip/Close returns to normal video. It does not create
+                  // an answer or restart the original poll's wall clock.
+                  setSelectedPollId(null);
+                  setActivePanel('none');
+                }}
                 onSeek={seconds => {
                   if (videoRef.current) {
                     const target = Math.max(0, seconds);
@@ -3710,10 +3746,11 @@ function WatchVideoInner() {
         .settings-menu .back-item { border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 5px; color: #ccc; }
         
         .panel-head { padding: 15px 20px; border-bottom: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 16px; background: #fff; flex-shrink: 0;}
-        .panel-actions { display: flex; gap: 15px; color: #555; cursor: pointer; transition: transform 0.2s; }
+        .panel-actions { display: flex; align-items:center; justify-content:center; gap: 15px; color: #555; cursor: pointer; transition: transform 0.2s; }
         .panel-actions:hover { transform: scale(1.1); }
-        .cut-icon-desktop { display: block; }
-        .cut-icon-mobile { display: none; }
+        .panel-close-button { border:0;background:transparent; padding:5px; min-width:34px;min-height:34px;border-radius:6px; }
+        .panel-close-button:hover { background:#f2f1f7; }
+        .panel-close-button:focus-visible { outline:2px solid #7358fc;outline-offset:2px; }
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
         
         .pinned-chat { background: #eef0f3; color: #333; padding: 12px 15px; font-size: 13px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #ddd; z-index: 5; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
@@ -4317,6 +4354,13 @@ function WatchVideoInner() {
             padding:0;
             touch-action:manipulation;
           }
+          /* Give the actual Play/Pause button a larger 36px touch target
+             without returning to the old toolbar overflow. */
+          .video-area .bottom-bar .left-controls > .ctrl-btn:first-child {
+            flex:0 0 36px;
+            width:36px;
+            height:36px;
+          }
           .video-area .bottom-bar .ctrl-btn svg {
             width:clamp(19px, 6vw, 24px);
             height:clamp(19px, 6vw, 24px);
@@ -4423,8 +4467,6 @@ function WatchVideoInner() {
             transform:rotate(90deg) translateY(-100%);
           }
           .player-wrapper { flex-direction: column; }
-          .cut-icon-desktop { display: none; }
-          .cut-icon-mobile { display: block; }
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
           .video-area.youtube-video-area { display:flex; height:max(390px, calc(100vw * 9 / 16 + 190px)) !important; aspect-ratio:auto; }
