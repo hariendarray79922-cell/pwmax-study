@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
-import { recordedPollWallClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer } from "./lecture-poll-visibility.mjs";
+import { recordedPollWallClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer, recordedPollRevealReady } from "./lecture-poll-visibility.mjs";
 import { pwLeaderboardRankBadgeUrl } from "./pw-badge-assets.mjs";
 
 export type LecturePoll = {
@@ -68,7 +68,7 @@ function percent(num: number, total: number) {
 }
 
 export default function LecturePollPanel(props: Props) {
-  const { polls, currentTime, pollStartedAt, selectedId, onSelect, onSeek, onSkip, live, liveRankings, onLiveLeaderboard, loading, error, diagnostics, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
+  const { polls, currentTime, pollStartedAt, selectedId, onSelect, onSeek, onSkip, live, liveRankings, onLiveLeaderboard, loading, error, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
   const [wallNow, setWallNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setWallNow(Date.now()), 250);
@@ -401,12 +401,14 @@ export default function LecturePollPanel(props: Props) {
         </div>}
         {clock.ended && !submitted && <div className="pw-poll-timeout-answer" role="status">
           <strong>Time's up</strong>
-          {numericType && active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined
-            ? <span>Correct Answer: {active.correctNumericAnswer}</span>
-            : active.type !== "THUMBS" && active.correctOptionIds.length ?
-              <span>Correct Answer: {active.correctOptionIds.map(id =>
-                active.options.find(option => option.id === id)?.label || String(id)).join(", ")}</span>
-            : <span>Poll closed</span>}
+          {recordedPollRevealReady(active, currentTime) && (
+            numericType && active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined
+              ? <span>Correct Answer: {active.correctNumericAnswer}</span>
+              : active.type !== "THUMBS" && active.correctOptionIds.length ?
+                <span>Correct Answer: {active.correctOptionIds.map(id =>
+                  active.options.find(option => option.id === id)?.label || String(id)).join(", ")}</span>
+              : <span>Poll closed</span>
+          )}
         </div>}
         {submitted && <div className="pw-poll-feedback pw-poll-feedback-pending" role="status">
           <strong>✓ Answer saved on this device</strong>
