@@ -48,17 +48,16 @@ export function mergeRecordedCommentPages(previous, incoming, maximum = 900) {
   const existing = new Set(previousRows.map(row=>row.id));
   const added = nextRows.filter(row => row?.id && !existing.has(row.id) &&
     (existing.add(row.id),true));
-  // Unknown timestamps keep newly paginated (typically older) rows first.
-  // Real timestamps put both older and newer provider pages in correct order.
-  const combined = [...added,...previousRows];
-  combined.sort((a,b)=>a.sortTs>0 && b.sortTs>0 ? a.sortTs-b.sortTs : 0);
+  // PW recorded comments arrive newest-first. Add older pages below the
+  // current list; newly arrived replies are sorted back to the top.
+  const combined = [...previousRows,...added];
+  combined.sort((a,b)=>a.sortTs>0 && b.sortTs>0 ? b.sortTs-a.sortTs : 0);
   const cap = Math.max(1,maximum);
   if (combined.length<=cap) return combined;
-  // When a user requests OLDER history, never silently discard that page
-  // just because the retained window is full. For newer arrivals keep tail.
+  // Preserve the just-requested page even when the bounded UI window is full.
   const addedTimes = added.map(row=>Number(row.sortTs)||0).filter(Boolean);
   const priorTimes = previousRows.map(row=>Number(row.sortTs)||0).filter(Boolean);
   const isOlderPage = addedTimes.length && priorTimes.length ?
     Math.max(...addedTimes)<Math.min(...priorTimes) : true;
-  return isOlderPage ? combined.slice(0,cap) : combined.slice(-cap);
+  return isOlderPage ? combined.slice(-cap) : combined.slice(0,cap);
 }
