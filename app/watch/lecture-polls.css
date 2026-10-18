@@ -582,3 +582,63 @@
   width:100%;height:100%;object-fit:contain;
 }
 .pw-live-ranks small{color:#9696a0;line-height:1.4}
+
+/* Compact original-PW-inspired poll finish: no debug prose in the panel.
+   Status uses only provider-backed result timing; replay/skip are user actions. */
+.pw-poll-list-status{
+  display:inline-flex;align-items:center;
+  border-radius:4px;padding:2px 6px;
+  background:#f0edf9;color:#695e92;
+  font-size:10px;font-weight:700;line-height:1.25;
+}
+.pw-poll-list-status.is-right{background:#e9f7ef;color:#23835a}
+.pw-poll-list-status.is-wrong{background:#fff1f2;color:#bf4e5b}
+.pw-poll-root .pw-poll-list-row{
+  border-color:#e6e6eb;
+  min-height:56px;
+  padding:10px 12px;
+}
+.pw-poll-root .pw-poll-list-label{gap:5px}
+.pw-poll-root .pw-poll-active-heading{
+  border-bottom:1px solid #ececf0;
+  padding:13px 15px 12px;
+}
+.pw-poll-root-detail .pw-poll-reference-option{
+  background:#fff;
+  border:1px solid #e0e2e9;
+  border-radius:6px;
+}
+.pw-poll-root-detail .pw-poll-reference-option.is-selected{
+  border-color:#7861e9;
+  background:#f7f5ff;
+}
+.pw-poll-root-detail .pw-poll-actions .pw-poll-seek{
+  background:#f4f2ff;border-color:#d6cdfa;color:#5a43d0;
+}
+.pw-poll-root-detail .pw-poll-actions .pw-poll-save:not(:disabled){
+  background:#7258ee;border-color:#7258ee;color:#fff;
+}
+.pw-poll-root-detail .pw-poll-reference-small-print{
+  justify-content:space-between;
+  padding:7px 15px 9px;
+}
+.pw-poll-root-detail .pw-poll-reference-small-print button{
+  color:#654de3;font-size:11px;font-weight:650;
+}
+.pw-poll-root-detail .pw-poll-result-screen{
+  padding:8px 0 14px;
+}
+.pw-poll-root-detail .pw-poll-result-feedback{
+  padding:11px 12px;
+}
+.pw-poll-root .pw-poll-leaderboard-source{
+  margin-top:9px;
+  color:#747580;
+  font-size:11px;
+  font-weight:650;
+}
+@media (max-width:470px) {
+  .pw-poll-root-detail .pw-poll-actions{gap:8px;padding:9px 10px}
+  .pw-poll-root-detail .pw-poll-actions button{min-height:43px}
+  .pw-poll-root-detail .pw-poll-reference-small-print{padding:6px 10px 9px}
+}
