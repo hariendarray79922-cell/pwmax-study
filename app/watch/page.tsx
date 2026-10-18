@@ -322,7 +322,6 @@ function WatchVideoInner() {
   const recordedChatCursorRef = useRef("");
   const recordedChatPagingModeRef = useRef<"cursor" | "page">("cursor");
   const recordedMorePendingRef = useRef(false);
-  const recordedRevealIdRef = useRef("");
   const recordedPanelWasOpenRef = useRef(false);
   const recordedInitialScrollPendingRef = useRef(true);
   const lastSlidePopupIdRef = useRef("");
@@ -822,7 +821,6 @@ function WatchVideoInner() {
     recordedChatCursorRef.current = "";
     recordedChatPagingModeRef.current = "cursor";
     recordedMorePendingRef.current = false;
-    recordedRevealIdRef.current = "";
     recordedPanelWasOpenRef.current = false;
     recordedInitialScrollPendingRef.current = true;
     liveChatInitialLoadedRef.current = false;
@@ -1976,6 +1974,9 @@ function WatchVideoInner() {
         !hasMoreRecordedComments || !params.parentId || !params.childId) return;
 
     recordedMorePendingRef.current = true;
+    // If Load More happens while the initial page is settling, stop
+    // the open-only reset so pagination cannot jump the viewport.
+    recordedInitialScrollPendingRef.current = false;
     setLoadingMoreComments(true);
     const nextPage = recordedChatPage + 1;
     const originalCursor = recordedChatCursorRef.current;
@@ -2025,11 +2026,9 @@ function WatchVideoInner() {
       else if (recordedChatPagingModeRef.current === "cursor")
         recordedChatCursorRef.current = nextCursor;
 
-      // The next batch may be older OR newer. Sort the combined messages
-      // chronologically, keep IDs unique, and focus on the newly loaded rows.
+      // Keep the user's scroll position. Older comments load below the
+      // existing rows; only reopening Comments should move to the newest.
       chatStickToBottomRef.current = false;
-      // Reveal the first newly loaded older comment only AFTER React commits.
-      recordedRevealIdRef.current = fresh[0].id;
       setChatMessages(prev => mergeRecordedCommentPages(prev,result.messages,900));
       setRecordedChatPage(nextPage);
       setHasMoreRecordedComments(recordedCommentsHasMore(
@@ -2057,7 +2056,6 @@ function WatchVideoInner() {
     if (!recordedPanelWasOpenRef.current) {
       recordedPanelWasOpenRef.current = true;
       recordedInitialScrollPendingRef.current = true;
-      recordedRevealIdRef.current = "";
     }
     if (!recordedInitialScrollPendingRef.current) return;
     const container = chatBodyRef.current;
@@ -2082,23 +2080,6 @@ function WatchVideoInner() {
       chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
     });
   }, [activePanel,chatLiveMode]);
-
-  // React may batch the comments state update past requestAnimationFrame.
-  // A layout effect runs after the new comments exist in the DOM, so Load More
-  // reveals page 2 instead of leaving it hidden outside the viewport.
-  useLayoutEffect(() => {
-    const id = recordedRevealIdRef.current;
-    if (!id || chatLiveMode || activePanel !== "chat") return;
-    const container = chatBodyRef.current;
-    if (!container) return;
-    const target = Array.from(container.querySelectorAll<HTMLElement>(".chat-msg"))
-      .find(node => node.dataset.commentId === id);
-    if (!target) return;
-    recordedRevealIdRef.current = "";
-    container.scrollTop += target.getBoundingClientRect().top -
-      container.getBoundingClientRect().top - 18;
-    setShowScrollDown(container.scrollTop > 110);
-  }, [chatMessages,activePanel,chatLiveMode]);
 
   const handleChatScroll = () => {
     const el = chatBodyRef.current;
