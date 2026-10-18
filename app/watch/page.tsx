@@ -177,9 +177,9 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; // Timeline (slides) refresh
-const LIVE_CHAT_SYNC_MS = 4_500; // Bounded provider refresh; not native push
-const LIVE_CHAT_BACKGROUND_MS = 7_500; // Keep collecting while Watch Page is open
-const LIVE_CHAT_FALLBACK_MS = 8_000; // Combined-GET fallback when WS fails
+const LIVE_CHAT_SYNC_MS = 3_500; // Faster bounded provider refresh; not native push
+const LIVE_CHAT_BACKGROUND_MS = 5_500; // Keep collecting when panel is closed
+const LIVE_CHAT_FALLBACK_MS = 6_000; // Combined-GET fallback when WS fails
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1406,7 +1406,7 @@ function WatchVideoInner() {
       if (!chatQueueRef.current.length) return;
       // Live snapshots may contain dozens of new messages. Render the whole
       // burst in ONE React state update, not one bubble every 75ms.
-      const incoming = chatQueueRef.current.splice(0, chatLiveMode ? 120 : 1);
+      const incoming = chatQueueRef.current.splice(0, chatLiveMode ? 160 : 1);
       setChatMessages(prev => {
         const ids = new Set(prev.map(row => row.id));
         const fresh = incoming.filter(row => !ids.has(row.id) && (ids.add(row.id), true));
@@ -1628,6 +1628,23 @@ function WatchVideoInner() {
     }, 350);
     return () => window.clearTimeout(timer);
   }, [liveChatCacheKey, chatMessages]);
+  // Ensure a fresh burst received just before route change/browser close is
+  // persisted, even when the 350 ms debounce has not fired yet.
+  const liveChatLatestRef = useRef<ChatMessage[]>([]);
+  liveChatLatestRef.current = chatMessages;
+  useEffect(() => {
+    if (!liveChatCacheKey) return;
+    const flush = () => {
+      if (liveChatCacheScopeRef.current === liveChatCacheKey &&
+          liveChatLatestRef.current.length)
+        saveLiveChatCache(window.localStorage, liveChatCacheKey, liveChatLatestRef.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      flush();
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [liveChatCacheKey]);
 
   // Live poll source is fetched by the authorized Worker using the CURRENT
   // lecture schedule ID. No hardcoded poll ID or exposed PW bearer token.
@@ -1711,7 +1728,7 @@ function WatchVideoInner() {
             const existing = new Set([...prev,...chatQueueRef.current].map(msg => msg.id));
             const incoming = messages.filter(msg => !existing.has(msg.id));
             if (incoming.length) chatQueueRef.current =
-              [...chatQueueRef.current,...incoming].slice(-200);
+              [...chatQueueRef.current,...incoming].slice(-350);
             return prev;
           });
         }
@@ -1760,7 +1777,7 @@ function WatchVideoInner() {
       void runPollFallback();
       let lastPollFallback=Date.now();
       fallbackInterval = setInterval(() => {
-        if(Date.now()-lastPollFallback >= 8_000){
+        if(Date.now()-lastPollFallback >= 5_000){
           lastPollFallback=Date.now();
           void runPollFallback();
         }
@@ -1812,7 +1829,7 @@ function WatchVideoInner() {
             const wait = isTimeline ? LIVE_AUX_POLL_MS :
               isChat ? LIVE_CHAT_SYNC_MS : LIVE_CHAT_BACKGROUND_MS;
             const now = Date.now();
-            if(now-lastPollAt >= 8_000){
+            if(now-lastPollAt >= 5_000){
               lastPollAt=now;
               ws.send(JSON.stringify({type:"poll"}));
             }
