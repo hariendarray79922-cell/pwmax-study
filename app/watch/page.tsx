@@ -355,6 +355,8 @@ function WatchVideoInner() {
   const [showControls, setShowControls] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
+  // Mobile Zoom is a separate landscape-width layout, not portrait fullscreen.
+  const [mobileWideZoom, setMobileWideZoom] = useState(false);
 
   const [qualities, setQualities] = useState<Quality[]>([]);
   const [quality, setQuality] = useState("auto");
@@ -2714,6 +2716,8 @@ function WatchVideoInner() {
   };
   
   const fullscreen = async () => {
+    // Fullscreen is a separate control; never stack it with CSS landscape zoom.
+    if (mobileWideZoom) setMobileWideZoom(false);
     const el = document.getElementById("player-wrapper") as any;
     const video = videoRef.current as any;
     
@@ -2740,18 +2744,35 @@ function WatchVideoInner() {
     }
   };
 
-  const zoomOrLandscape = async () => {
-    const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches;
-    const inFullscreen = Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
-    if (mobile && !inFullscreen) {
-      setActivePanel('none');
-      await fullscreen();
+  const zoomOrLandscape = () => {
+    const mobile = typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 900px)").matches;
+    if (mobile) {
+      // Don't depend on screen.orientation.lock() (often blocked on phones).
+      // A CSS-rotated, full-viewport horizontal video mode works in portrait
+      // too and keeps the video aspect ratio instead of growing its height.
+      setActivePanel("none");
+      setIsZoomed(false);
+      setMobileWideZoom(previous => !previous);
       return;
     }
-    setIsZoomed(prev => !prev);
+    setIsZoomed(previous => !previous);
   };
 
+  useEffect(() => {
+    if (!mobileWideZoom) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileWideZoom(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileWideZoom]);
+
   const handleBackBtn = () => {
+    if (mobileWideZoom) {
+      setMobileWideZoom(false);
+      return;
+    }
     if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
         if (document.exitFullscreen) {
             document.exitFullscreen().catch(()=>{});
@@ -2881,7 +2902,7 @@ function WatchVideoInner() {
         onReviewComplete={onManualReviewComplete}
       />}
       
-      <div id="player-wrapper" className={`player-wrapper ${activePanel !== 'none' ? 'panel-open' : ''}`}>
+      <div id="player-wrapper" className={`player-wrapper ${activePanel !== 'none' ? 'panel-open' : ''} ${mobileWideZoom ? 'mobile-landscape-wide' : ''}`}>
         
         {/* ================= VIDEO AREA ================= */}
         <div 
@@ -3228,9 +3249,12 @@ function WatchVideoInner() {
                       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
                     </button>
 
-                    <button className="ctrl-btn" onClick={zoomOrLandscape} title={isZoomed ? "Fit to Screen" : "Zoom / Landscape"}>
-                      {isZoomed ? (
-                          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
+                    <button className="ctrl-btn" onClick={zoomOrLandscape}
+                      aria-label={mobileWideZoom ? "Exit horizontal wide view" : "Zoom video horizontally"}
+                      aria-pressed={mobileWideZoom || isZoomed}
+                      title={mobileWideZoom ? "Exit horizontal view" : (isZoomed ? "Fit to Screen" : "Horizontal / Landscape Zoom")}>
+                      {isZoomed || mobileWideZoom ? (
+                          <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
                       ) : (
                           <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 3l2.3 2.3-2.89 2.87 1.42 1.42L18.7 6.7 21 9V3zM3 9l2.3-2.3 2.87 2.89 1.42-1.42L6.7 5.3 9 3H3zm6 12l-2.3-2.3 2.89-2.87-1.42-1.42L5.3 17.3 3 15v6zm12-6l-2.3 2.3-2.87-2.89-1.42 1.42 2.89 2.87L15 21h6z"/></svg>
                       )}
@@ -4260,15 +4284,43 @@ function WatchVideoInner() {
         :global(#player-wrapper:-webkit-full-screen) { width:100vw; height:100vh; background:#000; }
         @media (max-width: 900px) {
           .slide-popup { width:145px; right:10px; bottom:82px; }
+          /* Horizontal Zoom occupies the landscape viewport, not extra
+             portrait height. Playback remains 16:9 (object-fit:contain). */
+          .player-wrapper.mobile-landscape-wide {
+            position:fixed !important;
+            top:0;left:0;right:auto;bottom:auto;
+            display:flex !important;flex-direction:row !important;
+            margin:0;padding:0;overflow:hidden;
+            z-index:9999;background:#000;
+            transition:none;
+          }
+          .player-wrapper.mobile-landscape-wide .video-area {
+            width:100% !important;height:100% !important;
+            aspect-ratio:auto !important;flex:1 1 auto;
+            min-width:0;min-height:0;display:flex;
+            position:relative;overflow:hidden;
+          }
+          .player-wrapper.mobile-landscape-wide .video-element {
+            width:100%;height:100%;object-fit:contain;transform:none;
+          }
+          .player-wrapper.mobile-landscape-wide .side-panel { display:none; }
         }
 
         @media (max-width: 900px) and (orientation: portrait) {
+          /* Rotate the PLAYER container, not the video itself. This turns
+             the phone's long dimension into the horizontal viewing width. */
+          .player-wrapper.mobile-landscape-wide {
+            width:100dvh !important;height:100dvw !important;
+            transform-origin:top left;
+            transform:rotate(90deg) translateY(-100%);
+          }
           .player-wrapper { flex-direction: column; }
           .cut-icon-desktop { display: none; }
           .cut-icon-mobile { display: block; }
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
           .video-area.youtube-video-area { display:flex; height:max(390px, calc(100vw * 9 / 16 + 190px)) !important; aspect-ratio:auto; }
+          .player-wrapper.mobile-landscape-wide .video-area { height:100% !important; }
           .youtube-video-area .video-element { flex:1 1 auto; height:0; min-height:200px; }
           .youtube-watch-toolbar.bottom-bar { padding:6px 6px 10px; gap:4px; }
           .youtube-watch-toolbar .left-controls, .youtube-watch-toolbar .right-controls { gap:2px; }
@@ -4285,6 +4337,10 @@ function WatchVideoInner() {
         }
 
         @media (max-width: 900px) and (orientation: landscape) {
+          .player-wrapper.mobile-landscape-wide {
+            width:100vw !important;height:100dvh !important;
+            transform:none;
+          }
           .side-panel {
               position: absolute;
               right: 0; top: 0; bottom: 0;
