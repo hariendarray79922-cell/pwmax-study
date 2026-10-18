@@ -279,8 +279,6 @@ export default function LecturePollPanel(props: Props) {
   const outcome = recordedPollOutcome(active, saved, currentTime);
   const warning = voting && remaining <= 10;
   // Submitted historical ranks can be shown immediately; no answer -> no ranks.
-  // Source correct answer becomes visible to everyone only once their
-  // original poll countdown ends, independently of video seek.
   // Reveal correct options ONLY when playback reaches the upstream result
   // timestamp. Timer expiry or submission alone must not leak answers.
   const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
