@@ -24,7 +24,7 @@ test("provider names, likes, metadata and profile links remain connected",()=>{
   assert.match(watch,/formatRecordedCommentTime\(msg\.time\)/);
   assert.match(watch,/setSelectedChatProfile\(msg\.userId \|\| null\)/);
   assert.match(watch,/pw-badge-emblem pw-badge-emblem-level/);
-  assert.match(watch,/pw-badge-emblem pw-badge-emblem-top/);
+  assert.match(watch,/pw-badge-emblem pw-badge-emblem-streak/);
   assert.match(watch,/className=\{"pw-chat-profile-card"/);
   assert.doesNotMatch(watch,/Showing \{chatMessages\.filter/);
 });
