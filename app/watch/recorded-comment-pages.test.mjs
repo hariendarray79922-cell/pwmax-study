@@ -39,3 +39,24 @@ test("bounded cache still reveals freshly requested older or newer pages",()=>{
   assert.deepEqual(mergeRecordedCommentPages(before,[{id:"d",sortTs:400}],2)
     .map(x=>x.id),["d","c"]);
 });
+
+test("PW captured API format: twenty newest-first comments, totalCount zero, cursor chain",()=>{
+  const page1=Array.from({length:20},(_,i)=>({
+    _id:(1000-i).toString(16).padStart(24,"0"),
+    createdAt:new Date(Date.UTC(2026,9,16,12,0,0)-i*60000).toISOString()
+  }));
+  const page2=Array.from({length:20},(_,i)=>({
+    _id:(980-i).toString(16).padStart(24,"0"),
+    createdAt:new Date(Date.UTC(2026,9,16,11,40,0)-i*60000).toISOString()
+  }));
+  const cursor=recordedCommentCursor(page1);
+  assert.equal(cursor,page1[19]._id);
+  assert.equal(recordedCommentCursor(page2),page2[19]._id);
+  assert.equal(recordedCommentsHasMore({success:true,paginate:{totalCount:0,limit:20}},page1,20),true);
+  const previous=page1.map(row=>({id:row._id,sortTs:Date.parse(row.createdAt)}));
+  const incoming=page2.map(row=>({id:row._id,sortTs:Date.parse(row.createdAt)}));
+  const combined=mergeRecordedCommentPages(previous,incoming);
+  assert.equal(combined.length,40);
+  assert.equal(combined[0].id,page1[0]._id);
+  assert.equal(combined[39].id,page2[19]._id);
+});
