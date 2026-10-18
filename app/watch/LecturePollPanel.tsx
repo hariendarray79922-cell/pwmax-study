@@ -116,11 +116,19 @@ export default function LecturePollPanel(props: Props) {
   }, [polls, answers, currentTime]);
 
   const openPoll = (p: LecturePoll) => {
-    // Submitted poll clicks seek playback only, without reopening inputs.
-    onSeek(p.startSeconds);
     setLeaderboardPollId(null);
     setTab("list");
-    onSelect(recordedPollHasAnswer(p, answers[p.id]) ? null : p.id);
+    // Previously answered: replay at the poll timestamp, but never
+    // reopen the poll form or an overlay. Keep the answer immutable.
+    if (recordedPollHasAnswer(p, answers[p.id])) {
+      onSelect(null);
+      onSeek(p.startSeconds);
+      onSkip();
+      return;
+    }
+    // Skipped unanswered polls can reopen, without restarting their timer.
+    onSeek(p.startSeconds);
+    onSelect(p.id);
   };
 
   if (live) {
@@ -199,12 +207,6 @@ export default function LecturePollPanel(props: Props) {
     </div>
     <div className="pw-poll-scroll" role="tabpanel">
       {error && <div className="pw-poll-load-error" role="alert">{error}</div>}
-      {diagnostics && (diagnostics.ignoredStarts || diagnostics.unmatchedResults) ? (
-        <div className="pw-poll-diagnostics" role="status">
-          Source detected {diagnostics.vpdStartEvents ?? 0} poll starts, parsed {diagnostics.parsedPolls ?? polls.length},
-          ignored {diagnostics.ignoredStarts ?? 0}, unmatched result events {diagnostics.unmatchedResults ?? 0}.
-        </div>
-      ) : null}
       <div className="pw-poll-overview" aria-label="Your Result">
         <span className="pw-poll-overview-pill">Your Result</span>
         <div className="pw-poll-overview-stats">
@@ -220,27 +222,20 @@ export default function LecturePollPanel(props: Props) {
             const outcome = recordedPollOutcome(p, answers[p.id], currentTime);
             const isAnswered = recordedPollHasAnswer(p, answers[p.id]);
             const revealReady = recordedPollLeaderboardEligible(p, answers[p.id], currentTime);
-            const marked = p.type === "INTEGER" || p.type === "NUMERICAL"
-              ? answers[p.id]?.numericAnswer
-              : answers[p.id]?.choices?.map(id =>
-                  p.options.find(option => option.id === id)?.label || String(id)).join(", ");
-            const correct = p.type === "INTEGER" || p.type === "NUMERICAL"
-              ? p.correctNumericAnswer
-              : p.type === "THUMBS" ? null :
-                p.correctOptionIds.map(id =>
-                  p.options.find(option => option.id === id)?.label || String(id)).join(", ");
             return <button key={p.id} type="button" className="pw-poll-list-row" onClick={() => openPoll(p)}
               aria-label={"Poll " + p.sequence + ", jump to " + timeLabel(p.startSeconds)}>
               <span className="pw-poll-chart" aria-hidden="true"><span /><span /><span /></span>
               <span className="pw-poll-list-label">
                 <b>Poll {p.sequence}</b>
                 <span className="pw-poll-list-meta">
-                  <span>At {timeLabel(p.startSeconds)}</span>
-                  {isAnswered && marked !== undefined && marked !== "" &&
-                    <span className="pw-poll-marked">Marked: {marked}</span>}
-                  {revealReady && correct !== null && correct !== undefined && correct !== "" &&
-                    <span className="pw-poll-correct-answer">Correct: {correct}</span>}
-                  {isAnswered && outcome === "voted" && <span className="pw-poll-voted">Voted</span>}
+                  <span>{timeLabel(p.startSeconds)}</span>
+                  {isAnswered && <span className={"pw-poll-list-status " + (
+                    revealReady && outcome === "correct" ? "is-right" :
+                    revealReady && outcome === "wrong" ? "is-wrong" : "is-saved"
+                  )}>
+                    {revealReady && outcome === "correct" ? "Correct" :
+                     revealReady && outcome === "wrong" ? "Incorrect" : "Answered"}
+                  </span>}
                 </span>
               </span>
               <span className="pw-poll-arrow" aria-hidden="true">→</span>
@@ -248,8 +243,7 @@ export default function LecturePollPanel(props: Props) {
           })}
       </div> : <div className="pw-poll-leaderboard pw-poll-pw-leaderboard" aria-label="Recorded poll leaderboard">
         {displayedRankedPoll ? <>
-          <p className="pw-poll-leaderboard-source"><span aria-hidden="true">ⓘ</span>
-            Leaderboard is based on live class attempts.</p>
+          <p className="pw-poll-leaderboard-source">PW Leaderboard</p>
           <ol className="pw-poll-pw-ranks" aria-label={"Top rankings for poll " + displayedRankedPoll.sequence}>
             {(displayedRankedPoll.leaderboard || []).map(row =>
               <li key={row.rank} className="pw-poll-pw-rank-row">
@@ -287,8 +281,9 @@ export default function LecturePollPanel(props: Props) {
   // Submitted historical ranks can be shown immediately; no answer -> no ranks.
   // Source correct answer becomes visible to everyone only once their
   // original poll countdown ends, independently of video seek.
-  const showPollLeaderboard = submitted && (clock.ended ||
-    recordedPollLeaderboardEligible(active, saved, currentTime));
+  // Reveal correct options ONLY when playback reaches the upstream result
+  // timestamp. Timer expiry or submission alone must not leak answers.
+  const showPollLeaderboard = recordedPollLeaderboardEligible(active, saved, currentTime);
   // Let submitted users navigate to the leaderboard even when the upstream
   // VPD has no ranks; show an explicit provider-data empty state there.
   const canOpenLeaderboard = submitted;
@@ -356,15 +351,13 @@ export default function LecturePollPanel(props: Props) {
         </div>}
         <div className={"pw-poll-result-feedback pw-poll-result-feedback-" + outcome}>
           <strong>{outcome === "voted" ? "✓ Vote recorded for practice" :
-            outcome === "correct" ? "✓ Answered correctly!" :
-            outcome === "wrong" ? "Review your answer" : "Your answer has been recorded"}</strong>
-          <small>Saved practice response · {saved.responseSeconds}s response time</small>
+            outcome === "correct" ? "✓ Correct answer" :
+            outcome === "wrong" ? "Incorrect answer" : "Answer saved"}</strong>
         </div>
         {canOpenLeaderboard ? <button type="button" className="pw-poll-see-leaderboard"
           onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
           See Leaderboard
         </button> : null}
-        <small className="pw-poll-result-note">Leaderboard uses real historical VPD rows when supplied. Your practice answer is local.</small>
       </div> : <>
         {active.type === "THUMBS" ? <div className="pw-poll-thumbs-entry" role="group" aria-label="Thumbs up or thumbs down feedback">
           <p>How was this part of the lecture?</p>
@@ -382,7 +375,6 @@ export default function LecturePollPanel(props: Props) {
               </button>;
             })}
           </div>
-          <small>Feedback is saved on this device only, not sent to PW.</small>
         </div> : numericType ? <div className="pw-poll-integer-entry">
           <label htmlFor={"poll-integer-" + active.id}>Your Answer</label>
           <input id={"poll-integer-" + active.id} type="text"
@@ -390,10 +382,7 @@ export default function LecturePollPanel(props: Props) {
             autoComplete="off" pattern={active.type === "INTEGER" ? "[+-]?[0-9]+" : "[+-]?[0-9]+([.][0-9]+)?"} maxLength={20}
             placeholder={active.type === "INTEGER" ? "Enter integer answer" : "Enter numerical answer"} value={integerInput}
             disabled={!voting} onChange={e => setIntegerInput(e.target.value)}
-            aria-describedby={"poll-integer-help-" + active.id} />
-          <small id={"poll-integer-help-" + active.id}>{active.type === "INTEGER"
-            ? "Enter a whole number, such as 0, 12 or -3."
-            : "Enter a numeric answer, such as 2.75 or -0.5."}</small>
+            aria-label={active.type === "INTEGER" ? "Integer answer" : "Numerical answer"} />
         </div> : <div className="pw-poll-active-options" data-poll-type={active.type === "MULTIPLE" ? "multiple" : "single"}
           role="group" aria-label={active.type === "MULTIPLE" ? "Select all correct answers" : "Select one correct answer"}>
           {active.options.map((option, index) => {
@@ -423,7 +412,6 @@ export default function LecturePollPanel(props: Props) {
           <strong>✓ Answer saved on this device</strong>
           <span>Selected: {numericType ? saved.numericAnswer :
             saved.choices.map(id => active.options.find(o => o.id === id)?.label || String(id)).join(", ")}</span>
-          <small>Voting is saved locally. You can view the recorded leaderboard.</small>
         </div>}
         {canOpenLeaderboard && <button type="button" className="pw-poll-see-leaderboard"
           onClick={() => { setLeaderboardPollId(active.id); setTab("leaderboard"); onSelect(null); }}>
@@ -445,7 +433,7 @@ export default function LecturePollPanel(props: Props) {
     </div>
     <div className="pw-poll-reference-footer">
       {!showPollLeaderboard && <div className="pw-poll-actions">
-        <button type="button" className="pw-poll-seek" onClick={onSkip}>Skip Poll</button>
+        <button type="button" className="pw-poll-seek" onClick={onSkip}>Skip / Close</button>
         <button type="button" className="pw-poll-save"
           disabled={!voting || (numericType ? !validNumericInput : selected.length === 0)}
           onClick={() => {
@@ -459,8 +447,7 @@ export default function LecturePollPanel(props: Props) {
       </div>}
       <div className="pw-poll-reference-small-print">
         <button type="button" onClick={() => onSelect(null)}>Poll List</button>
-        <span>PW MAX practice · Answers stay on this device for 2 hours</span>
-        <button type="button" onClick={() => onSeek(active.startSeconds)}>Replay</button>
+        <button type="button" onClick={() => { onSeek(active.startSeconds); onSkip(); }}>Resume Video</button>
       </div>
     </div>
   </div>;
