@@ -12,6 +12,7 @@ import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writ
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
 import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
 import { pwLevelBadgeUrl } from "./pw-badge-assets.mjs";
+import { pwProfileTheme } from "./pw-profile-theme.mjs";
 import { clampDvrTarget, normalizeDvrWindow, seekTargetFromRatio } from "./live-seek-logic.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
@@ -3489,7 +3490,7 @@ function WatchVideoInner() {
                   <div className="pw-chat-profile-backdrop" role="presentation"
                     onClick={() => setSelectedChatProfile(null)}>
                     <div role="dialog" aria-modal="true" aria-label="PW student profile"
-                      className={"pw-chat-profile-card" + ((chatProfiles[selectedChatProfile]?.level ?? 0) >= 10 ? " is-advanced" : "")}
+                      className={"pw-chat-profile-card theme-" + pwProfileTheme(chatProfiles[selectedChatProfile])}
                       onClick={event => event.stopPropagation()}>
                       <div className="pw-chat-profile-portrait">
                         {chatProfiles[selectedChatProfile]?.avatar || chatMessages.find(m => m.userId === selectedChatProfile)?.avatar
@@ -4008,41 +4009,65 @@ function WatchVideoInner() {
           position:absolute;inset:0;z-index:80;display:grid;
           place-items:center;padding:30px 12px;background:rgba(0,0,0,.76)
         }
+        /* PW Watch screenshot-matched 370 x ~240px profile card. A Level 9
+           user can be blue OR gold; the theme comes from profile values,
+           rather than a single hard-coded "Level 9 means blue" assumption. */
         .pw-chat-profile-card{
+          --pw-profile-cover:#647184;
+          --pw-profile-edge:#c8d0dc;
+          --pw-profile-avatar-edge:#fff;
           position:relative;width:100%;max-width:370px;margin:24px 0 18px;
-          border:1px solid #b99b26;border-radius:12px;background:#fff;
-          box-shadow:0 18px 48px rgba(0,0,0,.22);text-align:center;overflow:visible
+          border:1px solid var(--pw-profile-edge);
+          border-radius:12px;background:#fff;
+          box-shadow:0 17px 43px rgba(0,0,0,.19);
+          text-align:center;overflow:visible;box-sizing:border-box;
         }
-        /* PW-inspired warm profile card accent for high-level accounts. */
-        .pw-chat-profile-card.is-advanced{border-color:#c8a23b}
-        .pw-chat-profile-card.is-advanced .pw-chat-profile-cover{background-color:#624216}
-        .pw-chat-profile-card.is-advanced .pw-chat-profile-portrait{border-color:#e3b72e}
+        .pw-chat-profile-card.theme-blue{
+          --pw-profile-cover:#285392;
+          --pw-profile-edge:#98b4dd;
+        }
+        .pw-chat-profile-card.theme-green{
+          --pw-profile-cover:#384800;
+          --pw-profile-edge:#a8b37d;
+        }
+        .pw-chat-profile-card.theme-gold{
+          --pw-profile-cover:#63450f;
+          --pw-profile-edge:#c4a43c;
+        }
+        .pw-chat-profile-card.theme-bronze{
+          --pw-profile-cover:#82502c;
+          --pw-profile-edge:#d4b499;
+        }
         .pw-chat-profile-portrait{
           position:absolute;z-index:3;top:-37px;left:50%;transform:translateX(-50%);
-          width:74px;height:74px;border:2px solid #c5a63a;border-radius:50%;
-          display:grid;place-items:center;overflow:hidden;background:#ebebef;
-          color:#9a9aa3;font-size:21px;font-weight:800
+          width:74px;height:74px;border:2px solid var(--pw-profile-avatar-edge);
+          border-radius:50%;box-sizing:border-box;
+          display:grid;place-items:center;overflow:hidden;background:#d5d8dd;
+          color:#fff;font-size:21px;font-weight:800
         }
         .pw-chat-profile-portrait img{width:100%;height:100%;object-fit:cover}
         .pw-chat-profile-cover{
+          box-sizing:border-box;
           position:relative;display:flex;align-items:center;justify-content:flex-end;
-          min-height:133px;padding:72px 12px 18px;border-radius:10px 10px 0 0;
-          background-color:#63450f;
-          background-image:repeating-linear-gradient(45deg,transparent 0 26px,rgba(0,0,0,.42) 26px 28px,transparent 28px 54px),
-            repeating-linear-gradient(-45deg,transparent 0 26px,rgba(0,0,0,.42) 26px 28px,transparent 28px 54px);
-          color:#fff
+          min-height:86px;padding:43px 10px 15px;border-radius:10px 10px 0 0;
+          background-color:var(--pw-profile-cover);
+          background-image:
+            repeating-linear-gradient(45deg,transparent 0 30px,rgba(0,0,0,.35) 30px 32px,transparent 32px 61px),
+            repeating-linear-gradient(-45deg,transparent 0 30px,rgba(0,0,0,.35) 30px 32px,transparent 32px 61px);
+          color:#fff;
         }
         .pw-chat-profile-cover strong{
-          color:#fff;font-size:17px;font-weight:650;line-height:1.25
+          color:#fff;font-size:17px;font-weight:650;line-height:1.25;
+          text-shadow:0 1px 1px rgba(0,0,0,.13);
         }
         .pw-chat-profile-stats{
           display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-          gap:9px;padding:15px 14px 14px;justify-content:stretch
+          gap:9px;padding:14px 13px 12px;justify-content:stretch
         }
         .pw-chat-profile-stats>div{
           display:grid;grid-template-columns:41px minmax(0,1fr);
           grid-template-rows:auto auto;align-items:center;
-          min-width:0;min-height:62px;column-gap:7px;row-gap:2px;
+          min-width:0;min-height:60px;column-gap:7px;row-gap:2px;
           padding:8px 8px;border:1px solid #d3d5df;border-radius:5px;
           background:linear-gradient(#fff,#f1f2f6);text-align:left
         }
@@ -4074,7 +4099,7 @@ function WatchVideoInner() {
         }
         @media(max-width:470px){
           .pw-chat-profile-card{max-width:345px}
-          .pw-chat-profile-stats{padding:13px 10px;gap:7px}
+          .pw-chat-profile-stats{padding:12px 10px 11px;gap:7px}
         }
 
         .chat-refresh-note {
