@@ -2987,13 +2987,14 @@ function WatchVideoInner() {
             (playbackKind === 'recorded' && lecturePolls.length > 0)) && (
             <button type="button"
               aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
-              title={recordedPollVotingNow ? 'Poll is open — answer before time ends' : (playbackKind === 'live' ? 'Live polls' : 'Recorded polls (' + lecturePolls.length + ')')}
+              title={activePanel === 'polls' ? 'Close Poll' : 'Open Polls'}
               style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
                 display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
-                color:recordedPollVotingNow?'#fff':'#252535',
-                background:recordedPollVotingNow?'#4f62ef':'#fff',
+                color:recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null ? '#fff' : '#252535',
+                background:recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null ? '#4f62ef' : '#fff',
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
+              onPointerUp={e => e.stopPropagation()}
               onClick={e => {e.stopPropagation();setSelectedPollId(null);
                 setActivePanel(prev => prev === 'polls' ? 'none' : 'polls');}}>
               <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true">
@@ -3357,7 +3358,12 @@ function WatchVideoInner() {
                   setSelectedPollId(id);
                 }}
                 pollStartedAt={pollStartedAt}
-                onSkip={() => { setSelectedPollId(null); setActivePanel('none'); }}
+                onSkip={() => {
+                  // Skip/Close returns to normal video. It does not create
+                  // an answer or restart the original poll's wall clock.
+                  setSelectedPollId(null);
+                  setActivePanel('none');
+                }}
                 onSeek={seconds => {
                   if (videoRef.current) {
                     const target = Math.max(0, seconds);
