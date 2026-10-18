@@ -2748,7 +2748,7 @@ function WatchVideoInner() {
     const mobile = typeof window !== "undefined" &&
       window.matchMedia("(max-width: 900px)").matches;
     if (mobile) {
-      // Don't depend on screen.orientation.lock() (often blocked on phones).
+      // Don't depend on browser rotation permissions (often blocked on phones).
       // A CSS-rotated, full-viewport horizontal video mode works in portrait
       // too and keeps the video aspect ratio instead of growing its height.
       setActivePanel("none");
