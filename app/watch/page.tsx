@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
@@ -10,6 +10,7 @@ import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./Lect
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
+import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
 import { clampDvrTarget, normalizeDvrWindow, seekTargetFromRatio } from "./live-seek-logic.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
@@ -302,6 +303,9 @@ function WatchVideoInner() {
   const recordedSlidesLoadedRef = useRef(false);
   const recordedChatLoadedRef = useRef(false);
   const recordedChatCursorRef = useRef("");
+  const recordedChatPagingModeRef = useRef<"cursor" | "page">("cursor");
+  const recordedMorePendingRef = useRef(false);
+  const recordedRevealIdRef = useRef("");
   const lastSlidePopupIdRef = useRef("");
   const slidePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
@@ -795,6 +799,9 @@ function WatchVideoInner() {
     recordedSlidesLoadedRef.current = false;
     recordedChatLoadedRef.current = false;
     recordedChatCursorRef.current = "";
+    recordedChatPagingModeRef.current = "cursor";
+    recordedMorePendingRef.current = false;
+    recordedRevealIdRef.current = "";
     liveChatInitialLoadedRef.current = false;
     liveChatFetchInFlightRef.current = false;
     chatStickToBottomRef.current = true;
@@ -1538,7 +1545,7 @@ function WatchVideoInner() {
     setChatLoading(true);
     const qs = new URLSearchParams({
       batchId:params.parentId, scheduleId:params.childId,
-      page:"1"
+      page:"1",feed:"comments"
     });
     if (params.subjectId) qs.set("subjectId",params.subjectId);
     if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
@@ -1560,18 +1567,18 @@ function WatchVideoInner() {
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false;
         setIsChatOff(Boolean(explicitOff));
         const rawComments = extractChatRows(chat);
-        const messages = normalizeChatRows(rawComments);
-        const last = rawComments[rawComments.length - 1];
-        recordedChatCursorRef.current = /^[a-f0-9]{24}$/i.test(String(last?._id || "")) ?
-          String(last._id) : "";
+        // Match PW's recorded comment feed (latest first, older on Load More).
+        const messages = normalizeChatRows(rawComments).reverse();
+        recordedChatCursorRef.current = recordedCommentCursor(rawComments);
+        recordedChatPagingModeRef.current = recordedChatCursorRef.current ? "cursor" : "page";
         recordedChatLoadedRef.current = true;
         setRecordedChatPage(1);
-        setHasMoreRecordedComments(messages.length >= Math.max(1,Number(chat?.paginate?.limit) || 20) &&
-          Boolean(recordedChatCursorRef.current));
+        // Some valid PW pages have no Mongo cursor, but support page=2.
+        setHasMoreRecordedComments(recordedCommentsHasMore(chat,rawComments,messages.length));
         setChatMessages(previous => {
           const locals = previous.filter(row => row.isLocal);
           const localIds = new Set(locals.map(row => row.id));
-          return [...messages.filter(row => !localIds.has(row.id)), ...locals].slice(-700);
+          return [...locals, ...messages.filter(row => !localIds.has(row.id))].slice(0,900);
         });
         setChatError("");
       } else {
@@ -1942,65 +1949,75 @@ function WatchVideoInner() {
   ]);
 
   const loadMoreRecordedComments = async () => {
-    if (
-      chatLiveMode ||
-      loadingMoreComments ||
-      !hasMoreRecordedComments ||
-      !params.parentId ||
-      !params.childId
-    ) return;
+    if (chatLiveMode || recordedMorePendingRef.current ||
+        !hasMoreRecordedComments || !params.parentId || !params.childId) return;
 
-    const nextPage = recordedChatPage + 1;
-    const body = chatBodyRef.current;
-    const oldHeight = body?.scrollHeight || 0;
-    const oldTop = body?.scrollTop || 0;
-
+    recordedMorePendingRef.current = true;
     setLoadingMoreComments(true);
-    try {
-      // Page >1 returns only comments + author profiles, not duplicate slides.
-      const auxQs = new URLSearchParams({
-        batchId:params.parentId,scheduleId:params.childId,page:String(nextPage)
-      });
-      if (params.subjectId) auxQs.set("subjectId",params.subjectId);
-      if (recordedChatCursorRef.current) auxQs.set("lastSeenId",recordedChatCursorRef.current);
-      const res = await fetch(`/api/lecture-aux?${auxQs.toString()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
+    const nextPage = recordedChatPage + 1;
+    const originalCursor = recordedChatCursorRef.current;
+    const wasUsingCursor = recordedChatPagingModeRef.current === "cursor" &&
+      Boolean(originalCursor);
 
-      if (!res.ok) throw new Error(`Comments HTTP ${res.status}`);
-      const json = await res.json().catch(() => ({}));
-      mergeChatProfiles(json.profiles);
+    // A cursor is preferred, but PW also has recorded feeds with page numbers
+    // and no per-comment Mongo IDs. Never request the unpaged conversation API.
+    const readPage = async (withCursor: boolean) => {
+      const qs = new URLSearchParams({
+        batchId:params.parentId,scheduleId:params.childId,
+        page:String(nextPage),feed:"comments"
+      });
+      if (params.subjectId) qs.set("subjectId",params.subjectId);
+      if (withCursor && originalCursor) qs.set("lastSeenId",originalCursor);
+      const res = await fetch("/api/lecture-aux?" + qs.toString(), {
+        credentials:"include",cache:"no-store"
+      });
+      if (!res.ok) throw new Error("Comments HTTP " + res.status);
+      const json = await res.json().catch(() => null);
+      if (!json?.success || !json.chat) throw new Error("Comments are temporarily unavailable");
       const rows = extractChatRows(json.chat);
-      const messages = normalizeChatRows(rows);
-      const previousCursor = recordedChatCursorRef.current;
-      const lastRow = rows[rows.length - 1];
-      const nextCursor = /^[a-f0-9]{24}$/i.test(String(lastRow?._id || "")) ?
-        String(lastRow._id) : "";
-      if (!messages.length || !nextCursor || nextCursor === previousCursor) {
+      return {json,rows,messages:normalizeChatRows(rows)};
+    };
+
+    try {
+      let result = await readPage(wasUsingCursor);
+      const currentIds = new Set(chatMessages.map(row=>row.id));
+      let fresh = result.messages.filter(row=>!currentIds.has(row.id));
+      // If a cursor is ignored by the upstream, try page-number pagination
+      // once before declaring the provider exhausted.
+      if (wasUsingCursor && result.rows.length > 0 && fresh.length === 0) {
+        result = await readPage(false);
+        fresh = result.messages.filter(row=>!currentIds.has(row.id));
+        recordedChatPagingModeRef.current = "page";
+      }
+      if (!result.rows.length || !fresh.length) {
         setHasMoreRecordedComments(false);
+        setChatError("No further unique comments were returned for this lecture.");
         return;
       }
 
-      setChatMessages(prev => {
-        const existingIds = new Set(prev.map(m => m.id));
-        const older = messages.filter(m => !existingIds.has(m.id));
-        if (!older.length) setHasMoreRecordedComments(false);
-        return [...older, ...prev].slice(-900);
-      });
-      recordedChatCursorRef.current = nextCursor;
-      setHasMoreRecordedComments(messages.length >= Math.max(1,Number(json.chat?.paginate?.limit) || 20));
-      setRecordedChatPage(nextPage);
+      mergeChatProfiles(result.json.profiles);
+      const nextCursor = recordedCommentCursor(result.rows);
+      if (!nextCursor || nextCursor === originalCursor)
+        recordedChatPagingModeRef.current = "page";
+      else if (recordedChatPagingModeRef.current === "cursor")
+        recordedChatCursorRef.current = nextCursor;
 
-      requestAnimationFrame(() => {
-        const el = chatBodyRef.current;
-        if (!el) return;
-        const delta = el.scrollHeight - oldHeight;
-        el.scrollTop = oldTop + Math.max(0, delta);
-      });
+      // The next batch may be older OR newer. Sort the combined messages
+      // chronologically, keep IDs unique, and focus on the newly loaded rows.
+      chatStickToBottomRef.current = false;
+      // Reveal the first newly loaded older comment only AFTER React commits.
+      recordedRevealIdRef.current = fresh[0].id;
+      setChatMessages(prev => mergeRecordedCommentPages(prev,result.messages,900));
+      setRecordedChatPage(nextPage);
+      setHasMoreRecordedComments(recordedCommentsHasMore(
+        result.json.chat,result.rows,
+        chatMessages.filter(row=>!row.isLocal).length+fresh.length
+      ));
+      setChatError("");
     } catch (err: any) {
-      setChatError(err?.message || "Could not load older comments");
+      setChatError(err?.message || "Could not load more comments");
     } finally {
+      recordedMorePendingRef.current = false;
       setLoadingMoreComments(false);
     }
   };
@@ -2008,17 +2025,42 @@ function WatchVideoInner() {
   useEffect(() => {
     if (activePanel !== 'chat') return;
     requestAnimationFrame(() => {
-      chatStickToBottomRef.current = true;
+      chatStickToBottomRef.current = chatLiveMode;
       setUnreadChatCount(0);
       setShowScrollDown(false);
-      chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      if (chatLiveMode) chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      else if (chatBodyRef.current) chatBodyRef.current.scrollTop = 0;
     });
-  }, [activePanel]);
+  }, [activePanel,chatLiveMode]);
+
+  // React may batch the comments state update past requestAnimationFrame.
+  // A layout effect runs after the new comments exist in the DOM, so Load More
+  // reveals page 2 instead of leaving it hidden outside the viewport.
+  useLayoutEffect(() => {
+    const id = recordedRevealIdRef.current;
+    if (!id || chatLiveMode || activePanel !== "chat") return;
+    const container = chatBodyRef.current;
+    if (!container) return;
+    const target = Array.from(container.querySelectorAll<HTMLElement>(".chat-msg"))
+      .find(node => node.dataset.commentId === id);
+    if (!target) return;
+    recordedRevealIdRef.current = "";
+    container.scrollTop += target.getBoundingClientRect().top -
+      container.getBoundingClientRect().top - 18;
+    setShowScrollDown(container.scrollTop > 110);
+  }, [chatMessages,activePanel,chatLiveMode]);
 
   const handleChatScroll = () => {
     const el = chatBodyRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (!chatLiveMode) {
+      // PW recorded comments are newest-first; the jump control returns to top.
+      chatStickToBottomRef.current = false;
+      setShowScrollDown(el.scrollTop > 110);
+      setUnreadChatCount(0);
+      return;
+    }
     const nearBottom = distance < 110;
     chatStickToBottomRef.current = nearBottom;
     setShowScrollDown(!nearBottom);
@@ -2029,14 +2071,16 @@ function WatchVideoInner() {
   };
 
   const scrollToBottom = () => {
-    chatStickToBottomRef.current = true;
+    chatStickToBottomRef.current = chatLiveMode;
     setUnreadChatCount(0);
     setShowScrollDown(false);
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (chatLiveMode) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    else chatBodyRef.current?.scrollTo({top:0,behavior:'smooth'});
   };
 
   useEffect(() => {
     if (
+      chatLiveMode &&
       activePanel === 'chat' &&
       chatStickToBottomRef.current &&
       chatEndRef.current
@@ -2757,7 +2801,8 @@ function WatchVideoInner() {
       isLocal: true,
     };
 
-    setChatMessages(prev => [...prev, local].slice(-900));
+    setChatMessages(prev => chatLiveMode ? [...prev, local].slice(-900) :
+      mergeRecordedCommentPages(prev,[local],900));
     setChatInput("");
     chatStickToBottomRef.current = true;
     setUnreadChatCount(0);
@@ -3304,7 +3349,7 @@ function WatchVideoInner() {
                     </div>
                   ) : (
                     chatMessages.map(msg => (
-                      <article key={msg.id} className={`chat-msg pw-original-comment ${msg.isLocal ? 'chat-msg-local' : ''}`}>
+                      <article key={msg.id} data-comment-id={msg.id} className={`chat-msg pw-original-comment ${msg.isLocal ? 'chat-msg-local' : ''}`}>
                         <div className="pw-comment-row">
                           <button type="button" className="chat-avatar pw-chat-author-button"
                             aria-label={"View " + msg.user + " profile"}
@@ -3348,13 +3393,18 @@ function WatchVideoInner() {
                     ))
                   )}
 
-                  {!chatLiveMode && hasMoreRecordedComments && chatMessages.length > 0 && (
+                  {!chatLiveMode && recordedChatLoadedRef.current && chatMessages.some(m => !m.isLocal) && (
+                    <div role="status" aria-live="polite" className="chat-refresh-note">
+                      Showing {chatMessages.filter(m => !m.isLocal).length} comments
+                    </div>
+                  )}
+                  {!chatLiveMode && hasMoreRecordedComments && recordedChatLoadedRef.current && (
                     <button
                       className="load-more-comments"
                       onClick={loadMoreRecordedComments}
                       disabled={loadingMoreComments}
                     >
-                      {loadingMoreComments ? 'Loading older comments…' : 'Load older comments'}
+                      {loadingMoreComments ? 'Loading comments…' : 'Load more comments'}
                     </button>
                   )}
 
@@ -3367,8 +3417,8 @@ function WatchVideoInner() {
                   <div ref={chatEndRef} style={{ height: "1px", width: "100%" }} />
 
                   {showScrollDown && (
-                    <button className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Jump to newest messages">
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                    <button className="scroll-bottom-btn" onClick={scrollToBottom} aria-label={chatLiveMode ? "Jump to newest messages" : "Jump to latest recorded comments"}>
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" style={!chatLiveMode ? { transform:"rotate(180deg)" } : undefined}>
                         <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
                       </svg>
                       {unreadChatCount > 0 && <span>{unreadChatCount}</span>}
