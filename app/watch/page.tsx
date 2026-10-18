@@ -3240,7 +3240,11 @@ function WatchVideoInner() {
                 
                 <div className="control-row">
                   <div className="left-controls">
-                    <button className="ctrl-btn" onClick={togglePlay}>
+                    <button className="ctrl-btn" type="button" onClick={togglePlay}
+                      aria-label={playing ? "Pause video" : "Play video"}
+                      title={playing ? "Pause" : "Play"}
+                      onPointerDown={e => e.stopPropagation()}
+                      onPointerUp={e => e.stopPropagation()}>
                       {playing ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg> 
                               : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>}
                     </button>
@@ -3747,8 +3751,6 @@ function WatchVideoInner() {
         .panel-close-button { border:0;background:transparent; padding:5px; min-width:34px;min-height:34px;border-radius:6px; }
         .panel-close-button:hover { background:#f2f1f7; }
         .panel-close-button:focus-visible { outline:2px solid #7358fc;outline-offset:2px; }
-        .cut-icon-desktop { display: block; }
-        .cut-icon-mobile { display: none; }
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
         
         .pinned-chat { background: #eef0f3; color: #333; padding: 12px 15px; font-size: 13px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #ddd; z-index: 5; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
@@ -4352,6 +4354,13 @@ function WatchVideoInner() {
             padding:0;
             touch-action:manipulation;
           }
+          /* Give the actual Play/Pause button a larger 36px touch target
+             without returning to the old toolbar overflow. */
+          .video-area .bottom-bar .left-controls > .ctrl-btn:first-child {
+            flex:0 0 36px;
+            width:36px;
+            height:36px;
+          }
           .video-area .bottom-bar .ctrl-btn svg {
             width:clamp(19px, 6vw, 24px);
             height:clamp(19px, 6vw, 24px);
@@ -4458,8 +4467,6 @@ function WatchVideoInner() {
             transform:rotate(90deg) translateY(-100%);
           }
           .player-wrapper { flex-direction: column; }
-          .cut-icon-desktop { display: none; }
-          .cut-icon-mobile { display: block; }
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
           .video-element { width: 100%; height: 100%; }
           .video-area.youtube-video-area { display:flex; height:max(390px, calc(100vw * 9 / 16 + 190px)) !important; aspect-ratio:auto; }
