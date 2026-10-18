@@ -44,7 +44,7 @@ test("comments, student profile and both poll leaderboards use official images w
   const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
   const polls=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
   const pollCss=readFileSync(new URL("./lecture-polls.css",import.meta.url),"utf8");
-  assert.match(watch,/src=\{pwLevelBadgeUrl\(chatProfiles\[msg\.userId \|\| ""\]\?\.level \?\? msg\.badge1\)\}/);
+  assert.match(watch,/src=\{pwLevelBadgeUrl\(chatProfiles\[msg\.userId \|\| ""\]\?\.level \?\? msg\.badge2\)\}/);
   assert.match(watch,/src=\{pwLevelBadgeUrl\(chatProfiles\[selectedChatProfile\]\.level\)\}/);
   assert.match(watch,/className="pw-level-badge-image"/);
   assert.match(watch,/className="pw-profile-level-badge-image"/);
