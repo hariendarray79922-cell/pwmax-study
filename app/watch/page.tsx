@@ -1565,7 +1565,8 @@ function WatchVideoInner() {
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false;
         setIsChatOff(Boolean(explicitOff));
         const rawComments = extractChatRows(chat);
-        const messages = normalizeChatRows(rawComments);
+        // Match PW's recorded comment feed (latest first, older on Load More).
+        const messages = normalizeChatRows(rawComments).reverse();
         recordedChatCursorRef.current = recordedCommentCursor(rawComments);
         recordedChatPagingModeRef.current = recordedChatCursorRef.current ? "cursor" : "page";
         recordedChatLoadedRef.current = true;
@@ -1575,7 +1576,7 @@ function WatchVideoInner() {
         setChatMessages(previous => {
           const locals = previous.filter(row => row.isLocal);
           const localIds = new Set(locals.map(row => row.id));
-          return [...messages.filter(row => !localIds.has(row.id)), ...locals].slice(-700);
+          return [...locals, ...messages.filter(row => !localIds.has(row.id))].slice(0,900);
         });
         setChatError("");
       } else {
@@ -2009,7 +2010,7 @@ function WatchVideoInner() {
         chatMessages.filter(row=>!row.isLocal).length+fresh.length
       ));
       setChatError("");
-      const firstNewId = fresh[0].id;
+      const firstNewId = fresh[fresh.length-1].id;
       requestAnimationFrame(() => {
         const container = chatBodyRef.current;
         if (!container) return;
@@ -2032,17 +2033,25 @@ function WatchVideoInner() {
   useEffect(() => {
     if (activePanel !== 'chat') return;
     requestAnimationFrame(() => {
-      chatStickToBottomRef.current = true;
+      chatStickToBottomRef.current = chatLiveMode;
       setUnreadChatCount(0);
       setShowScrollDown(false);
-      chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      if (chatLiveMode) chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      else if (chatBodyRef.current) chatBodyRef.current.scrollTop = 0;
     });
-  }, [activePanel]);
+  }, [activePanel,chatLiveMode]);
 
   const handleChatScroll = () => {
     const el = chatBodyRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (!chatLiveMode) {
+      // PW recorded comments are newest-first; the jump control returns to top.
+      chatStickToBottomRef.current = false;
+      setShowScrollDown(el.scrollTop > 110);
+      setUnreadChatCount(0);
+      return;
+    }
     const nearBottom = distance < 110;
     chatStickToBottomRef.current = nearBottom;
     setShowScrollDown(!nearBottom);
@@ -2053,14 +2062,16 @@ function WatchVideoInner() {
   };
 
   const scrollToBottom = () => {
-    chatStickToBottomRef.current = true;
+    chatStickToBottomRef.current = chatLiveMode;
     setUnreadChatCount(0);
     setShowScrollDown(false);
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (chatLiveMode) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    else chatBodyRef.current?.scrollTo({top:0,behavior:'smooth'});
   };
 
   useEffect(() => {
     if (
+      chatLiveMode &&
       activePanel === 'chat' &&
       chatStickToBottomRef.current &&
       chatEndRef.current
@@ -2781,7 +2792,8 @@ function WatchVideoInner() {
       isLocal: true,
     };
 
-    setChatMessages(prev => [...prev, local].slice(-900));
+    setChatMessages(prev => chatLiveMode ? [...prev, local].slice(-900) :
+      mergeRecordedCommentPages(prev,[local],900));
     setChatInput("");
     chatStickToBottomRef.current = true;
     setUnreadChatCount(0);
@@ -3391,7 +3403,7 @@ function WatchVideoInner() {
                   <div ref={chatEndRef} style={{ height: "1px", width: "100%" }} />
 
                   {showScrollDown && (
-                    <button className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Jump to newest messages">
+                    <button className="scroll-bottom-btn" onClick={scrollToBottom} aria-label={chatLiveMode ? "Jump to newest messages" : "Jump to latest recorded comments"}>
                       <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                         <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
                       </svg>
