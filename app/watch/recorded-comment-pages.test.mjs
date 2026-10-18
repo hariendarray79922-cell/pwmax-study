@@ -31,3 +31,11 @@ test("pagination is bounded and falls back to provider order when timestamps abs
   assert.deepEqual(merged.map(x=>x.id),["older","present"]);
   assert.equal(mergeRecordedCommentPages([{id:"present"}],[{id:"older"}],1).length,1);
 });
+
+test("bounded cache still reveals freshly requested older or newer pages",()=>{
+  const before=[{id:"b",sortTs:200},{id:"c",sortTs:300}];
+  assert.deepEqual(mergeRecordedCommentPages(before,[{id:"a",sortTs:100}],2)
+    .map(x=>x.id),["a","b"]);
+  assert.deepEqual(mergeRecordedCommentPages(before,[{id:"d",sortTs:400}],2)
+    .map(x=>x.id),["c","d"]);
+});
