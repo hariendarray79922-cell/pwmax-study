@@ -32,7 +32,7 @@ test("provider names, likes, metadata and profile links remain connected",()=>{
 test("Load More and live-chat socket remain intact",()=>{
   assert.match(watch,/const loadMoreRecordedComments = async \(\) =>/);
   assert.match(watch,/\{loadingMoreComments \? 'Loading…' : 'Load More'\}/);
-  assert.match(watch,/recordedRevealIdRef\.current = fresh\[0\]\.id/);
+  assert.doesNotMatch(watch,/recordedRevealIdRef/);
   assert.match(watch,/recordedCommentCursor\(rawComments\)/);
   assert.match(watch,/liveAuxVisible = chatLiveMode && Boolean\(params\.parentId && params\.childId\)/);
   assert.match(watch,/new WebSocket\(url\.toString\(\),\[/);
