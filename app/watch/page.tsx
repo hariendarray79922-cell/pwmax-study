@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
@@ -305,6 +305,7 @@ function WatchVideoInner() {
   const recordedChatCursorRef = useRef("");
   const recordedChatPagingModeRef = useRef<"cursor" | "page">("cursor");
   const recordedMorePendingRef = useRef(false);
+  const recordedRevealIdRef = useRef("");
   const lastSlidePopupIdRef = useRef("");
   const slidePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
@@ -800,6 +801,7 @@ function WatchVideoInner() {
     recordedChatCursorRef.current = "";
     recordedChatPagingModeRef.current = "cursor";
     recordedMorePendingRef.current = false;
+    recordedRevealIdRef.current = "";
     liveChatInitialLoadedRef.current = false;
     liveChatFetchInFlightRef.current = false;
     chatStickToBottomRef.current = true;
@@ -1989,7 +1991,7 @@ function WatchVideoInner() {
       }
       if (!result.rows.length || !fresh.length) {
         setHasMoreRecordedComments(false);
-        setChatError("");
+        setChatError("No further unique comments were returned for this lecture.");
         return;
       }
 
@@ -2003,6 +2005,8 @@ function WatchVideoInner() {
       // The next batch may be older OR newer. Sort the combined messages
       // chronologically, keep IDs unique, and focus on the newly loaded rows.
       chatStickToBottomRef.current = false;
+      // Reveal the first newly loaded older comment only AFTER React commits.
+      recordedRevealIdRef.current = fresh[0].id;
       setChatMessages(prev => mergeRecordedCommentPages(prev,result.messages,900));
       setRecordedChatPage(nextPage);
       setHasMoreRecordedComments(recordedCommentsHasMore(
@@ -2010,18 +2014,6 @@ function WatchVideoInner() {
         chatMessages.filter(row=>!row.isLocal).length+fresh.length
       ));
       setChatError("");
-      const firstNewId = fresh[fresh.length-1].id;
-      requestAnimationFrame(() => {
-        const container = chatBodyRef.current;
-        if (!container) return;
-        const element = Array.from(container.querySelectorAll<HTMLElement>(".chat-msg"))
-          .find(node=>node.dataset.commentId===firstNewId);
-        if (element) {
-          container.scrollTop += element.getBoundingClientRect().top -
-            container.getBoundingClientRect().top - 16;
-        }
-        setShowScrollDown(true);
-      });
     } catch (err: any) {
       setChatError(err?.message || "Could not load more comments");
     } finally {
@@ -2040,6 +2032,23 @@ function WatchVideoInner() {
       else if (chatBodyRef.current) chatBodyRef.current.scrollTop = 0;
     });
   }, [activePanel,chatLiveMode]);
+
+  // React may batch the comments state update past requestAnimationFrame.
+  // A layout effect runs after the new comments exist in the DOM, so Load More
+  // reveals page 2 instead of leaving it hidden outside the viewport.
+  useLayoutEffect(() => {
+    const id = recordedRevealIdRef.current;
+    if (!id || chatLiveMode || activePanel !== "chat") return;
+    const container = chatBodyRef.current;
+    if (!container) return;
+    const target = Array.from(container.querySelectorAll<HTMLElement>(".chat-msg"))
+      .find(node => node.dataset.commentId === id);
+    if (!target) return;
+    recordedRevealIdRef.current = "";
+    container.scrollTop += target.getBoundingClientRect().top -
+      container.getBoundingClientRect().top - 18;
+    setShowScrollDown(container.scrollTop > 110);
+  }, [chatMessages,activePanel,chatLiveMode]);
 
   const handleChatScroll = () => {
     const el = chatBodyRef.current;
@@ -3384,6 +3393,11 @@ function WatchVideoInner() {
                     ))
                   )}
 
+                  {!chatLiveMode && recordedChatLoadedRef.current && chatMessages.some(m => !m.isLocal) && (
+                    <div role="status" aria-live="polite" className="chat-refresh-note">
+                      Showing {chatMessages.filter(m => !m.isLocal).length} comments
+                    </div>
+                  )}
                   {!chatLiveMode && hasMoreRecordedComments && recordedChatLoadedRef.current && (
                     <button
                       className="load-more-comments"
