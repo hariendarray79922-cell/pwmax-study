@@ -354,7 +354,6 @@ function WatchVideoInner() {
   const xpDurationRef = useRef(0);
   const [showControls, setShowControls] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
-  const [isZoomed, setIsZoomed] = useState(false);
   // Mobile Zoom is a separate landscape-width layout, not portrait fullscreen.
   const [mobileWideZoom, setMobileWideZoom] = useState(false);
 
@@ -2716,7 +2715,7 @@ function WatchVideoInner() {
   };
   
   const fullscreen = async () => {
-    // Fullscreen is a separate control; never stack it with CSS landscape zoom.
+    // Fullscreen and mobile horizontal-wide zoom share the same expand control.
     if (mobileWideZoom) setMobileWideZoom(false);
     const el = document.getElementById("player-wrapper") as any;
     const video = videoRef.current as any;
@@ -2744,19 +2743,18 @@ function WatchVideoInner() {
     }
   };
 
-  const zoomOrLandscape = () => {
+  const zoomOrLandscape = async () => {
     const mobile = typeof window !== "undefined" &&
       window.matchMedia("(max-width: 900px)").matches;
     if (mobile) {
-      // Don't depend on browser rotation permissions (often blocked on phones).
-      // A CSS-rotated, full-viewport horizontal video mode works in portrait
-      // too and keeps the video aspect ratio instead of growing its height.
+      // A single expand button toggles CSS landscape even when
+      // browser orientation locking is unavailable.
       setActivePanel("none");
-      setIsZoomed(false);
       setMobileWideZoom(previous => !previous);
       return;
     }
-    setIsZoomed(previous => !previous);
+    // Desktop: the same button toggles native fullscreen.
+    await fullscreen();
   };
 
   useEffect(() => {
@@ -2956,13 +2954,13 @@ function WatchVideoInner() {
               src={youtubeIframeSrc}
               referrerPolicy="strict-origin-when-cross-origin"
               title={params.title}
-              className={`video-element ${isZoomed ? 'zoomed' : ''}`}
+              className="video-element"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
               style={{ border: "none", backgroundColor: "#000" }}
             /> : <div className="video-element" aria-label="Preparing video player" />
           ) : (
-            <video ref={videoRef} className={`video-element ${isZoomed ? 'zoomed' : ''}`} playsInline preload="auto" />
+            <video ref={videoRef} className="video-element" playsInline preload="auto" />
           )}
           {/* PW-style Poll icon: always for live, only when recorded polls exist. */}
           {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (playbackKind === 'live' ||
@@ -3250,19 +3248,15 @@ function WatchVideoInner() {
                     </button>
 
                     <button className="ctrl-btn" onClick={zoomOrLandscape}
-                      aria-label={mobileWideZoom ? "Exit horizontal wide view" : "Zoom video horizontally"}
-                      aria-pressed={mobileWideZoom || isZoomed}
-                      title={mobileWideZoom ? "Exit horizontal view" : (isZoomed ? "Fit to Screen" : "Horizontal / Landscape Zoom")}>
-                      {isZoomed || mobileWideZoom ? (
+                      aria-label={mobileWideZoom ? "Exit horizontal wide view" : "Expand video"}
+                      title={mobileWideZoom ? "Exit horizontal view" : "Horizontal on mobile / Fullscreen on desktop"}>
+                      {mobileWideZoom ? (
                           <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 5h5v2H7v3H5V5zm12 0h2v5h-2V7h-3V5h3zM5 14h2v3h3v2H5v-5zm12 0h2v5h-5v-2h3v-3z"/></svg>
                       ) : (
                           <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 3l2.3 2.3-2.89 2.87 1.42 1.42L18.7 6.7 21 9V3zM3 9l2.3-2.3 2.87 2.89 1.42-1.42L6.7 5.3 9 3H3zm6 12l-2.3-2.3 2.89-2.87-1.42-1.42L5.3 17.3 3 15v6zm12-6l-2.3 2.3-2.87-2.89-1.42 1.42 2.89 2.87L15 21h6z"/></svg>
                       )}
                     </button>
 
-                    <button className="ctrl-btn" onClick={fullscreen}>
-                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
-                    </button>
                   </div>
                 </div>
               </div>
@@ -3652,7 +3646,6 @@ function WatchVideoInner() {
         .youtube-watch-toolbar .youtube-volume-group .vol-slider { width:64px; }
         .youtube-watch-toolbar .youtube-volume-group .vol-slider:disabled { opacity:.3; cursor:not-allowed; }
         .youtube-toolbar-notice { display:block; padding:2px 4px 7px; color:#e9c585; font-size:11px; }
-        .video-element.zoomed { object-fit: cover; transform: scale(1.05); } 
 
         .side-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; color: #000; height: 100%; z-index: 30; border-left: 1px solid #eee; position: relative; overflow: hidden; }
         /* Poll gets wider desktop sidebar; other auxiliary panels stay unchanged. */
