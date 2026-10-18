@@ -3413,24 +3413,29 @@ function WatchVideoInner() {
                               <button type="button" className="user pw-chat-author-button"
                                 disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
                                 onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
-                              {(chatProfiles[msg.userId || ""]?.level ?? msg.badge1) != null &&
-                                <span className="pw-chat-author-level"
-                                  title={`Current Level: ${chatProfiles[msg.userId || ""]?.level ?? msg.badge1}`}>
+                              {/* PW comment screenshot: orange/red = current streak days;
+                                  blue/gold = student level/rank. Top 3 finishes are
+                                  profile-only and must NOT replace the rank badge. */}
+                              {(chatProfiles[msg.userId || ""]?.streak ?? msg.badge1) != null &&
+                                <span className="pw-chat-author-streak"
+                                  title={`Current Streak: ${chatProfiles[msg.userId || ""]?.streak ?? msg.badge1} days`}
+                                  aria-label={`Current streak ${chatProfiles[msg.userId || ""]?.streak ?? msg.badge1} days`}>
+                                  <span className="pw-badge-emblem pw-badge-emblem-streak">
+                                    {chatProfiles[msg.userId || ""]?.streak ?? msg.badge1}
+                                  </span>
+                                </span>}
+                              {(chatProfiles[msg.userId || ""]?.level ?? msg.badge2) != null &&
+                                <span className="pw-chat-author-rank"
+                                  title={`PW Level / Rank: ${chatProfiles[msg.userId || ""]?.level ?? msg.badge2}`}
+                                  aria-label={`PW level/rank ${chatProfiles[msg.userId || ""]?.level ?? msg.badge2}`}>
                                   <span className="pw-badge-emblem pw-badge-emblem-level">
-                                    {chatProfiles[msg.userId || ""]?.level ?? msg.badge1}
-                                    {pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge1) && (
+                                    {chatProfiles[msg.userId || ""]?.level ?? msg.badge2}
+                                    {pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge2) && (
                                       <img className="pw-level-badge-image"
-                                        src={pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge1)}
+                                        src={pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge2)}
                                         alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
                                         onError={event => { event.currentTarget.style.display = "none"; }} />
                                     )}
-                                  </span>
-                                </span>}
-                              {(chatProfiles[msg.userId || ""]?.top3 ?? msg.badge2) != null &&
-                                <span className="pw-chat-top-three"
-                                  title={`Top 3 finishes: ${chatProfiles[msg.userId || ""]?.top3 ?? msg.badge2}`}>
-                                  <span className="pw-badge-emblem pw-badge-emblem-top">
-                                    {chatProfiles[msg.userId || ""]?.top3 ?? msg.badge2}
                                   </span>
                                 </span>}
                               <span className="time" title={msg.time}>{chatLiveMode ? formatChatRelativeTime(msg.time) : formatRecordedCommentTime(msg.time)}</span>
@@ -3895,15 +3900,15 @@ function WatchVideoInner() {
           overflow-wrap:anywhere;
           word-break:normal;
         }
-        /* PW uses small medal emblems beside the name rather than large
-           colored rectangular star/count chips. Counts stay provider-derived. */
-        .pw-original-comment .pw-chat-author-level,
-        .pw-original-comment .pw-chat-top-three {
+        /* PW comment badges: current streak first, current level/rank second.
+           Student Top 3 finishes remain a separate profile statistic. */
+        .pw-original-comment .pw-chat-author-streak,
+        .pw-original-comment .pw-chat-author-rank {
           display:inline-flex; align-items:center; justify-content:center;
           border:0; border-radius:0; background:transparent;
           padding:0; line-height:1; white-space:nowrap;
         }
-        /* PW screenshot: two tiny orange/gold emblems, numbers INSIDE each. */
+        /* PW screenshot: red/orange streak and blue level/rank; numbers inside. */
         .pw-badge-emblem {
           display:inline-grid; place-items:center;
           position:relative;
@@ -3918,8 +3923,12 @@ function WatchVideoInner() {
           content:""; position:absolute; inset:1px; z-index:-1;
           clip-path:polygon(50% 0%, 83% 14%, 100% 44%, 84% 82%, 50% 100%, 16% 82%, 0 44%, 17% 14%);
         }
-        .pw-badge-emblem-level::before { background:linear-gradient(140deg,#ffc95e 0%,#ff841c 40%,#f0491d 100%); }
-        .pw-badge-emblem-top::before { background:linear-gradient(145deg,#ffc76a 0%,#d89334 60%,#99602d 100%); }
+        .pw-badge-emblem-streak::before {
+          background:linear-gradient(140deg,#ffcd70 0%,#ff791d 42%,#ed3c24 100%);
+        }
+        .pw-badge-emblem-level::before {
+          background:linear-gradient(140deg,#9bdbfb 0%,#57aef7 47%,#3275ca 100%);
+        }
         .pw-level-badge-image {
           display:block;position:absolute;inset:0;
           width:100%;height:100%;object-fit:contain;
