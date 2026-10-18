@@ -3826,7 +3826,7 @@ function WatchVideoInner() {
         .chat-msg.pw-original-comment {
           display:block;
           margin:0;
-          padding:14px 16px 12px;
+          padding:11px 14px 10px;
           min-width:0;
           background:#fff;
           border-bottom:1px solid #eceef3;
@@ -3835,14 +3835,14 @@ function WatchVideoInner() {
         .chat-msg.pw-original-comment:hover { background:#fafbfe; }
         .chat-msg.pw-original-comment.chat-msg-local { background:#f8f7ff; }
         .pw-original-comment .pw-comment-row {
-          display:flex; align-items:flex-start; gap:11px; min-width:0;
+          display:flex; align-items:flex-start; gap:8px; min-width:0;
         }
         .pw-original-comment .chat-avatar.pw-chat-author-button {
-          flex:0 0 32px;
-          width:32px; height:32px; min-width:32px;
+          flex:0 0 23px;
+          width:23px; height:23px; min-width:23px;
           margin-top:1px;
           border-radius:50%;
-          font-size:12px; font-weight:700;
+          font-size:10px; font-weight:700;
           color:#7b6ab3; background:#eeebf8;
         }
         .pw-original-comment .chat-message-main { flex:1; min-width:0; }
@@ -3851,81 +3851,112 @@ function WatchVideoInner() {
           gap:4px 6px; min-height:20px; line-height:1.4;
         }
         .pw-original-comment .chat-meta .user {
-          max-width:min(210px, 100%);
+          max-width:min(190px, 100%);
           color:#30313d;
-          font-size:13px;
+          font-size:12px;
           font-weight:650;
           letter-spacing:0;
         }
         .pw-original-comment .chat-meta .time {
           color:#8b8f9b;
-          font-size:11px; font-weight:400;
+          font-size:10px; font-weight:400;
           white-space:nowrap;
         }
         .pw-original-comment .text {
-          margin:5px 0 0;
+          margin:7px 0 0;
           padding:0;
           color:#282933;
-          font-size:14px;
-          line-height:1.52;
+          font-size:13px;
+          line-height:1.48;
           font-weight:400;
           white-space:pre-wrap;
           overflow-wrap:anywhere;
           word-break:normal;
         }
+        /* PW uses small medal emblems beside the name rather than large
+           colored rectangular star/count chips. Counts stay provider-derived. */
         .pw-original-comment .pw-chat-author-level,
-        .pw-original-comment .pw-chat-top-three,
-        .pw-original-comment .pw-chat-real-badge {
+        .pw-original-comment .pw-chat-top-three {
           display:inline-flex; align-items:center; gap:3px;
-          border:0; border-radius:5px;
-          font-size:10px; font-weight:700; line-height:1.3;
-          padding:2px 5px; white-space:nowrap;
+          border:0; border-radius:0; background:transparent;
+          padding:0; font-size:10px; font-weight:650; line-height:1.1;
+          color:#777982; white-space:nowrap;
         }
-        .pw-original-comment .pw-chat-author-level { background:#f1f7eb;color:#5e873d; }
-        .pw-original-comment .pw-chat-top-three { background:#fff2d8;color:#a67919; }
-        .pw-original-comment .pw-chat-real-badge { background:#edf6e9;color:#5b9137; }
+        .pw-badge-emblem {
+          display:inline-grid;place-items:center;
+          flex:0 0 15px;width:15px;height:17px;
+          color:white;font-size:10px;font-weight:800;line-height:1;
+          clip-path:polygon(50% 0%, 83% 15%, 100% 45%, 84% 80%, 50% 100%, 16% 80%, 0 45%, 17% 15%);
+          filter:drop-shadow(0 1px 1px rgba(55,39,14,.15));
+        }
+        .pw-badge-emblem-level { background:linear-gradient(145deg,#ffc56b 0%,#ff791c 55%,#e3441b 100%); }
+        .pw-badge-emblem-top { background:linear-gradient(145deg,#eec07b,#9f632e 65%,#6e3e24); }
+        .pw-original-comment .pw-chat-real-badge {
+          display:inline-flex;align-items:center;gap:2px;
+          border:0;border-radius:4px;font-size:9px;font-weight:700;
+          padding:2px 4px;line-height:1.2;background:#edf6e9;color:#5b9137;
+        }
         .pw-original-comment .pw-chat-real-badge.is-second { background:#edf1fb;color:#617db5; }
         .pw-comment-footer {
           display:flex; align-items:center;
-          margin:7px 0 0 43px;
+          margin:8px 0 0 31px;
           padding:0;
           min-height:18px;
         }
         .pw-comment-likes {
           display:inline-flex; align-items:center; gap:6px;
-          min-width:0; padding:0; border:0; border-radius:0;
-          background:transparent;
-          color:#7b7f89; font-size:11px;
+          min-width:37px; padding:3px 7px; border:0; border-radius:12px;
+          background:#f4f5f7;
+          color:#737782; font-size:10px;
           font-weight:500; line-height:1.3;
           font-variant-numeric:tabular-nums;
         }
         .pw-comment-likes svg { width:15px; height:15px; flex-shrink:0; }
-        .pw-comments-count {
-          flex:0 0 auto;
-          align-self:center;
-          margin:12px auto 0;
-          padding:4px 10px;
-          border-radius:14px;
-          background:#f5f6f9;
-          color:#858998;
-          font-size:11px; font-weight:500;
-        }
         .side-panel-chat .load-more-comments {
-          margin:11px auto 8px;
-          border-color:#e0d9fc;
-          padding:9px 17px;
-          font-size:12.5px;
-          border-radius:20px;
+          margin:14px auto 12px;
+          padding:6px 12px;
+          min-height:27px;
+          border:1px solid #7358fc;
+          border-radius:5px;
+          background:#7358fc;
+          color:#fff;
+          font-size:12px;
+          font-weight:600;
+          box-shadow:none;
+        }
+        .side-panel-chat .load-more-comments:hover:not(:disabled) { background:#6546f4; }
+        /* The jump-to-latest affordance must not cover the Load More CTA. */
+        .side-panel-chat .scroll-bottom-btn {
+          align-self:flex-end;
+          margin-right:14px;
+          min-width:33px;
+          height:33px;
+          margin-top:-38px;
+        }
+        .side-panel-chat .chat-foot { padding:11px 13px 14px; border-top:0; }
+        .side-panel-chat .chat-input-box {
+          min-height:44px;
+          padding:3px 9px 3px 12px;
+          background:#f2f3f5;
+          border-radius:5px;
+        }
+        .side-panel-chat .chat-input-box button {
+          width:31px;height:31px;border-radius:4px;
+          background:transparent;color:#a596f3;
+          font-size:22px;
+        }
+        .side-panel-chat .chat-input-box button:disabled {
+          background:transparent;color:#c4bae9;opacity:.82;
         }
         @media(max-width:470px) {
-          .chat-msg.pw-original-comment { padding:12px 14px 11px; }
-          .pw-original-comment .pw-comment-row { gap:10px; }
+          .chat-msg.pw-original-comment { padding:11px 12px 10px; }
+          .pw-original-comment .pw-comment-row { gap:8px; }
           .pw-original-comment .chat-avatar.pw-chat-author-button {
-            width:31px; height:31px; min-width:31px; flex-basis:31px;
+            width:23px; height:23px; min-width:23px; flex-basis:23px;
           }
-          .pw-original-comment .chat-meta .user { font-size:12.5px; }
-          .pw-original-comment .text { font-size:13.5px; line-height:1.5; }
-          .pw-comment-footer { margin-left:41px; }
+          .pw-original-comment .chat-meta .user { font-size:12px; }
+          .pw-original-comment .text { font-size:13px; line-height:1.48; }
+          .pw-comment-footer { margin-left:31px; }
         }
         @media(prefers-reduced-motion:reduce) {
           .chat-msg.pw-original-comment { transition:none; }
@@ -3936,7 +3967,7 @@ function WatchVideoInner() {
         }
         .pw-chat-profile-card{
           position:relative;width:100%;max-width:370px;margin:24px 0 18px;
-          border:1px solid #b5a14b;border-radius:12px;background:#fff;
+          border:1px solid #b99b26;border-radius:12px;background:#fff;
           box-shadow:0 18px 48px rgba(0,0,0,.22);text-align:center;overflow:visible
         }
         /* PW-inspired warm profile card accent for high-level accounts. */
@@ -3952,8 +3983,8 @@ function WatchVideoInner() {
         .pw-chat-profile-portrait img{width:100%;height:100%;object-fit:cover}
         .pw-chat-profile-cover{
           position:relative;display:flex;align-items:center;justify-content:flex-end;
-          min-height:116px;padding:66px 12px 17px;border-radius:10px 10px 0 0;
-          background-color:#394c0b;
+          min-height:133px;padding:72px 12px 18px;border-radius:10px 10px 0 0;
+          background-color:#63450f;
           background-image:repeating-linear-gradient(45deg,transparent 0 26px,rgba(0,0,0,.42) 26px 28px,transparent 28px 54px),
             repeating-linear-gradient(-45deg,transparent 0 26px,rgba(0,0,0,.42) 26px 28px,transparent 28px 54px);
           color:#fff
@@ -3963,16 +3994,27 @@ function WatchVideoInner() {
         }
         .pw-chat-profile-stats{
           display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-          gap:9px;padding:15px 13px 13px;justify-content:stretch
+          gap:9px;padding:15px 14px 14px;justify-content:stretch
         }
         .pw-chat-profile-stats>div{
-          display:grid;grid-template-columns:31px minmax(0,1fr);
+          display:grid;grid-template-columns:41px minmax(0,1fr);
           grid-template-rows:auto auto;align-items:center;
-          min-width:0;min-height:60px;column-gap:6px;row-gap:2px;
-          padding:9px 7px;border:1px solid #d3d5df;border-radius:5px;
+          min-width:0;min-height:62px;column-gap:7px;row-gap:2px;
+          padding:8px 8px;border:1px solid #d3d5df;border-radius:5px;
           background:linear-gradient(#fff,#f1f2f6);text-align:left
         }
-        .pw-profile-stat-icon{grid-row:1 / 3;align-self:center;font-size:25px;text-align:center}
+        .pw-profile-stat-icon{
+          grid-row:1 / 3;align-self:center;justify-self:center;
+          width:37px;min-height:37px;display:grid;place-items:center;
+          font-size:29px;text-align:center;line-height:1;
+        }
+        .pw-profile-stat-xp{
+          width:37px;height:40px;min-height:40px;
+          color:#293e5a;font-size:14px;font-weight:850;
+          background:linear-gradient(135deg,#e3eaf5,#92a6c5);
+          border:2px solid #6c87af;
+          clip-path:polygon(50% 0,92% 20%,92% 74%,50% 100%,8% 74%,8% 20%);
+        }
         .pw-chat-profile-stats b{min-width:0;font-size:13px;color:#292a33;
           font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
         .pw-chat-profile-stats small{min-width:0;font-size:10px;color:#777984}
