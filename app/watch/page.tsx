@@ -177,9 +177,9 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; // Timeline (slides) refresh
-const LIVE_CHAT_SYNC_MS = 4_500; // Bounded provider refresh; not native push
-const LIVE_CHAT_BACKGROUND_MS = 7_500; // Keep collecting while Watch Page is open
-const LIVE_CHAT_FALLBACK_MS = 8_000; // Combined-GET fallback when WS fails
+const LIVE_CHAT_SYNC_MS = 3_500; // Faster bounded provider refresh; not native push
+const LIVE_CHAT_BACKGROUND_MS = 5_500; // Keep collecting when panel is closed
+const LIVE_CHAT_FALLBACK_MS = 6_000; // Combined-GET fallback when WS fails
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1406,7 +1406,7 @@ function WatchVideoInner() {
       if (!chatQueueRef.current.length) return;
       // Live snapshots may contain dozens of new messages. Render the whole
       // burst in ONE React state update, not one bubble every 75ms.
-      const incoming = chatQueueRef.current.splice(0, chatLiveMode ? 120 : 1);
+      const incoming = chatQueueRef.current.splice(0, chatLiveMode ? 160 : 1);
       setChatMessages(prev => {
         const ids = new Set(prev.map(row => row.id));
         const fresh = incoming.filter(row => !ids.has(row.id) && (ids.add(row.id), true));
@@ -1628,6 +1628,23 @@ function WatchVideoInner() {
     }, 350);
     return () => window.clearTimeout(timer);
   }, [liveChatCacheKey, chatMessages]);
+  // Ensure a fresh burst received just before route change/browser close is
+  // persisted, even when the 350 ms debounce has not fired yet.
+  const liveChatLatestRef = useRef<ChatMessage[]>([]);
+  liveChatLatestRef.current = chatMessages;
+  useEffect(() => {
+    if (!liveChatCacheKey) return;
+    const flush = () => {
+      if (liveChatCacheScopeRef.current === liveChatCacheKey &&
+          liveChatLatestRef.current.length)
+        saveLiveChatCache(window.localStorage, liveChatCacheKey, liveChatLatestRef.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      flush();
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [liveChatCacheKey]);
 
   // Live poll source is fetched by the authorized Worker using the CURRENT
   // lecture schedule ID. No hardcoded poll ID or exposed PW bearer token.
@@ -1670,6 +1687,58 @@ function WatchVideoInner() {
     }
   }, [params.parentId,params.childId]);
 
+  // Once a live poll was answered on THIS device and its countdown ended,
+  // check whether PW published historical ranks. Stop after six bounded
+  // attempts; do not fetch private leaderboards for unanswered polls.
+  const liveCurrentPoll = playbackKind === "live" ? lecturePolls[0] : null;
+  const liveCurrentPollId = liveCurrentPoll?.id || "";
+  const liveCurrentPollStarted = liveCurrentPollId ?
+    Number(pollStartedAt[liveCurrentPollId] || 0) : 0;
+  const liveCurrentPollDuration = liveCurrentPoll?.votingDurationSeconds || 30;
+  const liveCurrentPollAnswered = Boolean(liveCurrentPoll &&
+    recordedPollHasAnswer(liveCurrentPoll,pollAnswers[liveCurrentPollId]));
+  useEffect(() => {
+    if (!liveCurrentPollId || !liveCurrentPollAnswered ||
+        !liveCurrentPollStarted || liveRankings.length ||
+        !params.parentId || !params.childId) return;
+    let disposed = false;
+    let pending = false;
+    let attempts = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const update = async () => {
+      if (disposed || pending || attempts >= 6 ||
+          document.visibilityState !== "visible") return;
+      if (Date.now() < liveCurrentPollStarted + liveCurrentPollDuration*1000) return;
+      attempts++;
+      pending = true;
+      try {
+        const q = new URLSearchParams({
+          batchId:params.parentId,scheduleId:params.childId,leaderboard:"1"
+        });
+        const response = await fetch("/api/live-poll?" + q.toString(),{
+          credentials:"include",cache:"no-store"
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!disposed && Array.isArray(data?.leaderboard) && data.leaderboard.length) {
+          setLiveRankings(data.leaderboard);
+        }
+      } catch {} finally {
+        pending = false;
+        if (attempts >= 6 && timer) clearInterval(timer);
+      }
+    };
+    void update();
+    timer = setInterval(() => {void update();},12_000);
+    return () => {
+      disposed=true;
+      if (timer) clearInterval(timer);
+    };
+  }, [
+    liveCurrentPollId,liveCurrentPollAnswered,liveCurrentPollStarted,
+    liveCurrentPollDuration,liveRankings.length,params.parentId,params.childId
+  ]);
+
   const liveAuxPanelRef = useRef(activePanel);
   liveAuxPanelRef.current = activePanel;
   // LIVE: one authorized browser WebSocket multiplexes both channels.
@@ -1711,7 +1780,7 @@ function WatchVideoInner() {
             const existing = new Set([...prev,...chatQueueRef.current].map(msg => msg.id));
             const incoming = messages.filter(msg => !existing.has(msg.id));
             if (incoming.length) chatQueueRef.current =
-              [...chatQueueRef.current,...incoming].slice(-200);
+              [...chatQueueRef.current,...incoming].slice(-350);
             return prev;
           });
         }
@@ -1760,7 +1829,7 @@ function WatchVideoInner() {
       void runPollFallback();
       let lastPollFallback=Date.now();
       fallbackInterval = setInterval(() => {
-        if(Date.now()-lastPollFallback >= 8_000){
+        if(Date.now()-lastPollFallback >= 5_000){
           lastPollFallback=Date.now();
           void runPollFallback();
         }
@@ -1812,7 +1881,7 @@ function WatchVideoInner() {
             const wait = isTimeline ? LIVE_AUX_POLL_MS :
               isChat ? LIVE_CHAT_SYNC_MS : LIVE_CHAT_BACKGROUND_MS;
             const now = Date.now();
-            if(now-lastPollAt >= 8_000){
+            if(now-lastPollAt >= 5_000){
               lastPollAt=now;
               ws.send(JSON.stringify({type:"poll"}));
             }
@@ -3131,7 +3200,7 @@ function WatchVideoInner() {
           <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel'}>
             <div className="panel-head">
                <span>
-                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat • LIVE' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? `Live Chat • LIVE · ${chatMessages.length} recent` : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
                <div className="panel-actions" onClick={() => setActivePanel('none')}>
                   <svg className="cut-icon-desktop" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
