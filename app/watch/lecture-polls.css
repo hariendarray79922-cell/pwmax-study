@@ -642,3 +642,15 @@
   .pw-poll-root-detail .pw-poll-actions button{min-height:43px}
   .pw-poll-root-detail .pw-poll-reference-small-print{padding:6px 10px 9px}
 }
+
+/* Leaderboard tab stays visible as in PW. Never leak provider ranks without
+   a saved answer; a compact notice occupies the locked content area. */
+.pw-poll-locked-note {
+  padding:16px 13px;margin:12px 3px;
+  border:1px solid #e5e3f2;border-radius:7px;
+  background:#faf9ff;color:#605d76;
+  font-size:12px;line-height:1.5;text-align:center;
+}
+.pw-poll-see-leaderboard:disabled {
+  opacity:.55;cursor:not-allowed;filter:grayscale(.2);
+}
