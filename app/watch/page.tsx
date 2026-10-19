@@ -408,6 +408,7 @@ function WatchVideoInner() {
   }, []);
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [livePinnedChats, setLivePinnedChats] = useState<Array<{id:string;text:string;user:string}>>([]);
   const [chatProfiles, setChatProfiles] = useState<Record<string, PwAuthorProfile>>({});
   const [selectedChatProfile, setSelectedChatProfile] = useState<string | null>(null);
   const mergeChatProfiles = useCallback((rows: unknown) => {
@@ -850,6 +851,7 @@ function WatchVideoInner() {
     setSlidePopup(null);
     setLecturePolls([]);
     setLiveRankings([]);
+    setLivePinnedChats([]);
     setLecturePollsLoading(false);
     setLecturePollsError("");
     setLecturePollsDiagnostic(null);
@@ -1819,6 +1821,14 @@ function WatchVideoInner() {
       if (payload.timeline) applyTimelineData(payload.timeline);
       if (payload.chat) {
         const chat = payload.chat;
+        if (Array.isArray(chat.pinned)) {
+          // Only verified, room-scoped PW pinned messages; never display
+          // a hardcoded promotional banner as though it came from class.
+          setLivePinnedChats(chat.pinned.slice(0,3).filter((row:any)=>
+            row && /^[a-f0-9]{24}$/i.test(row.id) &&
+            typeof row.text === "string" && row.text.length > 0 &&
+            typeof row.user === "string"));
+        }
         setIsChatOff(chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false);
         const messages = normalizeChatRows(extractChatRows(chat));
@@ -3476,12 +3486,18 @@ function WatchVideoInner() {
               />
             )}
 
-            {activePanel === 'chat' && (
+            {activePanel === 'chat' && !chatLiveMode && (
               <div className="pinned-chat">
                  <span className="pin-icon">📌</span>
                  <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <br/><a href="https://t.me/pw_max" target="_blank" rel="noreferrer">https://t.me/pw_max</a></span>
               </div>
             )}
+            {activePanel === 'chat' && chatLiveMode && livePinnedChats.map(pin => (
+              <div key={pin.id} className="pinned-chat pw-live-pinned" role="note">
+                <span className="pin-icon" aria-hidden="true">📌</span>
+                <span className="pin-text"><b>{pin.user}:</b> {pin.text}</span>
+              </div>
+            ))}
 
             {activePanel === 'chat' && (
               <>
