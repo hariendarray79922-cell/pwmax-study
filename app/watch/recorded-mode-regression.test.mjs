@@ -9,7 +9,7 @@ const originalPoll=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url
 const livePoll=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
 
 test("recorded Poll stays byte-for-byte at the original main baseline",()=>{
-  const blob=createHash("sha1").update("blob "+Buffer.byteLength(originalPoll)+"\\0").update(originalPoll).digest("hex");
+  const blob=createHash("sha1").update("blob "+Buffer.byteLength(originalPoll)+String.fromCharCode(0)).update(originalPoll).digest("hex");
   assert.equal(blob,"f7415d0149bbf8a62c37c91528b9ddbcddcd68d8");
 });
 
