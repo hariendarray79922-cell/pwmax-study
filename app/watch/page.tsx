@@ -3098,6 +3098,16 @@ function WatchVideoInner() {
               <span>Audio continues playing</span>
             </div>
           )}
+          {chatLiveMode && reactionPops.length > 0 && (
+            <div className="live-reaction-float-layer" aria-hidden="true">
+              {reactionPops.map(pop => (
+                <div key={pop.id} className="live-reaction-float" style={{ right: `${pop.x}px` }}>
+                  <span className="reaction-float-emoji">{pop.label}</span>
+                  <span className="reaction-float-you">You</span>
+                </div>
+              ))}
+            </div>
+          )}
           {/* PW-style Poll icon: always for live, only when recorded polls exist. */}
           {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (playbackKind === 'live' ||
             (playbackKind === 'recorded' && lecturePolls.length > 0)) && (
@@ -3473,6 +3483,8 @@ function WatchVideoInner() {
                 diagnostics={lecturePollsDiagnostic}
                 live={playbackKind === 'live'}
                 liveRankings={liveRankings}
+                liveReactions={chatLiveMode ? liveEmojiOptions : []}
+                onLiveReaction={sendLocalReaction}
                 onLiveLeaderboard={() => {
                   if(playbackKind!=="live" || !lecturePolls[0] || !pollAnswers[lecturePolls[0].id])return;
                   const q=new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,leaderboard:"1"});
@@ -3695,16 +3707,6 @@ function WatchVideoInner() {
                   </div>
                 )}
 
-                {chatLiveMode && reactionPops.length > 0 && (
-                  <div className="live-reaction-float-layer" aria-hidden="true">
-                    {reactionPops.map(pop => (
-                      <div key={pop.id} className="live-reaction-float" style={{ right: `${pop.x}px` }}>
-                        <span className="reaction-float-emoji">{pop.label}</span>
-                        <span className="reaction-float-you">You</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
 
                 <div className={`panel-foot chat-foot ${chatLiveMode ? 'live-chat-foot' : ''}`}>
                   <form onSubmit={handleSendChat} className="chat-input-box">
@@ -4455,7 +4457,7 @@ function WatchVideoInner() {
           top:78px;
           bottom:82px;
           width:76px;
-          z-index:20;
+          z-index:55;
           pointer-events:none;
           overflow:hidden;
         }
