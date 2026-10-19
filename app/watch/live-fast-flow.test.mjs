@@ -25,9 +25,9 @@ test("faster, bounded chat sync and live active-poll refresh",()=>{
   assert.match(watch,/if \(message.type === "live-poll"\)/);
   assert.match(watch,/applyLivePoll\(message.poll\)/);
   assert.match(watch,/if \(!alreadyAnswered && stillVoting\)/);
-  assert.match(watch,/chatLiveMode ? 'Live Chat' : 'Comments'/);
-  assert.match(watch,/onClick=\\{goToCurrentChatOrLive\\}/);
-  assert.match(watch,/\\{chatLiveMode ? "LIVE" : "Latest"\\}/);
+  assert.ok(watch.includes("chatLiveMode ? 'Live Chat' : 'Comments'"));
+  assert.ok(watch.includes("onClick={goToCurrentChatOrLive}"));
+  assert.ok(watch.includes('chatLiveMode ? "LIVE" : "Latest"'));
 });
 
 test("rankings remain gated to local student submission",()=>{
