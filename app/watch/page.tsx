@@ -366,6 +366,7 @@ function WatchVideoInner() {
   const [showSettings, setShowSettings] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
+  const [audioMode, setAudioMode] = useState(false);
 
   const [displayCurrent, setDisplayCurrent] = useState(0);
   const [displayDuration, setDisplayDuration] = useState(0);
@@ -379,6 +380,18 @@ function WatchVideoInner() {
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
   const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments' | 'polls'>('none');
+  const didInitMobileDockRef = useRef(false);
+  useEffect(() => {
+    // The PW portrait reference starts with video on top and Comments below.
+    // Set this ONCE on narrow portrait devices; closing a panel afterward
+    // must not repeatedly reopen it. Desktop and landscape are untouched.
+    if (didInitMobileDockRef.current) return;
+    didInitMobileDockRef.current = true;
+    if (typeof window !== "undefined" &&
+        window.matchMedia("(max-width: 900px) and (orientation: portrait)").matches) {
+      setActivePanel(current => current === "none" ? "chat" : current);
+    }
+  }, []);
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
   const [liveRankings, setLiveRankings] = useState<Array<{rank:number;name:string;timeTakenMs:number|null}>>([]);
@@ -2948,7 +2961,7 @@ function WatchVideoInner() {
         
         {/* ================= VIDEO AREA ================= */}
         <div 
-          className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""}`} 
+          className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""} ${audioMode ? "audio-mode" : ""}`} 
           onPointerDown={handlePointerDown} 
           onPointerUp={handlePointerUp} 
           onPointerLeave={resetVideoPointer}
@@ -3005,6 +3018,18 @@ function WatchVideoInner() {
             /> : <div className="video-element" aria-label="Preparing video player" />
           ) : (
             <video ref={videoRef} className="video-element" playsInline preload="auto" />
+          )}
+          {audioMode && (
+            <div className="audio-mode-cover" role="status" aria-live="polite">
+              <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor"
+                strokeWidth="1.7" aria-hidden="true">
+                <path d="M4 15v-4a8 8 0 0 1 16 0v4" />
+                <rect x="2.5" y="12.5" width="4.5" height="7" rx="2"/>
+                <rect x="17" y="12.5" width="4.5" height="7" rx="2"/>
+              </svg>
+              <strong>Audio Mode</strong>
+              <span>Audio continues playing</span>
+            </div>
           )}
           {/* PW-style Poll icon: always for live, only when recorded polls exist. */}
           {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (playbackKind === 'live' ||
@@ -3105,6 +3130,10 @@ function WatchVideoInner() {
                         YouTube controls <span>{youtubeNativeControls ? "On" : "Off"} ❯</span>
                       </button>
                       <button type="button" onClick={() => setYoutubeSettingsTab("speed")}>Speed <span>{youtubeRate}x ❯</span></button>
+                      <button type="button" role="switch" aria-checked={audioMode}
+                        aria-label="Audio Mode" onClick={() => setAudioMode(v => !v)}>
+                        Audio Mode <span>{audioMode ? "On ✓" : "Off"}</span>
+                      </button>
                     </>
                   ) : youtubeSettingsTab === "speed" ? (
                     <>
@@ -3319,6 +3348,10 @@ function WatchVideoInner() {
                   <>
                     <button onClick={() => setShowQualityMenu(true)}>Quality <span>{quality === "auto" ? "Auto" : `${quality}p`} ❯</span></button>
                     <button onClick={() => setShowSpeedMenu(true)}>Speed <span>{rate}x ❯</span></button>
+                    <button type="button" role="switch" aria-checked={audioMode}
+                      aria-label="Audio Mode" onClick={() => setAudioMode(v => !v)}>
+                      Audio Mode <span>{audioMode ? "On ✓" : "Off"}</span>
+                    </button>
                   </>
                 ) : showSpeedMenu ? (
                   <>
@@ -3685,6 +3718,20 @@ function WatchVideoInner() {
         .video-area { flex: 1; position: relative; background: #000; display:flex; align-items:center; justify-content:center; cursor: default; overflow: hidden; }
         
         .video-element { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease-in-out; }
+        /* Audio Mode hides the picture WITHOUT detaching or pausing the media
+           element. This is audio-only display, not an audio-only data stream. */
+        .video-area.audio-mode .video-element {
+          opacity:0;pointer-events:none;
+        }
+        .audio-mode-cover {
+          position:absolute;inset:0;z-index:2;
+          display:flex;flex-direction:column;align-items:center;justify-content:center;
+          gap:7px;color:#d7ccff;background:#0b0a11;
+          pointer-events:none;text-align:center;
+        }
+        .audio-mode-cover strong {color:#fff;font-size:16px;font-weight:750}
+        .audio-mode-cover span {font-size:11px;color:#b1abc4}
+        .audio-mode-cover svg {color:#9b87fa;flex-shrink:0}
         /* PW MAX chrome occupies its own space, never obscuring the native YouTube player. */
         .video-area.youtube-video-area { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
         .youtube-video-area .video-element { flex: 1 1 auto; height: 0; min-height: 0; width: 100%; }
