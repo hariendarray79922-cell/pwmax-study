@@ -22,8 +22,8 @@ test("live runs one WS with fast chat, background capture, and active poll check
 test("cache is bounded, lecture-scoped, and retains up to 700 unique messages",()=>{
  const key=liveChatStorageKey(b,s);
  assert.ok(key.includes(s));
- const rows=Array.from({length:800},(_,i)=>({id:"id"+i,text:"hello"+i,user:"Student",sortTs:i}));
- assert.equal(compactLiveChatRows(rows).length,700);
+ const rows=Array.from({length:1100},(_,i)=>({id:"id"+i,text:"hello"+i,user:"Student",sortTs:i}));
+ assert.equal(compactLiveChatRows(rows).length,1000);
  const values=new Map();
  const storage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)};
  assert.equal(saveLiveChatCache(storage,key,rows),true);
