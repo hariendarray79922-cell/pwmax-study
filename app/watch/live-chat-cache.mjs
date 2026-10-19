@@ -1,6 +1,6 @@
 // Bounded, lecture-scoped local transcript while the learner keeps Watch open.
 // No tokens, provider raw API objects, or account/session identifiers stored.
-const MAX_MESSAGES = 700;
+const MAX_MESSAGES = 1000;
 // Preserve the latest lecture messages through long classes and short reloads.
 // This is device-local only and never caches bearer tokens or provider raw JSON.
 const MAX_AGE_MS = 8 * 60 * 60 * 1000;
@@ -13,7 +13,7 @@ export function liveChatStorageKey(batchId, scheduleId) {
 
 export function compactLiveChatRows(rows) {
   const unique = new Map();
-  for (const row of Array.isArray(rows) ? rows.slice(-1400) : []) {
+  for (const row of Array.isArray(rows) ? rows.slice(-2000) : []) {
     if (!row || typeof row.id !== "string" || !row.id || row.id.length > 100 ||
         typeof row.text !== "string" || !row.text.trim()) continue;
     const clean = {
@@ -47,7 +47,7 @@ export function saveLiveChatCache(storage,key,messages,now=Date.now()) {
   if (!storage || !key) return false;
   try {
     const value=JSON.stringify({savedAt:now,messages:compactLiveChatRows(messages)});
-    if (value.length > 850_000) return false;
+    if (value.length > 1_350_000) return false;
     storage.setItem(key,value);
     return true;
   } catch { return false; }
