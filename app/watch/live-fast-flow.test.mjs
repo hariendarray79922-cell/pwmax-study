@@ -15,10 +15,12 @@ test("one live WebSocket continues collecting while both side tabs are closed",(
   assert.match(cache,/MAX_MESSAGES = 700/);
 });
 
-test("faster, bounded chat sync and live active-poll refresh",()=>{
-  assert.match(watch,/LIVE_CHAT_SYNC_MS = 3_500/);
-  assert.match(watch,/LIVE_CHAT_BACKGROUND_MS = 5_500/);
-  assert.match(watch,/LIVE_CHAT_FALLBACK_MS = 6_000/);
+test("adaptive low-request Live Chat while leaving the live Poll flow unchanged",()=>{
+  assert.match(watch,/liveChatSyncInterval\(liveAuxPanelRef\.current,/);
+  assert.match(watch,/liveChatFallbackInterval\(liveAuxPanelRef\.current\)/);
+  assert.match(watch,/liveChatReconnectDelay\(attempts\)/);
+  assert.match(watch,/liveChatSnapshotBurst\(messages,liveChatSeenIdsRef\.current\)/);
+  assert.doesNotMatch(watch,/LIVE_CHAT_SYNC_MS = 3_500/);
   assert.match(watch,/now-lastPollAt >= 5_000/);
   assert.match(watch,/lastPollFallback >= 5_000/);
   assert.match(watch,/ws\.send\(JSON\.stringify\(\{type:"poll"\}\)\)/);
