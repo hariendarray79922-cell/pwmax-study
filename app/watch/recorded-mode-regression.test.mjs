@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {readFileSync} from "node:fs";
+import {recordedCommentsHasMore} from "./recorded-comment-pages.mjs";
+
+const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
+const originalPoll=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
+const livePoll=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
+
+test("recorded Poll stays byte-for-byte at the original main baseline",()=>{
+  const blob=createHash("sha1").update("blob "+Buffer.byteLength(originalPoll)+"\\0").update(originalPoll).digest("hex");
+  assert.equal(blob,"f7415d0149bbf8a62c37c91528b9ddbcddcd68d8");
+});
+
+test("recorded Watch routes to original Poll; only Live gets new Poll component",()=>{
+  assert.match(watch,/const PollView = chatLiveMode \? LivePollPanel : LecturePollPanel/);
+  assert.match(originalPoll,/recordedPollOpenIntent\(p, answers\[p.id\]\)/);
+  assert.match(originalPoll,/recordedPollOutcome\(active, saved, currentTime\)/);
+  assert.match(originalPoll,/recordedPollWallClock\(active, pollStartedAt\[active.id\], wallNow\)/);
+  assert.match(livePoll,/View class leaderboard even without answering/);
+});
+
+test("recorded Load More remains clickable even for cursor-less partial results",()=>{
+  assert.match(watch,/const loadMoreRecordedComments = async \(\) => \{/);
+  assert.match(watch,/onClick=\{loadMoreRecordedComments\}/);
+  assert.match(watch,/feed:"comments"/);
+  assert.match(watch,/qs\.set\("lastSeenId",originalCursor\)/);
+  assert.match(watch,/mergeRecordedCommentPages\(prev,result.messages,900\)/);
+  assert.equal(recordedCommentsHasMore({paginate:{totalCount:0,limit:20}},
+    [{message:"real comment"}],1),true);
+  assert.equal(recordedCommentsHasMore({paginate:{hasMore:false}},
+    [{message:"last comment"}],1),false);
+});
