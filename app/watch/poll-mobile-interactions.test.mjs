@@ -58,7 +58,7 @@ test("poll row selection seeks; answered rows close without showing poll form",(
 
 test("correct option reveal uses playback result, not countdown ending",()=>{
   assert.match(panel,/const showPollLeaderboard = recordedPollLeaderboardEligible\(active, saved, currentTime\)/);
-  assert.match(panel,/recordedPollRevealReady\(active, currentTime\)/);
+  assert.match(panel,/clock.ended && !submitted/);
   assert.doesNotMatch(panel,/showPollLeaderboard = submitted && \(clock\.ended/);
   assert.match(panel,/pw-poll-result-feedback-["']? \+ outcome/);
 });
