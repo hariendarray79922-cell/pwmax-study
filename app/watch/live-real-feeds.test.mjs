@@ -20,7 +20,7 @@ test("live poll updates options and results for same upstream poll id",()=>{
   assert.match(watch,/last\.isResultGenerated === poll\.isResultGenerated/);
   assert.match(watch,/JSON\.stringify\(last\.options\) === JSON\.stringify\(poll\.options\)/);
   assert.match(watch,/ws\.send\(JSON\.stringify\(\{type:"poll"\}\)\)/);
-  assert.match(watch,/applyLivePoll\(message\.poll\)/);
+  assert.match(watch,/applyLivePoll\(message\.poll,message\.checked===true\)/);
 });
 
 test("chat messages read from PW but local reply is never claimed server-sent",()=>{
