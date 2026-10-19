@@ -1717,7 +1717,16 @@ function WatchVideoInner() {
       votingDurationSeconds:Number(source.votingDurationSeconds)||30,
       votes:[],isResultGenerated:source.isResultGenerated===true
     };
-    setLecturePolls(prev => prev[0]?.id === poll.id ? prev : [poll]);
+    // Provider may update voting duration/options/result status for the
+    // same poll ID. Do not freeze the first snapshot for the whole class.
+    setLecturePolls(prev => {
+      const last = prev[0];
+      return last?.id === poll.id &&
+        last.votingDurationSeconds === poll.votingDurationSeconds &&
+        last.isResultGenerated === poll.isResultGenerated &&
+        JSON.stringify(last.options) === JSON.stringify(poll.options)
+        ? prev : [poll];
+    });
     setPollStartedAt(prev => prev[poll.id] ? prev : {
       ...prev,[poll.id]:Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
         ? source.startedAtMs : Date.now()
@@ -2925,6 +2934,9 @@ function WatchVideoInner() {
       isLocal: true,
     };
 
+    // The supplied PW HAR contains read endpoints, not an authorized
+    // chat-send request. Keep this as an explicitly LOCAL preview until
+    // the real provider submit flow can be verified; never fake success.
     setChatMessages(prev => chatLiveMode ? [...prev, local].slice(-900) :
       mergeRecordedCommentPages(prev,[local],900));
     setChatInput("");
