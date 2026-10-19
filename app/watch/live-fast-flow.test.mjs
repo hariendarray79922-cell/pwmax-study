@@ -33,7 +33,7 @@ test("adaptive low-request Live Chat while leaving the live Poll flow unchanged"
 });
 
 test("public live rankings load on request",()=>{
-  assert.match(watch,/if\(playbackKind!=="live" \|\| !lecturePolls\[0\] \|\| !pollAnswers\[lecturePolls\[0\]\.id\]\)return/);
+  assert.match(watch,/if\(playbackKind!=="live" \|\| !params\.parentId \|\| !params\.childId\)return/);
   assert.match(watch,/leaderboard:"1"/);
   assert.match(watch,/onLiveLeaderboard=\{\(\) =>/);
 });
