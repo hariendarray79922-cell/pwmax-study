@@ -40,14 +40,16 @@ test("LIVE button in live chat triggers real video goLive and chat newest scroll
 });
 test("recorded Comments Latest button moves to top and never seeks video live",()=>{
   assert.match(watch,/\{chatLiveMode \? "LIVE" : "Latest"\}/);
-  assert.match(watch,/const top = chatLiveMode \? body\.scrollHeight : 0/);
+  assert.match(watch,/const top = edge === "bottom" \? body\.scrollHeight : 0/);
+  assert.match(watch,/const scrollToLatestRecorded = \(\) => \{/);
+  assert.match(watch,/scrollChatToEdge\("top",true\)/);
   assert.match(watch,/chatStickToBottomRef\.current = chatLiveMode/);
   assert.match(watch,/if \(chatLiveMode && isLiveStream && !isYoutubeVideo\)/);
   assert.match(watch,/qs\.set\("lastSeenId",originalCursor\)/);
   assert.doesNotMatch(watch,/recordedRevealIdRef/);
 });
 test("live message jump scrolls only chat panel and does not move mobile page",()=>{
-  const start=watch.indexOf("  const scrollChatToNewest = (smooth = false) => {");
+  const start=watch.indexOf('  const scrollChatToEdge = (edge: "top" | "bottom", smooth = false) => {');
   const end=watch.indexOf("  const fetchAttachments = async () => {",start);
   assert.ok(start>-1&&end>start);
   const part=watch.slice(start,end);
