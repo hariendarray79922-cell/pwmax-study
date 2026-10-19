@@ -95,7 +95,7 @@ test("mobile panel closes using one accessible X, not a chevron",()=>{
 });
 
 test("blue Poll button returns to neutral when poll is skipped/closed",()=>{
-  assert.match(watch,/background:recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null \? '#4f62ef' : '#fff'/);
+  assert.match(watch,/background:\(playbackKind === 'live' && lecturePolls\.length > 0\) \|\| \(recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null\) \? '#4f62ef' : '#fff'/);
   assert.match(watch,/onClick=\{e => \{e\.stopPropagation\(\);setSelectedPollId\(null\);/);
   assert.match(watch,/onPointerUp=\{e => e\.stopPropagation\(\)\}/);
 });
