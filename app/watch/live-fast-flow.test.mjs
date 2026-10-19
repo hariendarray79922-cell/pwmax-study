@@ -12,7 +12,7 @@ test("one live WebSocket continues collecting while both side tabs are closed",(
   assert.match(watch,/window\.addEventListener\("pagehide", flush\)/);
   assert.match(watch,/saveLiveChatCache\(window.localStorage, liveChatCacheKey, liveChatLatestRef.current\)/);
   assert.match(watch,/loadLiveChatCache\(window.localStorage, liveChatCacheKey\)/);
-  assert.match(cache,/MAX_MESSAGES = 700/);
+  assert.match(cache,/MAX_MESSAGES = 1000/);
 });
 
 test("adaptive low-request Live Chat while leaving the live Poll flow unchanged",()=>{
@@ -32,7 +32,7 @@ test("adaptive low-request Live Chat while leaving the live Poll flow unchanged"
   assert.ok(watch.includes('chatLiveMode ? "LIVE" : "Latest"'));
 });
 
-test("rankings remain gated to local student submission",()=>{
+test("public live rankings load on request",()=>{
   assert.match(watch,/if\(playbackKind!=="live" \|\| !lecturePolls\[0\] \|\| !pollAnswers\[lecturePolls\[0\]\.id\]\)return/);
   assert.match(watch,/leaderboard:"1"/);
   assert.match(watch,/onLiveLeaderboard=\{\(\) =>/);
