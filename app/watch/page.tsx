@@ -7,6 +7,7 @@ import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
+import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
@@ -1445,7 +1446,10 @@ function WatchVideoInner() {
 
       if (chatLiveMode && activePanel === 'chat') {
         if (chatStickToBottomRef.current) {
-          requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: "auto" }));
+          requestAnimationFrame(() => {
+            const body = chatBodyRef.current;
+            if (body) body.scrollTop = body.scrollHeight;
+          });
         } else {
           setUnreadChatCount(n => Math.min(99, n + incoming.length));
           setShowScrollDown(true);
@@ -2079,7 +2083,8 @@ function WatchVideoInner() {
       chatStickToBottomRef.current = true;
       setUnreadChatCount(0);
       setShowScrollDown(false);
-      chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      const body = chatBodyRef.current;
+      if (body) body.scrollTop = body.scrollHeight;
     });
   }, [activePanel,chatLiveMode]);
 
@@ -2103,12 +2108,22 @@ function WatchVideoInner() {
     }
   };
 
+  const scrollChatToNewest = (smooth = false) => {
+    const body = chatBodyRef.current;
+    if (!body) return;
+    const top = chatLiveMode ? body.scrollHeight : 0;
+    // Scroll the CHAT CONTAINER only. DOM-wide scrolling also shifts the
+    // whole mobile Watch page (and can hide the video or its controls).
+    if (smooth && typeof body.scrollTo === "function")
+      body.scrollTo({top,behavior:"smooth"});
+    else body.scrollTop = top;
+  };
+
   const scrollToBottom = () => {
     chatStickToBottomRef.current = chatLiveMode;
     setUnreadChatCount(0);
     setShowScrollDown(false);
-    if (chatLiveMode) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    else chatBodyRef.current?.scrollTo({top:0,behavior:'smooth'});
+    scrollChatToNewest(true);
   };
 
   useEffect(() => {
@@ -2118,7 +2133,8 @@ function WatchVideoInner() {
       chatStickToBottomRef.current &&
       chatEndRef.current
     ) {
-      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
+      const body = chatBodyRef.current;
+      if (body) body.scrollTop = body.scrollHeight;
     }
   }, [chatMessages, activePanel]);
 
@@ -2715,6 +2731,14 @@ function WatchVideoInner() {
     } catch {}
   };
   
+  const goToCurrentChatOrLive = () => {
+    // Live Chat: go to both the playback live edge and the latest message.
+    // Recorded Comments: just show the newest recorded comment; never
+    // attempt a live DVR seek on a recording.
+    if (chatLiveMode && isLiveStream && !isYoutubeVideo) jumpToLive();
+    scrollToBottom();
+  };
+
   const fullscreen = async () => {
     // Fullscreen and mobile horizontal-wide zoom share the same expand control.
     if (mobileWideZoom) setMobileWideZoom(false);
@@ -2997,11 +3021,7 @@ function WatchVideoInner() {
               onPointerUp={e => e.stopPropagation()}
               onClick={e => {e.stopPropagation();setSelectedPollId(null);
                 setActivePanel(prev => prev === 'polls' ? 'none' : 'polls');}}>
-              <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true">
-                <rect x="3" y="11" width="4" height="9" rx="1"/>
-                <rect x="10" y="5" width="4" height="15" rx="1"/>
-                <rect x="17" y="8" width="4" height="12" rx="1"/>
-              </svg>
+              <PwWatchControlIcon name="polls" />
             </button>
           )}
           {isYoutubeVideo && (
@@ -3058,7 +3078,7 @@ function WatchVideoInner() {
                 <div className="right-controls">
                   <button className="ctrl-btn" type="button" onClick={fetchAttachments}
                     aria-pressed={activePanel === 'attachments'} aria-label="Attachments" title="Attachments">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+                    <PwWatchControlIcon name="threeDots" />
                   </button>
                   <button className="ctrl-btn" type="button"
                     onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
@@ -3074,7 +3094,7 @@ function WatchVideoInner() {
                   <button className="ctrl-btn" type="button"
                     onClick={() => { setYoutubeSettingsOpen(!youtubeSettingsOpen); setYoutubeSettingsTab("root"); }}
                     aria-expanded={youtubeSettingsOpen} aria-haspopup="true" aria-controls="youtube-settings-popup" aria-label="Settings" title="Settings">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96a8 8 0 0 0-1.62-.94l-.37-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a8 8 0 0 0-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.73 8.87a.49.49 0 0 0 .13.61l2.03 1.58a8 8 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.13.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .43-.17.47-.41l.37-2.54c.59-.24 1.12-.56 1.62-.94l2.39.96c.22.07.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>
+                    <PwWatchControlIcon name="settings" />
                   </button>
               {youtubeSettingsOpen && (
                 <div id="youtube-settings-popup" className="settings-menu youtube-settings-menu" aria-label="PW MAX playback settings">
@@ -3180,7 +3200,7 @@ function WatchVideoInner() {
                    </button>
                 )}
                 <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
-                   <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+                   <PwWatchControlIcon name="threeDots" />
                 </button>
                 {isYoutubeVideo && (
                   <button className="ctrl-btn dot-menu" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
@@ -3275,7 +3295,7 @@ function WatchVideoInner() {
                     </button>
 
                     <button className="ctrl-btn" onClick={() => setShowSettings(!showSettings)}>
-                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.43-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
+                      <PwWatchControlIcon name="settings" />
                     </button>
 
                     <button className="ctrl-btn watch-expand-button" data-watch-expand type="button" onClick={zoomOrLandscape}
@@ -3325,8 +3345,17 @@ function WatchVideoInner() {
           <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel'}>
             <div className="panel-head">
                <span>
-                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? `Live Chat • LIVE · ${chatMessages.length} recent` : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
+               {activePanel === 'chat' && (
+                 <button type="button" className={"pw-chat-live-action" + (chatLiveMode ? " is-live" : " is-recorded")}
+                   onClick={goToCurrentChatOrLive}
+                   aria-label={chatLiveMode ? "Go live: latest video and chat" : "Show latest recorded comments"}
+                   title={chatLiveMode ? "Go to live video and newest messages" : "Jump to latest comments"}>
+                   {chatLiveMode && <span className="pw-chat-live-dot" aria-hidden="true" />}
+                   {chatLiveMode ? "LIVE" : "Latest"}
+                 </button>
+               )}
                <button type="button" className="panel-actions panel-close-button"
                  onClick={() => { setSelectedPollId(null); setActivePanel('none'); }}
                  aria-label="Close panel" title="Close panel">
@@ -3588,6 +3617,11 @@ function WatchVideoInner() {
 
                   {chatLiveMode && (
                     <div className="live-chat-actions">
+                      <button type="button" className="live-now-action"
+                        onClick={goToCurrentChatOrLive} title="Live edge and latest chat"
+                        aria-label="Go live and jump to newest live chat">
+                        <span className="pw-chat-live-dot" aria-hidden="true" /> LIVE
+                      </button>
                       <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
                       <button type="button" onClick={() => sendLocalReaction('100')}>💯</button>
                       <button type="button" onClick={() => sendLocalReaction('laugh')}>🤣</button>
@@ -3730,6 +3764,19 @@ function WatchVideoInner() {
         .ctrl-btn { background: transparent; border: none; color: white; width: 32px; height: 32px; cursor: pointer; display:flex; align-items:center; justify-content:center; transition: color 0.2s;}
         .ctrl-btn:hover { transform: scale(1.1); }
         .ctrl-btn svg { width: 24px; height: 24px; }
+        /* PW's official icons are remote images over a local SVG fallback.
+           If WebView blocks the host, fallback keeps each control usable. */
+        .pw-original-watch-icon {
+          position:relative;display:inline-flex;align-items:center;justify-content:center;
+          width:24px;height:24px;flex:0 0 24px;pointer-events:none;
+        }
+        .pw-original-watch-icon > svg,
+        .pw-original-watch-icon > img {
+          display:block;position:absolute;inset:0;
+          width:100%;height:100%;object-fit:contain;pointer-events:none;
+        }
+        .pw-original-watch-icon > img { z-index:1; }
+        .pw-original-watch-icon > img[style*="display: none"] { visibility:hidden; }
         .volume-group { display: flex; align-items: center; gap: 5px; }
         .vol-slider { width: 60px; height: 4px; accent-color: #7a63ff; cursor: pointer; opacity: 0; transition: opacity 0.2s; }
         .volume-group:hover .vol-slider { opacity: 1; }
@@ -3738,6 +3785,30 @@ function WatchVideoInner() {
         .live-red-dot { width:8px; height:8px; border-radius:50%; background:#ff2737; box-shadow:0 0 7px rgba(255,39,55,.7); flex:none; }
         .go-live-inline { background:rgba(24,24,24,.92); color:#fff; border:1px solid rgba(255,255,255,.42); border-radius:4px; padding:5px 10px; font-size:12px; font-weight:600; cursor:pointer; }
         .go-live-inline:hover { background:#252525; }
+        .panel-head > span:first-child { min-width:0;flex:1; }
+        .pw-chat-live-action {
+          display:inline-flex;align-items:center;justify-content:center;
+          min-width:56px;min-height:30px;gap:5px;flex:none;
+          padding:4px 9px;border:1px solid #e2dcff;border-radius:5px;
+          color:#6245ce;background:#f7f5ff;
+          cursor:pointer;font-size:11px;font-weight:750;
+          touch-action:manipulation;
+        }
+        .pw-chat-live-action.is-live {
+          color:#b92e39;background:#fff5f5;border-color:#f6d0d4;
+        }
+        .pw-chat-live-action:hover {filter:brightness(.96);}
+        .pw-chat-live-action:focus-visible,
+        .live-now-action:focus-visible {outline:2px solid #7358fc;outline-offset:2px;}
+        .pw-chat-live-dot {
+          flex:0 0 7px;display:inline-block;width:7px;height:7px;
+          border-radius:50%;background:#ef3042;
+        }
+        .live-chat-actions .live-now-action {
+          display:inline-flex;align-items:center;justify-content:center;gap:5px;
+          min-width:60px;color:#bb2739;background:#fff4f5;
+          border-color:#ffced4;font-weight:800;
+        }
         .settings-menu { position: absolute; bottom: 70px; right: 20px; background: rgba(28,28,28,0.95); border-radius: 8px; padding: 8px 0; min-width: 180px; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(10px); }
         .settings-menu button { background: transparent; border: none; color: white; padding: 10px 16px; text-align: left; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; }
         .settings-menu button:hover { background: rgba(255,255,255,0.1); }
