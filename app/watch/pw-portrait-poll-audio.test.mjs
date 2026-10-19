@@ -38,11 +38,11 @@ test("no recorded provider leaderboard names leak on skip or unanswered poll",()
   assert.match(panel,/displayedRankedPoll = visibleLeaderboardPollId/);
 });
 
-test("live Poll Leaderboard option is present but cannot open until submitted",()=>{
-  assert.match(panel,/className="pw-poll-see-leaderboard"\s*disabled=\{!submitted\}/);
-  assert.match(panel,/aria-disabled=\{!submitted\}/);
-  assert.match(panel,/Answer the poll to view the leaderboard/);
-  assert.match(panel,/\{submitted && \(liveRankings\?\.length\|\|0\)>0/);
+test("live Poll Leaderboard option is available to all viewers",()=>{
+  assert.match(panel,/title="View class leaderboard even without answering"/);
+  assert.doesNotMatch(panel,/aria-disabled=\{!submitted\}/);
+  assert.match(panel,/See Leaderboard/);
+  assert.match(panel,/\{\(liveRankings\?\.length\|\|0\)>0 &&/);
 });
 
 test("Audio Mode available in YouTube and recorded/live native video Settings",()=>{
