@@ -11,6 +11,7 @@ import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
+import { liveChatSyncInterval, liveChatFallbackInterval, liveChatReconnectDelay, liveChatSnapshotBurst } from "./live-chat-refresh.mjs";
 import { PW_LIVE_REACTION_FALLBACK, safeLiveReactionItems, livePollMissDecision } from "./live-poll-reactions.mjs";
 import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
 import { pwLevelBadgeUrl } from "./pw-badge-assets.mjs";
@@ -197,9 +198,6 @@ function stableChatFallbackId(user: string, message: string, time: unknown) {
 
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
 const LIVE_AUX_POLL_MS = 30_000; // Timeline (slides) refresh
-const LIVE_CHAT_SYNC_MS = 3_500; // Faster bounded provider refresh; not native push
-const LIVE_CHAT_BACKGROUND_MS = 5_500; // Keep collecting when panel is closed
-const LIVE_CHAT_FALLBACK_MS = 6_000; // Combined-GET fallback when WS fails
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -1840,6 +1838,12 @@ function WatchVideoInner() {
 
   const liveAuxPanelRef = useRef(activePanel);
   liveAuxPanelRef.current = activePanel;
+  const liveChatSeenIdsRef = useRef<Set<string>>(new Set());
+  const liveChatRecentBurstRef = useRef(0);
+  useEffect(() => {
+    liveChatSeenIdsRef.current.clear();
+    liveChatRecentBurstRef.current = 0;
+  }, [liveChatCacheKey]);
   // LIVE: one authorized browser WebSocket multiplexes both channels.
   // A short-lived ticket is requested through the authenticated same-origin
   // proxy; ticket is carried in a WS subprotocol, not a URL/query string.
@@ -1875,6 +1879,8 @@ function WatchVideoInner() {
         setIsChatOff(chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false);
         const messages = normalizeChatRows(extractChatRows(chat));
+        // Live-only adaptive pacing; recorded comments retain their own flow.
+        liveChatRecentBurstRef.current = liveChatSnapshotBurst(messages,liveChatSeenIdsRef.current);
         if (!liveChatInitialLoadedRef.current) {
           liveChatInitialLoadedRef.current = true;
           setChatMessages(prev => {
@@ -1940,13 +1946,27 @@ function WatchVideoInner() {
           lastPollFallback=Date.now();
           void runPollFallback();
         }
-        const delay = liveAuxPanelRef.current === "timeline" ? LIVE_AUX_POLL_MS :
-          liveAuxPanelRef.current === "chat" ? LIVE_CHAT_FALLBACK_MS : LIVE_CHAT_BACKGROUND_MS;
+        const delay = liveChatFallbackInterval(liveAuxPanelRef.current);
         if (Date.now()-lastFallbackAt >= delay) {
           lastFallbackAt = Date.now();
           void runFallback();
         }
       },1_000);
+    };
+
+    // Multi-hour live class: recover a failed WS periodically instead of
+    // permanently polling HTTP. One socket carries Chat and Timeline.
+    const queueReconnect = () => {
+      if (cancelled || retryTimer) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (cancelled) return;
+        if (document.visibilityState === "hidden") {
+          queueReconnect();
+          return;
+        }
+        void startSocket();
+      }, liveChatReconnectDelay(attempts));
     };
 
     const startSocket = async () => {
@@ -1975,26 +1995,32 @@ function WatchVideoInner() {
           setChatError("");
           let lastSyncAt = Date.now();
           lastSnapshotAt = Date.now();
-          // One initial snapshot fetches both feeds; later syncs request only
-          // the active channel. Keeps live chat ~6s without 5x slide requests.
+          // Initial snapshot restores chat and slides, then live chat-only
+          // snapshots use an adaptive interval to reduce upstream requests.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
           ws.send(JSON.stringify({type:"poll"}));
           let lastPollAt=Date.now();
+          let lastPanel = liveAuxPanelRef.current;
           interval = setInterval(() => {
             if (cancelled || document.visibilityState !== "visible" ||
                 ws.readyState !== WebSocket.OPEN) return;
             const isTimeline = liveAuxPanelRef.current === "timeline";
             const isChat = liveAuxPanelRef.current === "chat";
-            const wait = isTimeline ? LIVE_AUX_POLL_MS :
-              isChat ? LIVE_CHAT_SYNC_MS : LIVE_CHAT_BACKGROUND_MS;
+            const wait = liveChatSyncInterval(liveAuxPanelRef.current,
+              liveChatRecentBurstRef.current);
             const now = Date.now();
+            // Instant catch-up when the user returns to Chat; same socket.
+            if (lastPanel !== liveAuxPanelRef.current) {
+              lastPanel = liveAuxPanelRef.current;
+              lastSyncAt = 0;
+            }
             if(now-lastPollAt >= 5_000){
               lastPollAt=now;
               ws.send(JSON.stringify({type:"poll"}));
             }
             // A connected-but-stalled WS should not leave chat frozen forever.
             // Retry with a fresh ticket, then switch to bounded HTTP fallback.
-            if (now-lastSnapshotAt > 25_000) {
+            if (now-lastSnapshotAt > Math.max(90_000,wait*3)) {
               ws.close(4001, "Live feed timeout");
               return;
             }
@@ -2026,13 +2052,13 @@ function WatchVideoInner() {
         ws.onclose = () => {
           if (interval) {clearInterval(interval);interval=null;}
           if (cancelled) return;
-          if (attempts < 3) retryTimer=setTimeout(() => {void startSocket();},4000);
-          else startFallback();
+          if (attempts >= 3) startFallback();
+          queueReconnect();
         };
       } catch {
         if (cancelled) return;
-        if (attempts < 3) retryTimer=setTimeout(() => {void startSocket();},4000);
-        else startFallback();
+        if (attempts >= 3) startFallback();
+        queueReconnect();
       }
     };
     void startSocket();
