@@ -27,7 +27,7 @@ test("Load More appends PW older page without moving the user's scroll position"
 test("recorded pagination does not trigger live chat autoscroll",()=>{
   assert.match(watch,/chatLiveMode &&\s*activePanel === 'chat' &&\s*chatStickToBottomRef/);
   assert.match(watch,/if \(activePanel !== 'chat' \|\| !chatLiveMode\) return/);
-  assert.match(watch,/container\.scrollTop = 0/);
+  assert.match(watch,/container\.scrollTop = container\.scrollHeight/);
   assert.match(watch,/recordedPanelWasOpenRef\.current = true/);
   assert.match(watch,/recordedInitialScrollPendingRef\.current = false/);
   assert.match(watch,/recordedPanelWasOpenRef\.current = false/);
