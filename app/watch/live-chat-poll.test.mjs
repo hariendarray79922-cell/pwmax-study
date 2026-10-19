@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { liveChatStorageKey,saveLiveChatCache,loadLiveChatCache } from "./live-chat-cache.mjs";
 const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
-const pollUI=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
+const pollUI=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
 
 test("live chat stays connected outside the chat sidebar and refreshes promptly",()=>{
   assert.match(watch,/const liveAuxVisible = chatLiveMode && Boolean\(params.parentId && params.childId\)/);
-  assert.match(watch,/LIVE_CHAT_SYNC_MS = 6_000/);
-  assert.match(watch,/LIVE_CHAT_BACKGROUND_MS = 15_000/);
+  assert.match(watch,/liveChatSyncInterval\(liveAuxPanelRef\.current/);
+  assert.match(watch,/liveChatFallbackInterval\(liveAuxPanelRef\.current/);
   assert.match(watch,/scope:isTimeline \? "timeline" : "chat"/);
   assert.match(watch,/message.type === "live-profiles"/);
 });
@@ -30,6 +30,6 @@ test("live poll uses the same WS and opens automatically without an official vot
   assert.match(watch,/setActivePanel\("polls"\)/);
   assert.match(pollUI,/Live Poll/);
   assert.match(pollUI,/See Leaderboard/);
-  assert.match(pollUI,/submitted && \(liveRankings\?\.length\|\|0\)>0/);
+  assert.match(pollUI,/\{\(liveRankings\?\.length\|\|0\)>0 &&/);
   assert.doesNotMatch(watch,/\/v2\/poll\/.*\/submit/);
 });

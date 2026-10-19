@@ -5,6 +5,7 @@ import {recordedPollHasAnswer,recordedPollRankingEligible} from "./lecture-poll-
 
 const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 const panel=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
+const livePanel=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
 const css=readFileSync(new URL("./lecture-polls.css",import.meta.url),"utf8");
 
 test("video sample mobile portrait opens Comments below the compact video only once",()=>{
@@ -38,11 +39,11 @@ test("no recorded provider leaderboard names leak on skip or unanswered poll",()
   assert.match(panel,/displayedRankedPoll = visibleLeaderboardPollId/);
 });
 
-test("live Poll Leaderboard option is present but cannot open until submitted",()=>{
-  assert.match(panel,/className="pw-poll-see-leaderboard"\s*disabled=\{!submitted\}/);
-  assert.match(panel,/aria-disabled=\{!submitted\}/);
-  assert.match(panel,/Answer the poll to view the leaderboard/);
-  assert.match(panel,/\{submitted && \(liveRankings\?\.length\|\|0\)>0/);
+test("live Poll Leaderboard option is available to all viewers",()=>{
+  assert.match(livePanel,/title="View class leaderboard even without answering"/);
+  assert.doesNotMatch(livePanel,/aria-disabled=\{!submitted\}/);
+  assert.match(livePanel,/See Leaderboard/);
+  assert.match(livePanel,/\{\(liveRankings\?\.length\|\|0\)>0 &&/);
 });
 
 test("Audio Mode available in YouTube and recorded/live native video Settings",()=>{

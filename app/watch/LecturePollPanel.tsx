@@ -39,8 +39,6 @@ type Props = {
   onSkip: () => void;
   live: boolean;
   liveRankings?: Array<{rank:number; name:string; timeTakenMs:number|null}>;
-  liveReactions?: Array<{key:string; label:string}>;
-  onLiveReaction?: (key:string,label:string) => void;
   onLiveLeaderboard?: () => void;
   loading: boolean;
   error?: string;
@@ -70,7 +68,7 @@ function percent(num: number, total: number) {
 }
 
 export default function LecturePollPanel(props: Props) {
-  const { polls, currentTime, pollStartedAt, selectedId, onSelect, onSeek, onSkip, live, liveRankings, liveReactions, onLiveReaction, onLiveLeaderboard, loading, error, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
+  const { polls, currentTime, pollStartedAt, selectedId, onSelect, onSeek, onSkip, live, liveRankings, onLiveLeaderboard, loading, error, answers, onAnswer, onAnswerInteger, onAnswerNumerical } = props;
   const [wallNow, setWallNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setWallNow(Date.now()), 250);
@@ -205,14 +203,6 @@ export default function LecturePollPanel(props: Props) {
         {submitted && (liveRankings?.length||0)===0 && <small className="pw-poll-muted">
           The official leaderboard may not be published yet.
         </small>}
-        {(liveReactions?.length||0)>0 && (
-          <div className="pw-live-poll-reactions" role="group" aria-label="Live reaction preview">
-            {liveReactions?.map(emoji => <button type="button" key={emoji.key}
-              aria-label={emoji.label === "Clear" ? "Clear local reactions" : "Local reaction " + emoji.label}
-              title={emoji.label === "Clear" ? "Clear local reactions" : "Reaction preview (not sent to PW)"}
-              onClick={() => onLiveReaction?.(emoji.key,emoji.label)}>{emoji.label}</button>)}
-          </div>
-        )}
         <button type="button" className="pw-live-poll-close" onClick={onSkip}>Close</button>
       </div>}
     </div>;
