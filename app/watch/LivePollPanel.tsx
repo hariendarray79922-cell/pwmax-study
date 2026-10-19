@@ -9,7 +9,10 @@ import { pwLeaderboardRankBadgeUrl } from "./pw-badge-assets.mjs";
 import type LecturePollPanel from "./LecturePollPanel";
 import "./lecture-polls.css";
 
-type Props = ComponentProps<typeof LecturePollPanel>;
+type Props = ComponentProps<typeof LecturePollPanel> & {
+  liveReactions?: Array<{key:string; label:string}>;
+  onLiveReaction?: (key:string,label:string) => void;
+};
 
 function countdownLabel(sec: number) {
   const v = Math.max(0, Math.ceil(Number(sec) || 0));
