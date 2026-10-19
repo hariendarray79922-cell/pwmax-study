@@ -4532,8 +4532,56 @@ function WatchVideoInner() {
             transform:rotate(90deg) translateY(-100%);
           }
           .player-wrapper { flex-direction: column; }
-          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block;}
-          .video-element { width: 100%; height: 100%; }
+          /* Mobile portrait is two layouts, never a short video followed by
+             an unused full-height black player:
+             - panel closed: the video STAGE owns the remaining viewport, with
+               video centered and transport controls at the bottom;
+             - panel open: 16:9 player at the top, scrollable auxiliary panel
+               underneath. The rotated landscape mode stays separate. */
+          .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block; }
+          .video-element { width: 100%; height: 100%; object-fit:contain; }
+          .player-wrapper:not(.panel-open):not(.mobile-landscape-wide) .video-area:not(.youtube-video-area) {
+            flex:1 1 auto;
+            width:100% !important;
+            height:100% !important;
+            aspect-ratio:auto;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+          }
+          .player-wrapper.panel-open:not(.mobile-landscape-wide) .video-area:not(.youtube-video-area) {
+            flex:0 0 auto;
+            width:100% !important;
+            height:auto !important;
+            aspect-ratio:16/9;
+            display:block;
+          }
+          .player-wrapper.panel-open:not(.mobile-landscape-wide) .side-panel {
+            flex:1 1 auto;
+            min-height:0;
+            max-height:100%;
+            overflow:hidden;
+          }
+          /* Long speed / quality lists must be scrollable INSIDE the video,
+             not clipped above its top edge on 320–442px phones. */
+          .player-wrapper:not(.mobile-landscape-wide) .settings-menu {
+            z-index:85;
+            box-sizing:border-box;
+            right:8px;
+            bottom:64px;
+            min-width:168px;
+            max-width:calc(100vw - 16px);
+            overflow-x:hidden;
+            overflow-y:auto;
+            overscroll-behavior:contain;
+            -webkit-overflow-scrolling:touch;
+          }
+          .player-wrapper:not(.panel-open):not(.mobile-landscape-wide) .settings-menu {
+            max-height:min(260px, calc(100dvh - 124px));
+          }
+          .player-wrapper.panel-open:not(.mobile-landscape-wide) .settings-menu {
+            max-height:max(76px, calc(100vw * 9 / 16 - 86px));
+          }
           .video-area.youtube-video-area { display:flex; height:max(390px, calc(100vw * 9 / 16 + 190px)) !important; aspect-ratio:auto; }
           .player-wrapper.mobile-landscape-wide .video-area { height:100% !important; }
           .youtube-video-area .video-element { flex:1 1 auto; height:0; min-height:200px; }
