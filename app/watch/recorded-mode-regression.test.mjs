@@ -28,7 +28,9 @@ test("recorded Load More remains clickable even for cursor-less partial results"
   assert.match(watch,/qs\.set\("lastSeenId",originalCursor\)/);
   assert.match(watch,/mergeRecordedCommentPages\(prev,result.messages,900\)/);
   assert.equal(recordedCommentsHasMore({paginate:{totalCount:0,limit:20}},
-    [{message:"real comment"}],1),true);
+    Array.from({length:20},(_,i)=>({message:"comment-"+i})),20),true);
+  assert.equal(recordedCommentsHasMore({paginate:{totalCount:0,limit:20}},
+    [{message:"partial final page"}],21),false);
   assert.equal(recordedCommentsHasMore({paginate:{hasMore:false}},
     [{message:"last comment"}],1),false);
 });
