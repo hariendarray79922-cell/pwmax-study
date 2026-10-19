@@ -149,9 +149,9 @@ export default function LecturePollPanel(props: Props) {
       officialOptionIds.length > 0 || poll?.correctNumericAnswer != null);
     const isCorrect = hasOfficialAnswer && submitted ? (
       poll?.type === "INTEGER" || poll?.type === "NUMERICAL"
-        ? Number(saved?.numericAnswer) === Number(poll.correctNumericAnswer)
+        ? Number(saved?.numericAnswer) === Number(poll?.correctNumericAnswer)
         : (saved?.choices?.length === officialOptionIds.length &&
-          saved.choices.every(id => officialOptionIds.includes(id)))
+          saved?.choices?.every(id => officialOptionIds.includes(id)) === true)
     ) : null;
     const numeric = poll?.type === "INTEGER" || poll?.type === "NUMERICAL";
     const validNumeric = poll?.type === "INTEGER" ? /^[+-]?\d{1,13}$/.test(integerInput.trim()) :
