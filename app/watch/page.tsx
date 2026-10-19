@@ -2112,7 +2112,7 @@ function WatchVideoInner() {
     const body = chatBodyRef.current;
     if (!body) return;
     const top = chatLiveMode ? body.scrollHeight : 0;
-    // Scroll the CHAT CONTAINER only. scrollIntoView() also shifts the
+    // Scroll the CHAT CONTAINER only. DOM-wide scrolling also shifts the
     // whole mobile Watch page (and can hide the video or its controls).
     if (smooth && typeof body.scrollTo === "function")
       body.scrollTo({top,behavior:"smooth"});
