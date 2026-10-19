@@ -774,9 +774,11 @@ function WatchVideoInner() {
 
   // When switching from a live lecture to a recording, a stale player live
   // flag must never trigger the live-chat scrollIntoView on Recorded Comments.
-  const chatLiveMode = playbackKind !== "recorded" && (
-    isLiveStream || (playbackKind === 'live' && (loading || !playerRef.current))
-  );
+  // The lecture's explicit LIVE classification is authoritative even when
+  // an HLS/DASH player reports its live seek window late or not at all.
+  // Otherwise the real PW conversation feed falls into recorded pagination.
+  const chatLiveMode = playbackKind === "live" ||
+    (playbackKind !== "recorded" && isLiveStream);
 
   useEffect(() => {
     xpPlayingRef.current = playing;
@@ -1508,12 +1510,15 @@ function WatchVideoInner() {
         c?.user?.name ||
         (c?.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : "") ||
         c?.name ||
+        c?.senderName || c?.senderInfo?.username ||
         "Student";
 
       const message = s(c?.message || c?.text || c?.comment);
       const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
-      const badge = Number(c?.badge1 ?? c?.badge);
-      const badge2 = Number(c?.badge2);
+      // PW LIVE conversation rows store username/streak/level under
+      // senderName and senderInfo (clvl/top3/strk/txp), unlike comments.
+      const badge = Number(c?.senderInfo?.strk ?? c?.badge1 ?? c?.badge);
+      const badge2 = Number(c?.senderInfo?.clvl ?? c?.badge2);
       // Captured PW comment feed calls this field upvoteCount.
       const rawLikes = c?.upvoteCount ?? c?.likeCount ?? c?.likes ??
         c?.totalLikes ?? c?.reactions?.likes;
@@ -1524,8 +1529,10 @@ function WatchVideoInner() {
         id: explicitId || stableChatFallbackId(userName, message, rawTime || index),
         user: userName,
         userId: s(c?.userId?._id || c?.userId || c?.user_id?._id || c?.user_id ||
-          c?.createdBy?._id || c?.user?._id || c?.user?.id || "").toLowerCase(),
-        avatar: safePwCommentImage(c?.createdBy?.image ?? c?.user?.image ?? c?.avatar),
+          c?.createdBy?._id || c?.user?._id || c?.user?.id ||
+          c?.senderInfo?._id || c?.sender || "").toLowerCase(),
+        avatar: safePwCommentImage(c?.createdBy?.image ?? c?.user?.image ??
+          c?.senderInfo?.imageId ?? c?.avatar),
         text: message,
         time: s(rawTime) || "now",
         sortTs: chatTimeMs(rawTime),
