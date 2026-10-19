@@ -36,13 +36,11 @@ export function recordedCommentsHasMore(chat, rows, loadedCount = 0) {
   const next = pager.nextPage ?? chat?.nextPage;
   if (next !== undefined && next !== null) return Number(next)>0;
   const total = Number(pager.totalCount ?? pager.total ?? chat?.totalCount);
-  // Some recorded feeds report totalCount:0 despite multiple real pages.
-  // A positive authoritative total can end pagination; zero is "unknown".
-  if (Number.isFinite(total) && total>0) return loadedCount<total;
-  // PW has recorded feeds that return partial pages and no usable pagination
-  // metadata. Do not silently remove Load More from these lectures. Allow
-  // one next-page probe; the caller disables Load More on empty/duplicate rows.
-  return asRows(rows).length>0;
+  if (Number.isFinite(total) && total>loadedCount && total>0) return true;
+  const requestedLimit = Number(pager.limit ?? pager.pageSize ?? chat?.limit);
+  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit>0 &&
+    requestedLimit<=500 ? requestedLimit : 20;
+  return asRows(rows).length>=limit;
 }
 
 export function mergeRecordedCommentPages(previous, incoming, maximum = 900) {
