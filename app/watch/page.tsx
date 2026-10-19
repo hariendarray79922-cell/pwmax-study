@@ -3764,19 +3764,13 @@ function WatchVideoInner() {
         .ctrl-btn { background: transparent; border: none; color: white; width: 32px; height: 32px; cursor: pointer; display:flex; align-items:center; justify-content:center; transition: color 0.2s;}
         .ctrl-btn:hover { transform: scale(1.1); }
         .ctrl-btn svg { width: 24px; height: 24px; }
-        /* PW's official icons are remote images over a local SVG fallback.
-           If WebView blocks the host, fallback keeps each control usable. */
+        /* One original PW SVG per control, no stacked inline fallback.
+           Fixed icon box prevents duplicate-looking or shifted images. */
         .pw-original-watch-icon {
-          position:relative;display:inline-flex;align-items:center;justify-content:center;
-          width:24px;height:24px;flex:0 0 24px;pointer-events:none;
+          display:block;width:24px;height:24px;
+          min-width:24px;max-width:24px;flex:0 0 24px;
+          object-fit:contain;pointer-events:none;user-select:none;
         }
-        .pw-original-watch-icon > svg,
-        .pw-original-watch-icon > img {
-          display:block;position:absolute;inset:0;
-          width:100%;height:100%;object-fit:contain;pointer-events:none;
-        }
-        .pw-original-watch-icon > img { z-index:1; }
-        .pw-original-watch-icon > img[style*="display: none"] { visibility:hidden; }
         .volume-group { display: flex; align-items: center; gap: 5px; }
         .vol-slider { width: 60px; height: 4px; accent-color: #7a63ff; cursor: pointer; opacity: 0; transition: opacity 0.2s; }
         .volume-group:hover .vol-slider { opacity: 1; }
