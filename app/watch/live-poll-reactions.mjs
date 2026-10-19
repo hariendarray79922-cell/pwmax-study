@@ -11,7 +11,7 @@ export const PW_LIVE_REACTION_FALLBACK = Object.freeze([
 ].map(([key,label])=>({key,label})));
 
 export function safeLiveReactionItems(source){
-  if(!Array.isArray(source))return PW_LIVE_REACTION_FALLBACK;
+  if(!Array.isArray(source))return PW_LIVE_REACTION_FALLBACK.map(item => ({...item}));
   const seen=new Set(),out=[];
   for(const row of source.slice(0,18)){
     if(!row || typeof row.key!=="string" || typeof row.label!=="string")continue;
@@ -20,7 +20,7 @@ export function safeLiveReactionItems(source){
     seen.add(key);
     out.push({key,label});
   }
-  return out.length ? out : PW_LIVE_REACTION_FALLBACK;
+  return out.length ? out : PW_LIVE_REACTION_FALLBACK.map(item => ({...item}));
 }
 
 // Two consecutive *confirmed* empty PW responses are needed to clear the
