@@ -19,6 +19,18 @@ test("invalid/doubled emoji catalog falls back or deduplicates without markup",(
   assert.equal(safeLiveReactionItems([]).length,10);
   assert.equal(safeLiveReactionItems(null).length,10);
 });
+test("fallback is a mutable copy for React state, frozen original stays untouched",()=>{
+  const fromNull=safeLiveReactionItems(null);
+  const fromEmpty=safeLiveReactionItems([]);
+  assert.notStrictEqual(fromNull,PW_LIVE_REACTION_FALLBACK);
+  assert.notStrictEqual(fromEmpty,PW_LIVE_REACTION_FALLBACK);
+  assert.notStrictEqual(fromNull,fromEmpty);
+  fromNull.push({key:"TEXT:TEST",label:"Test"});
+  assert.equal(fromNull.length,11);
+  assert.equal(fromEmpty.length,10);
+  assert.equal(PW_LIVE_REACTION_FALLBACK.length,10);
+  assert.ok(Object.isFrozen(PW_LIVE_REACTION_FALLBACK));
+});
 test("no active poll requires two confirmed empty upstream responses",()=>{
   assert.deepEqual(livePollMissDecision(0,true,false),{misses:1,clear:false});
   assert.deepEqual(livePollMissDecision(1,true,false),{misses:2,clear:true});
