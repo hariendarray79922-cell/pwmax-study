@@ -1446,7 +1446,10 @@ function WatchVideoInner() {
 
       if (chatLiveMode && activePanel === 'chat') {
         if (chatStickToBottomRef.current) {
-          requestAnimationFrame(() => chatEndRef.current?.scrollIntoView({ behavior: "auto" }));
+          requestAnimationFrame(() => {
+            const body = chatBodyRef.current;
+            if (body) body.scrollTop = body.scrollHeight;
+          });
         } else {
           setUnreadChatCount(n => Math.min(99, n + incoming.length));
           setShowScrollDown(true);
@@ -2080,7 +2083,8 @@ function WatchVideoInner() {
       chatStickToBottomRef.current = true;
       setUnreadChatCount(0);
       setShowScrollDown(false);
-      chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      const body = chatBodyRef.current;
+      if (body) body.scrollTop = body.scrollHeight;
     });
   }, [activePanel,chatLiveMode]);
 
@@ -2104,12 +2108,22 @@ function WatchVideoInner() {
     }
   };
 
+  const scrollChatToNewest = (smooth = false) => {
+    const body = chatBodyRef.current;
+    if (!body) return;
+    const top = chatLiveMode ? body.scrollHeight : 0;
+    // Scroll the CHAT CONTAINER only. scrollIntoView() also shifts the
+    // whole mobile Watch page (and can hide the video or its controls).
+    if (smooth && typeof body.scrollTo === "function")
+      body.scrollTo({top,behavior:"smooth"});
+    else body.scrollTop = top;
+  };
+
   const scrollToBottom = () => {
     chatStickToBottomRef.current = chatLiveMode;
     setUnreadChatCount(0);
     setShowScrollDown(false);
-    if (chatLiveMode) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    else chatBodyRef.current?.scrollTo({top:0,behavior:'smooth'});
+    scrollChatToNewest(true);
   };
 
   useEffect(() => {
@@ -2119,7 +2133,8 @@ function WatchVideoInner() {
       chatStickToBottomRef.current &&
       chatEndRef.current
     ) {
-      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
+      const body = chatBodyRef.current;
+      if (body) body.scrollTop = body.scrollHeight;
     }
   }, [chatMessages, activePanel]);
 
@@ -2716,6 +2731,14 @@ function WatchVideoInner() {
     } catch {}
   };
   
+  const goToCurrentChatOrLive = () => {
+    // Live Chat: go to both the playback live edge and the latest message.
+    // Recorded Comments: just show the newest recorded comment; never
+    // attempt a live DVR seek on a recording.
+    if (chatLiveMode && isLiveStream && !isYoutubeVideo) jumpToLive();
+    scrollToBottom();
+  };
+
   const fullscreen = async () => {
     // Fullscreen and mobile horizontal-wide zoom share the same expand control.
     if (mobileWideZoom) setMobileWideZoom(false);
@@ -3322,8 +3345,17 @@ function WatchVideoInner() {
           <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel'}>
             <div className="panel-head">
                <span>
-                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? `Live Chat • LIVE · ${chatMessages.length} recent` : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
                </span>
+               {activePanel === 'chat' && (
+                 <button type="button" className={"pw-chat-live-action" + (chatLiveMode ? " is-live" : " is-recorded")}
+                   onClick={goToCurrentChatOrLive}
+                   aria-label={chatLiveMode ? "Go live: latest video and chat" : "Show latest recorded comments"}
+                   title={chatLiveMode ? "Go to live video and newest messages" : "Jump to latest comments"}>
+                   {chatLiveMode && <span className="pw-chat-live-dot" aria-hidden="true" />}
+                   {chatLiveMode ? "LIVE" : "Latest"}
+                 </button>
+               )}
                <button type="button" className="panel-actions panel-close-button"
                  onClick={() => { setSelectedPollId(null); setActivePanel('none'); }}
                  aria-label="Close panel" title="Close panel">
@@ -3585,6 +3617,11 @@ function WatchVideoInner() {
 
                   {chatLiveMode && (
                     <div className="live-chat-actions">
+                      <button type="button" className="live-now-action"
+                        onClick={goToCurrentChatOrLive} title="Live edge and latest chat"
+                        aria-label="Go live and jump to newest live chat">
+                        <span className="pw-chat-live-dot" aria-hidden="true" /> LIVE
+                      </button>
                       <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
                       <button type="button" onClick={() => sendLocalReaction('100')}>💯</button>
                       <button type="button" onClick={() => sendLocalReaction('laugh')}>🤣</button>
@@ -3748,6 +3785,30 @@ function WatchVideoInner() {
         .live-red-dot { width:8px; height:8px; border-radius:50%; background:#ff2737; box-shadow:0 0 7px rgba(255,39,55,.7); flex:none; }
         .go-live-inline { background:rgba(24,24,24,.92); color:#fff; border:1px solid rgba(255,255,255,.42); border-radius:4px; padding:5px 10px; font-size:12px; font-weight:600; cursor:pointer; }
         .go-live-inline:hover { background:#252525; }
+        .panel-head > span:first-child { min-width:0;flex:1; }
+        .pw-chat-live-action {
+          display:inline-flex;align-items:center;justify-content:center;
+          min-width:56px;min-height:30px;gap:5px;flex:none;
+          padding:4px 9px;border:1px solid #e2dcff;border-radius:5px;
+          color:#6245ce;background:#f7f5ff;
+          cursor:pointer;font-size:11px;font-weight:750;
+          touch-action:manipulation;
+        }
+        .pw-chat-live-action.is-live {
+          color:#b92e39;background:#fff5f5;border-color:#f6d0d4;
+        }
+        .pw-chat-live-action:hover {filter:brightness(.96);}
+        .pw-chat-live-action:focus-visible,
+        .live-now-action:focus-visible {outline:2px solid #7358fc;outline-offset:2px;}
+        .pw-chat-live-dot {
+          flex:0 0 7px;display:inline-block;width:7px;height:7px;
+          border-radius:50%;background:#ef3042;
+        }
+        .live-chat-actions .live-now-action {
+          display:inline-flex;align-items:center;justify-content:center;gap:5px;
+          min-width:60px;color:#bb2739;background:#fff4f5;
+          border-color:#ffced4;font-weight:800;
+        }
         .settings-menu { position: absolute; bottom: 70px; right: 20px; background: rgba(28,28,28,0.95); border-radius: 8px; padding: 8px 0; min-width: 180px; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(10px); }
         .settings-menu button { background: transparent; border: none; color: white; padding: 10px 16px; text-align: left; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; }
         .settings-menu button:hover { background: rgba(255,255,255,0.1); }
