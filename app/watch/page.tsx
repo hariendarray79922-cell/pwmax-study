@@ -1857,7 +1857,7 @@ function WatchVideoInner() {
     let attempts = 0;
     let liveFallbackPending = false;
     let lastFallbackAt = 0;
-    const qs = new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,page:"1"});
+    const qs = new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,page:"1",feed:"live"});
     if (params.subjectId) qs.set("subjectId",params.subjectId);
     if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
     setChatLoading(true);
