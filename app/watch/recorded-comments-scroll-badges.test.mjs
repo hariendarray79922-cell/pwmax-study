@@ -8,7 +8,7 @@ test("recorded comments never inherit stale live auto-scroll",()=>{
   assert.ok(watch.includes('const chatLiveMode = playbackKind === "live" ||'));
   assert.ok(watch.includes('(playbackKind !== "recorded" && isLiveStream)'));
   assert.match(watch,/if \(activePanel !== 'chat' \|\| !chatLiveMode\) return/);
-  assert.match(watch,/container\.scrollTop = 0/);
+  assert.match(watch,/container\.scrollTop = container\.scrollHeight/);
   assert.match(watch,/!chatLoading && recordedChatLoadedRef\.current && chatMessages\.length > 0/);
   assert.match(watch,/overflow-anchor: none/);
 });
