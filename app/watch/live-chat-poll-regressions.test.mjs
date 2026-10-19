@@ -4,7 +4,8 @@ import {readFileSync} from "node:fs";
 import {livePollOutcome} from "./live-poll-answer.mjs";
 import {recordedCommentsHasMore} from "./recorded-comment-pages.mjs";
 const page=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
-const poll=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
+const poll=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
+const recordedPoll=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
 
 test("real PW result grades single, multiple, numeric, thumbs and remains pending without result",()=>{
  const mk=(type,correctOptionIds=[],correctNumericAnswer=null)=>({
@@ -25,7 +26,7 @@ test("poll countdown reaches 0.0, one submit, live ranks open to anyone, then cl
  assert.match(poll,/Submit \{numeric \? "1"/);
  assert.match(poll,/livePollOutcome\(poll,saved\)/);
  assert.match(poll,/pw-live-poll-outcome-/);
- assert.match(poll,/onClick=\{onLiveLeaderboard\}>Leaderboard/);
+ assert.match(poll,/onClick=\{onLiveLeaderboard\}>See Leaderboard/);
  assert.doesNotMatch(poll,/disabled=\{!submitted\}/);
  assert.match(page,/closedLivePollsRef\.current\.add\(lastLivePollIdRef\.current\)/);
  assert.match(page,/setLecturePolls\(prev => prev\.length \? \[\] : prev\)/);
@@ -45,7 +46,7 @@ test("recorded repeated page permits retry, nonempty short pages don't hide Load
  assert.match(page,/qs\.set\("lastSeenId",originalCursor\)/);
 });
 test("recorded unanswered timeout restores correct answer when available",()=>{
- assert.match(poll,/clock\.ended && !submitted/);
- assert.match(poll,/Correct Answer: \{active\.correctNumericAnswer\}/);
- assert.match(poll,/Correct Answer: \{active\.correctOptionIds\.map/);
+ assert.match(recordedPoll,/clock\.ended && !submitted/);
+ assert.match(recordedPoll,/Correct Answer: \{active\.correctNumericAnswer\}/);
+ assert.match(recordedPoll,/Correct Answer: \{active\.correctOptionIds\.map/);
 });
