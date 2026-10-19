@@ -4,12 +4,14 @@ import {readFileSync} from "node:fs";
 
 const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 
-test("closed portrait Watch fills stage instead of tiny video with unused black strip",()=>{
+test("closed portrait Watch keeps video stage at HALF the mobile screen height",()=>{
   const start=watch.indexOf(".player-wrapper:not(.panel-open):not(.mobile-landscape-wide) .video-area:not(.youtube-video-area)");
   assert.ok(start>=0);
   const block=watch.slice(start,watch.indexOf("}",start));
-  assert.match(block,/flex:1 1 auto/);
-  assert.match(block,/height:100% !important/);
+  assert.match(block,/flex:0 0 50dvh/);
+  assert.match(block,/height:50dvh !important/);
+  assert.match(block,/max-height:50dvh/);
+  assert.doesNotMatch(block,/height:100% !important/);
   assert.match(block,/aspect-ratio:auto/);
   assert.match(block,/display:flex/);
   assert.match(block,/align-items:center/);
@@ -38,6 +40,12 @@ test("speed settings fit 320–442 px compact portrait video without clipping",(
   assert.match(watch,/\.player-wrapper:not\(\.mobile-landscape-wide\) \.settings-menu \{[\s\S]*?bottom:64px/);
   assert.match(watch,/overflow-y:auto/);
   assert.match(watch,/overscroll-behavior:contain/);
+  assert.match(watch,/max-height:min\(260px, calc\(50dvh - 84px\)\)/);
+  for(const height of [568,640,796,900]){
+    const stage=height/2;
+    const menu=Math.min(260,stage-84);
+    assert.ok(menu+64<=stage,"Closed portrait menu clipped at "+height+"px height");
+  }
   for(const width of [320,360,393,442]){
     const stage=width*9/16;
     const menu=Math.max(76,stage-86);
