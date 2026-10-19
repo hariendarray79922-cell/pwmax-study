@@ -2004,8 +2004,6 @@ function WatchVideoInner() {
           interval = setInterval(() => {
             if (cancelled || document.visibilityState !== "visible" ||
                 ws.readyState !== WebSocket.OPEN) return;
-            const isTimeline = liveAuxPanelRef.current === "timeline";
-            const isChat = liveAuxPanelRef.current === "chat";
             const wait = liveChatSyncInterval(liveAuxPanelRef.current,
               liveChatRecentBurstRef.current);
             const now = Date.now();
