@@ -11,6 +11,7 @@ import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
+import { PW_LIVE_REACTION_FALLBACK, safeLiveReactionItems, livePollMissDecision } from "./live-poll-reactions.mjs";
 import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
 import { pwLevelBadgeUrl } from "./pw-badge-assets.mjs";
 import { pwProfileTheme } from "./pw-profile-theme.mjs";
@@ -407,6 +408,7 @@ function WatchVideoInner() {
     setPollStartedAt(prev => prev[id] ? prev : {...prev, [id]:Date.now()});
   }, []);
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
+  const livePollEmptyCountRef = useRef(0);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [livePinnedChats, setLivePinnedChats] = useState<Array<{id:string;text:string;user:string}>>([]);
   const [chatProfiles, setChatProfiles] = useState<Record<string, PwAuthorProfile>>({});
@@ -442,6 +444,7 @@ function WatchVideoInner() {
   const [hasMoreRecordedComments, setHasMoreRecordedComments] = useState(true);
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
   const [reactionPops, setReactionPops] = useState<LiveReactionPop[]>([]);
+  const [liveEmojiOptions, setLiveEmojiOptions] = useState<Array<{key:string;label:string}>>(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -859,6 +862,9 @@ function WatchVideoInner() {
     setPollAnswers({});
     setPollStartedAt({});
     autoOpenedPollsRef.current.clear();
+    livePollEmptyCountRef.current = 0;
+    setLiveReactionCounts({});
+    setReactionPops([]);
     setChatMessages([]);
     setChatProfiles({});
     setSelectedChatProfile(null);
@@ -1657,6 +1663,21 @@ function WatchVideoInner() {
   // Keep the authenticated live chat socket running even when Chat/Timeline
   // are closed. This ensures comments arriving while watching video are kept.
   const liveAuxVisible = chatLiveMode && Boolean(params.parentId && params.childId);
+  useEffect(() => {
+    setLiveEmojiOptions(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
+    if (!liveAuxVisible) return;
+    const controller = new AbortController();
+    const q = new URLSearchParams({
+      batchId:params.parentId,scheduleId:params.childId
+    });
+    void fetch("/api/live-reactions?" + q.toString(),{
+      credentials:"include",cache:"no-store",signal:controller.signal
+    }).then(r => r.ok ? r.json() : null).then(data => {
+      if (!controller.signal.aborted && data?.success && Array.isArray(data.emojis))
+        setLiveEmojiOptions(safeLiveReactionItems(data.emojis));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [liveAuxVisible,params.parentId,params.childId]);
   // The socket stays connected when switching between Comments and Timeline.
   // A ref selects what channel to refresh next without reconnecting it.
   const liveChatCacheKey = chatLiveMode
@@ -1704,10 +1725,23 @@ function WatchVideoInner() {
 
   // Live poll source is fetched by the authorized Worker using the CURRENT
   // lecture schedule ID. No hardcoded poll ID or exposed PW bearer token.
-  const applyLivePoll = useCallback((source: any) => {
-    if (!source || typeof source.id !== "string" ||
+  const applyLivePoll = useCallback((source: any, checked = false) => {
+    if (!source) {
+      const next = livePollMissDecision(livePollEmptyCountRef.current, checked, false);
+      livePollEmptyCountRef.current = next.misses;
+      if (next.clear) {
+        // Only confirmed consecutive empty upstream snapshots close the
+        // current poll. An unsuccessful request is not an "ended" poll.
+        setLecturePolls(prev => prev.length ? [] : prev);
+        setSelectedPollId(null);
+        setLiveRankings([]);
+      }
+      return;
+    }
+    if (typeof source.id !== "string" ||
         !/^[a-zA-Z0-9_-]{12,80}$/.test(source.id) ||
         !Array.isArray(source.options)) return;
+    livePollEmptyCountRef.current = 0;
     const options = source.options.slice(0,12).filter((o:any)=>
       Number.isSafeInteger(o.id) && typeof o.label === "string");
     const poll: LecturePoll = {
@@ -1891,7 +1925,7 @@ function WatchVideoInner() {
         const response=await fetch("/api/live-poll?" + qs.toString(),{credentials:"include",cache:"no-store"});
         if(response.ok){
           const data=await response.json();
-          if(data.success)applyLivePoll(data.poll);
+          if(data.success)applyLivePoll(data.poll,data.checked===true);
         }
       }catch{}
     };
@@ -1974,7 +2008,7 @@ function WatchVideoInner() {
           try {
             const message = JSON.parse(event.data);
             if (message.type === "live-poll") {
-              applyLivePoll(message.poll);
+              applyLivePoll(message.poll,message.checked===true);
             } else if (message.type === "live-profiles") {
               mergeChatProfiles(message.profiles);
             } else if (message.type === "snapshot") {
@@ -2946,22 +2980,26 @@ function WatchVideoInner() {
     requestAnimationFrame(scrollToBottom);
   };
 
-  const sendLocalReaction = (key: string) => {
-    const labelMap: Record<string, string> = {
-      '100': '💯',
-      laugh: '🤣',
-      heart: '🧡',
-      yes: 'Yes',
-      no: 'No',
+  const sendLocalReaction = (key: string, label: string) => {
+    // The supplied PW HAR captured only the emoji catalog GET, not a
+    // reaction POST/WebSocket publish contract. Reactions remain local
+    // visual feedback; never display a false provider submit success.
+    if (label === "Clear") {
+      setLiveReactionCounts({});
+      setReactionPops([]);
+      return;
+    }
+    setLiveReactionCounts(prev => ({
+      ...prev,[key]:Number(prev[key] || 0)+1
+    }));
+    const pop: LiveReactionPop = {
+      id:Date.now()+Math.floor(Math.random()*1000),label,
+      x:Math.floor(Math.random()*18)
     };
-    const label = labelMap[key] || key;
-    setLiveReactionCounts(prev => ({ ...prev, [key]: Number(prev[key] || 0) + 1 }));
-
-    const pop: LiveReactionPop = { id: Date.now() + Math.floor(Math.random() * 1000), label, x: Math.floor(Math.random() * 18) };
-    setReactionPops(prev => [...prev, pop].slice(-8));
+    setReactionPops(prev => [...prev,pop].slice(-8));
     window.setTimeout(() => {
       setReactionPops(prev => prev.filter(item => item.id !== pop.id));
-    }, 1900);
+    },1900);
   };
 
   const handleDownload = () => {
@@ -3684,18 +3722,21 @@ function WatchVideoInner() {
                   </form>
 
                   {chatLiveMode && (
-                    <div className="live-chat-actions">
+                    <div className="live-chat-actions" aria-label="Live reactions (local preview)">
                       <button type="button" className="live-now-action"
                         onClick={goToCurrentChatOrLive} title="Live edge and latest chat"
                         aria-label="Go live and jump to newest live chat">
                         <span className="pw-chat-live-dot" aria-hidden="true" /> LIVE
                       </button>
                       <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
-                      <button type="button" onClick={() => sendLocalReaction('100')}>💯</button>
-                      <button type="button" onClick={() => sendLocalReaction('laugh')}>🤣</button>
-                      <button type="button" onClick={() => sendLocalReaction('heart')}>🧡</button>
-                      <button type="button" onClick={() => sendLocalReaction('yes')}>Yes</button>
-                      <button type="button" onClick={() => sendLocalReaction('no')}>No</button>
+                      {liveEmojiOptions.map(emoji => (
+                        <button type="button" key={emoji.key}
+                          onClick={() => sendLocalReaction(emoji.key,emoji.label)}
+                          title={emoji.label === "Clear" ? "Clear local reactions" : "React locally (not sent to PW)"}
+                          aria-label={emoji.label === "Clear" ? "Clear local reactions" : "Local reaction " + emoji.label}>
+                          {emoji.label}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
