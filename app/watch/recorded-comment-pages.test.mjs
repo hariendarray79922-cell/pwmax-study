@@ -12,12 +12,15 @@ test("select oldest provider ID even when the rows arrive chronologically",()=>{
   assert.equal(recordedCommentCursor([{_id:a},{_id:b}]),b);
   assert.equal(recordedCommentCursor([{message:"no provider ID"}]),"");
 });
-test("cursor-less pages can still paginate using page size or explicit flags",()=>{
+test("cursor-less recorded pages retain Load More until PW proves no more",()=>{
   assert.equal(recordedCommentsHasMore({paginate:{limit:2}},[{text:"a"},{text:"b"}],2),true);
-  assert.equal(recordedCommentsHasMore({paginate:{limit:2}},[{text:"a"}],1),false);
+  assert.equal(recordedCommentsHasMore({paginate:{limit:2}},[{text:"a"}],1),true);
   assert.equal(recordedCommentsHasMore({paginate:{hasMore:true,limit:20}},[{text:"a"}],1),true);
   assert.equal(recordedCommentsHasMore({paginate:{hasNextPage:false,limit:2}},[{text:"a"},{text:"b"}],2),false);
   assert.equal(recordedCommentsHasMore({paginate:{totalCount:50,limit:20}},[{text:"a"}],20),true);
+  assert.equal(recordedCommentsHasMore({paginate:{totalCount:25,limit:20}},[{text:"last"}],25),false);
+  assert.equal(recordedCommentsHasMore({data:{comments:[{text:"a"}]}},[{text:"a"}],1),true);
+  assert.equal(recordedCommentsHasMore({paginate:{limit:20,totalCount:0}},[],20),false);
 });
 test("merges old OR newly arrived comments in timestamp order without duplicates",()=>{
   const existing=[{id:b,sortTs:200,text:"middle"},{id:c,sortTs:300,text:"newest"}];
