@@ -1809,11 +1809,9 @@ function WatchVideoInner() {
   const liveCurrentPollStarted = liveCurrentPollId ?
     Number(pollStartedAt[liveCurrentPollId] || 0) : 0;
   const liveCurrentPollDuration = liveCurrentPoll?.votingDurationSeconds || 30;
-  const liveCurrentPollAnswered = Boolean(liveCurrentPoll &&
-    recordedPollHasAnswer(liveCurrentPoll,pollAnswers[liveCurrentPollId]));
   useEffect(() => {
-    if (!liveCurrentPollId || !liveCurrentPollAnswered ||
-        !liveCurrentPollStarted || liveRankings.length ||
+    if (!liveCurrentPollId || !liveCurrentPollStarted ||
+        liveRankings.length ||
         !params.parentId || !params.childId) return;
     let disposed = false;
     let pending = false;
@@ -1849,7 +1847,7 @@ function WatchVideoInner() {
       if (timer) clearInterval(timer);
     };
   }, [
-    liveCurrentPollId,liveCurrentPollAnswered,liveCurrentPollStarted,
+    liveCurrentPollId,liveCurrentPollStarted,
     liveCurrentPollDuration,liveRankings.length,params.parentId,params.childId
   ]);
 
@@ -2153,9 +2151,15 @@ function WatchVideoInner() {
         fresh = result.messages.filter(row=>!currentIds.has(row.id));
         recordedChatPagingModeRef.current = "page";
       }
-      if (!result.rows.length || !fresh.length) {
+      if (!result.rows.length) {
         setHasMoreRecordedComments(false);
-        setChatError("No further unique comments were returned for this lecture.");
+        setChatError("");
+        return;
+      }
+      if (!fresh.length) {
+        // A duplicate upstream page is not proof that older comments ended.
+        // Keep Load More available for a retry rather than hiding it forever.
+        setChatError("Comments page repeated. Tap Load More to retry.");
         return;
       }
 

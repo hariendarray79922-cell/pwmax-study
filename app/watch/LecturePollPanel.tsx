@@ -411,14 +411,12 @@ export default function LecturePollPanel(props: Props) {
         </div>}
         {clock.ended && !submitted && <div className="pw-poll-timeout-answer" role="status">
           <strong>Time's up</strong>
-          {recordedPollRevealReady(active, currentTime) && (
-            numericType && active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined
-              ? <span>Correct Answer: {active.correctNumericAnswer}</span>
-              : active.type !== "THUMBS" && active.correctOptionIds.length ?
-                <span>Correct Answer: {active.correctOptionIds.map(id =>
-                  active.options.find(option => option.id === id)?.label || String(id)).join(", ")}</span>
-              : <span>Poll closed</span>
-          )}
+          {numericType && active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined
+            ? <span>Correct Answer: {active.correctNumericAnswer}</span>
+            : active.type !== "THUMBS" && active.correctOptionIds.length ?
+              <span>Correct Answer: {active.correctOptionIds.map(id =>
+                active.options.find(option => option.id === id)?.label || String(id)).join(", ")}</span>
+            : <span>Result not available</span>}
         </div>}
         {submitted && <div className="pw-poll-feedback pw-poll-feedback-pending" role="status">
           <strong>✓ Answer saved on this device</strong>

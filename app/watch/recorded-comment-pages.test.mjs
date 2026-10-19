@@ -14,7 +14,7 @@ test("select oldest provider ID even when the rows arrive chronologically",()=>{
 });
 test("cursor-less pages can still paginate using page size or explicit flags",()=>{
   assert.equal(recordedCommentsHasMore({paginate:{limit:2}},[{text:"a"},{text:"b"}],2),true);
-  assert.equal(recordedCommentsHasMore({paginate:{limit:2}},[{text:"a"}],1),false);
+  assert.equal(recordedCommentsHasMore({paginate:{limit:2}},[{text:"a"}],1),true);
   assert.equal(recordedCommentsHasMore({paginate:{hasMore:true,limit:20}},[{text:"a"}],1),true);
   assert.equal(recordedCommentsHasMore({paginate:{hasNextPage:false,limit:2}},[{text:"a"},{text:"b"}],2),false);
   assert.equal(recordedCommentsHasMore({paginate:{totalCount:50,limit:20}},[{text:"a"}],20),true);
@@ -59,4 +59,10 @@ test("PW captured API format: twenty newest-first comments, totalCount zero, cur
   assert.equal(combined.length,40);
   assert.equal(combined[0].id,page1[0]._id);
   assert.equal(combined[39].id,page2[19]._id);
+});
+
+test("short nonempty PW page never prematurely hides Load More when totalCount=0",()=>{
+ assert.equal(recordedCommentsHasMore({paginate:{totalCount:0,limit:20}},[{_id:"abc"}],65),true);
+ assert.equal(recordedCommentsHasMore({paginate:{totalCount:0,limit:20}},[],66),false);
+ assert.equal(recordedCommentsHasMore({paginate:{hasMore:false,limit:20}},[{_id:"abc"}],65),false);
 });
