@@ -100,7 +100,7 @@ export default function LivePollPanel(props: Props) {
               if(poll.type==="INTEGER")onAnswerInteger(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
               else onAnswerNumerical(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
             } else onAnswer(poll.id,selected,Math.round(clock?.elapsed||0));
-          }>Submit {numeric ? "1" : poll.type === "MULTIPLE" ? (selected.length || 1) : "1"}</button>}
+          }}>Submit {numeric ? "1" : poll.type === "MULTIPLE" ? (selected.length || 1) : "1"}</button>}
         {submitted && hasOfficialAnswer && outcome !== "voted" &&
           outcome !== "pending" && <div className={"pw-live-answer-feedback " +
             (outcome === "correct" ? "is-correct" : "is-wrong")} role="status">
