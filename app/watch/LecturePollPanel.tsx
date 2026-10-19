@@ -88,7 +88,9 @@ export default function LecturePollPanel(props: Props) {
   // A saved submission unlocks the tab, even if this particular VPD omits
   // official ranks. No student names/ranks are fabricated in that case.
   const canShowLeaderboard = attemptedPolls.length > 0;
-  const visibleTab = canShowLeaderboard ? tab : "list";
+  // PW always shows the Leaderboard tab, but ranks are private until the
+  // learner submits at least one valid answer in this session.
+  const visibleTab = tab;
   // A previous lecture's selected poll ID must not filter away rankings
   // for a new lecture or another viewer's current answered poll.
   const visibleLeaderboardPollId = leaderboardPollId && attemptedPolls.some(p =>
@@ -174,8 +176,14 @@ export default function LecturePollPanel(props: Props) {
               else onAnswerNumerical(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
             } else onAnswer(poll.id,selected,Math.round(clock?.elapsed||0));
           }}>Submit Answer</button>}
-        {submitted && <button type="button" className="pw-poll-see-leaderboard"
-          onClick={onLiveLeaderboard}>See Leaderboard</button>}
+        <button type="button" className="pw-poll-see-leaderboard"
+          disabled={!submitted}
+          aria-disabled={!submitted}
+          title={!submitted ? "Answer this poll to unlock the leaderboard" : "See Leaderboard"}
+          onClick={onLiveLeaderboard}>See Leaderboard</button>
+        {!submitted && <p className="pw-poll-locked-note" role="status">
+          Answer the poll to view the leaderboard.
+        </p>}
         {submitted && (liveRankings?.length||0)>0 && <div className="pw-live-ranks">
           <h4>Leaderboard</h4>
           {(liveRankings||[]).map(row=><div key={row.rank} className="pw-live-rank">
@@ -201,9 +209,9 @@ export default function LecturePollPanel(props: Props) {
   }
 
   if (!active) return <div className="pw-poll-root">
-    <div className={canShowLeaderboard ? "pw-poll-tabs" : "pw-poll-tabs pw-poll-tabs-single"} role="tablist" aria-label="Poll sections">
+    <div className="pw-poll-tabs" role="tablist" aria-label="Poll sections">
       <button type="button" role="tab" aria-selected={visibleTab === "list"} className={visibleTab === "list" ? "pw-poll-tab-active" : ""} onClick={() => setTab("list")}>Poll List</button>
-      {canShowLeaderboard && <button type="button" role="tab" aria-selected={visibleTab === "leaderboard"} className={visibleTab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => { setLeaderboardPollId(null); setTab("leaderboard"); }}>Leaderboard</button>}
+      <button type="button" role="tab" aria-selected={visibleTab === "leaderboard"} className={visibleTab === "leaderboard" ? "pw-poll-tab-active" : ""} onClick={() => { setLeaderboardPollId(null); setTab("leaderboard"); }}>Leaderboard</button>
     </div>
     <div className="pw-poll-scroll" role="tabpanel">
       {error && <div className="pw-poll-load-error" role="alert">{error}</div>}
@@ -242,7 +250,11 @@ export default function LecturePollPanel(props: Props) {
             </button>;
           })}
       </div> : <div className="pw-poll-leaderboard pw-poll-pw-leaderboard" aria-label="Recorded poll leaderboard">
-        {displayedRankedPoll ? <>
+        {!canShowLeaderboard ? (
+          <p className="pw-poll-locked-note" role="status">
+            Answer a poll to view the leaderboard.
+          </p>
+        ) : displayedRankedPoll ? <>
           <p className="pw-poll-leaderboard-source">PW Leaderboard</p>
           <ol className="pw-poll-pw-ranks" aria-label={"Top rankings for poll " + displayedRankedPoll.sequence}>
             {(displayedRankedPoll.leaderboard || []).map(row =>
