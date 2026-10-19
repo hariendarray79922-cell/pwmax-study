@@ -3171,8 +3171,8 @@ function WatchVideoInner() {
               title={activePanel === 'polls' ? 'Close Poll' : 'Open Polls'}
               style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
                 display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
-                color:recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null ? '#fff' : '#252535',
-                background:recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null ? '#4f62ef' : '#fff',
+                color:(playbackKind === 'live' && lecturePolls.length > 0) || (recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null) ? '#fff' : '#252535',
+                background:(playbackKind === 'live' && lecturePolls.length > 0) || (recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null) ? '#4f62ef' : '#fff',
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
               onPointerUp={e => e.stopPropagation()}
