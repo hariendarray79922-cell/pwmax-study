@@ -33,7 +33,7 @@ test("recorded PW Load More appends without a live scroll or replacing messages"
   const incoming=[{id:"earlier",sortTs:500},{id:"old",sortTs:1000}];
   const merged=mergeRecordedCommentPages(earlier,incoming,900);
   assert.deepEqual(merged.map(v=>v.id),["new","old","earlier"]);
-  assert.equal(recordedCommentCursor([{_id:"later",createdAt:"2026-10-18T15:00:00Z"},{_id:"before",createdAt:"2026-10-18T14:00:00Z"}]),"before");
+  assert.equal(recordedCommentCursor([{_id:"a".repeat(24),createdAt:"2026-10-18T15:00:00Z"},{_id:"b".repeat(24),createdAt:"2026-10-18T14:00:00Z"}]),"b".repeat(24));
   assert.equal(recordedCommentsHasMore({paginate:{totalCount:0,limit:20}},Array.from({length:20},(_,i)=>({_id:String(i)})),20),true);
 });
 
