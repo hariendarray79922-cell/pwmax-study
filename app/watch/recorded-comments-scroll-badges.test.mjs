@@ -5,8 +5,8 @@ import {readFileSync} from "node:fs";
 const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 
 test("recorded comments never inherit stale live auto-scroll",()=>{
-  assert.match(watch,/const chatLiveMode = playbackKind === "live" \\|\\|/);
-  assert.match(watch,/\\(playbackKind !== "recorded" && isLiveStream\\)/);
+  assert.ok(watch.includes('const chatLiveMode = playbackKind === "live" ||'));
+  assert.ok(watch.includes('(playbackKind !== "recorded" && isLiveStream)'));
   assert.match(watch,/if \(activePanel !== 'chat' \|\| !chatLiveMode\) return/);
   assert.match(watch,/container\.scrollTop = 0/);
   assert.match(watch,/!chatLoading && recordedChatLoadedRef\.current && chatMessages\.length > 0/);
