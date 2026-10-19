@@ -30,7 +30,7 @@ test("LIVE button in live chat triggers real video goLive and chat newest scroll
   const end=watch.indexOf("  const fullscreen = async () => {",start);
   assert.ok(start>-1&&end>start);
   const handler=watch.slice(start,end);
-  assert.match(handler,/if \(chatLiveMode && isLiveStream && !isYoutubeVideo\) jumpToLive\(\)/);
+  assert.match(handler,/if \(isLiveStream && !isYoutubeVideo\) jumpToLive\(\)/);
   assert.match(handler,/scrollToBottom\(\)/);
   assert.match(watch,/onClick=\{goToCurrentChatOrLive\}/);
   assert.match(watch,/aria-label=\{chatLiveMode \? "Go live: latest video and chat" : "Show latest recorded comments"\}/);
@@ -44,7 +44,7 @@ test("recorded Comments Latest button moves to top and never seeks video live",(
   assert.match(watch,/const scrollToLatestRecorded = \(\) => \{/);
   assert.match(watch,/scrollChatToEdge\("top",true\)/);
   assert.match(watch,/chatStickToBottomRef\.current = chatLiveMode/);
-  assert.match(watch,/if \(chatLiveMode && isLiveStream && !isYoutubeVideo\)/);
+  assert.match(watch,/if \(chatLiveMode\) \{/);
   assert.match(watch,/qs\.set\("lastSeenId",originalCursor\)/);
   assert.doesNotMatch(watch,/recordedRevealIdRef/);
 });
