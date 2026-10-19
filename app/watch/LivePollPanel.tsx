@@ -15,12 +15,6 @@ type Props = ComponentProps<typeof LecturePollPanel> & {
   onLiveReaction?: (key:string,label:string) => void;
 };
 
-function countdownLabel(sec: number) {
-  const v = Math.max(0, Math.ceil(Number(sec) || 0));
-  return String(Math.floor(v / 60)).padStart(2, "0") + ":" +
-    String(v % 60).padStart(2, "0");
-}
-
 export default function LivePollPanel(props: Props) {
   const { polls, answers, pollStartedAt, liveRankings, liveReactions,
     onLiveReaction, onLiveLeaderboard, onSkip,
