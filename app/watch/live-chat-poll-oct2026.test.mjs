@@ -5,7 +5,7 @@ import { compactLiveChatRows,saveLiveChatCache,loadLiveChatCache,liveChatStorage
 import { livePollMissDecision } from "./live-poll-reactions.mjs";
 
 const page=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
-const panel=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
+const panel=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
 
 test("live chat keeps 1000 unique rows locally and respects lecture scope",()=>{
   const rows=Array.from({length:1100},(_,i)=>({id:"chat-"+i,user:"User",text:"hello-"+i,sortTs:i}));
