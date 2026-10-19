@@ -7,6 +7,7 @@ import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
+import LivePollPanel from "./LivePollPanel";
 import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
@@ -3530,8 +3531,10 @@ function WatchVideoInner() {
                </button>
             </div>
 
-            {activePanel === 'polls' && (
-              <LecturePollPanel
+            {activePanel === 'polls' && (() => {
+              // Recorded classes always keep their exact original Poll UI.
+              const PollView = chatLiveMode ? LivePollPanel : LecturePollPanel;
+              return <PollView
                 polls={lecturePolls}
                 loading={lecturePollsLoading}
                 error={lecturePollsError}
@@ -3600,8 +3603,8 @@ function WatchVideoInner() {
                   const next = writePollNumericalAnswer(window.localStorage, key, pollId, answer, responseSeconds);
                   setPollAnswers(next as Record<string, SavedPollAnswer>);
                 }}
-              />
-            )}
+              />;
+            })()}
 
             {activePanel === 'chat' && !chatLiveMode && (
               <div className="pinned-chat">
