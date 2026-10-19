@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { liveChatStorageKey,saveLiveChatCache,loadLiveChatCache } from "./live-chat-cache.mjs";
 const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
-const pollUI=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
+const pollUI=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
 
 test("live chat stays connected outside the chat sidebar and refreshes promptly",()=>{
   assert.match(watch,/const liveAuxVisible = chatLiveMode && Boolean\(params.parentId && params.childId\)/);
