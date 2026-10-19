@@ -3533,7 +3533,7 @@ function WatchVideoInner() {
 
             {activePanel === 'polls' && (() => {
               // Recorded classes always keep their exact original Poll UI.
-              const PollView = chatLiveMode ? LivePollPanel : LecturePollPanel;
+              const PollView: typeof LivePollPanel = chatLiveMode ? LivePollPanel : LecturePollPanel;
               return <PollView
                 polls={lecturePolls}
                 loading={lecturePollsLoading}
