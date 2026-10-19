@@ -43,10 +43,9 @@ test("latest provider comments are deduplicated before append",()=>{
   assert.match(watch,/messages.filter\(msg => !existing.has\(msg.id\)\)/);
 });
 
-test("real live leaderboard is fetched only after local answer and poll expiry",()=>{
-  assert.match(watch,/const liveCurrentPollAnswered = Boolean\(liveCurrentPoll &&/);
-  assert.match(watch,/recordedPollHasAnswer\(liveCurrentPoll,pollAnswers\[liveCurrentPollId\]\)/);
-  assert.match(watch,/if \(!liveCurrentPollId \|\| !liveCurrentPollAnswered \|\|/);
+test("live poll leaderboard refresh runs only after original poll expiry",()=>{
+  assert.match(watch,/const liveCurrentPoll = playbackKind === "live" \? lecturePolls\[0\] : null/);
+  assert.match(watch,/if \(!liveCurrentPollId \|\| !liveCurrentPollStarted \|\|/);
   assert.match(watch,/Date\.now\(\) < liveCurrentPollStarted \+ liveCurrentPollDuration\*1000/);
   assert.match(watch,/leaderboard:"1"/);
   assert.match(watch,/attempts >= 6/);

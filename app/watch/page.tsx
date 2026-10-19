@@ -326,6 +326,7 @@ function WatchVideoInner() {
   const recordedMorePendingRef = useRef(false);
   const recordedPanelWasOpenRef = useRef(false);
   const recordedInitialScrollPendingRef = useRef(true);
+  const recordedPaginationScrollRef = useRef<number | null>(null);
   const lastSlidePopupIdRef = useRef("");
   const slidePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
@@ -2170,8 +2171,10 @@ function WatchVideoInner() {
       else if (recordedChatPagingModeRef.current === "cursor")
         recordedChatCursorRef.current = nextCursor;
 
-      // Keep the user's scroll position. Older comments load below the
-      // existing rows; only reopening Comments should move to the newest.
+      // Preserve the viewport before the older page is appended. A layout
+      // effect restores this pixel offset AFTER React commits new rows.
+      // Load More must NEVER force a jump to the last/newest comment.
+      recordedPaginationScrollRef.current = chatBodyRef.current?.scrollTop ?? null;
       chatStickToBottomRef.current = false;
       setChatMessages(prev => mergeRecordedCommentPages(prev,result.messages,900));
       setRecordedChatPage(nextPage);
@@ -2188,9 +2191,27 @@ function WatchVideoInner() {
     }
   };
 
-  // Opening Recorded Comments must ALWAYS start at the newest comment.
-  // Do not let browser scroll anchoring / previous Load More / the chat-end
-  // sentinel move the list down when the first async page arrives.
+  // Load More appends older rows below the currently visible comments.
+  // Restore the exact scroll offset after React commits, independent of
+  // CSS scroll anchoring / async badge images. No automatic pagination jump.
+  useLayoutEffect(() => {
+    if (recordedPaginationScrollRef.current === null) return;
+    const body = chatBodyRef.current;
+    if (!body || activePanel !== "chat" || chatLiveMode) {
+      recordedPaginationScrollRef.current = null;
+      return;
+    }
+    const offset = recordedPaginationScrollRef.current;
+    recordedPaginationScrollRef.current = null;
+    const oldBehavior = body.style.scrollBehavior;
+    body.style.scrollBehavior = "auto";
+    body.scrollTop = offset;
+    body.style.scrollBehavior = oldBehavior;
+  }, [chatMessages,activePanel,chatLiveMode]);
+
+  // PW requested behavior: whenever Recorded Comments OPEN (including after
+  // the async first page arrives), jump to the bottom of loaded comments.
+  // Never do this after Load More, and don't alter live chat's own follow mode.
   useLayoutEffect(() => {
     if (activePanel !== "chat" || chatLiveMode) {
       recordedPanelWasOpenRef.current = false;
@@ -2201,15 +2222,19 @@ function WatchVideoInner() {
       recordedPanelWasOpenRef.current = true;
       recordedInitialScrollPendingRef.current = true;
     }
-    if (!recordedInitialScrollPendingRef.current) return;
+    if (!recordedInitialScrollPendingRef.current ||
+        recordedMorePendingRef.current || recordedPaginationScrollRef.current !== null) return;
     const container = chatBodyRef.current;
     if (!container) return;
-    container.scrollTop = 0;
+    const oldBehavior = container.style.scrollBehavior;
+    container.style.scrollBehavior = "auto";
+    container.scrollTop = container.scrollHeight;
+    container.style.scrollBehavior = oldBehavior;
     chatStickToBottomRef.current = false;
     setShowScrollDown(false);
     setUnreadChatCount(0);
-    // Keep the reset armed through async loading; the initial comments might
-    // mount a frame later and otherwise preserve the bottom scroll position.
+    // Keep the reset armed through async loading. The first page may mount
+    // one frame after the loading skeleton, before its real height exists.
     if ((!chatLoading && recordedChatLoadedRef.current && chatMessages.length > 0) ||
         (chatError && !chatLoading))
       recordedInitialScrollPendingRef.current = false;
@@ -2231,9 +2256,10 @@ function WatchVideoInner() {
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
     if (!chatLiveMode) {
-      // PW recorded comments are newest-first; the jump control returns to top.
+      // The downward floating arrow always goes to the loaded list's BOTTOM.
+      // The separate Latest header action still reaches newest (top) rows.
       chatStickToBottomRef.current = false;
-      setShowScrollDown(el.scrollTop > 110);
+      setShowScrollDown(distance > 110);
       setUnreadChatCount(0);
       return;
     }
@@ -2246,12 +2272,11 @@ function WatchVideoInner() {
     }
   };
 
-  const scrollChatToNewest = (smooth = false) => {
+  const scrollChatToEdge = (edge: "top" | "bottom", smooth = false) => {
     const body = chatBodyRef.current;
     if (!body) return;
-    const top = chatLiveMode ? body.scrollHeight : 0;
-    // Scroll the CHAT CONTAINER only. DOM-wide scrolling also shifts the
-    // whole mobile Watch page (and can hide the video or its controls).
+    const top = edge === "bottom" ? body.scrollHeight : 0;
+    // Only the chat container moves, not the entire Watch mobile page.
     if (smooth && typeof body.scrollTo === "function")
       body.scrollTo({top,behavior:"smooth"});
     else body.scrollTop = top;
@@ -2261,7 +2286,13 @@ function WatchVideoInner() {
     chatStickToBottomRef.current = chatLiveMode;
     setUnreadChatCount(0);
     setShowScrollDown(false);
-    scrollChatToNewest(true);
+    scrollChatToEdge("bottom",true);
+  };
+
+  const scrollToLatestRecorded = () => {
+    chatStickToBottomRef.current = false;
+    setUnreadChatCount(0);
+    scrollChatToEdge("top",true);
   };
 
   useEffect(() => {
@@ -2873,8 +2904,12 @@ function WatchVideoInner() {
     // Live Chat: go to both the playback live edge and the latest message.
     // Recorded Comments: just show the newest recorded comment; never
     // attempt a live DVR seek on a recording.
-    if (chatLiveMode && isLiveStream && !isYoutubeVideo) jumpToLive();
-    scrollToBottom();
+    if (chatLiveMode) {
+      if (isLiveStream && !isYoutubeVideo) jumpToLive();
+      scrollToBottom();
+    } else {
+      scrollToLatestRecorded();
+    }
   };
 
   const fullscreen = async () => {
@@ -3039,10 +3074,13 @@ function WatchVideoInner() {
     setChatMessages(prev => chatLiveMode ? [...prev, local].slice(-900) :
       mergeRecordedCommentPages(prev,[local],900));
     setChatInput("");
-    chatStickToBottomRef.current = true;
+    chatStickToBottomRef.current = chatLiveMode;
     setUnreadChatCount(0);
     setShowScrollDown(false);
-    requestAnimationFrame(scrollToBottom);
+    requestAnimationFrame(() => {
+      if (chatLiveMode) scrollToBottom();
+      else scrollToLatestRecorded();
+    });
   };
 
   const sendLocalReaction = (key: string, label: string) => {
@@ -3173,16 +3211,18 @@ function WatchVideoInner() {
               ))}
             </div>
           )}
-          {/* PW-style Poll icon: always for live, only when recorded polls exist. */}
-          {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (playbackKind === 'live' ||
-            (playbackKind === 'recorded' && lecturePolls.length > 0)) && (
-            <button type="button"
+          {/* Keep the Poll control visible even while recorded VPD is loading
+              or no poll exists; otherwise it looks randomly missing. */}
+          {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (
+            <button type="button" className="watch-poll-button"
               aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
+              aria-expanded={activePanel === 'polls'}
+              aria-controls="pw-watch-side-panel"
               title={activePanel === 'polls' ? 'Close Poll' : 'Open Polls'}
               style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
                 display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
-                color:(playbackKind === 'live' && lecturePolls.length > 0) || (recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null) ? '#fff' : '#252535',
-                background:(playbackKind === 'live' && lecturePolls.length > 0) || (recordedPollVotingNow && activePanel === 'polls' && selectedPollId !== null) ? '#4f62ef' : '#fff',
+                color:activePanel === 'polls' && selectedPollId !== null ? '#fff' : '#252535',
+                background:activePanel === 'polls' && selectedPollId !== null ? '#4f62ef' : '#fff',
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
               onPointerUp={e => e.stopPropagation()}
@@ -3517,7 +3557,7 @@ function WatchVideoInner() {
         </div>
 
         {activePanel !== 'none' && (
-          <div className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel'}>
+          <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel'}>
             <div className="panel-head">
                <span>
                  {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
@@ -3732,8 +3772,10 @@ function WatchVideoInner() {
                   <div ref={chatEndRef} style={{ height: "1px", width: "100%" }} />
 
                   {showScrollDown && (
-                    <button className="scroll-bottom-btn" onClick={scrollToBottom} aria-label={chatLiveMode ? "Jump to newest messages" : "Jump to latest recorded comments"}>
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" style={!chatLiveMode ? { transform:"rotate(180deg)" } : undefined}>
+                    <button className="scroll-bottom-btn" onClick={scrollToBottom}
+                      aria-label={chatLiveMode ? "Jump to newest live messages" : "Jump to bottom of loaded comments"}
+                      title={chatLiveMode ? "Latest live messages" : "Scroll down to the last loaded comment"}>
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                         <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
                       </svg>
                       {unreadChatCount > 0 && <span>{unreadChatCount}</span>}
@@ -4021,7 +4063,7 @@ function WatchVideoInner() {
           padding: 8px 8px 12px;
           display: flex;
           flex-direction: column;
-          scroll-behavior: smooth;
+          scroll-behavior: auto;
           overscroll-behavior: contain;
         }
 

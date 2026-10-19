@@ -49,5 +49,5 @@ test("one non-YouTube expand button handles mobile landscape and desktop fullscr
   assert.doesNotMatch(watch,/setIsZoomed|const \[isZoomed/);
   assert.match(watch,/className=\{`player-wrapper \$\{activePanel !== 'none'/);
   assert.match(watch,/qs\.set\("lastSeenId",originalCursor\)/);
-  assert.match(watch,/container\.scrollTop = 0/);
+  assert.match(watch,/container\.scrollTop = container\.scrollHeight/);
 });
