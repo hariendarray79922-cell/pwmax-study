@@ -672,3 +672,15 @@
 }
 .pw-live-poll-reactions button:hover {background:#eee9ff;border-color:#d3c8ff}
 .pw-live-poll-reactions button:focus-visible {outline:2px solid #7757e8;outline-offset:2px}
+
+/* Show teacher-confirmed live poll grading without ever decorating a
+   pending response as right or wrong before PW publishes results. */
+.pw-live-poll-saved.pw-live-poll-outcome-correct {
+  color:#176d45;background:#eaf8f0;border-color:#b9e7ca;
+}
+.pw-live-poll-saved.pw-live-poll-outcome-wrong {
+  color:#b42335;background:#fff0f2;border-color:#f6c5cb;
+}
+.pw-live-poll-saved.pw-live-poll-outcome-voted {
+  color:#5b45b8;background:#f4f0ff;border-color:#ddd4ff;
+}
