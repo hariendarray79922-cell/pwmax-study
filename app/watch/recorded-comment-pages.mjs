@@ -36,11 +36,12 @@ export function recordedCommentsHasMore(chat, rows, loadedCount = 0) {
   const next = pager.nextPage ?? chat?.nextPage;
   if (next !== undefined && next !== null) return Number(next)>0;
   const total = Number(pager.totalCount ?? pager.total ?? chat?.totalCount);
-  if (Number.isFinite(total) && total>loadedCount && total>0) return true;
-  const requestedLimit = Number(pager.limit ?? pager.pageSize ?? chat?.limit);
-  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit>0 &&
-    requestedLimit<=500 ? requestedLimit : 20;
-  return asRows(rows).length>=limit;
+  if (Number.isFinite(total) && total>0) return loadedCount<total;
+  // PW HAR often reports totalCount:0 even while many old pages exist.
+  // Some upstream pages are shorter than paginate.limit=20, yet have more
+  // results behind the next cursor. Only a verified empty page (or explicit
+  // end flag above) means exhausted; do not hide Load More after 2–3 clicks.
+  return asRows(rows).length>0;
 }
 
 export function mergeRecordedCommentPages(previous, incoming, maximum = 900) {
