@@ -654,3 +654,21 @@
 .pw-poll-see-leaderboard:disabled {
   opacity:.55;cursor:not-allowed;filter:grayscale(.2);
 }
+
+/* PW schedule-configured live emoji reactions. Keep the Poll vote action
+   separate from the floating local reaction preview (not upstream votes). */
+.pw-live-poll-reactions {
+  display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;
+  align-items:center;padding:8px 7px 10px;
+  margin:8px 0 2px;border-top:1px solid #eeeef3;
+  scrollbar-width:thin;-webkit-overflow-scrolling:touch;
+}
+.pw-live-poll-reactions button {
+  flex:0 0 auto;min-width:36px;min-height:34px;
+  border:1px solid #e5e4ec;border-radius:7px;
+  background:#faf9ff;color:#343042;
+  font-size:15px;line-height:1.15;cursor:pointer;
+  padding:5px 7px;touch-action:manipulation;
+}
+.pw-live-poll-reactions button:hover {background:#eee9ff;border-color:#d3c8ff}
+.pw-live-poll-reactions button:focus-visible {outline:2px solid #7757e8;outline-offset:2px}

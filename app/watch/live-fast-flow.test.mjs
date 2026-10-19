@@ -23,7 +23,7 @@ test("faster, bounded chat sync and live active-poll refresh",()=>{
   assert.match(watch,/lastPollFallback >= 5_000/);
   assert.match(watch,/ws\.send\(JSON\.stringify\(\{type:"poll"\}\)\)/);
   assert.match(watch,/if \(message.type === "live-poll"\)/);
-  assert.match(watch,/applyLivePoll\(message.poll\)/);
+  assert.match(watch,/applyLivePoll\(message.poll,message.checked===true\)/);
   assert.match(watch,/if \(!alreadyAnswered && stillVoting\)/);
   assert.ok(watch.includes("chatLiveMode ? 'Live Chat' : 'Comments'"));
   assert.ok(watch.includes("onClick={goToCurrentChatOrLive}"));
