@@ -2059,9 +2059,25 @@ function WatchVideoInner() {
         queueReconnect();
       }
     };
+    const resumeLiveConnection = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      // Reuse the established socket. A resumed lecture needs one quick
+      // catch-up snapshot, not another persistent connection.
+      if (socket?.readyState === WebSocket.OPEN) {
+        try { socket.send(JSON.stringify({type:"sync",scope:"chat"})); } catch {}
+        return;
+      }
+      if (socket?.readyState === WebSocket.CONNECTING) return;
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      void startSocket();
+    };
+    document.addEventListener("visibilitychange",resumeLiveConnection);
+    window.addEventListener("online",resumeLiveConnection);
     void startSocket();
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange",resumeLiveConnection);
+      window.removeEventListener("online",resumeLiveConnection);
       if (socket) socket.close();
       if (interval) clearInterval(interval);
       if (fallbackInterval) clearInterval(fallbackInterval);
