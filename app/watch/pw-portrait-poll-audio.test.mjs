@@ -40,9 +40,9 @@ test("no recorded provider leaderboard names leak on skip or unanswered poll",()
 });
 
 test("live Poll Leaderboard option is available to all viewers",()=>{
-  assert.match(livePanel,/onClick=\{onLiveLeaderboard\}>Leaderboard/);
+  assert.match(livePanel,/title="View class leaderboard even without answering"/);
   assert.doesNotMatch(livePanel,/aria-disabled=\{!submitted\}/);
-  assert.match(livePanel,/>Leaderboard<\/button>/);
+  assert.match(livePanel,/See Leaderboard/);
   assert.match(livePanel,/\{\(liveRankings\?\.length\|\|0\)>0 &&/);
 });
 
