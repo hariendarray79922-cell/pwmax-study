@@ -159,7 +159,21 @@ export default function LecturePollPanel(props: Props) {
     return <div className="pw-poll-root pw-live-poll-root">
       <div className="pw-live-poll-title">Live Poll <span>● LIVE</span></div>
       {!poll ? <div className="pw-poll-empty"><strong>No active poll</strong>
-        <p>When the teacher starts a poll, it will open here automatically.</p></div> :
+        <p>When the teacher starts a poll, it will open here automatically.</p>
+        <button type="button" className="pw-poll-see-leaderboard"
+          onClick={onLiveLeaderboard}>See Leaderboard</button>
+        {(liveRankings?.length||0)>0 && <div className="pw-live-ranks"
+          aria-label="Official live class leaderboard">
+          <h4>Class Leaderboard</h4>
+          {liveRankings?.map(row=><div key={row.rank} className="pw-live-rank">
+            <span className={"pw-live-rank-badge"+(row.rank<=3?" top":"")}>
+              {row.rank === 1 ? "🥇" : row.rank === 2 ? "🥈" : row.rank === 3 ? "🥉" : row.rank}
+            </span>
+            <strong>{row.name}</strong>
+            <span>{row.timeTakenMs===null ? "—" : (row.timeTakenMs/1000).toFixed(2)+"s"}</span>
+          </div>)}
+        </div>}
+      </div> :
       <div className="pw-live-poll-content">
         <div className="pw-live-poll-countdown">
           <b>Poll {poll.sequence} · {poll.type}</b>
