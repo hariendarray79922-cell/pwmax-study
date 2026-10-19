@@ -3675,12 +3675,12 @@ function WatchVideoInner() {
                       type="text"
                       maxLength={300}
                       autoComplete="off"
-                      placeholder={chatLiveMode ? 'Type a message…' : 'Add a comment…'}
+                      placeholder={chatLiveMode ? 'Local preview (not sent to PW)…' : 'Add a comment…'}
                       value={chatInput}
                       onChange={e => setChatInput(e.target.value)}
                     />
                     <span className="chat-char-count">{chatInput.length > 240 ? `${chatInput.length}/300` : ''}</span>
-                    <button type="submit" disabled={!chatInput.trim()} title="Show message">➤</button>
+                    <button type="submit" disabled={!chatInput.trim()} title="Show locally (not sent to PW)">➤</button>
                   </form>
 
                   {chatLiveMode && (
