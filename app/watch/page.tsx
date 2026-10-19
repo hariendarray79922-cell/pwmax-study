@@ -1514,22 +1514,27 @@ function WatchVideoInner() {
     } catch { return ""; }
   }, []);
 
-  const normalizeChatRows = useCallback((rows: any[]): ChatMessage[] => {
+  const normalizeChatRows = useCallback((rows: any[], source: "recorded" | "live" = "recorded"): ChatMessage[] => {
     const mapped = rows.map((c: any, index: number) => {
       const userName =
         c?.createdBy?.name ||
         c?.user?.name ||
         (c?.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : "") ||
         c?.name ||
-        c?.senderName || c?.senderInfo?.username ||
+        (source === "live" ? (c?.senderName || c?.senderInfo?.username) : "") ||
         "Student";
 
       const message = s(c?.message || c?.text || c?.comment);
       const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
-      // PW LIVE conversation rows store username/streak/level under
-      // senderName and senderInfo (clvl/top3/strk/txp), unlike comments.
-      const badge = Number(c?.senderInfo?.strk ?? c?.badge1 ?? c?.badge);
-      const badge2 = Number(c?.senderInfo?.clvl ?? c?.badge2);
+      // Preserve the original PW recorded-comment mapping verbatim.
+      // Live conversation senderInfo is a DIFFERENT schema and must never
+      // override recorded streak / level / avatar fields.
+      const badge = Number(source === "live"
+        ? (c?.senderInfo?.strk ?? c?.badge1 ?? c?.badge)
+        : (c?.badge1 ?? c?.badge));
+      const badge2 = Number(source === "live"
+        ? (c?.senderInfo?.clvl ?? c?.badge2)
+        : c?.badge2);
       // Captured PW comment feed calls this field upvoteCount.
       const rawLikes = c?.upvoteCount ?? c?.likeCount ?? c?.likes ??
         c?.totalLikes ?? c?.reactions?.likes;
@@ -1541,9 +1546,9 @@ function WatchVideoInner() {
         user: userName,
         userId: s(c?.userId?._id || c?.userId || c?.user_id?._id || c?.user_id ||
           c?.createdBy?._id || c?.user?._id || c?.user?.id ||
-          c?.senderInfo?._id || c?.sender || "").toLowerCase(),
+          (source === "live" ? (c?.senderInfo?._id || c?.sender) : "") || "").toLowerCase(),
         avatar: safePwCommentImage(c?.createdBy?.image ?? c?.user?.image ??
-          c?.senderInfo?.imageId ?? c?.avatar),
+          (source === "live" ? c?.senderInfo?.imageId : undefined) ?? c?.avatar),
         text: message,
         time: s(rawTime) || "now",
         sortTs: chatTimeMs(rawTime),
@@ -1890,7 +1895,7 @@ function WatchVideoInner() {
         }
         setIsChatOff(chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false);
-        const messages = normalizeChatRows(extractChatRows(chat));
+        const messages = normalizeChatRows(extractChatRows(chat), "live");
         // Live-only adaptive pacing; recorded comments retain their own flow.
         liveChatRecentBurstRef.current = liveChatSnapshotBurst(messages,liveChatSeenIdsRef.current);
         if (!liveChatInitialLoadedRef.current) {
@@ -3532,8 +3537,11 @@ function WatchVideoInner() {
             </div>
 
             {activePanel === 'polls' && (() => {
-              // Recorded classes always keep their exact original Poll UI.
-              const PollView: typeof LivePollPanel = chatLiveMode ? LivePollPanel : LecturePollPanel;
+              // Recorded classes must ALWAYS render the original recorded
+              // Poll UI, independent of live player hints or socket state.
+              // Only an explicitly live lecture may render LivePollPanel.
+              const PollView: typeof LivePollPanel =
+                playbackKind === "live" ? LivePollPanel : LecturePollPanel;
               return <PollView
                 polls={lecturePolls}
                 loading={lecturePollsLoading}

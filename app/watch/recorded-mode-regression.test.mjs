@@ -14,7 +14,8 @@ test("recorded Poll is exactly the working PR #136 baseline",()=>{
 });
 
 test("recorded Watch routes to original Poll; only Live gets new Poll component",()=>{
-  assert.match(watch,/const PollView = chatLiveMode \? LivePollPanel : LecturePollPanel/);
+  assert.match(watch,/playbackKind === "live" \? LivePollPanel : LecturePollPanel/);
+  assert.doesNotMatch(watch,/const PollView[^;]*chatLiveMode \? LivePollPanel/);
   assert.match(originalPoll,/recordedPollOpenIntent\(p, answers\[p.id\]\)/);
   assert.match(originalPoll,/recordedPollOutcome\(active, saved, currentTime\)/);
   assert.match(originalPoll,/recordedPollWallClock\(active, pollStartedAt\[active.id\], wallNow\)/);
