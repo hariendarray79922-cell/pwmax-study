@@ -4532,18 +4532,18 @@ function WatchVideoInner() {
             transform:rotate(90deg) translateY(-100%);
           }
           .player-wrapper { flex-direction: column; }
-          /* Mobile portrait is two layouts, never a short video followed by
-             an unused full-height black player:
-             - panel closed: the video STAGE owns the remaining viewport, with
-               video centered and transport controls at the bottom;
-             - panel open: 16:9 player at the top, scrollable auxiliary panel
-               underneath. The rotated landscape mode stays separate. */
+          /* Mobile portrait uses a HALF-HEIGHT video stage, as requested:
+             - panel closed: keep playback within the upper 50dvh, with
+               proportional video and bottom-positioned transport controls;
+             - panel open: compact 16:9 video at the top and Chat/Timeline/
+               Poll/Attachments below. Mobile landscape zoom is unchanged. */
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block; }
           .video-element { width: 100%; height: 100%; object-fit:contain; }
           .player-wrapper:not(.panel-open):not(.mobile-landscape-wide) .video-area:not(.youtube-video-area) {
-            flex:1 1 auto;
+            flex:0 0 50dvh;
             width:100% !important;
-            height:100% !important;
+            height:50dvh !important;
+            max-height:50dvh;
             aspect-ratio:auto;
             display:flex;
             align-items:center;
@@ -4577,7 +4577,7 @@ function WatchVideoInner() {
             -webkit-overflow-scrolling:touch;
           }
           .player-wrapper:not(.panel-open):not(.mobile-landscape-wide) .settings-menu {
-            max-height:min(260px, calc(100dvh - 124px));
+            max-height:min(260px, calc(50dvh - 84px));
           }
           .player-wrapper.panel-open:not(.mobile-landscape-wide) .settings-menu {
             max-height:max(76px, calc(100vw * 9 / 16 - 86px));
