@@ -5,13 +5,16 @@ import {readFileSync} from "node:fs";
 const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 const icons=readFileSync(new URL("./PwWatchControlIcon.tsx",import.meta.url),"utf8");
 
-test("the three PW original icon URLs are exact and include a local SVG fallback",()=>{
+test("each control has ONE original PW SVG image and NO hand-drawn fallback",()=>{
   for(const name of ["polls","settings","threeDots"])
-    assert.match(icons,new RegExp(name+': "https:\\/\\/www\\.pw\\.live\\/watch\\/'+name+'\\.svg"'));
-  assert.match(icons,/onError=\{e => \{ e\.currentTarget\.style\.display = "none"; \}\}/);
-  assert.match(icons,/name === "polls"/);
-  assert.match(icons,/name === "settings"/);
-  assert.match(icons,/<img src=\{PW_WATCH_ICON_URLS\[name\]\}/);
+    assert.ok(icons.includes('https://www.pw.live/watch/'+name+'.svg'));
+  assert.match(icons,/src=\{PW_WATCH_ICON_URLS\[name\]\}/);
+  assert.match(icons,/className=\{"pw-original-watch-icon pw-original-watch-icon-" \+ name\}/);
+  assert.doesNotMatch(icons,/<svg\b/);
+  assert.doesNotMatch(icons,/<rect\b|<path\b|<circle\b/);
+  assert.doesNotMatch(icons,/<span\b/);
+  assert.doesNotMatch(watch,/\.pw-original-watch-icon\s*>\s*svg/);
+  assert.match(watch,/\.pw-original-watch-icon \{[\s\S]*?object-fit:contain/);
 });
 test("video Watch uses matching PW icons but keeps original button handlers",()=>{
   assert.equal((watch.match(/<PwWatchControlIcon name="polls"\s*\/>/g)||[]).length,1);
