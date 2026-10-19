@@ -52,7 +52,7 @@ test("real schedule choices render in Live Chat and Live Poll, with floating emo
   assert.match(watch,/if \(label === "Clear"\) \{/);
 });
 test("reactions are explicitly local, poll votes still saved only as local practice",()=>{
-  assert.match(watch,/Reaction preview \(not sent to PW\)/);
+  assert.match(watch,/React locally \(not sent to PW\)/);
   assert.match(poll,/Reaction preview \(not sent to PW\)/);
   assert.match(watch,/setLiveReactionCounts\(prev =>/);
   assert.match(watch,/writePollAnswer\(window\.localStorage/);
