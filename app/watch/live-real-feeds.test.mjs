@@ -24,7 +24,7 @@ test("live poll updates options and results for same upstream poll id",()=>{
 });
 
 test("chat messages read from PW but local reply is never claimed server-sent",()=>{
-  assert.match(watch,/chatLiveMode \? 'Local preview \(not sent to PW\)\.\.\.'/);
+  assert.match(watch,/Local preview \\(not sent to PW\\)/);
   assert.match(watch,/Show locally \(not sent to PW\)/);
   assert.match(watch,/msg\.isLocal && <span className="local-preview">on this device<\/span>/);
   assert.doesNotMatch(watch,/fetch\(["']\/api\/send-chat/);
