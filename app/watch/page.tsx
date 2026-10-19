@@ -408,6 +408,7 @@ function WatchVideoInner() {
   }, []);
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [livePinnedChats, setLivePinnedChats] = useState<Array<{id:string;text:string;user:string}>>([]);
   const [chatProfiles, setChatProfiles] = useState<Record<string, PwAuthorProfile>>({});
   const [selectedChatProfile, setSelectedChatProfile] = useState<string | null>(null);
   const mergeChatProfiles = useCallback((rows: unknown) => {
@@ -850,6 +851,7 @@ function WatchVideoInner() {
     setSlidePopup(null);
     setLecturePolls([]);
     setLiveRankings([]);
+    setLivePinnedChats([]);
     setLecturePollsLoading(false);
     setLecturePollsError("");
     setLecturePollsDiagnostic(null);
@@ -1715,7 +1717,16 @@ function WatchVideoInner() {
       votingDurationSeconds:Number(source.votingDurationSeconds)||30,
       votes:[],isResultGenerated:source.isResultGenerated===true
     };
-    setLecturePolls(prev => prev[0]?.id === poll.id ? prev : [poll]);
+    // Provider may update voting duration/options/result status for the
+    // same poll ID. Do not freeze the first snapshot for the whole class.
+    setLecturePolls(prev => {
+      const last = prev[0];
+      return last?.id === poll.id &&
+        last.votingDurationSeconds === poll.votingDurationSeconds &&
+        last.isResultGenerated === poll.isResultGenerated &&
+        JSON.stringify(last.options) === JSON.stringify(poll.options)
+        ? prev : [poll];
+    });
     setPollStartedAt(prev => prev[poll.id] ? prev : {
       ...prev,[poll.id]:Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
         ? source.startedAtMs : Date.now()
@@ -1819,6 +1830,14 @@ function WatchVideoInner() {
       if (payload.timeline) applyTimelineData(payload.timeline);
       if (payload.chat) {
         const chat = payload.chat;
+        if (Array.isArray(chat.pinned)) {
+          // Only verified, room-scoped PW pinned messages; never display
+          // a hardcoded promotional banner as though it came from class.
+          setLivePinnedChats(chat.pinned.slice(0,3).filter((row:any)=>
+            row && /^[a-f0-9]{24}$/i.test(row.id) &&
+            typeof row.text === "string" && row.text.length > 0 &&
+            typeof row.user === "string"));
+        }
         setIsChatOff(chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false);
         const messages = normalizeChatRows(extractChatRows(chat));
@@ -2915,6 +2934,9 @@ function WatchVideoInner() {
       isLocal: true,
     };
 
+    // The supplied PW HAR contains read endpoints, not an authorized
+    // chat-send request. Keep this as an explicitly LOCAL preview until
+    // the real provider submit flow can be verified; never fake success.
     setChatMessages(prev => chatLiveMode ? [...prev, local].slice(-900) :
       mergeRecordedCommentPages(prev,[local],900));
     setChatInput("");
@@ -3476,12 +3498,18 @@ function WatchVideoInner() {
               />
             )}
 
-            {activePanel === 'chat' && (
+            {activePanel === 'chat' && !chatLiveMode && (
               <div className="pinned-chat">
                  <span className="pin-icon">📌</span>
                  <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <br/><a href="https://t.me/pw_max" target="_blank" rel="noreferrer">https://t.me/pw_max</a></span>
               </div>
             )}
+            {activePanel === 'chat' && chatLiveMode && livePinnedChats.map(pin => (
+              <div key={pin.id} className="pinned-chat pw-live-pinned" role="note">
+                <span className="pin-icon" aria-hidden="true">📌</span>
+                <span className="pin-text"><b>{pin.user}:</b> {pin.text}</span>
+              </div>
+            ))}
 
             {activePanel === 'chat' && (
               <>
@@ -3647,12 +3675,12 @@ function WatchVideoInner() {
                       type="text"
                       maxLength={300}
                       autoComplete="off"
-                      placeholder={chatLiveMode ? 'Type a message…' : 'Add a comment…'}
+                      placeholder={chatLiveMode ? 'Local preview (not sent to PW)…' : 'Add a comment…'}
                       value={chatInput}
                       onChange={e => setChatInput(e.target.value)}
                     />
                     <span className="chat-char-count">{chatInput.length > 240 ? `${chatInput.length}/300` : ''}</span>
-                    <button type="submit" disabled={!chatInput.trim()} title="Show message">➤</button>
+                    <button type="submit" disabled={!chatInput.trim()} title="Show locally (not sent to PW)">➤</button>
                   </form>
 
                   {chatLiveMode && (
