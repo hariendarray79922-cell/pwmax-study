@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import "./lecture-polls.css";
 import { recordedPollWallClock, recordedPollOutcome, recordedPollLeaderboardEligible, recordedPollRankingEligible, recordedPollHasAnswer, recordedPollRevealReady, recordedPollOpenIntent } from "./lecture-poll-visibility.mjs";
 import { pwLeaderboardRankBadgeUrl } from "./pw-badge-assets.mjs";
+import { livePollOutcome } from "./live-poll-answer.mjs";
 
 export type LecturePoll = {
   id: string;
@@ -138,7 +139,8 @@ export default function LecturePollPanel(props: Props) {
     const saved = poll ? answers[poll.id] : null;
     const submitted = poll ? recordedPollHasAnswer(poll,saved) : false;
     const clock = poll ? recordedPollWallClock(poll,pollStartedAt[poll.id],wallNow) : null;
-    const voting = Boolean(poll && clock?.open && !submitted);
+    const voting = Boolean(poll && clock?.open && !submitted && !poll.isResultGenerated);
+    const outcome = livePollOutcome(poll,saved);
     const numeric = poll?.type === "INTEGER" || poll?.type === "NUMERICAL";
     const validNumeric = poll?.type === "INTEGER" ? /^[+-]?\d{1,13}$/.test(integerInput.trim()) :
       /^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(integerInput.trim());
@@ -149,7 +151,8 @@ export default function LecturePollPanel(props: Props) {
       <div className="pw-live-poll-content">
         <div className="pw-live-poll-countdown">
           <b>Poll {poll.sequence} · {poll.type}</b>
-          <span>{clock?.started ? countdownLabel(clock?.remaining ?? 0) : "Waiting…"}</span>
+          <span>{poll.isResultGenerated ? "0.0" :
+            clock?.started ? Math.max(0,Number(clock.remaining)||0).toFixed(1) : "0.0"}</span>
         </div>
         {numeric ? <label className="pw-live-poll-number">
           Your answer
@@ -166,8 +169,13 @@ export default function LecturePollPanel(props: Props) {
             {option.label}
           </button>)}
         </div>}
-        {submitted ? <p className="pw-live-poll-saved">✓ Answer saved for this practice session</p> :
-          !voting && clock?.ended ? <p className="pw-live-poll-saved">Time&apos;s up · No answer submitted</p> : null}
+        {submitted ? <p className={"pw-live-poll-saved pw-live-poll-outcome-" + outcome} role="status">
+          {outcome === "correct" ? "✓ Correct" :
+           outcome === "wrong" ? "✕ Incorrect" :
+           outcome === "voted" ? "✓ Vote recorded" : "✓ Answer submitted"}
+        </p> :
+          !voting && (clock?.ended || poll.isResultGenerated) ?
+            <p className="pw-live-poll-saved">Time&apos;s up · No answer submitted</p> : null}
         {voting && <button type="button" className="pw-poll-save pw-live-submit"
           disabled={numeric?!validNumeric:!selected.length}
           onClick={()=>{
@@ -175,16 +183,11 @@ export default function LecturePollPanel(props: Props) {
               if(poll.type==="INTEGER")onAnswerInteger(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
               else onAnswerNumerical(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
             } else onAnswer(poll.id,selected,Math.round(clock?.elapsed||0));
-          }}>Submit Answer</button>}
+          }>Submit {numeric ? "1" :
+            poll.type === "MULTIPLE" ? (selected.length || 1) : "1"}</button>}
         <button type="button" className="pw-poll-see-leaderboard"
-          disabled={!submitted}
-          aria-disabled={!submitted}
-          title={!submitted ? "Answer this poll to unlock the leaderboard" : "See Leaderboard"}
-          onClick={onLiveLeaderboard}>See Leaderboard</button>
-        {!submitted && <p className="pw-poll-locked-note" role="status">
-          Answer the poll to view the leaderboard.
-        </p>}
-        {submitted && (liveRankings?.length||0)>0 && <div className="pw-live-ranks">
+          onClick={onLiveLeaderboard}>Leaderboard</button>
+        {(liveRankings?.length||0)>0 && <div className="pw-live-ranks">
           <h4>Leaderboard</h4>
           {(liveRankings||[]).map(row=><div key={row.rank} className="pw-live-rank">
             <span className={"pw-live-rank-badge"+(row.rank<=3?" top":"")} aria-label={"Rank "+row.rank}>
@@ -200,10 +203,10 @@ export default function LecturePollPanel(props: Props) {
           </div>)}
           <small>PW provider rankings · Local practice submissions are not included.</small>
         </div>}
-        {submitted && (liveRankings?.length||0)===0 && <small className="pw-poll-muted">
+        {(liveRankings?.length||0)===0 && <small className="pw-poll-muted">
           The official leaderboard may not be published yet.
         </small>}
-        <button type="button" className="pw-live-poll-close" onClick={onSkip}>Close</button>
+        <button type="button" className="pw-live-poll-close" onClick={onSkip}>Skip / Close</button>
       </div>}
     </div>;
   }
@@ -411,14 +414,12 @@ export default function LecturePollPanel(props: Props) {
         </div>}
         {clock.ended && !submitted && <div className="pw-poll-timeout-answer" role="status">
           <strong>Time's up</strong>
-          {recordedPollRevealReady(active, currentTime) && (
-            numericType && active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined
-              ? <span>Correct Answer: {active.correctNumericAnswer}</span>
-              : active.type !== "THUMBS" && active.correctOptionIds.length ?
-                <span>Correct Answer: {active.correctOptionIds.map(id =>
-                  active.options.find(option => option.id === id)?.label || String(id)).join(", ")}</span>
-              : <span>Poll closed</span>
-          )}
+          {numericType && active.correctNumericAnswer !== null && active.correctNumericAnswer !== undefined
+            ? <span>Correct Answer: {active.correctNumericAnswer}</span>
+            : active.type !== "THUMBS" && active.correctOptionIds.length ?
+              <span>Correct Answer: {active.correctOptionIds.map(id =>
+                active.options.find(option => option.id === id)?.label || String(id)).join(", ")}</span>
+            : <span>Result not available</span>}
         </div>}
         {submitted && <div className="pw-poll-feedback pw-poll-feedback-pending" role="status">
           <strong>✓ Answer saved on this device</strong>
