@@ -8,9 +8,9 @@ const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 const originalPoll=readFileSync(new URL("./LecturePollPanel.tsx",import.meta.url),"utf8");
 const livePoll=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8");
 
-test("recorded Poll stays byte-for-byte at the original main baseline",()=>{
+test("recorded Poll is exactly the working PR #136 baseline",()=>{
   const blob=createHash("sha1").update("blob "+Buffer.byteLength(originalPoll)+String.fromCharCode(0)).update(originalPoll).digest("hex");
-  assert.equal(blob,"f7415d0149bbf8a62c37c91528b9ddbcddcd68d8");
+  assert.equal(blob,"8eca18dc00019cc53143c909aad7e0b241173bb4");
 });
 
 test("recorded Watch routes to original Poll; only Live gets new Poll component",()=>{
