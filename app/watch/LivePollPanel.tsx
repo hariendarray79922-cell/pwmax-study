@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
 import { recordedPollHasAnswer, recordedPollWallClock } from "./lecture-poll-visibility.mjs";
 import { pwLeaderboardRankBadgeUrl } from "./pw-badge-assets.mjs";
+import { livePollOutcome } from "./live-poll-answer.mjs";
 import type LecturePollPanel from "./LecturePollPanel";
 import "./lecture-polls.css";
 
@@ -40,19 +41,13 @@ export default function LivePollPanel(props: Props) {
     const saved = poll ? answers[poll.id] : null;
     const submitted = poll ? recordedPollHasAnswer(poll,saved) : false;
     const clock = poll ? recordedPollWallClock(poll,pollStartedAt[poll.id],wallNow) : null;
-    const voting = Boolean(poll && clock?.open && !submitted);
-    // Live result feedback is only calculated when PW publishes the answer.
-    // A 00:00 timer by itself does not reveal correctness or close the poll.
+    const voting = Boolean(poll && clock?.open && !submitted && !poll.isResultGenerated);
+    // Grade only a PW-published result. No invented correct answers.
+    const outcome = livePollOutcome(poll,saved);
     const isPublished = poll?.isResultGenerated === true;
     const officialOptionIds = poll?.correctOptionIds || [];
     const hasOfficialAnswer = isPublished && (
       officialOptionIds.length > 0 || poll?.correctNumericAnswer != null);
-    const isCorrect = hasOfficialAnswer && submitted ? (
-      poll?.type === "INTEGER" || poll?.type === "NUMERICAL"
-        ? Number(saved?.numericAnswer) === Number(poll?.correctNumericAnswer)
-        : (saved?.choices?.length === officialOptionIds.length &&
-          saved?.choices?.every(id => officialOptionIds.includes(id)) === true)
-    ) : null;
     const numeric = poll?.type === "INTEGER" || poll?.type === "NUMERICAL";
     const validNumeric = poll?.type === "INTEGER" ? /^[+-]?\d{1,13}$/.test(integerInput.trim()) :
       /^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(integerInput.trim());
@@ -77,7 +72,8 @@ export default function LivePollPanel(props: Props) {
       <div className="pw-live-poll-content">
         <div className="pw-live-poll-countdown">
           <b>Poll {poll.sequence} · {poll.type}</b>
-          <span>{clock?.started ? countdownLabel(clock?.remaining ?? 0) : "Waiting…"}</span>
+          <span>{poll.isResultGenerated ? "0.0" :
+            clock?.started ? Math.max(0,Number(clock.remaining)||0).toFixed(1) : "0.0"}</span>
         </div>
         {numeric ? <label className="pw-live-poll-number">
           Your answer
@@ -96,8 +92,13 @@ export default function LivePollPanel(props: Props) {
             {option.label}
           </button>)}
         </div>}
-        {submitted ? <p className="pw-live-poll-saved">👍 Answer saved on this device (not sent to PW)</p> :
-          !voting && clock?.ended ? <p className="pw-live-poll-saved">Time&apos;s up · No answer submitted</p> : null}
+        {submitted ? <p className={"pw-live-poll-saved pw-live-poll-outcome-" + outcome}>
+          {outcome === "correct" ? "✓ Correct" :
+           outcome === "wrong" ? "✕ Incorrect" :
+           outcome === "voted" ? "👍 Vote recorded" : "✓ Answer submitted"}
+        </p> :
+          !voting && (clock?.ended || poll.isResultGenerated) ?
+            <p className="pw-live-poll-saved">Time&apos;s up · No answer submitted</p> : null}
         {voting && <button type="button" className="pw-poll-save pw-live-submit"
           disabled={numeric?!validNumeric:!selected.length}
           onClick={()=>{
@@ -105,10 +106,11 @@ export default function LivePollPanel(props: Props) {
               if(poll.type==="INTEGER")onAnswerInteger(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
               else onAnswerNumerical(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
             } else onAnswer(poll.id,selected,Math.round(clock?.elapsed||0));
-          }}>Submit Answer</button>}
-        {submitted && hasOfficialAnswer && <div className={"pw-live-answer-feedback " +
-            (isCorrect ? "is-correct" : "is-wrong")} role="status">
-          <strong>{isCorrect ? "✓ Correct answer" : "✕ Incorrect answer"}</strong>
+          }>Submit {numeric ? "1" : poll.type === "MULTIPLE" ? (selected.length || 1) : "1"}</button>}
+        {submitted && hasOfficialAnswer && outcome !== "voted" &&
+          outcome !== "pending" && <div className={"pw-live-answer-feedback " +
+            (outcome === "correct" ? "is-correct" : "is-wrong")} role="status">
+          <strong>{outcome === "correct" ? "✓ Correct answer" : "✕ Incorrect answer"}</strong>
           <span>Official answer: {numeric ? poll.correctNumericAnswer :
             officialOptionIds.map(id => poll.options.find(o=>o.id===id)?.label || String(id)).join(", ")}</span>
         </div>}
@@ -142,7 +144,7 @@ export default function LivePollPanel(props: Props) {
               onClick={() => onLiveReaction?.(emoji.key,emoji.label)}>{emoji.label}</button>)}
           </div>
         )}
-        <button type="button" className="pw-live-poll-close" onClick={onSkip}>Close</button>
+        <button type="button" className="pw-live-poll-close" onClick={onSkip}>Skip / Close</button>
       </div>}
     </div>;
 }
