@@ -462,15 +462,10 @@ function WatchVideoInner() {
       startTime: s(search.get("startTime")),
       routeStatus: s(search.get("status") || search.get("tag")),
       routeLectureType: s(search.get("lectureType")),
-      // Solution-video Preview URLs can have expired CloudFront signatures.
-      // When real stable IDs are available, follow the same authorized
-      // signed-DASH resolver used for normal recorded lectures.
-      sourceUrl: (
-        s(search.get("source")) === "test-solution" &&
-        /^[a-f0-9]{24}$/i.test(s(search.get("parentId"))) &&
-        /^[a-f0-9]{24}$/i.test(s(search.get("childId"))) &&
-        /\.mpd(?:$|\?)/i.test(s(search.get("sourceUrl")))
-      ) ? "" : s(search.get("sourceUrl")),
+      // Test/DPP Solution media is resolved using the exact protected
+      // question ID, NOT by guessing that videoId is a lecture scheduleId.
+      // Recorded lectures without sourceUrl keep /api/get-video-url.
+      sourceUrl: s(search.get("sourceUrl")),
       sourceKind: s(search.get("source")),
     };
   }, [search]);
