@@ -1369,49 +1369,50 @@ function WatchVideoInner() {
           ) || "";
         } catch {}
 
-        if (reviewProof && /^[a-f0-9]{24}$/i.test(batch) &&
-            /^[a-f0-9]{24}$/i.test(assessment) && questionId) {
-          try {
-            const qs = new URLSearchParams({
-              batchid: batch, testid: assessment,
-              source: search.get("assessmentKind") === "dpp" ? "dpp" : "batch",
-              mode: "review", refresh: "1",
-            });
-            for (const key of ["batchScheduleId", "subjectId", "exerciseId"]) {
-              const value = s(search.get(key));
-              if (value) qs.set(key, value);
-            }
-            const response = await fetch("/api/gettestjson?" + qs.toString(), {
-              method: "GET", credentials: "include", cache: "no-store",
-              headers: {
-                accept: "application/json",
-                "x-pwmax-review-proof": reviewProof,
-              },
-            });
-            const body = await response.json().catch(() => null);
-            if (cancelled) return;
-            const freshUrl = response.ok
-              ? freshSolutionVideoFromReview(body, questionId, playbackUrl)
-              : "";
-            if (freshUrl) {
-              playbackUrl = freshUrl;
-            } else {
-              setVideoPayload({
-                success: false,
-                message: response.status === 403
-                  ? "Solution Review authorization expired. Reopen the submitted Test/DPP."
-                  : "PW did not provide a fresh solution master.mpd. The stored URL may be expired.",
-              });
-              return;
-            }
-          } catch {
-            if (cancelled) return;
+        if (!reviewProof || !/^[a-f0-9]{24}$/i.test(batch) ||
+            !/^[a-f0-9]{24}$/i.test(assessment) ||
+            !/^[a-f0-9]{24}$/i.test(questionId)) {
+          if (!cancelled) setVideoPayload({
+            success: false,
+            message: "Open the solution video from a submitted Test/DPP Review."
+          });
+          return;
+        }
+        try {
+          const qs = new URLSearchParams({
+            batchid: batch, testid: assessment, questionId,
+            source: search.get("assessmentKind") === "dpp" ? "dpp" : "batch",
+            refresh: "1",
+          });
+          // The backend verifies this student's Review grant and selects
+          // only the matching stored question's private R2 media asset.
+          // It returns the same signed proxy format as normal lectures.
+          const response = await fetch("/api/testdpp-solution-video-url?" + qs.toString(), {
+            method: "GET", credentials: "include", cache: "no-store",
+            headers: { accept: "application/json", "x-pwmax-review-proof": reviewProof }
+          });
+          const body = await response.json().catch(() => null);
+          if (cancelled) return;
+          const proxied = s(body?.data?.url);
+          if (response.ok && body?.success &&
+              proxied.startsWith("https://proxy.pwmax.live/stream/")) {
+            playbackUrl = proxied;
+          } else {
             setVideoPayload({
               success: false,
-              message: "Could not renew the solution video URL. Reopen it from submitted Test/DPP Review.",
+              message: response.status === 403
+                ? "Solution Review authorization expired. Reopen your submitted Test/DPP."
+                : s(body?.message) || "A fresh signed solution MPD is not available yet."
             });
             return;
           }
+        } catch {
+          if (cancelled) return;
+          setVideoPayload({
+            success: false,
+            message: "Could not resolve the authorized solution video. Retry from submitted Review.",
+          });
+          return;
         }
       }
 
