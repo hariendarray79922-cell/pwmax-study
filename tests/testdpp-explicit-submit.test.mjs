@@ -32,13 +32,16 @@ test("Protected review grant is forwarded only to Review GET",()=>{
  assert.match(review,/if \(!grant\) throw new Error/);
 });
 
-test("Cold GET is read-only; only a consumed card click or visible button can trigger Start/Resume",()=>{
+test("Cold GET is read-only; clicked card sends one OPEN POST, manual buttons remain explicit",()=>{
  const bootstrap=source.slice(source.indexOf("async function bootstrap()"),source.indexOf("const submitWithPreview = useCallback("));
  assert.ok(!bootstrap.includes('getTestJson(qs, { action: suggestedAction }'));
  assert.match(source,/async function prepareAttempt\(confirmedAction\?: "START" \| "RESUME"\)/);
  assert.match(source,/onClick=\{\(\) => void prepareAttempt\(\)\}/);
  assert.match(source,/action: requestedAction/);
  assert.match(source,/consumeAssessmentClick\(sessionStorage, batchId, testId\)/);
- assert.match(source,/if \(clicked\) \{[\s\S]*?await prepareAttempt\(neededAction\)/);
+ assert.match(source,/clickedOpen = consumeAssessmentClick\(sessionStorage, batchId, testId\)/);
+ assert.match(source,/const openBody = clickedOpen \? \{/);
+ assert.match(source,/action: "OPEN"/);
+ assert.doesNotMatch(source,/await prepareAttempt\(neededAction\)/);
  assert.match(source,/setSuggestedAction\(neededAction\)/);
 });
