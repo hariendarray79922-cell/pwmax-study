@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { freshSolutionVideoFromReview } from "../../lib/testdpp-solution-video";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
@@ -1345,29 +1346,99 @@ function WatchVideoInner() {
       playbackDeviceMode, mediaKey, mediaProbeReady, manualDeviceChoice, manualMpdFlow]);
 
   useEffect(() => {
-    if (params.sourceUrl) {
-      const direct = directWatchUrl(params.sourceUrl);
-      const lower = direct.url.toLowerCase();
-      const container =
-        /\.m3u8(?:$|\?)/i.test(lower) ? "HLS" : "DASH";
+    if (!params.sourceUrl) return;
+    let cancelled = false;
 
+    async function resolveReviewSolutionVideo() {
+      const direct = directWatchUrl(params.sourceUrl);
+      let playbackUrl = direct.url;
+
+      // The MPD saved by an earlier Preview may be an expired CloudFront URL.
+      // Normal lectures refresh by stable IDs through /api/get-video-url.
+      // Older solution-video objects may have no IDs, so recover a NEW URL
+      // through the submitted student's proof-gated, read-only Preview GET.
+      if (params.sourceKind === "test-solution" &&
+          !direct.youtube && /\.mpd(?:$|\?)/i.test(playbackUrl)) {
+        const batch = s(search.get("batchId"));
+        const assessment = s(search.get("testId"));
+        const questionId = s(search.get("questionId"));
+        let reviewProof = "";
+        try {
+          reviewProof = sessionStorage.getItem(
+            "pwmax:review-grant:v1:" + batch + ":" + assessment
+          ) || "";
+        } catch {}
+
+        if (reviewProof && /^[a-f0-9]{24}$/i.test(batch) &&
+            /^[a-f0-9]{24}$/i.test(assessment) && questionId) {
+          try {
+            const qs = new URLSearchParams({
+              batchid: batch, testid: assessment,
+              source: search.get("assessmentKind") === "dpp" ? "dpp" : "batch",
+              mode: "review", refresh: "1",
+            });
+            for (const key of ["batchScheduleId", "subjectId", "exerciseId"]) {
+              const value = s(search.get(key));
+              if (value) qs.set(key, value);
+            }
+            const response = await fetch("/api/gettestjson?" + qs.toString(), {
+              method: "GET", credentials: "include", cache: "no-store",
+              headers: {
+                accept: "application/json",
+                "x-pwmax-review-proof": reviewProof,
+              },
+            });
+            const body = await response.json().catch(() => null);
+            if (cancelled) return;
+            const freshUrl = response.ok
+              ? freshSolutionVideoFromReview(body, questionId, playbackUrl)
+              : "";
+            if (freshUrl) {
+              playbackUrl = freshUrl;
+            } else {
+              setVideoPayload({
+                success: false,
+                message: response.status === 403
+                  ? "Solution Review authorization expired. Reopen the submitted Test/DPP."
+                  : "PW did not provide a fresh solution master.mpd. The stored URL may be expired.",
+              });
+              return;
+            }
+          } catch {
+            if (cancelled) return;
+            setVideoPayload({
+              success: false,
+              message: "Could not renew the solution video URL. Reopen it from submitted Test/DPP Review.",
+            });
+            return;
+          }
+        }
+      }
+
+      if (cancelled) return;
+      const lower = playbackUrl.toLowerCase();
+      const container = /\.m3u8(?:$|\?)/i.test(lower) ? "HLS" : "DASH";
       setPlaybackKind("recorded");
       setPlaybackDeviceMode(container);
       setVideoPayload({
         success: true,
         source: params.sourceKind || "direct",
         data: {
-          url: direct.url,
+          url: playbackUrl,
           isYoutube: direct.youtube,
           urlType: direct.youtube ? "youtube" : "direct",
           requestedContainerType: container,
           format: container,
         },
       });
-      return;
     }
 
-    if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
+    setVideoPayload(null);
+    void resolveReviewSolutionVideo();
+    return () => { cancelled = true; };
+  }, [params.sourceUrl, params.sourceKind, search]);
+
+  if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
     if (manualWaitingForReview || !params.parentId || !params.childId ||
         playbackKind === 'checking' || manualDeviceChoice === 'pending') return;
     // The shared preflight owns the first live HLS request and first recorded
