@@ -913,6 +913,15 @@ function WatchVideoInner() {
       !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
       recordedPollClock(p, displayCurrent).open
     );
+  // Active LIVE poll must light up the blue PW Poll control even if the
+  // learner skips/closes its panel. Its color is based on real active time,
+  // not whether the Poll sidebar happens to be selected.
+  const livePollVotingNow = playbackKind === "live" && lecturePolls.some(p => {
+    const started = Number(pollStartedAt[p.id] || 0);
+    const duration = Math.min(3600,Math.max(1,Number(p.votingDurationSeconds)||30));
+    return started > 0 && Date.now() < started + duration*1000;
+  });
+  const pollButtonActive = recordedPollVotingNow || livePollVotingNow;
 
   // Recorded polls use sanitized provider VPD timeline events.
   useEffect(() => {
@@ -3214,15 +3223,15 @@ function WatchVideoInner() {
           {/* Keep the Poll control visible even while recorded VPD is loading
               or no poll exists; otherwise it looks randomly missing. */}
           {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (
-            <button type="button" className="watch-poll-button"
+            <button type="button" className={"watch-poll-button" + (pollButtonActive ? " is-active" : "")}
               aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
               aria-expanded={activePanel === 'polls'}
               aria-controls="pw-watch-side-panel"
               title={activePanel === 'polls' ? 'Close Poll' : 'Open Polls'}
               style={{position:'absolute',right:65,top:18,zIndex:40,width:38,height:36,
                 display:'grid',placeItems:'center',border:0,borderRadius:5,cursor:'pointer',
-                color:activePanel === 'polls' && selectedPollId !== null ? '#fff' : '#252535',
-                background:activePanel === 'polls' && selectedPollId !== null ? '#4f62ef' : '#fff',
+                color:pollButtonActive ? '#fff' : '#252535',
+                background:pollButtonActive ? '#4f62ef' : '#fff',
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
               onPointerUp={e => e.stopPropagation()}
@@ -3421,6 +3430,18 @@ function WatchVideoInner() {
               </div>
             </div>
 
+            {/* One centered Play control when paused. Pointer events from this
+                button never reach the background video tap/play handler. */}
+            {!isYoutubeVideo && !playing && playbackDeviceMode !== "pending" && !loading && !error && (
+              <button type="button" className="video-center-play" aria-label="Play video"
+                title="Play" onClick={event => {event.stopPropagation();togglePlay();}}
+                onPointerDown={event => event.stopPropagation()}
+                onPointerUp={event => event.stopPropagation()}>
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z"/>
+                </svg>
+              </button>
+            )}
             {/* Custom controls hidden for YouTube videos */}
             {!isYoutubeVideo && (
               <div className="bottom-bar">
@@ -3975,6 +3996,23 @@ function WatchVideoInner() {
         .controls-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity 0.3s; background: linear-gradient(rgba(0,0,0,0.6) 0%, transparent 20%, transparent 75%, rgba(0,0,0,0.8) 100%); z-index: 20; }
         .controls-overlay.hidden { opacity: 0; pointer-events: none; }
         .controls-overlay.visible { opacity: 1; pointer-events: auto; }
+        .watch-poll-button.is-active .pw-original-watch-icon {
+          filter:brightness(0) invert(1);
+        }
+        .video-center-play {
+          position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+          z-index:25;display:grid;place-items:center;
+          width:56px;height:56px;border:1px solid rgba(255,255,255,.4);
+          border-radius:50%;color:#fff;background:rgba(0,0,0,.52);
+          cursor:pointer;touch-action:manipulation;
+          backdrop-filter:blur(2px);
+        }
+        .video-center-play svg {width:34px;height:34px;margin-left:3px}
+        .video-center-play:focus-visible {outline:2px solid #a18cff;outline-offset:3px}
+        @media (max-width:900px) {
+          .video-center-play {width:50px;height:50px;}
+          .video-center-play svg {width:29px;height:29px;}
+        }
         /* The YouTube iframe owns playback controls. Our old full-screen overlay
            intercepted its red Play button even though the player had loaded. */
         .controls-overlay.youtube-overlay,
