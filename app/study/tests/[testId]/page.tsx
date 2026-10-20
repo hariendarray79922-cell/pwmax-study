@@ -137,6 +137,15 @@ async function getTestJson(
   return { res, data };
 }
 
+// Only a completed, authorized Preview may unlock answers and solutions. A
+// question-only attempt response is never sufficient, even when the frontend
+// happens to receive a result-shaped wrapper.
+function isProtectedPreviewReady(payload: any): boolean {
+  return payload?.success === true && payload?.answerKeyReady === true &&
+    payload?.previewCached === true && payload?.data?.r === 1 &&
+    Array.isArray(payload?.data?.q) && payload.data.q.length > 0;
+}
+
 // No localStorage payload cache. Test/DPP content is revalidated online via
 // Cloudflare edge cache + ETag, so stale browser JSON never becomes canonical.
 function readLongCache(_key: string): any | null {
@@ -2369,6 +2378,7 @@ export default function UniversalTestPage() {
   const [resultOpen, setResultOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resultVerified, setResultVerified] = useState(false);
+  const [previewReady, setPreviewReady] = useState(false);
   const [resultMessage, setResultMessage] = useState("");
   const [resultSnapshot, setResultSnapshot] = useState<ResultSummary | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
@@ -2463,6 +2473,7 @@ export default function UniversalTestPage() {
     setSubmitReason("");
     setResultOpen(false);
     setResultVerified(false);
+    setPreviewReady(false);
     setResultMessage("");
     setResultSnapshot(null);
     setReviewMode(false);
@@ -2644,6 +2655,11 @@ export default function UniversalTestPage() {
           ? "question"
           : "";
 
+        // Review-mode refresh is proof-gated by the API. Ordinary attempt GET
+        // must never enable solution mode, even if a stale source says ready.
+        setPreviewReady(Boolean(returnReviewGrant && isProtectedPreviewReady(payload) &&
+          questions.some((q) => q.correctOptionIds.length > 0)));
+
         setState({
           title:
             queryTitle ||
@@ -2661,11 +2677,11 @@ export default function UniversalTestPage() {
           markingSource,
         });
 
-        // The backend returns the complete stored Preview/Result in the same
-        // first request when available. Keep that response locally so Submit
-        // and Review need zero additional network calls.
+        // Only a proof-gated Review GET can return a stored Preview to the
+        // browser. Normal GET returns answer-free questions, even when the
+        // backend R2 holds a complete Preview (exactly like a protected resolver).
         if (
-          payload?.answerKeyReady &&
+          Boolean(returnReviewGrant) && isProtectedPreviewReady(payload) &&
           questions.some((q) => q.correctOptionIds.length > 0)
         ) {
           writeLongCache(previewTestCacheKey, payload);
@@ -2826,7 +2842,8 @@ export default function UniversalTestPage() {
         submitBody
       );
 
-      if (!preview.res.ok || preview.data?.success === false) {
+      if (!preview.res.ok || preview.data?.success !== true ||
+          preview.data?.submitted !== true) {
         throw new Error(
           s(preview.data?.message) ||
           `PW submit / stored Preview failed (${preview.res.status || 0}).`
@@ -2836,7 +2853,7 @@ export default function UniversalTestPage() {
       submittedRef.current = true;
       setSubmitted(true);
       setSubmitReason(reason);
-      setResultMessage("Submitted. stored Preview loaded.");
+      setResultMessage("Submitted to PW. Checking private R2 Preview...");
 
       const previewData = preview.data;
       const grantedProof = s(previewData?.reviewProof);
@@ -2846,26 +2863,26 @@ export default function UniversalTestPage() {
           sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
         } catch {}
       }
-      const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-      const exactPreview = mergePwPreviewExact(
-        state.questions,
-        previewData,
-        globalMarks
-      );
-
-      mergedQuestions = exactPreview.questions;
-      verified = hasUsableAnswerKey(mergedQuestions, answers);
-
-      if (
-        exactPreview.matched > 0 ||
-        mergedQuestions.some((q) => q.correctOptionIds.length > 0)
-      ) {
-        writeLongCache(previewTestCacheKey, previewData);
+      const isPreviewReady = isProtectedPreviewReady(previewData);
+      if (isPreviewReady) {
+        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
+        const exactPreview = mergePwPreviewExact(
+          state.questions, previewData, globalMarks
+        );
+        mergedQuestions = exactPreview.questions;
+        const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+        setPreviewReady(hasAnswerKey);
+        verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
+        if (hasAnswerKey) writeLongCache(previewTestCacheKey, previewData);
+        message = verified
+          ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
+          : "Submitted to PW. Preview returned but some answers are still unavailable.";
+      } else {
+        // The PW submit is final, but the answer key may publish moments later.
+        // Never show solutions based on the unanswered R2 placeholder.
+        setPreviewReady(false);
+        message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
       }
-
-      message = verified
-        ? "Submitted to PW and result verified from stored Preview."
-        : "Submitted to PW. stored Preview loaded, but some answer-key data is incomplete.";
     } catch (e: any) {
       message = s(e?.message) || "Submit failed.";
 
@@ -3026,18 +3043,22 @@ export default function UniversalTestPage() {
   }
 
   async function enterReview() {
-    setResultOpen(false);
+    if (!submittedRef.current && !submitted) {
+      setReviewMessage("Submit this assessment before opening its protected Preview.");
+      return;
+    }
     setReviewLoading(true);
     setReviewMessage("");
 
     let nextQuestions = state.questions;
     let mappingId = state.mappingId;
-    let loaded = nextQuestions.some((q) => q.correctOptionIds.length > 0);
+    let loaded = previewReady && nextQuestions.some((q) => q.correctOptionIds.length > 0);
 
     try {
-      // If bootstrap already loaded the stored Preview answer key, Review is
-      // purely local: no second API request.
+      // The already-verified POST Preview can be reused entirely in memory;
+      // no second browser API request is necessary on the normal path.
       if (loaded) {
+        setResultOpen(false);
         setReviewMode(true);
         setReviewLoading(false);
         return;
@@ -3078,13 +3099,13 @@ export default function UniversalTestPage() {
         if (!grant) throw new Error("Submit this assessment before opening its protected review.");
         const preview = await getTestJson(reviewParams, undefined, grant);
 
-        if (preview.res.ok && preview.data?.success !== false) {
+        if (preview.res.ok && isProtectedPreviewReady(preview.data)) {
           previewData = preview.data;
           mappingId = s(preview.data?.mappingId) || mappingId;
         } else {
           setReviewMessage(
             s(preview.data?.message) ||
-            `PW Preview failed (${preview.res.status || 0}).`
+            "PW Preview is not ready in private R2 yet. Retry without submitting again."
           );
         }
       }
@@ -3098,8 +3119,7 @@ export default function UniversalTestPage() {
         );
 
         nextQuestions = exactPreview.questions;
-        loaded =
-          exactPreview.matched > 0 ||
+        loaded = isProtectedPreviewReady(previewData) &&
           nextQuestions.some((q) => q.correctOptionIds.length > 0);
 
         if (loaded) {
@@ -3110,7 +3130,7 @@ export default function UniversalTestPage() {
 
       if (!loaded) {
         setReviewMessage(
-          "Preview is not available yet. The backend will keep the assessment cached in storage after a successful submit."
+          "Preview not ready yet. Tap Retry Preview; your test is already submitted and will NOT submit again."
         );
       }
     } catch (e: any) {
@@ -3119,12 +3139,20 @@ export default function UniversalTestPage() {
       );
     }
 
-    setState((old) => ({
-      ...old,
-      questions: nextQuestions,
-      mappingId: mappingId || old.mappingId,
-    }));
-    setReviewMode(true);
+    if (loaded) {
+      setPreviewReady(true);
+      setState((old) => ({
+        ...old,
+        questions: nextQuestions,
+        mappingId: mappingId || old.mappingId,
+      }));
+      setResultOpen(false);
+      setReviewMode(true);
+    } else {
+      // Keep the result modal, allowing another proof-gated read-only GET.
+      setResultOpen(true);
+      setReviewMode(false);
+    }
     setReviewLoading(false);
   }
   useEffect(() => {
@@ -3143,7 +3171,7 @@ export default function UniversalTestPage() {
     setSubmitted(true); // review-only: never create another attempt or re-submit
     submittedRef.current = true;
     setResultOpen(false);
-    if (state.questions.some((item) => item.correctOptionIds.length > 0)) {
+    if (previewReady && state.questions.some((item) => item.correctOptionIds.length > 0)) {
       setReviewMode(true);
     } else {
       // The existing proof-gated review loader can recover from server R2.
@@ -3858,8 +3886,9 @@ export default function UniversalTestPage() {
               </div>
             ) : null}
 
+            {reviewMessage ? <div className="result-note" role="status">{reviewMessage}</div> : null}
             <button type="button" className="continue-review" onClick={enterReview} disabled={reviewLoading}>
-              {reviewLoading ? "LOADING SOLUTIONS..." : "CONTINUE REVIEW"}
+              {reviewLoading ? "CHECKING PRIVATE R2..." : previewReady ? "CONTINUE REVIEW" : "RETRY PREVIEW"}
             </button>
           </div>
         </div>
