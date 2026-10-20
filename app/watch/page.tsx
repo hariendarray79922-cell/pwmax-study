@@ -919,8 +919,7 @@ function WatchVideoInner() {
   const livePollVotingNow = playbackKind === "live" && lecturePolls.some(p => {
     const started = Number(pollStartedAt[p.id] || 0);
     const duration = Math.min(3600,Math.max(1,Number(p.votingDurationSeconds)||30));
-    return started > 0 && Date.now() < started + duration*1000 &&
-      !recordedPollHasAnswer(p,pollAnswers[p.id]);
+    return started > 0 && Date.now() < started + duration*1000;
   });
   const pollButtonActive = recordedPollVotingNow || livePollVotingNow;
 
