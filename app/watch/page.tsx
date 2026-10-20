@@ -2,7 +2,6 @@
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { freshSolutionVideoFromReview } from "../../lib/testdpp-solution-video";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
