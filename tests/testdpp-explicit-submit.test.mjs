@@ -39,6 +39,7 @@ test("Cold GET is read-only; clicked card sends one OPEN POST, manual buttons re
  assert.match(source,/onClick=\{\(\) => void prepareAttempt\(\)\}/);
  assert.match(source,/action: requestedAction/);
  assert.match(source,/consumeAssessmentClick\(sessionStorage, batchId, testId\)/);
+ assert.match(source,/autoStartFromClickRef\.current = false;/);
  assert.match(source,/clickedOpen = consumeAssessmentClick\(sessionStorage, batchId, testId\)/);
  assert.match(source,/const openBody = clickedOpen \? \{/);
  assert.match(source,/action: "OPEN"/);
