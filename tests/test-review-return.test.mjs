@@ -66,7 +66,8 @@ test("returning from solution restores review without a Start/Submit POST",()=>{
   assert.match(source,/if \(reviewReturnRef\.current\) \{/);
   assert.match(source,/if \(returnReviewGrant\) \{/);
   assert.match(source,/qs\.set\("mode", "review"\)/);
-  assert.match(source,/getTestJson\(qs, undefined, returnReviewGrant \|\| undefined\)/);
+  assert.match(source,/getTestJson\(qs, openBody, returnReviewGrant \|\| undefined\)/);
+  assert.match(source,/if \(!returnReviewGrant && !reviewReturnRef\.current/);
   assert.doesNotMatch(source,/getTestJson\(qs, \{ action: "START"/);
 
   assert.match(source,/setSubmitted\(true\); \/\/ review-only/);
