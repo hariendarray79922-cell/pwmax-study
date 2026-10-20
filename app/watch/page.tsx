@@ -1438,7 +1438,11 @@ function WatchVideoInner() {
     return () => { cancelled = true; };
   }, [params.sourceUrl, params.sourceKind, search]);
 
-  if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
+  // Always declare the normal lecture resolver hook unconditionally. Its
+  // body opts out for direct/solution URLs so the hooks order never changes.
+  useEffect(() => {
+    if (params.sourceUrl) return;
+    if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
     if (manualWaitingForReview || !params.parentId || !params.childId ||
         playbackKind === 'checking' || manualDeviceChoice === 'pending') return;
     // The shared preflight owns the first live HLS request and first recorded
