@@ -2478,6 +2478,9 @@ export default function UniversalTestPage() {
     setReviewMessage("");
     submittedRef.current = false;
     reviewProofRef.current = "";
+    // A different Test/DPP in the same client-side page instance needs its
+    // own fresh one-click card intent; never reuse the prior test's flag.
+    autoStartFromClickRef.current = false;
   }, [testId, batchId]);
 
   useEffect(() => {
