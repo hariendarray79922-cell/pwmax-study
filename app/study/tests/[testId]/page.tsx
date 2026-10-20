@@ -3726,10 +3726,21 @@ export default function UniversalTestPage() {
                                 video.title ||
                                 `Solution Video · Question ${current + 1}`,
                               source: "test-solution",
+                              assessmentKind: isDpp ? "dpp" : "test",
                               testId,
                               questionId: question.id,
                               batchId,
                             });
+                            // A fallback read-only Review refresh needs the
+                            // exact DPP context; do not put token or mapping
+                            // details into the navigation URL.
+                            if (isDpp) {
+                              const schedule = resolvedDppScheduleId || batchScheduleId;
+                              const subj = resolvedDppSubjectId || subjectId;
+                              if (schedule) watch.set("batchScheduleId", schedule);
+                              if (subj) watch.set("subjectId", subj);
+                              watch.set("exerciseId", s(search.get("exerciseId")) || testId);
+                            }
                             if (canRefresh) {
                               watch.set("parentId", stableParentId);
                               watch.set("childId", stableChildId);
