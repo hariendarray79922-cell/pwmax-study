@@ -1124,8 +1124,8 @@ function solutionVideosFromQuestion(rawQuestion: any): SolutionVideo[] {
     const url = direct || (baseUrl && key ? `${baseUrl.replace(/\/+$/, "")}/${key.replace(/^\/+/, "")}` : "");
     if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) return;
     seen.add(url);
-    const parentId = s(value.parentId || value.batchId || value.courseId || value.parent_id);
-    const childId = s(value.childId || value.lectureId || value.videoId || value.i || value._id || value.id);
+    const parentId = s(value.pi || value.parentId || value.batchId || value.courseId || value.parent_id);
+    const childId = s(value.ci || value.childId || value.lectureId || value.videoId || value.i || value._id || value.id);
     out.push({
       id: childId || undefined,
       url,
