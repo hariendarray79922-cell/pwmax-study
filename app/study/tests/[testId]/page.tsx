@@ -8,6 +8,7 @@ import { reviewReturnKey, saveReviewReturn, takeReviewReturn, type ReviewReturnS
 import { consumeAssessmentClick } from "../../../../lib/assessment-launch-intent";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
 import { tryApprovedAssessmentCdn } from "../../../../lib/public-assessment-cdn";
+import { isConfirmedAssessmentSubmit, isProtectedPreviewReady } from "../../../../lib/testdpp-result-policy";
 import SafeHtml from "../../../../components/SafeHtml";
 
 type LocalizedText = Record<string, string>;
@@ -135,15 +136,6 @@ async function getTestJson(
 
   const data = await res.json().catch(() => null);
   return { res, data };
-}
-
-// Only a completed, authorized Preview may unlock answers and solutions. A
-// question-only attempt response is never sufficient, even when the frontend
-// happens to receive a result-shaped wrapper.
-function isProtectedPreviewReady(payload: any): boolean {
-  return payload?.success === true && payload?.answerKeyReady === true &&
-    payload?.previewCached === true && payload?.data?.r === 1 &&
-    Array.isArray(payload?.data?.q) && payload.data.q.length > 0;
 }
 
 // No localStorage payload cache. Test/DPP content is revalidated online via
@@ -2842,8 +2834,7 @@ export default function UniversalTestPage() {
         submitBody
       );
 
-      if (!preview.res.ok || preview.data?.success !== true ||
-          preview.data?.submitted !== true) {
+      if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
         throw new Error(
           s(preview.data?.message) ||
           `PW submit / stored Preview failed (${preview.res.status || 0}).`
