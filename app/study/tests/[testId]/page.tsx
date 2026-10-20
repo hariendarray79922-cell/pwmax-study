@@ -25,6 +25,8 @@ type SolutionVideo = {
   id?: string;
   url: string;
   title?: string;
+  parentId?: string;
+  childId?: string;
 };
 
 type TestQuestion = {
@@ -1122,10 +1124,14 @@ function solutionVideosFromQuestion(rawQuestion: any): SolutionVideo[] {
     const url = direct || (baseUrl && key ? `${baseUrl.replace(/\/+$/, "")}/${key.replace(/^\/+/, "")}` : "");
     if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) return;
     seen.add(url);
+    const parentId = s(value.parentId || value.batchId || value.courseId || value.parent_id);
+    const childId = s(value.childId || value.lectureId || value.videoId || value.i || value._id || value.id);
     out.push({
-      id: s(value.i || value._id || value.id || value.videoId) || undefined,
+      id: childId || undefined,
       url,
       title: s(value.t || value.title || value.name) || undefined,
+      parentId: /^[a-f0-9]{24}$/i.test(parentId) ? parentId : undefined,
+      childId: /^[a-f0-9]{24}$/i.test(childId) ? childId : undefined,
     });
   };
 
@@ -3701,6 +3707,18 @@ export default function UniversalTestPage() {
                               // Review state may require reopening when storage is unavailable.
                             }
                             const returnTo = window.location.pathname + window.location.search;
+                            // A raw CloudFront master.mpd in Preview may be
+                            // expired by the time the student opens Review.
+                            // Pass stable IDs so /watch can use the normal
+                            // authorized /api/get-video-url signed resolver.
+                            const stableChildId = video.childId || "";
+                            const stableParentId = video.parentId || (
+                              /^[a-f0-9]{24}$/i.test(batchId) ? batchId : ""
+                            );
+                            const canRefresh =
+                              /^[a-f0-9]{24}$/i.test(stableChildId) &&
+                              /^[a-f0-9]{24}$/i.test(stableParentId) &&
+                              /\.mpd(?:$|\?)/i.test(video.url);
                             const watch = new URLSearchParams({
                               returnTo,
                               sourceUrl: video.url,
@@ -3712,6 +3730,10 @@ export default function UniversalTestPage() {
                               questionId: question.id,
                               batchId,
                             });
+                            if (canRefresh) {
+                              watch.set("parentId", stableParentId);
+                              watch.set("childId", stableChildId);
+                            }
                             router.push(`/watch?${watch.toString()}`);
                           }}
                           style={{
