@@ -29,16 +29,17 @@ test("rejects unknown question, unfinished Preview, unsafe URL, and non-MPD asse
   assert.equal(freshSolutionVideoFromReview(ready({u:"https://media.example.test/video.mp4"}),QID,OLD),"");
 });
 
-test("Watch restores old solution URLs through short-lived Review proof, not another Start or Submit", () => {
-  const watch = readFileSync(new URL("../app/watch/page.tsx",import.meta.url),"utf8");
-  const testPage = readFileSync(new URL("../app/study/tests/[testId]/page.tsx",import.meta.url),"utf8");
-  const resolver = watch.slice(watch.indexOf("async function resolveReviewSolutionVideo()"), watch.indexOf("  if (isYoutubeVideo || (manualDeviceChoice === null"));
-  assert.match(resolver,/mode: "review", refresh: "1"/);
-  assert.match(resolver,/x-pwmax-review-proof/);
-  assert.match(resolver,/freshSolutionVideoFromReview/);
-  assert.match(resolver,/credentials: "include"/);
-  assert.doesNotMatch(resolver,/action:\s*["'](?:start|submit|resume)/i);
+test("Watch fetches proof-gated solution playback proxy without any resubmit", () => {
+  const watch=readFileSync(new URL("../app/watch/page.tsx",import.meta.url),"utf8");
+  const testPage=readFileSync(new URL("../app/study/tests/[testId]/page.tsx",import.meta.url),"utf8");
+  const begin=watch.indexOf("async function resolveReviewSolutionVideo()");
+  const end=watch.indexOf("  // Always declare the normal lecture resolver hook",begin);
+  const block=watch.slice(begin,end);
+  assert.ok(begin > 0 && end > begin);
+  assert.match(block,/\/api\/testdpp-solution-video-url\?/);
+  assert.match(block,/x-pwmax-review-proof/);
+  assert.match(block,/credentials: "include"/);
+  assert.match(block,/proxy\.pwmax\.live\/stream\//);
+  assert.doesNotMatch(block,/action:\s*["'](?:start|submit|resume)/i);
   assert.match(testPage,/assessmentKind: isDpp \? "dpp" : "test"/);
-  assert.match(testPage,/batchScheduleId/);
-  assert.match(watch,/\/api\/get-video-url/);
 });

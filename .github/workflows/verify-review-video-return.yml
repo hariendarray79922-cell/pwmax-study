@@ -10,6 +10,7 @@ on:
       - tests/watch-youtube-auto-direct.test.mjs
       - lib/testdpp-solution-video.ts
       - tests/testdpp-solution-refresh.test.mjs
+      - tests/solution-video-signed-resolver.test.mjs
       - lib/test-review-return.ts
       - tests/test-review-return.test.mjs
       - tests/watch-direct-signed-playback.test.mjs
@@ -25,6 +26,7 @@ on:
       - tests/watch-youtube-auto-direct.test.mjs
       - lib/testdpp-solution-video.ts
       - tests/testdpp-solution-refresh.test.mjs
+      - tests/solution-video-signed-resolver.test.mjs
       - lib/test-review-return.ts
       - tests/test-review-return.test.mjs
       - tests/watch-direct-signed-playback.test.mjs
@@ -40,7 +42,7 @@ jobs:
         with:
           node-version: '22'
       - name: Functional return safety and existing Test/DPP regressions
-        run: node --experimental-strip-types --test tests/test-review-return.test.mjs tests/testdpp-explicit-submit.test.mjs tests/watch-direct-signed-playback.test.mjs tests/testdpp-solution-refresh.test.mjs tests/watch-youtube-embed.test.mjs tests/watch-youtube-auto-direct.test.mjs
+        run: node --experimental-strip-types --test tests/test-review-return.test.mjs tests/testdpp-explicit-submit.test.mjs tests/watch-direct-signed-playback.test.mjs tests/testdpp-solution-refresh.test.mjs tests/solution-video-signed-resolver.test.mjs tests/watch-youtube-embed.test.mjs tests/watch-youtube-auto-direct.test.mjs
       - name: Install and typecheck
         run: |
           npm install --no-audit --no-fund

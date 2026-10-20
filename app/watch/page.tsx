@@ -2,7 +2,6 @@
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { freshSolutionVideoFromReview } from "../../lib/testdpp-solution-video";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
@@ -462,15 +461,10 @@ function WatchVideoInner() {
       startTime: s(search.get("startTime")),
       routeStatus: s(search.get("status") || search.get("tag")),
       routeLectureType: s(search.get("lectureType")),
-      // Solution-video Preview URLs can have expired CloudFront signatures.
-      // When real stable IDs are available, follow the same authorized
-      // signed-DASH resolver used for normal recorded lectures.
-      sourceUrl: (
-        s(search.get("source")) === "test-solution" &&
-        /^[a-f0-9]{24}$/i.test(s(search.get("parentId"))) &&
-        /^[a-f0-9]{24}$/i.test(s(search.get("childId"))) &&
-        /\.mpd(?:$|\?)/i.test(s(search.get("sourceUrl")))
-      ) ? "" : s(search.get("sourceUrl")),
+      // Test/DPP Solution media is resolved using the exact protected
+      // question ID, NOT by guessing that videoId is a lecture scheduleId.
+      // Recorded lectures without sourceUrl keep /api/get-video-url.
+      sourceUrl: s(search.get("sourceUrl")),
       sourceKind: s(search.get("source")),
     };
   }, [search]);
@@ -1369,49 +1363,50 @@ function WatchVideoInner() {
           ) || "";
         } catch {}
 
-        if (reviewProof && /^[a-f0-9]{24}$/i.test(batch) &&
-            /^[a-f0-9]{24}$/i.test(assessment) && questionId) {
-          try {
-            const qs = new URLSearchParams({
-              batchid: batch, testid: assessment,
-              source: search.get("assessmentKind") === "dpp" ? "dpp" : "batch",
-              mode: "review", refresh: "1",
-            });
-            for (const key of ["batchScheduleId", "subjectId", "exerciseId"]) {
-              const value = s(search.get(key));
-              if (value) qs.set(key, value);
-            }
-            const response = await fetch("/api/gettestjson?" + qs.toString(), {
-              method: "GET", credentials: "include", cache: "no-store",
-              headers: {
-                accept: "application/json",
-                "x-pwmax-review-proof": reviewProof,
-              },
-            });
-            const body = await response.json().catch(() => null);
-            if (cancelled) return;
-            const freshUrl = response.ok
-              ? freshSolutionVideoFromReview(body, questionId, playbackUrl)
-              : "";
-            if (freshUrl) {
-              playbackUrl = freshUrl;
-            } else {
-              setVideoPayload({
-                success: false,
-                message: response.status === 403
-                  ? "Solution Review authorization expired. Reopen the submitted Test/DPP."
-                  : "PW did not provide a fresh solution master.mpd. The stored URL may be expired.",
-              });
-              return;
-            }
-          } catch {
-            if (cancelled) return;
+        if (!reviewProof || !/^[a-f0-9]{24}$/i.test(batch) ||
+            !/^[a-f0-9]{24}$/i.test(assessment) ||
+            !/^[a-f0-9]{24}$/i.test(questionId)) {
+          if (!cancelled) setVideoPayload({
+            success: false,
+            message: "Open the solution video from a submitted Test/DPP Review."
+          });
+          return;
+        }
+        try {
+          const qs = new URLSearchParams({
+            batchid: batch, testid: assessment, questionId,
+            source: search.get("assessmentKind") === "dpp" ? "dpp" : "batch",
+            refresh: "1",
+          });
+          // The backend verifies this student's Review grant and selects
+          // only the matching stored question's private R2 media asset.
+          // It returns the same signed proxy format as normal lectures.
+          const response = await fetch("/api/testdpp-solution-video-url?" + qs.toString(), {
+            method: "GET", credentials: "include", cache: "no-store",
+            headers: { accept: "application/json", "x-pwmax-review-proof": reviewProof }
+          });
+          const body = await response.json().catch(() => null);
+          if (cancelled) return;
+          const proxied = s(body?.data?.url);
+          if (response.ok && body?.success &&
+              proxied.startsWith("https://proxy.pwmax.live/stream/")) {
+            playbackUrl = proxied;
+          } else {
             setVideoPayload({
               success: false,
-              message: "Could not renew the solution video URL. Reopen it from submitted Test/DPP Review.",
+              message: response.status === 403
+                ? "Solution Review authorization expired. Reopen your submitted Test/DPP."
+                : s(body?.message) || "A fresh signed solution MPD is not available yet."
             });
             return;
           }
+        } catch {
+          if (cancelled) return;
+          setVideoPayload({
+            success: false,
+            message: "Could not resolve the authorized solution video. Retry from submitted Review.",
+          });
+          return;
         }
       }
 
@@ -1438,7 +1433,11 @@ function WatchVideoInner() {
     return () => { cancelled = true; };
   }, [params.sourceUrl, params.sourceKind, search]);
 
-  if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
+  // Always declare the normal lecture resolver hook unconditionally. Its
+  // body opts out for direct/solution URLs so the hooks order never changes.
+  useEffect(() => {
+    if (params.sourceUrl) return;
+    if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
     if (manualWaitingForReview || !params.parentId || !params.childId ||
         playbackKind === 'checking' || manualDeviceChoice === 'pending') return;
     // The shared preflight owns the first live HLS request and first recorded

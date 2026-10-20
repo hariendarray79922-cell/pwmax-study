@@ -2558,9 +2558,30 @@ export default function UniversalTestPage() {
           readLongCache(questionsCacheKey) ||
           readLongCache(previewTestCacheKey);
 
+        // A Test/DPP card's START click is a fresh, explicit user action.
+        // Consume the one-shot intent BEFORE the initial network call and
+        // send a single authenticated POST action=OPEN. The Worker chooses
+        // START/RESUME according to the actual upstream status and returns
+        // answer-free questions in this very response. Deep links, reloads
+        // and Review returns stay read-only GET.
+        let clickedOpen = false;
+        if (!returnReviewGrant && !reviewReturnRef.current &&
+            !autoStartFromClickRef.current) {
+          try {
+            clickedOpen = consumeAssessmentClick(sessionStorage, batchId, testId);
+          } catch {}
+          if (clickedOpen) autoStartFromClickRef.current = true;
+        }
+        const openBody = clickedOpen ? {
+          action: "OPEN",
+          exerciseId,
+          cohortId,
+          batchScheduleId: scheduleId,
+          subjectId: currentSubjectId,
+        } : undefined;
         const result = cachedPayload
           ? cachedApiResult(cachedPayload)
-          : await getTestJson(qs, undefined, returnReviewGrant || undefined);
+          : await getTestJson(qs, openBody, returnReviewGrant || undefined);
 
         if (cancelled) return;
 
@@ -2568,19 +2589,9 @@ export default function UniversalTestPage() {
           if (result.res.status === 202) {
             const neededAction = result.data?.suggestedAction === "RESUME" ? "RESUME" : "START";
             setSuggestedAction(neededAction);
-            // The user already pressed START on the DPP/Test card.
-            // Consume that short-lived click intent once, then POST exactly once.
-            // Never auto-start on a pasted link, refresh or protected Review return.
-            if (!returnReviewGrant && !reviewReturnRef.current) {
-              if (autoStartFromClickRef.current) return;
-              let clicked = false;
-              try { clicked = consumeAssessmentClick(sessionStorage, batchId, testId); } catch {}
-              if (clicked) {
-                autoStartFromClickRef.current = true;
-                await prepareAttempt(neededAction);
-                return;
-              }
-            }
+            // If the initial explicit OPEN POST already ran, do not send
+            // any other Start/Resume request behind the student's back.
+            // Offer the manual retry button with status-specific action.
           }
           const message =
             s(result.data?.message) ||
