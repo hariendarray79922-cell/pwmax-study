@@ -3665,8 +3665,12 @@ export default function UniversalTestPage() {
             </label>
           ) : null}
 
-          {!reviewMode ? (
-            <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Submitting..." : "Submit"}</button>
+                    {!reviewMode ? (
+            submitted ? (
+              <button type="button" className="submit-btn" onClick={() => setResultOpen(true)}>View Result</button>
+            ) : (
+              <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitting}>{submitting ? "Submitting..." : "Submit"}</button>
+            )
           ) : (
             <>
               {result.scorable ? (
@@ -3962,8 +3966,8 @@ export default function UniversalTestPage() {
       </footer>
 
 
-      {resultOpen ? (
-        <div className="modal-backdrop">
+            {resultOpen ? (
+        <div className="modal-backdrop" onClick={() => setResultOpen(false)}>
           <div className="result-modal" onClick={(e: any) => e.stopPropagation()}>
             <div className="result-kicker">TEST SUBMITTED</div>
             <button type="button" className="result-x" onClick={() => setResultOpen(false)}>×</button>
