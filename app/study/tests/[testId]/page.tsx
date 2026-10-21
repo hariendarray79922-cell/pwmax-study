@@ -117,10 +117,23 @@ async function getTestJson(
   // R2, Preview, Start/Resume/Reattempt and Submit orchestration all stay server-side.
   // Public, operator-approved no-answer questions bypass BOTH Workers and VPS.
   // All private START / RESUME / SUBMIT / REVIEW requests stay on the API.
-  if (body === undefined && !reviewProof) {
-    const publicAsset = await tryApprovedAssessmentCdn(params);
-    if (publicAsset) return publicAsset;
+  const isQuestionsOpen =
+  params.get("mode") === "attempt" &&
+  !reviewProof &&
+  (
+    body === undefined ||
+    body?.action === "OPEN"
+  );
+
+if (isQuestionsOpen) {
+  const publicAsset = await tryApprovedAssessmentCdn(params);
+
+  if (publicAsset) {
+    return publicAsset;
   }
+}
+
+// CDN MISS -> existing Worker fallback
   const path = `/api/gettestjson?${params.toString()}`;
   const hasBody = body !== undefined;
 
