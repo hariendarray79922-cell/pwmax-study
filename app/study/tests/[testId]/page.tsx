@@ -2933,9 +2933,10 @@ export default function UniversalTestPage() {
               mappingId: s(previewData?.mappingId) || state.mappingId || "",
             };
           }
-          message = verified
+                    message = verified
             ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
-                } else {
+            : "Submitted to PW. Preview returned but some answers are still unavailable.";
+        } else {
           submittedPreviewRef.current = null;
           setPreviewReady(false);
           message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
