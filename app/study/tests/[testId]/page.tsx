@@ -113,10 +113,9 @@ async function getTestJson(
   body?: any,
   reviewProof?: string
 ): Promise<ApiResult> {
-  // Hard rule for the Test/DPP UI: this page talks to one backend endpoint only.
-  // R2, Preview, Start/Resume/Reattempt and Submit orchestration all stay server-side.
-  // Public, operator-approved no-answer questions bypass BOTH Workers and VPS.
-  // All private START / RESUME / SUBMIT / REVIEW requests stay on the API.
+  // CDN-first for a Test/DPP OPEN, with a Worker fallback on CDN/R2 miss.
+  // A full publicly cached Preview permits an instant local practice result.
+  // Genuine PW SUBMIT, authenticated START/RESUME and protected Review use the API.
   const isQuestionsOpen =
   params.get("mode") === "attempt" &&
   !reviewProof &&
@@ -2723,14 +2722,19 @@ export default function UniversalTestPage() {
         const hasAnswers = questions.some((q) => q.correctOptionIds.length > 0);
         const isPreviewReadyPayload = isProtectedPreviewReady(payload);
 
-        if (payload?.submitted === true && isPreviewReadyPayload && hasAnswers) {
-          // Student already submit kar chuka hai. Data cache karo, UI mat badlo.
+        if ((payload?.source === "r2-cdn-preview" || payload?.submitted === true) &&
+            isPreviewReadyPayload && hasAnswers) {
+          // CDN delivers the complete Preview; UI displays Questions first.
+          // Subsequent Submit computes this student's local practice result
+          // with no second API request and does not claim a PW submission.
           submittedPreviewRef.current = {
             questions,
             mappingId: resolvedMappingId,
           };
           setPreviewReady(true);
-          setResultMessage("You've already submitted this test. Click Submit to view your result.");
+          setResultMessage(payload?.source === "r2-cdn-preview"
+            ? "CDN Preview ready. Submit shows your local practice result (not a PW submission)."
+            : "You've already submitted this test. Click Submit to view your result.");
         } else if (returnReviewGrant && isPreviewReadyPayload && hasAnswers) {
           // Video return flow
           setPreviewReady(true);
@@ -2907,7 +2911,7 @@ export default function UniversalTestPage() {
         const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
         verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
         message = verified
-          ? "Result generated instantly from cached data."
+          ? "Local result generated instantly from cached Preview (no new PW submission)."
           : "Result generated but some answers are still unavailable.";
       } else {
         // 1 API CALL: Normal submit flow

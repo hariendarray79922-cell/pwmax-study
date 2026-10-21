@@ -11,10 +11,11 @@ const reviewEnd = source.indexOf('  useEffect(() => {\n    const saved = reviewR
 const review = source.slice(reviewBegin,reviewEnd);
 const open = source.slice(source.indexOf('async function bootstrap()'),begin);
 
-test("opening one-request OPEN remains answer-free; only verified SUBMIT caches Preview",()=>{
+test("CDN-full-preview OPEN supports local practice; authenticated SUBMIT remains fallback",()=>{
  assert.match(open,/action: "OPEN"/);
  assert.match(open,/getTestJson\(qs, openBody, returnReviewGrant \|\| undefined\)/);
- assert.doesNotMatch(open,/submittedPreviewRef\.current = \{/);
+ assert.match(open,/payload\?\.source === "r2-cdn-preview"/);
+ assert.match(open,/submittedPreviewRef\.current = \{/);
  assert.match(submit,/isConfirmedAssessmentSubmit\(preview\.data\)/);
  assert.match(submit,/const isPreviewReady = isProtectedPreviewReady\(previewData\)/);
  assert.match(submit,/if \(hasAnswerKey\) \{\s*submittedPreviewRef\.current = \{/);
