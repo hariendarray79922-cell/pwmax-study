@@ -2389,6 +2389,10 @@ export default function UniversalTestPage() {
   const submittedRef = useRef(false);
   // Short-lived user-bound review grant, never a cached answer-key JSON.
   const reviewProofRef = useRef("");
+  // Only a verified SUBMIT POST may put answer-ready questions here. They
+  // never persist in browser storage or in the initial attempt JSON.
+  // Review can then open synchronously without another network request.
+  const submittedPreviewRef = useRef<{ questions: TestQuestion[]; mappingId: string } | null>(null);
   const reviewReturnRef = useRef<ReviewReturnSnapshot | null>(null);
   const reviewReturnScopeRef = useRef("");
   const reviewReturnRestoredRef = useRef(false);
@@ -2478,6 +2482,7 @@ export default function UniversalTestPage() {
     setReviewMessage("");
     submittedRef.current = false;
     reviewProofRef.current = "";
+    submittedPreviewRef.current = null;
     // A different Test/DPP in the same client-side page instance needs its
     // own fresh one-click card intent; never reuse the prior test's flag.
     autoStartFromClickRef.current = false;
@@ -2884,13 +2889,19 @@ export default function UniversalTestPage() {
         const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
         setPreviewReady(hasAnswerKey);
         verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
-        if (hasAnswerKey) writeLongCache(previewTestCacheKey, previewData);
+        if (hasAnswerKey) {
+          submittedPreviewRef.current = {
+            questions: mergedQuestions,
+            mappingId: s(previewData?.mappingId) || state.mappingId || "",
+          };
+        }
         message = verified
           ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
           : "Submitted to PW. Preview returned but some answers are still unavailable.";
       } else {
         // The PW submit is final, but the answer key may publish moments later.
         // Never show solutions based on the unanswered R2 placeholder.
+        submittedPreviewRef.current = null;
         setPreviewReady(false);
         message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
       }
@@ -2915,11 +2926,13 @@ export default function UniversalTestPage() {
           correct: question.correctOptionIds.includes(answers[question.id]),
         }));
 
-      await awardAssessmentXp({
+      // XP is independent of Result/Review. Never delay the Result modal
+      // after the one authenticated SUBMIT response is ready.
+      void awardAssessmentXp({
         contentType: isDpp ? "dpp" : "test",
         contentId: testId,
         results: xpResults,
-      });
+      }).catch(() => null);
 
     }
 
@@ -3063,12 +3076,20 @@ export default function UniversalTestPage() {
 
     let nextQuestions = state.questions;
     let mappingId = state.mappingId;
-    let loaded = previewReady && nextQuestions.some((q) => q.correctOptionIds.length > 0);
+    const submittedPreview = submittedPreviewRef.current;
+    let loaded = Boolean(submittedPreview?.questions?.some(q => q.correctOptionIds.length > 0)) ||
+      (previewReady && nextQuestions.some((q) => q.correctOptionIds.length > 0));
 
     try {
-      // The already-verified POST Preview can be reused entirely in memory;
-      // no second browser API request is necessary on the normal path.
+      // Already authorized by the successful SUBMIT POST: show the same
+      // answer+solution payload instantly, no extra GET for Review.
       if (loaded) {
+        if (submittedPreview) {
+          setState(old => ({
+            ...old, questions: submittedPreview.questions,
+            mappingId: submittedPreview.mappingId || old.mappingId,
+          }));
+        }
         setResultOpen(false);
         setReviewMode(true);
         setReviewLoading(false);
