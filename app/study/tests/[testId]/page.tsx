@@ -40,7 +40,8 @@ type TestQuestion = {
   subject?: string;
   correctOptionIds: string[];
   solutionByLanguage: LocalizedText;
-  solutionVideos: SolutionVideo[];
+    solutionVideos: SolutionVideo[];
+  isMultiSelect?: boolean;
   raw?: any;
 };
 
@@ -1307,7 +1308,15 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       row?.imageUrl
     );
 
-    out.push({
+       const correctIds = resolveCorrectOptionIds(raw, options);
+    const isMultiSelect = Boolean(
+      raw?.isMultiCorrect === true ||
+      raw?.multipleCorrect === true ||
+      raw?.isMultiSelect === true ||
+      (Array.isArray(correctIds) && correctIds.length > 1)
+    );
+
+        out.push({
       id,
       textByLanguage,
       imageByLanguage,
@@ -1318,9 +1327,10 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       // upstream question template still carries an old negativeMarks value.
       negativeMarks: globalMarks?.negative === 0 ? 0 : (perQuestion.negative ?? globalMarks?.negative),
       subject: s(raw?.subject || raw?.subjectName || raw?.section || raw?.sectionName || row?.subject),
-      correctOptionIds: resolveCorrectOptionIds(raw, options),
+      correctOptionIds: correctIds,  // <--- YEH BADLA
       solutionByLanguage: solutionMap(raw),
       solutionVideos: solutionVideosFromQuestion(raw),
+      isMultiSelect,                 // <--- YEH ADD KARO
       raw: previewNestedQuestion
         ? {
             ...raw,
@@ -1826,9 +1836,9 @@ function mergeReviewQuestions(base: TestQuestion[], reviewRoot: any, globalMarks
   return merged;
 }
 
-function hasUsableAnswerKey(questions: TestQuestion[], answers?: Record<string, string>): boolean {
+function hasUsableAnswerKey(questions: TestQuestion[], answers?: Record<string, string[]>): boolean {
   const relevant = answers
-    ? questions.filter((question) => Boolean(answers[question.id]))
+    ? questions.filter((question) => (answers[question.id] || []).length > 0)
     : questions;
   if (!relevant.length) return questions.some((question) => question.correctOptionIds.length > 0);
   return relevant.every((question) => question.correctOptionIds.length > 0);
@@ -2220,8 +2230,8 @@ function formatClock(seconds: number) {
     : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
-function resultSummary(questions: TestQuestion[], answers: Record<string, string>): ResultSummary {
-  const attemptedQuestions = questions.filter((q) => Boolean(answers[q.id]));
+function resultSummary(questions: TestQuestion[], answers: Record<string, string[]>): ResultSummary {
+    const attemptedQuestions = questions.filter((q) => (answers[q.id] || []).length > 0);
   const attempted = attemptedQuestions.length;
   const unattempted = Math.max(0, questions.length - attempted);
 
@@ -2233,7 +2243,7 @@ function resultSummary(questions: TestQuestion[], answers: Record<string, string
   let attemptedMarksKnown = true;
 
   for (const q of attemptedQuestions) {
-    const selected = answers[q.id];
+        const selected = answers[q.id] || [];
 
     // Never guess a result when Preview did not expose this question's key.
     if (!q.correctOptionIds.length) {
@@ -2244,7 +2254,8 @@ function resultSummary(questions: TestQuestion[], answers: Record<string, string
 
     verifiedAttempted += 1;
 
-    if (q.correctOptionIds.includes(selected)) {
+    const isCorrect = selected.length === q.correctOptionIds.length && selected.every((id: string) => q.correctOptionIds.includes(id));
+    if (isCorrect) {
       correct += 1;
 
       if (q.positiveMarks === undefined) {
@@ -2363,7 +2374,7 @@ export default function UniversalTestPage() {
   const [preparing, setPreparing] = useState(false);
   const [ready, setReady] = useState(false);
   const [current, setCurrent] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+ const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [dppElapsedSeconds, setDppElapsedSeconds] = useState(0);
   const dppTimerStartedAtRef = useRef(0);
@@ -2694,21 +2705,19 @@ export default function UniversalTestPage() {
           markingSource,
         });
 
-       
-        if (payload?.submitted === true && isProtectedPreviewReady(payload) &&
-            questions.some((q) => q.correctOptionIds.length > 0)) {
-          setSubmitted(true);
-          submittedRef.current = true;
-          setPreviewReady(true);
-          submittedPreviewRef.current = {
-            questions,
-            mappingId: resolvedMappingId,
-          };
-            setReviewMessage(
-    "This assessment was already submitted. Showing correct answers and solutions."
-  );
-          setReviewMode(true);
+        // Only a proof-gated Review GET can return a stored Preview to the
+        // browser. Normal GET returns answer-free questions, even when the
+        // backend R2 holds a complete Preview (exactly like a protected resolver).
+        if (
+          Boolean(returnReviewGrant) && isProtectedPreviewReady(payload) &&
+          questions.some((q) => q.correctOptionIds.length > 0)
+        ) {
+          writeLongCache(previewTestCacheKey, payload);
+          if (resolvedMappingId) {
+            writeLongCache(previewCacheKey(resolvedMappingId), payload);
+          }
         }
+
         setSelectedLanguage((old) =>
           languages.some((x) => x.code === old)
             ? old
@@ -2798,14 +2807,14 @@ export default function UniversalTestPage() {
       // The backend may repair a missing mapping as part of this explicit POST.
       // A missing cohort is resolved by the backend on the same POST.
 
-      const questionsResponses = state.questions.map((question) => {
-        const selected = answers[question.id] || "";
+            const questionsResponses = state.questions.map((question) => {
+        const selected = answers[question.id] || [];
         return {
           questionId: question.id,
           timeTaken: 0,
           attemptTime: 0,
-          status: selected ? "Attempted" : "UnAttempted",
-          markedSolutions: selected ? [selected] : [],
+          status: selected.length > 0 ? "Attempted" : "UnAttempted",
+          markedSolutions: selected,
         };
       });
 
@@ -2856,27 +2865,33 @@ export default function UniversalTestPage() {
       submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
       submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
 
-           // SMART SUBMIT:
-      // Ek hi POST /api/gettestjson (action=submit, mode=review) response me
-      // Q + answers + solutions + reviewProof sab aa jate hain `data` me.
-      // Result aur Review dono isi response se instant build honge — koi
-      // doosri GET call nahi, koi browser cache nahi, koi localStorage nahi.
-      const preview = await getTestJson(submitParams, submitBody);
+            let previewData: any;
 
-      if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
-        throw new Error(
-          s(preview.data?.message) ||
-          `PW submit / stored Preview failed (${preview.res.status || 0}).`
-        );
+      if (previewReady && submittedPreviewRef.current) {
+        previewData = {
+          success: true,
+          answerKeyReady: true,
+          previewCached: true,
+          data: {
+            q: submittedPreviewRef.current.questions.map((q: any) => q.raw),
+          },
+        };
+        submittedRef.current = true;
+        setSubmitted(true);
+        setSubmitReason(reason);
+      } else {
+        const preview = await getTestJson(submitParams, submitBody);
+        if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
+          throw new Error(
+            s(preview.data?.message) ||
+            `PW submit / stored Preview failed (${preview.res.status || 0}).`
+          );
+        }
+        previewData = preview.data;
+        submittedRef.current = true;
+        setSubmitted(true);
+        setSubmitReason(reason);
       }
-
-      const previewData = preview.data;
-
-      submittedRef.current = true;
-      setSubmitted(true);
-      setSubmitReason(reason);
-      setResultMessage("Submitted to PW. Checking private R2 Preview...");
-
       const grantedProof = s(previewData?.reviewProof);
       if (grantedProof) {
         reviewProofRef.current = grantedProof;
@@ -2924,12 +2939,18 @@ export default function UniversalTestPage() {
     const exactResult = resultSummary(mergedQuestions, answers);
 
     if (verified) {
-      const xpResults = mergedQuestions
-        .filter((question) => Boolean(answers[question.id]) && question.correctOptionIds.length > 0)
-        .map((question) => ({
-          questionId: question.id,
-          correct: question.correctOptionIds.includes(answers[question.id]),
-        }));
+            const xpResults = mergedQuestions
+        .filter((question) => (answers[question.id] || []).length > 0 && question.correctOptionIds.length > 0)
+        .map((question) => {
+          const selected = answers[question.id] || [];
+          const isCorrect = 
+            selected.length === question.correctOptionIds.length && 
+            selected.every((id) => question.correctOptionIds.includes(id));
+          return {
+            questionId: question.id,
+            correct: isCorrect,
+          };
+        });
 
       // XP is independent of Result/Review. Never delay the Result modal
       // after the one authenticated SUBMIT response is ready.
@@ -3201,7 +3222,7 @@ export default function UniversalTestPage() {
     const byId = state.questions.findIndex((item) => item.id === saved.questionId);
     const index = byId >= 0 ? byId : Math.min(saved.index, state.questions.length - 1);
     setCurrent(index);
-    setAnswers(saved.selectedAnswers); // student selections only, never an answer key
+        setAnswers(saved.selectedAnswers as any); // <--- as any add karo
     if (state.languages.some((lang) => lang.code === saved.language)) {
       setSelectedLanguage(saved.language);
     }
@@ -3415,7 +3436,7 @@ export default function UniversalTestPage() {
     );
   }
 
-  const selectedAnswer = question ? answers[question.id] : "";
+    const selectedAnswer: string[] = question ? (answers[question.id] || []) : [];
   const currentCorrectIds = question?.correctOptionIds || [];
   const showCurrentPositive = question?.positiveMarks !== undefined;
   const showCurrentNegative = question?.negativeMarks !== undefined && Math.abs(question.negativeMarks || 0) > 0;
@@ -3631,7 +3652,7 @@ export default function UniversalTestPage() {
             <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Submitting..." : "Submit"}</button>
           ) : (
             <>
-              {result.scorable && Object.keys(answers).length > 0 ? (
+              {result.scorable ? (
                 <span className="review-score-chip">Score: {result.marks === null ? "—" : Number(result.marks.toFixed(2))} &nbsp; Acc: {result.accuracy === null ? "—" : `${Math.round(result.accuracy)}%`}</span>
               ) : null}
               <span className="solution-mode-chip">Solution Mode</span>
@@ -3659,7 +3680,7 @@ export default function UniversalTestPage() {
               <div className="mobile-question-status" aria-hidden="true">
                 <div className="mobile-question-status-row">
                   <span>{current + 1} / {state.questions.length}</span>
-                  <span>{Object.keys(answers).length} answered</span>
+                    <span>{Object.values(answers).filter((a) => a.length > 0).length} answered</span>
                 </div>
                 <div className="mobile-question-progress">
                   <i
@@ -3685,21 +3706,36 @@ export default function UniversalTestPage() {
 
               <div className="thor-options">
                 {question.options.map((option, index) => {
-                  const selected = selectedAnswer === option.id;
+                                    const selected = selectedAnswer.includes(option.id); // <--- .includes() karo
                   const isCorrect = reviewMode && currentCorrectIds.includes(option.id);
                   const isWrongSelected = reviewMode && selected && currentCorrectIds.length > 0 && !isCorrect;
                   return (
                     <button
                       type="button"
                       key={option.id}
-                      className={`thor-option ${selected ? "selected" : ""} ${isCorrect ? "correct" : ""} ${isWrongSelected ? "wrong" : ""}`}
+                      className={`thor-option ${question.isMultiSelect ? "multi" : ""} ${selected ? "selected" : ""} ${isCorrect ? "correct" : ""} ${isWrongSelected ? "wrong" : ""}`}
                       onClick={() => {
                         if (submitted || reviewMode) return;
-                        setAnswers((old) => ({ ...old, [question.id]: option.id }));
+                        setAnswers((old) => {
+                          const current = old[question.id] || [];
+                          if (question.isMultiSelect) {
+                            if (current.includes(option.id)) {
+                              return { ...old, [question.id]: current.filter((id) => id !== option.id) };
+                            }
+                            return { ...old, [question.id]: [...current, option.id] };
+                          }
+                          return { ...old, [question.id]: [option.id] };
+                        });
                       }}
                       disabled={submitted || reviewMode}
                     >
-                      <span className="radio-dot" aria-hidden="true"><i /></span>
+                                            <span className="radio-dot" aria-hidden="true">
+                        {question.isMultiSelect ? (
+                          <i className="checkbox-mark" style={{ display: selected ? "grid" : "none" }}>✓</i>
+                        ) : (
+                          <i />
+                        )}
+                      </span>
                       <span className="option-letter">({String.fromCharCode(65 + index)})</span>
                       <span className="option-content">
                         <HtmlBlock html={localizedValue(option.textByLanguage, selectedLanguage)} className="option-text" />
@@ -3736,12 +3772,12 @@ export default function UniversalTestPage() {
                           type="button"
                           onClick={() => {
                             try {
-                              saveReviewReturn(sessionStorage, reviewReturnKey(batchId, testId), {
-                                index: current,
-                                questionId: question.id,
-                                language: selectedLanguage,
-                                selectedAnswers: answers,
-                              });
+                                                          saveReviewReturn(sessionStorage, reviewReturnKey(batchId, testId), {
+                              index: current,
+                              questionId: question.id,
+                              language: selectedLanguage,
+                              selectedAnswers: answers as any, // <--- as any add karo
+                            });
                             } catch {
                               // In private browsing, navigation still works.
                               // Review state may require reopening when storage is unavailable.
@@ -3833,10 +3869,10 @@ export default function UniversalTestPage() {
           {reviewMessage ? <div className="review-message">{reviewMessage}</div> : null}
           <div className="palette-grid">
             {state.questions.map((q, index) => {
-              const answer = answers[q.id];
-              const attempted = Boolean(answer);
+                            const answer = answers[q.id] || [];
+              const attempted = answer.length > 0;
               const active = index === current;
-              const correct = reviewMode && attempted && q.correctOptionIds.includes(answer);
+              const correct = reviewMode && attempted && answer.length === q.correctOptionIds.length && answer.every((id) => q.correctOptionIds.includes(id));
               const wrong = reviewMode && attempted && q.correctOptionIds.length > 0 && !correct;
               return (
                 <button
@@ -3874,7 +3910,7 @@ export default function UniversalTestPage() {
 
       <footer className="thor-footer">
         {!reviewMode ? (
-          <button type="button" className="clear-action" onClick={clearCurrent} disabled={!question || !answers[question.id] || submitted}>Clear</button>
+          <button type="button" className="clear-action" onClick={clearCurrent} disabled={!question || (answers[question.id] || []).length === 0 || submitted}>Clear</button>
         ) : <span />}
 
         <div className="footer-right">
@@ -3984,6 +4020,23 @@ const styles = `
   .palette-pane{min-width:0;background:var(--panel);display:grid;grid-template-rows:62px minmax(0,1fr) auto;overflow:hidden}.palette-title-row{display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid var(--line)}.palette-title-row h2{font-size:18px;margin:0}.palette-close{display:none;position:absolute;right:10px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:8px;background:var(--soft);color:var(--text);font-size:24px;line-height:1;cursor:pointer}.palette-backdrop{display:none}.mobile-palette-btn{display:none}.review-message{padding:9px 12px;font-size:11px;color:#855b12;background:#fff5d8;border-bottom:1px solid #edd9a0}.palette-grid{align-content:start;overflow:auto;padding:16px 14px 22px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px 10px}.palette-grid button{width:46px;height:46px;border-radius:50%;border:0;background:var(--soft2);color:var(--text);font-weight:700;cursor:pointer;justify-self:center}.palette-grid button.active{outline:2px solid var(--text);outline-offset:3px}.palette-grid button.attempted{background:#101c37;color:#fff}.palette-grid button.review-correct{background:#15a34a;color:#fff}.palette-grid button.review-wrong{background:#e33f4e;color:#fff}.palette-legend{border-top:1px solid var(--line);padding:16px 20px;display:grid;gap:10px;font-size:13px}.palette-legend span{display:flex;align-items:center;gap:10px}.legend-dot{width:16px;height:16px;border-radius:50%;border:1px solid var(--line);background:var(--soft2)}.attempted-dot{background:#101c37;border-color:#101c37}.correct-dot{background:#15a34a;border-color:#15a34a}.wrong-dot{background:#e33f4e;border-color:#e33f4e}
 
   .thor-footer{border-top:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:12}.thor-footer button{height:40px;border-radius:7px;cursor:pointer}.mobile-palette-btn{border:1px solid var(--line);background:var(--soft);color:var(--text);padding:0 11px;align-items:center;gap:6px;font-size:12px;font-weight:800;white-space:nowrap}.palette-icon{font-size:16px}.thor-footer button:disabled{opacity:.45;cursor:not-allowed}.clear-action{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:0 16px}.footer-right{display:flex;gap:12px}.prev-action{border:0;background:var(--soft);color:var(--muted);padding:0 16px}.next-action{border:0;background:#111c36;color:#fff;padding:0 18px;font-weight:700}.thor-shell[data-theme="dark"] .next-action{background:#eef3ff;color:#111827}
+
+    .radio-dot .checkbox-mark {
+    font-style: normal;
+    font-size: 12px;
+    font-weight: 900;
+    color: #101b35;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+    line-height: 1;
+  }
+  .thor-option.selected .checkbox-mark {
+    display: grid !important;
+  }
+  .thor-option.correct .checkbox-mark { color: #0e9f4d; }
+  .thor-option.wrong .checkbox-mark { color: #d93445; }
+  .thor-option.multi .radio-dot{border-radius:4px}
 
   .mobile-question-status{display:none}
   .mobile-question-status-row{display:flex;align-items:center;justify-content:space-between}
