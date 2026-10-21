@@ -2694,19 +2694,7 @@ export default function UniversalTestPage() {
           markingSource,
         });
 
-        // Only a proof-gated Review GET can return a stored Preview to the
-        // browser. Normal GET returns answer-free questions, even when the
-        // backend R2 holds a complete Preview (exactly like a protected resolver).
-        if (
-          Boolean(returnReviewGrant) && isProtectedPreviewReady(payload) &&
-          questions.some((q) => q.correctOptionIds.length > 0)
-        ) {
-          writeLongCache(previewTestCacheKey, payload);
-          if (resolvedMappingId) {
-            writeLongCache(previewCacheKey(resolvedMappingId), payload);
-          }
-        }
-
+       
         setSelectedLanguage((old) =>
           languages.some((x) => x.code === old)
             ? old
@@ -2854,10 +2842,12 @@ export default function UniversalTestPage() {
       submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
       submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
 
-      const preview = await getTestJson(
-        submitParams,
-        submitBody
-      );
+           // SMART SUBMIT:
+      // Ek hi POST /api/gettestjson (action=submit, mode=review) response me
+      // Q + answers + solutions + reviewProof sab aa jate hain `data` me.
+      // Result aur Review dono isi response se instant build honge — koi
+      // doosri GET call nahi, koi browser cache nahi, koi localStorage nahi.
+      const preview = await getTestJson(submitParams, submitBody);
 
       if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
         throw new Error(
@@ -2866,12 +2856,13 @@ export default function UniversalTestPage() {
         );
       }
 
+      const previewData = preview.data;
+
       submittedRef.current = true;
       setSubmitted(true);
       setSubmitReason(reason);
       setResultMessage("Submitted to PW. Checking private R2 Preview...");
 
-      const previewData = preview.data;
       const grantedProof = s(previewData?.reviewProof);
       if (grantedProof) {
         reviewProofRef.current = grantedProof;
