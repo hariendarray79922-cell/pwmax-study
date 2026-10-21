@@ -2935,13 +2935,11 @@ export default function UniversalTestPage() {
           }
           message = verified
             ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
-            : "Submitted to PW. Preview returned but some answers are still unavailable.";
-        } else {
+                } else {
           submittedPreviewRef.current = null;
           setPreviewReady(false);
           message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
         }
-      }
       }
     } catch (e: any) {
       message = s(e?.message) || "Submit failed.";
