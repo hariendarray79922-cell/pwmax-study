@@ -2695,6 +2695,20 @@ export default function UniversalTestPage() {
         });
 
        
+        if (payload?.submitted === true && isProtectedPreviewReady(payload) &&
+            questions.some((q) => q.correctOptionIds.length > 0)) {
+          setSubmitted(true);
+          submittedRef.current = true;
+          setPreviewReady(true);
+          submittedPreviewRef.current = {
+            questions,
+            mappingId: resolvedMappingId,
+          };
+            setReviewMessage(
+    "This assessment was already submitted. Showing correct answers and solutions."
+  );
+          setReviewMode(true);
+        }
         setSelectedLanguage((old) =>
           languages.some((x) => x.code === old)
             ? old
@@ -3617,7 +3631,7 @@ export default function UniversalTestPage() {
             <button type="button" className="submit-btn" onClick={() => void submitWithPreview("manual")} disabled={submitted || submitting}>{submitting ? "Submitting..." : "Submit"}</button>
           ) : (
             <>
-              {result.scorable ? (
+              {result.scorable && Object.keys(answers).length > 0 ? (
                 <span className="review-score-chip">Score: {result.marks === null ? "—" : Number(result.marks.toFixed(2))} &nbsp; Acc: {result.accuracy === null ? "—" : `${Math.round(result.accuracy)}%`}</span>
               ) : null}
               <span className="solution-mode-chip">Solution Mode</span>
