@@ -29,12 +29,12 @@ test("approve static no-answer Test and DPP only for exact batch / type / ID", (
   assert.equal(isApprovedPublicAssessment(x,BATCH,ID,"test"),false);
 });
 
-test("CDN helper never fetches before explicit opt-in", async () => {
+test("CDN helper permits explicit opt-out for emergency rollback", async () => {
   const prev=process.env.NEXT_PUBLIC_PWMAX_APPROVED_TESTDPP_CDN;
   const original=globalThis.fetch;
   try {
-    delete process.env.NEXT_PUBLIC_PWMAX_APPROVED_TESTDPP_CDN;
-    globalThis.fetch=async()=>{throw Error("An unapproved read reached CDN")};
+    process.env.NEXT_PUBLIC_PWMAX_APPROVED_TESTDPP_CDN="0";
+    globalThis.fetch=async()=>{throw Error("Opted-out read reached CDN")};
     assert.equal(await tryApprovedAssessmentCdn(new URLSearchParams({batchid:BATCH,testid:ID,source:"batch",mode:"attempt"})),null);
   } finally {
     globalThis.fetch=original;
@@ -51,7 +51,7 @@ test("opted-in static GET has no auth token/cookie and falls back for unsafe res
   try {
     globalThis.fetch=async (url,init)=>{
       calls++;
-      assert.equal(url,"https://stage-r2.pwmax.live/public/assessments/"+BATCH+"/test/"+ID+".json");
+      assert.equal(url,"https://qcdn.pwmax.live/public/assessments/"+BATCH+"/test/"+ID+".json");
       assert.equal(init?.credentials,"omit");
       assert.equal(init?.method,"GET");
       assert.equal(init?.headers?.Authorization,undefined);
