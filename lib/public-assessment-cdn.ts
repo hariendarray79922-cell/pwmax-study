@@ -1,6 +1,6 @@
 // Opt-in CDN fetch for operator-approved, answer-free Test/DPP snapshots only.
 // Never put submission state, review keys, mapping IDs, cookies or tokens in an R2 URL.
-const R2_BASE = "https://stage-r2.pwmax.live/public/assessments";
+const R2_BASE = "https://qcdn.pwmax.live/public/assessments";
 const ID = /^[a-f0-9]{24}$/;
 const ALLOWED_ROOT = new Set(["success","source","flow","batchId","testId","kind",
   "mappingId","questionCount","renderableQuestionCount","answerKeyReady","previewCached","language","data"]);
