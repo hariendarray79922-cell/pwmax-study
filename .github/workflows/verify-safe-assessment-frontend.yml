@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: "24"
       - name: Safety regression tests (no deploy)
-        run: node --test tests/testdpp-explicit-submit.test.mjs tests/testdpp-smart-one-json.test.mjs tests/test-review-return.test.mjs
+        run: node --experimental-strip-types --test tests/testdpp-explicit-submit.test.mjs tests/testdpp-smart-one-json.test.mjs tests/testdpp-instant-protected-preview.test.mjs tests/test-review-return.test.mjs
       - name: Install build dependencies
         run: npm install --no-audit --no-fund
       - name: TypeScript compile
