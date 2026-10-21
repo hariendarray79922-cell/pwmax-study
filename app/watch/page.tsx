@@ -2131,7 +2131,7 @@ function WatchVideoInner() {
             }
             if (now-lastSyncAt < wait) return;
             lastSyncAt = now;
-            ws.send(JSON.stringify({type:"sync",scope:isTimeline ? "timeline" : "chat"}));
+            ws.send(JSON.stringify({type:"sync",scope:liveAuxPanelRef.current === "timeline" ? "timeline" : "chat"}));
           }, 1_000);
         };
         ws.onmessage = (event) => {
