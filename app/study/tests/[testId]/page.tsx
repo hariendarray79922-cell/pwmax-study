@@ -2468,13 +2468,13 @@ export default function UniversalTestPage() {
     if (reviewReturnScopeRef.current !== scope) {
       reviewReturnScopeRef.current = scope;
       reviewReturnRestoredRef.current = false;
-      try {
-        reviewReturnRef.current = takeReviewReturn(
-          sessionStorage, reviewReturnKey(batchId, testId)
-        );
-      } catch {
-        reviewReturnRef.current = null;
-      }
+                  try {
+              // takeReviewReturn ki jagah direct getItem use karo taaki data delete na ho
+              const raw = sessionStorage.getItem(reviewReturnKey(batchId, testId));
+              reviewReturnRef.current = raw ? JSON.parse(raw) : null;
+            } catch {
+              reviewReturnRef.current = null;
+            }
     }
     try {
       sessionStorage.removeItem(`pwmax:test-local:v5:${testId || "unknown"}`);
@@ -2777,11 +2777,12 @@ export default function UniversalTestPage() {
   // Preview is not warmed in the browser. testdpp.js handles R2 background sync,
   // while this page waits until Submit before requesting answer-key/review data.
 
-  function closeLocalAttempt() {
+    function closeLocalAttempt() {
     // Close discards only the local UI attempt. Backend R2 cache is unaffected.
     try {
       sessionStorage.removeItem(`pwmax:test-local:v5:${testId || "unknown"}`);
       sessionStorage.removeItem(`pwmax:test-timer:v5:${testId || "unknown"}`);
+      sessionStorage.removeItem(reviewReturnKey(batchId, testId)); // <--- YEH ADD KARO
     } catch {}
     setAnswers({});
     setCurrent(0);
