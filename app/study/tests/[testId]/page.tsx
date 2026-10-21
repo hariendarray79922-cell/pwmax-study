@@ -2705,17 +2705,32 @@ export default function UniversalTestPage() {
           markingSource,
         });
 
-        // Only a proof-gated Review GET can return a stored Preview to the
-        // browser. Normal GET returns answer-free questions, even when the
-        // backend R2 holds a complete Preview (exactly like a protected resolver).
-        if (
-          Boolean(returnReviewGrant) && isProtectedPreviewReady(payload) &&
-          questions.some((q) => q.correctOptionIds.length > 0)
-        ) {
+                // 🔥 FIX: Backend `submitted: true` ke saath full preview bhej raha hai (attempt mode me).
+        // Isko memory me cache karo taaki Submit button dabane pe 0 API call jaye.
+        const hasAnswers = questions.some((q) => q.correctOptionIds.length > 0);
+        const isPreviewReadyPayload = isProtectedPreviewReady(payload);
+
+        if (payload?.submitted === true && isPreviewReadyPayload && hasAnswers) {
+          // Student already submit kar chuka hai. Data cache karo, UI mat badlo.
+          submittedPreviewRef.current = {
+            questions,
+            mappingId: resolvedMappingId,
+          };
+          setPreviewReady(true);
+          setResultMessage("You've already submitted this test. Click Submit to view your result.");
+        } else if (returnReviewGrant && isPreviewReadyPayload && hasAnswers) {
+          // Video return flow
+          setPreviewReady(true);
+          submittedPreviewRef.current = {
+            questions,
+            mappingId: resolvedMappingId,
+          };
           writeLongCache(previewTestCacheKey, payload);
           if (resolvedMappingId) {
             writeLongCache(previewCacheKey(resolvedMappingId), payload);
           }
+        } else {
+          setPreviewReady(false);
         }
 
         setSelectedLanguage((old) =>
@@ -2865,21 +2880,23 @@ export default function UniversalTestPage() {
       submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
       submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
 
-            let previewData: any;
+                let previewData: any = null;
 
       if (previewReady && submittedPreviewRef.current) {
-        previewData = {
-          success: true,
-          answerKeyReady: true,
-          previewCached: true,
-          data: {
-            q: submittedPreviewRef.current.questions.map((q: any) => q.raw),
-          },
-        };
+        // 🔥 0 API CALL BYPASS 🔥
+        // Humare paas already Q + Ans data hai. Network call mat karo!
+        mergedQuestions = submittedPreviewRef.current.questions;
         submittedRef.current = true;
         setSubmitted(true);
         setSubmitReason(reason);
+        
+        const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+        verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
+        message = verified
+          ? "Result generated instantly from cached data."
+          : "Result generated but some answers are still unavailable.";
       } else {
+        // 1 API CALL: Normal submit flow
         const preview = await getTestJson(submitParams, submitBody);
         if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
           throw new Error(
@@ -2891,39 +2908,40 @@ export default function UniversalTestPage() {
         submittedRef.current = true;
         setSubmitted(true);
         setSubmitReason(reason);
-      }
-      const grantedProof = s(previewData?.reviewProof);
-      if (grantedProof) {
-        reviewProofRef.current = grantedProof;
-        try {
-          sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
-        } catch {}
-      }
-      const isPreviewReady = isProtectedPreviewReady(previewData);
-      if (isPreviewReady) {
-        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-        const exactPreview = mergePwPreviewExact(
-          state.questions, previewData, globalMarks
-        );
-        mergedQuestions = exactPreview.questions;
-        const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
-        setPreviewReady(hasAnswerKey);
-        verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
-        if (hasAnswerKey) {
-          submittedPreviewRef.current = {
-            questions: mergedQuestions,
-            mappingId: s(previewData?.mappingId) || state.mappingId || "",
-          };
+        setResultMessage("Submitted to PW. Checking private R2 Preview...");
+
+        const grantedProof = s(previewData?.reviewProof);
+        if (grantedProof) {
+          reviewProofRef.current = grantedProof;
+          try {
+            sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
+          } catch {}
         }
-        message = verified
-          ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
-          : "Submitted to PW. Preview returned but some answers are still unavailable.";
-      } else {
-        // The PW submit is final, but the answer key may publish moments later.
-        // Never show solutions based on the unanswered R2 placeholder.
-        submittedPreviewRef.current = null;
-        setPreviewReady(false);
-        message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
+        const isPreviewReady = isProtectedPreviewReady(previewData);
+        if (isPreviewReady) {
+          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
+          const exactPreview = mergePwPreviewExact(
+            state.questions, previewData, globalMarks
+          );
+          mergedQuestions = exactPreview.questions;
+          const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+          setPreviewReady(hasAnswerKey);
+          verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
+          if (hasAnswerKey) {
+            submittedPreviewRef.current = {
+              questions: mergedQuestions,
+              mappingId: s(previewData?.mappingId) || state.mappingId || "",
+            };
+          }
+          message = verified
+            ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
+            : "Submitted to PW. Preview returned but some answers are still unavailable.";
+        } else {
+          submittedPreviewRef.current = null;
+          setPreviewReady(false);
+          message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
+        }
+      }
       }
     } catch (e: any) {
       message = s(e?.message) || "Submit failed.";
