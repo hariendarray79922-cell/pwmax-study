@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isApprovedPublicAssessment, tryApprovedAssessmentCdn } from "../lib/public-assessment-cdn.ts";
+import { isApprovedPublicAssessment, tryApprovedAssessmentCdn, mergePublishedQuestionsWithWorkerContext } from "../lib/public-assessment-cdn.ts";
 import { readFileSync } from "node:fs";
 const BATCH = "bbbbbbbbbbbbbbbbbbbbbbbb";
 const ID = "aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -76,4 +76,55 @@ test("actual Test/DPP UI keeps private submit/review actions on original API", (
   assert.match(src,/tryApprovedAssessmentCdn\(params\)/);
   assert.match(src,/const path = `\/api\/gettestjson\?/);
   assert.match(src,/submitBody\.action = "submit"/);
+});
+
+
+test("after Worker fills a CDN 404, reuse CDN questions but keep student mapping private", () => {
+  const worker = {
+    ...fixture(), mappingId: "private-student-mapping",
+    cohortId: "private-cohort", batchScheduleId: "private-schedule",
+    subjectId: "private-subject", data: { ...fixture().data, du: 180 }
+  };
+  const publicCopy = fixture();
+  assert.equal(isApprovedPublicAssessment(publicCopy,BATCH,ID,"test"),true);
+  const rehydrated = mergePublishedQuestionsWithWorkerContext(worker,publicCopy);
+  assert.ok(rehydrated);
+  assert.deepEqual(rehydrated.data.q,publicCopy.data.q);
+  assert.equal(rehydrated.mappingId,worker.mappingId);
+  assert.equal(rehydrated.cohortId,worker.cohortId);
+  assert.equal(rehydrated.batchScheduleId,worker.batchScheduleId);
+  assert.equal(rehydrated.subjectId,worker.subjectId);
+  assert.equal(rehydrated.data.du,180);
+  assert.equal(rehydrated.answerKeyReady,false);
+  assert.equal(publicCopy.mappingId,"", "shared CDN object must never get private mapping");
+  assert.equal(publicCopy.data.du,undefined);
+});
+
+test("do not replace Worker questions if published CDN has stale or different IDs", () => {
+  const worker = fixture();
+  const stale = fixture();
+  stale.data.q[0].i = "different-question";
+  assert.equal(mergePublishedQuestionsWithWorkerContext(worker,stale),null);
+  assert.equal(mergePublishedQuestionsWithWorkerContext(
+    { ...worker, submitted:true },fixture()
+  ),null);
+  assert.equal(mergePublishedQuestionsWithWorkerContext(
+    { ...worker, answerKeyReady:true },fixture()
+  ),null);
+  assert.equal(mergePublishedQuestionsWithWorkerContext(
+    worker,{ ...fixture(), testId:"f".repeat(24) }
+  ),null);
+});
+
+test("CDN after Worker is retried once; submit and Review stay private", () => {
+  const src=readFileSync(new URL("../app/study/tests/[testId]/page.tsx",import.meta.url),"utf8");
+  const start=src.indexOf("async function getTestJson(");
+  const stop=src.indexOf("// No localStorage payload cache.",start);
+  const fn=src.slice(start,stop);
+  assert.equal((fn.match(/await tryApprovedAssessmentCdn\(params\)/g)||[]).length,2);
+  assert.match(fn,/if \(isQuestionsOpen && res\.ok && data\?\.success === true/);
+  assert.match(fn,/mergePublishedQuestionsWithWorkerContext\(/);
+  assert.match(fn,/if \(withAttempt\) return \{ res: published\.res, data: withAttempt \}/);
+  assert.match(fn,/return \{ res, data \}/);
+  assert.match(fn,/body\?\.action === "OPEN"/);
 });
