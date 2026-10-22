@@ -72,3 +72,45 @@ export async function tryApprovedAssessmentCdn(params: URLSearchParams):
     return null;
   }
 }
+
+
+/**
+ * On the first CDN/R2 404 the authenticated Worker supplies and publishes Q.
+ * Re-read the public CDN URL once after that successful fallback so this very
+ * first open can consume the same Q-only object that subsequent opens use.
+ *
+ * Mapping/cohort/schedule IDs belong ONLY to the authenticated Worker's
+ * response, never the shared R2 object. Preserve them in browser memory for
+ * the student's eventual real PW Submit.
+ */
+export function mergePublishedQuestionsWithWorkerContext(worker: any, publicCdn: any): any | null {
+  if (worker?.success !== true || worker?.submitted === true ||
+      worker?.answerKeyReady === true || worker?.data?.r !== 0 ||
+      publicCdn?.success !== true || publicCdn?.answerKeyReady !== false ||
+      publicCdn?.data?.r !== 0 ||
+      worker.batchId !== publicCdn.batchId ||
+      worker.testId !== publicCdn.testId ||
+      worker.kind !== publicCdn.kind) return null;
+
+  const original = worker.data.q;
+  const cached = publicCdn.data.q;
+  if (!Array.isArray(original) || !Array.isArray(cached) ||
+      original.length !== cached.length || !original.length ||
+      !original.every((q: any, i: number) =>
+        typeof q?.i === "string" && q.i === cached[i]?.i)) return null;
+
+  const result = { ...publicCdn };
+  for (const field of ["mappingId","cohortId","batchScheduleId","subjectId"] as const) {
+    const value = worker[field];
+    if (typeof value === "string" && value) result[field] = value;
+  }
+  // The backend may have recovered duration from PW during START/RESUME.
+  const workerDuration = worker.data.du;
+  if (!Number.isSafeInteger(result.data.du) &&
+      Number.isSafeInteger(workerDuration) &&
+      workerDuration > 0 && workerDuration <= 1440) {
+    result.data = { ...result.data, du: workerDuration };
+  }
+  // This merged object exists only in React memory, NOT in R2/CDN.
+  return result;
+}
