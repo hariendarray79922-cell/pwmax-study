@@ -1,12 +1,13 @@
 // CDN-first read from the existing R2 bucket.
-// The public object is a STRICT allowlisted, answer-free question snapshot.
-// Answer keys and solutions must never be exposed over this public hostname.
+// Default is strictly answer-free Q-only CDN. Operators can deliberately opt
+// into a PUBLIC practice Preview; keys will be inspectable in browser DevTools.
+// Never use that opt-in for protected or graded examinations.
 const R2_BASE = "https://qcdn.pwmax.live/public/assessments";
 const ID = /^[a-f0-9]{24}$/;
 const ALLOWED_ROOT = new Set(["success","source","flow","batchId","testId","kind",
   "mappingId","questionCount","renderableQuestionCount","answerKeyReady","previewCached","language","data"]);
 const ALLOWED_DATA = new Set(["v","k","i","b","n","lg","du","q","r"]);
-const ALLOWED_Q = new Set(["i","q","t","m","o","p","n"]);
+const ALLOWED_Q = new Set(["i","q","t","m","o","p","n","a","s","sm","v"]);
 const ALLOWED_OPTION = new Set(["i","t","m"]);
 const PRIVATE_KEY = /(answer|correct|solution|mapping|attempt|submitted|token|password|authoriz|private|student|score|result|secret|email)/i;
 
@@ -26,26 +27,37 @@ function safeDisplay(value: any, depth = 0): boolean {
 }
 
 export function isApprovedPublicAssessment(value: any, batch: string, test: string, kind: "test" | "dpp"): boolean {
-  // Fail closed: never accept a publicly served Preview, even if the frontend
-  // promises to hide answers until Submit. DevTools exposes the entire body.
+  const practice = value?.source === "r2-cdn-preview";
+  // Public answers are a deliberate, separately configured PRACTICE setting.
+  // Without explicit opt-in the browser rejects public Preview objects.
+  if (practice && process.env.NEXT_PUBLIC_PWMAX_PUBLIC_PRACTICE_PREVIEW !== "1") return false;
   if (!ID.test(batch) || !ID.test(test) || !onlyKeys(value, ALLOWED_ROOT) ||
-      value.success !== true || value.answerKeyReady !== false ||
+      value.success !== true || value.answerKeyReady !== practice ||
       value.mappingId !== "" || typeof value.flow !== "string" ||
-      !value.flow.endsWith("-attempt-public") ||
+      (practice ? value.flow !== "cdn-preview" : !value.flow.endsWith("-attempt-public")) ||
       value.batchId !== batch || value.testId !== test || value.kind !== kind ||
       !onlyKeys(value.data, ALLOWED_DATA) || value.data.v !== 1 ||
-      value.data.r !== 0 || value.data.i !== test || value.data.b !== batch ||
+      value.data.r !== (practice ? 1 : 0) ||
+      value.data.i !== test || value.data.b !== batch ||
       value.data.k !== (kind === "dpp" ? "d" : "t") ||
       (value.data.du !== undefined && (!Number.isSafeInteger(value.data.du) ||
         value.data.du < 1 || value.data.du > 1440)) ||
       !Array.isArray(value.data.q) || value.data.q.length < 1 ||
       value.data.q.length > 1000) return false;
-  return value.data.q.every((q: any) =>
+  if (practice && value.previewCached !== true) return false;
+  const valid = value.data.q.every((q: any) =>
     onlyKeys(q, ALLOWED_Q) && (q.i === undefined || typeof q.i === "string") &&
-    ["q","t","m"].every(k => q[k] === undefined || safeDisplay(q[k])) &&
+    ["q","t","m","a","s","sm","v"].every(k =>
+      q[k] === undefined || safeDisplay(q[k])) &&
     (q.o === undefined || (Array.isArray(q.o) && q.o.length <= 100 &&
       q.o.every((option: any) => onlyKeys(option, ALLOWED_OPTION) &&
         ["t","m"].every(k => option[k] === undefined || safeDisplay(option[k]))))));
+  if (!valid) return false;
+  return practice
+    ? value.data.q.some((q: any) => q.a !== undefined && q.a !== null &&
+        (!Array.isArray(q.a) || q.a.length > 0))
+    : value.data.q.every((q: any) => q.a === undefined && q.s === undefined &&
+        q.sm === undefined && q.v === undefined);
 }
 
 export async function tryApprovedAssessmentCdn(params: URLSearchParams):
