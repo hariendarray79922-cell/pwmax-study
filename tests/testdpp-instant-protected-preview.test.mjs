@@ -11,7 +11,7 @@ const reviewEnd = source.indexOf('  useEffect(() => {\n    const saved = reviewR
 const review = source.slice(reviewBegin,reviewEnd);
 const open = source.slice(source.indexOf('async function bootstrap()'),begin);
 
-test("CDN-full-preview OPEN supports local practice; authenticated SUBMIT remains fallback",()=>{
+test("CDN OPEN is question-only; user SUBMIT calls authenticated Worker",()=>{
  assert.match(open,/action: "OPEN"/);
  assert.match(open,/getTestJson\(qs, openBody, returnReviewGrant \|\| undefined\)/);
  assert.match(open,/payload\?\.source === "r2-cdn-preview"/);

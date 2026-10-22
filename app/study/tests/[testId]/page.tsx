@@ -113,9 +113,9 @@ async function getTestJson(
   body?: any,
   reviewProof?: string
 ): Promise<ApiResult> {
-  // CDN-first for a Test/DPP OPEN, with a Worker fallback on CDN/R2 miss.
-  // A full publicly cached Preview permits an instant local practice result.
-  // Genuine PW SUBMIT, authenticated START/RESUME and protected Review use the API.
+  // A clicked OPEN first reads only sanitized Questions from the CDN.
+  // A CDN miss falls back to the existing authenticated Worker action.
+  // SUBMIT and protected Review are NEVER satisfied by public CDN content.
   const isQuestionsOpen =
   params.get("mode") === "attempt" &&
   !reviewProof &&
@@ -2717,37 +2717,20 @@ export default function UniversalTestPage() {
           markingSource,
         });
 
-                // 🔥 FIX: Backend `submitted: true` ke saath full preview bhej raha hai (attempt mode me).
-        // Isko memory me cache karo taaki Submit button dabane pe 0 API call jaye.
+                // Opening attempt data is never proof of the current student's Submit.
+        // Only a short-lived, verified Review proof permits client-side reuse
+        // of the answer-ready private Preview after returning from a video.
         const hasAnswers = questions.some((q) => q.correctOptionIds.length > 0);
         const isPreviewReadyPayload = isProtectedPreviewReady(payload);
-
-        if ((payload?.source === "r2-cdn-preview" || payload?.submitted === true) &&
-            isPreviewReadyPayload && hasAnswers) {
-          // CDN delivers the complete Preview; UI displays Questions first.
-          // Subsequent Submit computes this student's local practice result
-          // with no second API request and does not claim a PW submission.
-          submittedPreviewRef.current = {
-            questions,
-            mappingId: resolvedMappingId,
-          };
-          setPreviewReady(true);
-          setResultMessage(payload?.source === "r2-cdn-preview"
-            ? "CDN Preview ready. Submit shows your local practice result (not a PW submission)."
-            : "You've already submitted this test. Click Submit to view your result.");
-        } else if (returnReviewGrant && isPreviewReadyPayload && hasAnswers) {
-          // Video return flow
+        if (returnReviewGrant && isPreviewReadyPayload && hasAnswers) {
           setPreviewReady(true);
           submittedPreviewRef.current = {
             questions,
             mappingId: resolvedMappingId,
           };
-          writeLongCache(previewTestCacheKey, payload);
-          if (resolvedMappingId) {
-            writeLongCache(previewCacheKey(resolvedMappingId), payload);
-          }
         } else {
           setPreviewReady(false);
+          submittedPreviewRef.current = null;
         }
 
         setSelectedLanguage((old) =>
@@ -2898,67 +2881,54 @@ export default function UniversalTestPage() {
       submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
       submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
 
-                let previewData: any = null;
+      // Always send the student's own selected answers to PW once. A shared
+      // CDN question snapshot cannot stand in for an authenticated Submit.
+      // The same POST can return the private R2 Preview and Review proof.
+      let previewData: any = null;
+      // 1 API CALL: Normal submit flow
+      const preview = await getTestJson(submitParams, submitBody);
+      if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
+        throw new Error(
+          s(preview.data?.message) ||
+          `PW submit / stored Preview failed (${preview.res.status || 0}).`
+        );
+      }
+      previewData = preview.data;
+      submittedRef.current = true;
+      setSubmitted(true);
+      setSubmitReason(reason);
+      setResultMessage("Submitted to PW. Checking private R2 Preview...");
 
-      if (previewReady && submittedPreviewRef.current) {
-        // 🔥 0 API CALL BYPASS 🔥
-        // Humare paas already Q + Ans data hai. Network call mat karo!
-        mergedQuestions = submittedPreviewRef.current.questions;
-        submittedRef.current = true;
-        setSubmitted(true);
-        setSubmitReason(reason);
-        
+      const grantedProof = s(previewData?.reviewProof);
+      if (grantedProof) {
+        reviewProofRef.current = grantedProof;
+        try {
+          sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
+        } catch {}
+      }
+      const isPreviewReady = isProtectedPreviewReady(previewData);
+      if (isPreviewReady) {
+        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
+        const exactPreview = mergePwPreviewExact(
+          state.questions, previewData, globalMarks
+        );
+        mergedQuestions = exactPreview.questions;
         const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
+        setPreviewReady(hasAnswerKey);
         verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
-        message = verified
-          ? "Local result generated instantly from cached Preview (no new PW submission)."
-          : "Result generated but some answers are still unavailable.";
+        if (hasAnswerKey) {
+          submittedPreviewRef.current = {
+            questions: mergedQuestions,
+            mappingId: s(previewData?.mappingId) || state.mappingId || "",
+          };
+        }
+                  message = verified
+          ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
+          : "Submitted to PW. Preview returned but some answers are still unavailable.";
       } else {
-        // 1 API CALL: Normal submit flow
-        const preview = await getTestJson(submitParams, submitBody);
-        if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
-          throw new Error(
-            s(preview.data?.message) ||
-            `PW submit / stored Preview failed (${preview.res.status || 0}).`
-          );
-        }
-        previewData = preview.data;
-        submittedRef.current = true;
-        setSubmitted(true);
-        setSubmitReason(reason);
-        setResultMessage("Submitted to PW. Checking private R2 Preview...");
-
-        const grantedProof = s(previewData?.reviewProof);
-        if (grantedProof) {
-          reviewProofRef.current = grantedProof;
-          try {
-            sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
-          } catch {}
-        }
-        const isPreviewReady = isProtectedPreviewReady(previewData);
-        if (isPreviewReady) {
-          const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-          const exactPreview = mergePwPreviewExact(
-            state.questions, previewData, globalMarks
-          );
-          mergedQuestions = exactPreview.questions;
-          const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
-          setPreviewReady(hasAnswerKey);
-          verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
-          if (hasAnswerKey) {
-            submittedPreviewRef.current = {
-              questions: mergedQuestions,
-              mappingId: s(previewData?.mappingId) || state.mappingId || "",
-            };
-          }
-                    message = verified
-            ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
-            : "Submitted to PW. Preview returned but some answers are still unavailable.";
-        } else {
-          submittedPreviewRef.current = null;
-          setPreviewReady(false);
-          message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
-        }
+        submittedPreviewRef.current = null;
+        setPreviewReady(false);
+        message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
       }
     } catch (e: any) {
       message = s(e?.message) || "Submit failed.";
