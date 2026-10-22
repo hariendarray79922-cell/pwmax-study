@@ -51,3 +51,21 @@ test("OPEN asks qcdn first; PW Submit remains authenticated and never a local-on
   assert.match(submit,/const preview = await getTestJson\(submitParams, submitBody\)/);
   assert.match(submit,/isConfirmedAssessmentSubmit\(preview\.data\)/);
 });
+
+test("CDN Questions may carry safe duration in minutes; unsafe durations are rejected", () => {
+  const safe=makeSafe();
+  safe.data.du=180;
+  assert.equal(isApprovedPublicAssessment(safe,batch,id,"dpp"),true);
+  for (const du of [-1,0,1.5,1441,"180",null]) {
+    const x=makeSafe();x.data.du=du;
+    assert.equal(isApprovedPublicAssessment(x,batch,id,"dpp"),false);
+  }
+});
+
+test("opening CDN Questions must still submit selected student responses to Worker", () => {
+  const src=readFileSync(new URL("../app/study/tests/[testId]/page.tsx",import.meta.url),"utf8");
+  const submit=src.slice(src.indexOf("const submitWithPreview = useCallback("),src.indexOf("  useEffect(() => {\n    if (!isDpp || !ready || submitted)"));
+  assert.match(submit,/submitBody\.action = "submit"/);
+  assert.match(submit,/const preview = await getTestJson\(submitParams, submitBody\)/);
+  assert.doesNotMatch(submit,/previewReady && submittedPreviewRef\.current/);
+});
