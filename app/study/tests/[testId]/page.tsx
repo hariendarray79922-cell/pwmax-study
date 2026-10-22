@@ -2434,6 +2434,9 @@ export default function UniversalTestPage() {
   // never persist in browser storage or in the initial attempt JSON.
   // Review can then open synchronously without another network request.
   const submittedPreviewRef = useRef<{ questions: TestQuestion[]; mappingId: string } | null>(null);
+  // The legacy zero-call Submit is LOCAL PRACTICE ONLY. This never claims to
+  // submit selected answers to the student's upstream PW mapping.
+  const publicPracticePreviewRef = useRef(false);
   const reviewReturnRef = useRef<ReviewReturnSnapshot | null>(null);
   const reviewReturnScopeRef = useRef("");
   const reviewReturnRestoredRef = useRef(false);
@@ -2524,6 +2527,7 @@ export default function UniversalTestPage() {
     submittedRef.current = false;
     reviewProofRef.current = "";
     submittedPreviewRef.current = null;
+    publicPracticePreviewRef.current = false;
     // A different Test/DPP in the same client-side page instance needs its
     // own fresh one-click card intent; never reuse the prior test's flag.
     autoStartFromClickRef.current = false;
@@ -2735,17 +2739,21 @@ export default function UniversalTestPage() {
           markingSource,
         });
 
-                // Opening attempt data is never proof of the current student's Submit.
-        // Only a short-lived, verified Review proof permits client-side reuse
-        // of the answer-ready private Preview after returning from a video.
+        // Restore the old in-memory Preview -> instant local practice Result.
+        // Only an explicitly approved public practice snapshot can take this
+        // path; an ordinary shared R2 sb flag does NOT identify this student.
         const hasAnswers = questions.some((q) => q.correctOptionIds.length > 0);
         const isPreviewReadyPayload = isProtectedPreviewReady(payload);
-        if (returnReviewGrant && isPreviewReadyPayload && hasAnswers) {
+        const publicPractice = payload?.source === "r2-cdn-preview" &&
+          process.env.NEXT_PUBLIC_PWMAX_PUBLIC_PRACTICE_PREVIEW === "1" &&
+          isPreviewReadyPayload && hasAnswers;
+        publicPracticePreviewRef.current = Boolean(publicPractice);
+        if (publicPractice || (returnReviewGrant && isPreviewReadyPayload && hasAnswers)) {
+          submittedPreviewRef.current = { questions, mappingId: resolvedMappingId };
           setPreviewReady(true);
-          submittedPreviewRef.current = {
-            questions,
-            mappingId: resolvedMappingId,
-          };
+          if (publicPractice) {
+            setResultMessage("Practice Preview ready. Submit shows a local result without a PW submission.");
+          }
         } else {
           setPreviewReady(false);
           submittedPreviewRef.current = null;
@@ -2899,11 +2907,23 @@ export default function UniversalTestPage() {
       submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
       submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
 
-      // Always send the student's own selected answers to PW once. A shared
-      // CDN question snapshot cannot stand in for an authenticated Submit.
-      // The same POST can return the private R2 Preview and Review proof.
-      let previewData: any = null;
-      // 1 API CALL: Normal submit flow
+      // PRACTICE: The preloaded public Preview enables an instant local result.
+      // VERIFIED REOPEN: A previously granted Review proof can reuse its Preview.
+      // Otherwise always submit the student's actual responses to PW.
+      const canReusePreview = previewReady && Boolean(submittedPreviewRef.current) &&
+        (publicPracticePreviewRef.current || Boolean(reviewProofRef.current));
+      if (canReusePreview) {
+        mergedQuestions = submittedPreviewRef.current!.questions;
+        submittedRef.current = true;
+        setSubmitted(true);
+        setSubmitReason(reason);
+        const hasKey = mergedQuestions.some(q => q.correctOptionIds.length > 0);
+        verified = hasKey && hasUsableAnswerKey(mergedQuestions, answers);
+        message = publicPracticePreviewRef.current
+          ? "Instant local PRACTICE result; no PW submission or upstream marks were recorded."
+          : "Previously submitted Review restored from memory; no duplicate PW submission.";
+      } else {
+      // No authorized cached Preview: genuine PW Submit remains required.
       const preview = await getTestJson(submitParams, submitBody);
       if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
         throw new Error(
@@ -2947,6 +2967,7 @@ export default function UniversalTestPage() {
         submittedPreviewRef.current = null;
         setPreviewReady(false);
         message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
+      }
       }
     } catch (e: any) {
       message = s(e?.message) || "Submit failed.";
@@ -3828,7 +3849,7 @@ export default function UniversalTestPage() {
                               title:
                                 video.title ||
                                 `Solution Video · Question ${current + 1}`,
-                              source: "test-solution",
+                              source: publicPracticePreviewRef.current ? "practice-test-solution" : "test-solution",
                               assessmentKind: isDpp ? "dpp" : "test",
                               testId,
                               questionId: question.id,
