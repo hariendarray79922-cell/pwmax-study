@@ -36,6 +36,8 @@ export function isApprovedPublicAssessment(value: any, batch: string, test: stri
       !onlyKeys(value.data, ALLOWED_DATA) || value.data.v !== 1 ||
       value.data.r !== 0 || value.data.i !== test || value.data.b !== batch ||
       value.data.k !== (kind === "dpp" ? "d" : "t") ||
+      (value.data.du !== undefined && (!Number.isSafeInteger(value.data.du) ||
+        value.data.du < 1 || value.data.du > 1440)) ||
       !Array.isArray(value.data.q) || value.data.q.length < 1 ||
       value.data.q.length > 1000) return false;
   return value.data.q.every((q: any) =>
