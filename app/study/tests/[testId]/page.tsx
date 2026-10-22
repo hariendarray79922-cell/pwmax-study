@@ -7,7 +7,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { reviewReturnKey, saveReviewReturn, takeReviewReturn, type ReviewReturnSnapshot } from "../../../../lib/test-review-return";
 import { consumeAssessmentClick } from "../../../../lib/assessment-launch-intent";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
-import { tryApprovedAssessmentCdn } from "../../../../lib/public-assessment-cdn";
+import { tryApprovedAssessmentCdn, mergePublishedQuestionsWithWorkerContext } from "../../../../lib/public-assessment-cdn";
 import { isConfirmedAssessmentSubmit, isProtectedPreviewReady } from "../../../../lib/testdpp-result-policy";
 import SafeHtml from "../../../../components/SafeHtml";
 
@@ -150,6 +150,24 @@ if (isQuestionsOpen) {
   });
 
   const data = await res.json().catch(() => null);
+
+  if (isQuestionsOpen && res.ok && data?.success === true &&
+      data?.answerKeyReady !== true && data?.data?.r === 0) {
+    // First-time CDN MISS: Worker has now started/resumed the student's
+    // attempt and written a safe Q-only sibling to the SAME R2 bucket.
+    // Re-read the canonical public URL so the first student also gets
+    // Questions from CDN. Future students skip Worker entirely on HIT.
+    // No loops: a failed publish/missing CDN object keeps the original
+    // authenticated Worker response fully functional.
+    const published = await tryApprovedAssessmentCdn(params);
+    if (published) {
+      const withAttempt = mergePublishedQuestionsWithWorkerContext(
+        data, published.data
+      );
+      if (withAttempt) return { res: published.res, data: withAttempt };
+    }
+  }
+
   return { res, data };
 }
 
