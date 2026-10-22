@@ -17,7 +17,7 @@ test("same R2 bucket exposes only safe question snapshots over CDN",()=>{
   assert.equal(isApprovedPublicAssessment(safe,batch,id,"dpp"),true);
   assert.equal(isApprovedPublicAssessment(safe,batch,id,"test"),false);
 });
-test("an old publicly cached full Preview MUST be rejected, even without user details",()=>{
+test("full public Preview needs explicit operator practice opt-in",()=>{
   const unsafe=makeSafe();
   unsafe.source="r2-cdn-preview";
   unsafe.flow="cdn-preview";
@@ -26,7 +26,18 @@ test("an old publicly cached full Preview MUST be rejected, even without user de
   unsafe.data.r=1;
   unsafe.data.q[0].a=["opt-1"];
   unsafe.data.q[0].s={en:"Answer is 4"};
-  assert.equal(isApprovedPublicAssessment(unsafe,batch,id,"dpp"),false);
+  const previous=process.env.NEXT_PUBLIC_PWMAX_PUBLIC_PRACTICE_PREVIEW;
+  try {
+    process.env.NEXT_PUBLIC_PWMAX_PUBLIC_PRACTICE_PREVIEW="0";
+    assert.equal(isApprovedPublicAssessment(unsafe,batch,id,"dpp"),false);
+    process.env.NEXT_PUBLIC_PWMAX_PUBLIC_PRACTICE_PREVIEW="1";
+    assert.equal(isApprovedPublicAssessment(unsafe,batch,id,"dpp"),true);
+    unsafe.mappingId="some-other-student";
+    assert.equal(isApprovedPublicAssessment(unsafe,batch,id,"dpp"),false);
+  } finally {
+    if(previous===undefined) delete process.env.NEXT_PUBLIC_PWMAX_PUBLIC_PRACTICE_PREVIEW;
+    else process.env.NEXT_PUBLIC_PWMAX_PUBLIC_PRACTICE_PREVIEW=previous;
+  }
 });
 test("never accept metadata, marked answers, solution videos or nested solution IDs",()=>{
   let x=makeSafe();x.mappingId="student-mapping";
@@ -40,14 +51,14 @@ test("never accept metadata, marked answers, solution videos or nested solution 
   x=makeSafe();x.submitted=true;
   assert.equal(isApprovedPublicAssessment(x,batch,id,"dpp"),false);
 });
-test("OPEN asks qcdn first; PW Submit remains authenticated and never a local-only bypass",()=>{
+test("OPEN asks qcdn first; genuine PW Submit remains the fallback",()=>{
   const src=readFileSync(new URL("../app/study/tests/[testId]/page.tsx",import.meta.url),"utf8");
   const open=src.slice(src.indexOf("async function getTestJson("),src.indexOf("// No localStorage payload cache."));
   const submit=src.slice(src.indexOf("const submitWithPreview = useCallback("),src.indexOf("  useEffect(() => {\n    if (!isDpp || !ready || submitted)"));
   assert.match(open,/body\?\.action === "OPEN"/);
   assert.ok(open.indexOf("tryApprovedAssessmentCdn(params)")<open.indexOf("const path = `/api/gettestjson?"));
-  assert.doesNotMatch(src,/payload\?\.source === "r2-cdn-preview"/);
-  assert.doesNotMatch(submit,/if \(previewReady && submittedPreviewRef\.current\)/);
+  assert.match(src,/payload\?\.source === "r2-cdn-preview"/);
+  assert.match(submit,/publicPracticePreviewRef\.current \|\| Boolean\(reviewProofRef\.current\)/);
   assert.match(submit,/const preview = await getTestJson\(submitParams, submitBody\)/);
   assert.match(submit,/isConfirmedAssessmentSubmit\(preview\.data\)/);
 });
@@ -62,10 +73,11 @@ test("CDN Questions may carry safe duration in minutes; unsafe durations are rej
   }
 });
 
-test("opening CDN Questions must still submit selected student responses to Worker", () => {
+test("Q-only CDN still submits to Worker; only practice/verified Review may skip", () => {
   const src=readFileSync(new URL("../app/study/tests/[testId]/page.tsx",import.meta.url),"utf8");
   const submit=src.slice(src.indexOf("const submitWithPreview = useCallback("),src.indexOf("  useEffect(() => {\n    if (!isDpp || !ready || submitted)"));
   assert.match(submit,/submitBody\.action = "submit"/);
   assert.match(submit,/const preview = await getTestJson\(submitParams, submitBody\)/);
-  assert.doesNotMatch(submit,/previewReady && submittedPreviewRef\.current/);
+  assert.match(submit,/const canReusePreview = previewReady/);
+  assert.match(submit,/publicPracticePreviewRef\.current \|\| Boolean\(reviewProofRef\.current\)/);
 });
