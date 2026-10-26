@@ -2478,8 +2478,6 @@ function WatchVideoInner() {
           Boolean(params.parentId && params.childId) &&
           videoPayload?.data?.deliveryMode === 'direct' &&
           !nativePlayback;
-        const mayAppendLiveHlsStart = mayAppendOwnedHlsStart || mayAppendAuthenticatedLiveWebStart;
-
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
           proxyUrl = ensureLiveEventStart(
             proxyUrl,
