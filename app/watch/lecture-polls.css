@@ -684,3 +684,20 @@
 .pw-live-poll-saved.pw-live-poll-outcome-voted {
   color:#5b45b8;background:#f4f0ff;border-color:#ddd4ff;
 }
+
+
+/* Live leaderboard loading/retry feedback */
+.pw-live-leaderboard-status {
+  margin: 8px 0 0;
+  padding: 9px 10px;
+  border: 1px solid #e4e0f4;
+  border-radius: 6px;
+  background: #faf9ff;
+  color: #655b88;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.pw-live-poll-root .pw-poll-see-leaderboard:disabled {
+  opacity: .7;
+  cursor: progress;
+}
