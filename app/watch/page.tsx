@@ -1152,6 +1152,40 @@ function WatchVideoInner() {
     const saneShaka = Number.isFinite(shakaStart) && Number.isFinite(shakaEnd) && shakaEnd > shakaStart &&
       Number.isFinite(shakaSpan) && shakaSpan >= 1 && shakaSpan <= MAX_REASONABLE_LIVE_WINDOW;
 
+    const seekableSpan = seekableEnd - seekableStart;
+    const saneMediaRange = Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) &&
+      seekableEnd > seekableStart && Number.isFinite(seekableSpan) &&
+      seekableSpan <= MAX_REASONABLE_LIVE_WINDOW;
+
+    // PW's own EVENT HLS timeline starts at start=<class-start epoch>. If
+    // Shaka/MSE only reports a short rolling window (or no useful range),
+    // use that same presentation-time axis: zero is class start, end is the
+    // elapsed event time. This is only for authenticated live HLS on web.
+    const isScheduledLiveHlsWeb =
+      isLiveStream &&
+      playbackKind === 'live' &&
+      playbackDeviceMode === 'HLS' &&
+      !params.sourceUrl &&
+      Boolean(params.parentId && params.childId) &&
+      videoPayload?.data?.deliveryMode === 'direct' &&
+      !nativePlaybackDevice &&
+      Number.isFinite(effectiveLiveStartMs) &&
+      effectiveLiveStartMs > 0;
+    const eventElapsed = isScheduledLiveHlsWeb
+      ? (Date.now() - effectiveLiveStartMs) / 1000
+      : NaN;
+    const observedSpan = saneShaka ? shakaSpan : (saneMediaRange ? seekableSpan : NaN);
+    const shouldUseEventTimeline =
+      isScheduledLiveHlsWeb &&
+      Number.isFinite(eventElapsed) &&
+      eventElapsed >= 1 &&
+      eventElapsed <= MAX_REASONABLE_LIVE_WINDOW &&
+      (!Number.isFinite(observedSpan) || observedSpan < eventElapsed - 30);
+
+    if (shouldUseEventTimeline) {
+      return { start: 0, end: eventElapsed, source: 'hls-event' as const };
+    }
+
     if (saneShaka) {
       if (isLiveStream) {
         liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, shakaEnd);
@@ -1160,75 +1194,19 @@ function WatchVideoInner() {
       return { start: shakaStart, end: shakaEnd, source: 'shaka' as const };
     }
 
-    const seekableSpan = seekableEnd - seekableStart;
-    const saneMediaRange = Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) &&
-      seekableEnd > seekableStart && Number.isFinite(seekableSpan) &&
-      seekableSpan <= MAX_REASONABLE_LIVE_WINDOW;
-
-    if (isLiveStream) {
-      if (saneMediaRange) {
-        liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, seekableEnd);
-        liveEdgeWallClockRef.current = Date.now();
-        return { start: seekableStart, end: seekableEnd, source: 'media-live' as const };
-      }
+    if (isLiveStream && saneMediaRange) {
+      liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, seekableEnd);
+      liveEdgeWallClockRef.current = Date.now();
+      return { start: seekableStart, end: seekableEnd, source: 'media-live' as const };
     }
 
     if (saneMediaRange) {
-      // An EVENT HLS playlist requested from the class start should expose a
-      // timeline close to elapsed class time. Some Shaka/MSE combinations
-      // expose only a tiny/rolling seekable window even though the parent
-      // manifest explicitly requested the full event timeline. In that case
-      // use the event's presentation-time coordinate (0 = class start).
-      const isScheduledLiveHlsWeb =
-        isLiveStream &&
-        playbackKind === 'live' &&
-        playbackDeviceMode === 'HLS' &&
-        !params.sourceUrl &&
-        Boolean(params.parentId && params.childId) &&
-        videoPayload?.data?.deliveryMode === 'direct' &&
-        !nativePlaybackDevice &&
-        Number.isFinite(effectiveLiveStartMs) &&
-        effectiveLiveStartMs > 0;
-      const eventElapsed = isScheduledLiveHlsWeb
-        ? (Date.now() - effectiveLiveStartMs) / 1000
-        : NaN;
-      if (
-        isScheduledLiveHlsWeb &&
-        Number.isFinite(eventElapsed) &&
-        eventElapsed >= 1 &&
-        eventElapsed <= MAX_REASONABLE_LIVE_WINDOW &&
-        seekableSpan < eventElapsed - 30
-      ) {
-        return { start: 0, end: eventElapsed, source: 'hls-event' as const };
-      }
       return { start: seekableStart, end: seekableEnd, source: 'media' as const };
     }
 
-    // The parent EVENT manifest can be a valid full-class timeline while the
-    // video element exposes no useful seekable range. Fall back to elapsed
-    // class time only for the authenticated scheduled live web HLS path.
-    if (isLiveStream) {
-      const isScheduledLiveHlsWeb =
-        playbackKind === 'live' &&
-        playbackDeviceMode === 'HLS' &&
-        !params.sourceUrl &&
-        Boolean(params.parentId && params.childId) &&
-        videoPayload?.data?.deliveryMode === 'direct' &&
-        !nativePlaybackDevice &&
-        Number.isFinite(effectiveLiveStartMs) &&
-        effectiveLiveStartMs > 0;
-      const eventElapsed = isScheduledLiveHlsWeb
-        ? (Date.now() - effectiveLiveStartMs) / 1000
-        : NaN;
-      if (
-        Number.isFinite(eventElapsed) &&
-        eventElapsed >= 1 &&
-        eventElapsed <= MAX_REASONABLE_LIVE_WINDOW
-      ) {
-        return { start: 0, end: eventElapsed, source: 'hls-event' as const };
-      }
-      return { start: current, end: current, source: 'no-dvr' as const };
-    }
+    // If even the authenticated EVENT-HLS timeline cannot be derived, do not
+    // invent DVR history from media.duration or an overflowed timestamp.
+    if (isLiveStream) return { start: current, end: current, source: 'no-dvr' as const };
     const duration = Number(video?.duration);
     if (Number.isFinite(duration) && duration > 0 && duration <= MAX_REASONABLE_LIVE_WINDOW) {
       return { start: 0, end: duration, source: 'duration' as const };
