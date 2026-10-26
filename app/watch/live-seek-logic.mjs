@@ -1,8 +1,9 @@
 // Pure DVR seek geometry shared by pointer preview and actual media seek.
 // The window at drag-start stays fixed while the live edge keeps advancing.
-export function normalizeDvrWindow(start, end) {
-  const a = Number(start), b = Number(end);
-  return Number.isFinite(a) && Number.isFinite(b) && b > a
+export function normalizeDvrWindow(start, end, maxSpan = Infinity) {
+  const a = Number(start), b = Number(end), limit = Number(maxSpan);
+  return Number.isFinite(a) && Number.isFinite(b) && b > a &&
+    (!Number.isFinite(limit) || limit <= 0 || b - a <= limit)
     ? { start: a, end: b } : null;
 }
 
