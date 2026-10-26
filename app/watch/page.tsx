@@ -2470,7 +2470,7 @@ function WatchVideoInner() {
           videoPayload?.data?.allowLiveManifestStart === true;
         const nativePlayback =
           typeof navigator !== 'undefined' &&
-          (/Android/i.test(navigator.userAgent) || /\\bwv\\b/i.test(navigator.userAgent));
+          (/Android/i.test(navigator.userAgent) || /\bwv\b/i.test(navigator.userAgent));
         const mayAppendAuthenticatedLiveWebStart =
           playbackKind === 'live' &&
           playbackDeviceMode === 'HLS' &&
