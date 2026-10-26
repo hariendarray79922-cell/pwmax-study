@@ -1146,7 +1146,10 @@ function WatchVideoInner() {
         for (let i = 0; i < video.seekable.length; i++) {
           const a = Number(video.seekable.start(i));
           const b = Number(video.seekable.end(i));
-          if (!Number.isFinite(a) || !Number.isFinite(b) || !(b > a)) continue;
+          // HLS/MSE can briefly expose a corrupt/overflowed range (e.g. 2^32
+          // seconds) around discontinuities. Never treat that as DVR history.
+          if (!Number.isFinite(a) || !Number.isFinite(b) || !(b > a) ||
+              b - a > MAX_REASONABLE_LIVE_WINDOW) continue;
           if (!Number.isFinite(seekableStart) || a < seekableStart) seekableStart = a;
           if (!Number.isFinite(seekableEnd) || b > seekableEnd) seekableEnd = b;
         }
@@ -1184,15 +1187,20 @@ function WatchVideoInner() {
       return { start: shakaStart, end: shakaEnd, source: 'shaka' as const };
     }
 
+    const seekableSpan = seekableEnd - seekableStart;
+    const saneMediaRange = Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) &&
+      seekableEnd > seekableStart && Number.isFinite(seekableSpan) &&
+      seekableSpan <= MAX_REASONABLE_LIVE_WINDOW;
+
     if (isLiveStream) {
-      if (Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) && seekableEnd > seekableStart) {
+      if (saneMediaRange) {
         liveEdgeMediaTimeRef.current = Math.max(liveEdgeMediaTimeRef.current || 0, seekableEnd);
         liveEdgeWallClockRef.current = Date.now();
         return { start: seekableStart, end: seekableEnd, source: 'media-live' as const };
       }
     }
 
-    if (Number.isFinite(seekableStart) && Number.isFinite(seekableEnd) && seekableEnd > seekableStart) {
+    if (saneMediaRange) {
       return { start: seekableStart, end: seekableEnd, source: 'media' as const };
     }
 
@@ -2647,7 +2655,7 @@ function WatchVideoInner() {
             const r = player.seekRange?.();
             const start = Number(r?.start || 0);
             const end = Number(r?.end || 0);
-            if (Number.isFinite(end) && end > start) {
+            if (Number.isFinite(end) && end > start && end - start <= 12 * 60 * 60) {
               const liveTarget = Math.max(start, end - 1.0);
               pendingSeekTargetRef.current = null;
               liveUserRewoundRef.current = false;
@@ -2723,7 +2731,18 @@ function WatchVideoInner() {
         const range = getAvailableSeekWindow();
         const start = Number(range.start || 0);
         const end = Number(range.end || 0);
-        if (!(end > start)) return;
+        if (!(end > start) || (isLiveStream && end - start > 12 * 60 * 60)) {
+          // Do not preserve an old, impossible seek range after HLS reports an
+          // invalid/overflowed window; zero-duration is safer than fake rewind.
+          if (isLiveStream) {
+            setSeekRangeStart(0);
+            setSeekRangeEnd(0);
+            setDisplayDuration(0);
+            setDisplayBuffered(0);
+            setShowGoLive(false);
+          }
+          return;
+        }
         let c = video.currentTime;
 
         if (isNaN(c) || c < 0) c = 0;
