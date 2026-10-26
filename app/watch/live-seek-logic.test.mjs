@@ -91,7 +91,8 @@ test("Poll control is an inline icon and leaderboard exposes loading/retry", () 
   assert.match(icon, /<svg/);
   assert.match(livePoll, /liveLeaderboardLoading/);
   assert.match(livePoll, /Refresh Leaderboard/);
-  assert.match(livePoll, /Couldn’t load the official leaderboard/);
+  assert.match(livePoll, /liveLeaderboardError/);
+  assert.match(watch, /Couldn’t load the official leaderboard/);
   assert.doesNotMatch(livePoll, /liveReactions|onLiveReaction/);
 });
 
