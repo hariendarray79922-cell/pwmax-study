@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
+import { inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
@@ -2469,8 +2470,25 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
+        const signedLiveHlsRootUrl =
+          playbackKind === 'live' &&
+          playbackDeviceMode === 'HLS' &&
+          videoPayload?.data?.deliveryMode === 'direct'
+            ? proxyUrl
+            : '';
+
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
             if (playbackDeviceMode === 'HLS') {
+                // CloudFront signing query params are not inherited by HLS child
+                // playlists or media segments. Keep live playback direct, but
+                // attach the already-issued signature to same-origin requests.
+                // This never changes the host or introduces a playback proxy.
+                if (signedLiveHlsRootUrl && Array.isArray(request.uris)) {
+                  request.uris = request.uris.map((uri: string) =>
+                    inheritCloudFrontAuthParams(uri, signedLiveHlsRootUrl)
+                  );
+                }
+
                 if (
                   playbackKind === 'live' &&
                   type === shaka.net.NetworkingEngine.RequestType.MANIFEST &&
