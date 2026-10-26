@@ -70,6 +70,38 @@ test("live range rejects HLS/MSE 32-bit overflow duration", () => {
   assert.match(watch, /setSeekRangeStart\(0\);\s*setSeekRangeEnd\(0\)/);
 });
 
+test("Go Live uses a valid DVR target even when Shaka reports EVENT HLS as VOD", () => {
+  assert.match(watch, /const safe = normalizeDvrWindow\(range\.start, range\.end, 12 \* 60 \* 60\)/);
+  assert.match(watch, /const target = Math\.max\(safe\.start, safe\.end - 0\.75\)/);
+  assert.match(watch, /commitSeek\(target, true\)/);
+  assert.match(watch, /actual seek-window end works for both true-live/);
+});
+
+test("live chat has an immediate refresh through its authenticated socket", () => {
+  assert.match(watch, /const refreshLiveChat = \(\) =>/);
+  assert.match(watch, /socket\.send\(JSON\.stringify\(\{ type: "sync", scope: "chat" \}\)\)/);
+  assert.match(watch, /liveAuxSocketRef\.current = ws/);
+  assert.match(watch, /Refresh live chat now/);
+});
+
+test("Poll control is an inline icon and leaderboard exposes loading/retry", () => {
+  const icon = readFileSync(new URL("./PwWatchControlIcon.tsx", import.meta.url), "utf8");
+  const livePoll = readFileSync(new URL("./LivePollPanel.tsx", import.meta.url), "utf8");
+  assert.match(icon, /if \(name === "polls"\)/);
+  assert.match(icon, /<svg/);
+  assert.match(livePoll, /liveLeaderboardLoading/);
+  assert.match(livePoll, /Refresh Leaderboard/);
+  assert.match(livePoll, /Couldn’t load the official leaderboard/);
+  assert.doesNotMatch(livePoll, /liveReactions|onLiveReaction/);
+});
+
+test("live reaction controls stay available in chat and never pretend to send upstream", () => {
+  assert.match(watch, /Quick reaction preview — local to this player/);
+  assert.match(watch, /live-chat-actions/);
+  assert.match(watch, /Local reaction preview/);
+  assert.match(watch, /const sendLocalReaction = \(key: string, label: string\) =>/);
+});
+
 test("no fake 1-second live seek if provider gives no DVR window",()=>{
   assert.match(watch,/source: 'no-dvr'/);
   assert.match(watch,/window\.end - window\.start < 2/);
