@@ -258,6 +258,9 @@ function loadYouTubeIframeApi(): Promise<any> {
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
+  const nativePlaybackDevice =
+    typeof navigator !== 'undefined' &&
+    (/Android/i.test(navigator.userAgent) || /\bwv\b/i.test(navigator.userAgent));
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const youtubeIframeRef = useRef<HTMLIFrameElement | null>(null);
   const youtubePlayerRef = useRef<any>(null);
@@ -1171,13 +1174,61 @@ function WatchVideoInner() {
     }
 
     if (saneMediaRange) {
+      // An EVENT HLS playlist requested from the class start should expose a
+      // timeline close to elapsed class time. Some Shaka/MSE combinations
+      // expose only a tiny/rolling seekable window even though the parent
+      // manifest explicitly requested the full event timeline. In that case
+      // use the event's presentation-time coordinate (0 = class start).
+      const isScheduledLiveHlsWeb =
+        isLiveStream &&
+        playbackKind === 'live' &&
+        playbackDeviceMode === 'HLS' &&
+        !params.sourceUrl &&
+        Boolean(params.parentId && params.childId) &&
+        videoPayload?.data?.deliveryMode === 'direct' &&
+        !nativePlaybackDevice &&
+        Number.isFinite(effectiveLiveStartMs) &&
+        effectiveLiveStartMs > 0;
+      const eventElapsed = isScheduledLiveHlsWeb
+        ? (Date.now() - effectiveLiveStartMs) / 1000
+        : NaN;
+      if (
+        isScheduledLiveHlsWeb &&
+        Number.isFinite(eventElapsed) &&
+        eventElapsed >= 1 &&
+        eventElapsed <= MAX_REASONABLE_LIVE_WINDOW &&
+        seekableSpan < eventElapsed - 30
+      ) {
+        return { start: 0, end: eventElapsed, source: 'hls-event' as const };
+      }
       return { start: seekableStart, end: seekableEnd, source: 'media' as const };
     }
 
-    // On live HLS, media.duration can appear finite while old segments are
-    // unavailable. Only Shaka.seekRange() or media.seekable proves DVR support.
-    // Do not advertise a fake 0..duration history to the student.
-    if (isLiveStream) return { start: current, end: current, source: 'no-dvr' as const };
+    // The parent EVENT manifest can be a valid full-class timeline while the
+    // video element exposes no useful seekable range. Fall back to elapsed
+    // class time only for the authenticated scheduled live web HLS path.
+    if (isLiveStream) {
+      const isScheduledLiveHlsWeb =
+        playbackKind === 'live' &&
+        playbackDeviceMode === 'HLS' &&
+        !params.sourceUrl &&
+        Boolean(params.parentId && params.childId) &&
+        videoPayload?.data?.deliveryMode === 'direct' &&
+        !nativePlaybackDevice &&
+        Number.isFinite(effectiveLiveStartMs) &&
+        effectiveLiveStartMs > 0;
+      const eventElapsed = isScheduledLiveHlsWeb
+        ? (Date.now() - effectiveLiveStartMs) / 1000
+        : NaN;
+      if (
+        Number.isFinite(eventElapsed) &&
+        eventElapsed >= 1 &&
+        eventElapsed <= MAX_REASONABLE_LIVE_WINDOW
+      ) {
+        return { start: 0, end: eventElapsed, source: 'hls-event' as const };
+      }
+      return { start: current, end: current, source: 'no-dvr' as const };
+    }
     const duration = Number(video?.duration);
     if (Number.isFinite(duration) && duration > 0 && duration <= MAX_REASONABLE_LIVE_WINDOW) {
       return { start: 0, end: duration, source: 'duration' as const };
@@ -2454,9 +2505,7 @@ function WatchVideoInner() {
         const mayAppendOwnedHlsStart =
           videoPayload?.data?.ownedMedia === true &&
           videoPayload?.data?.allowLiveManifestStart === true;
-        const nativePlayback =
-          typeof navigator !== 'undefined' &&
-          (/Android/i.test(navigator.userAgent) || /\bwv\b/i.test(navigator.userAgent));
+        const nativePlayback = nativePlaybackDevice;
         const mayAppendAuthenticatedLiveWebStart =
           playbackKind === 'live' &&
           playbackDeviceMode === 'HLS' &&
@@ -2652,15 +2701,39 @@ function WatchVideoInner() {
             const r = player.seekRange?.();
             const start = Number(r?.start || 0);
             const end = Number(r?.end || 0);
-            if (Number.isFinite(end) && end > start && end - start <= 12 * 60 * 60) {
-              const liveTarget = Math.max(start, end - 1.0);
-              pendingSeekTargetRef.current = null;
+            const validPlayerRange =
+              Number.isFinite(start) && Number.isFinite(end) &&
+              end > start && end - start <= 12 * 60 * 60;
+            const expectedEventEnd = authenticatedScheduledHlsLive &&
+              Number.isFinite(effectiveLiveStartMs) && effectiveLiveStartMs > 0
+                ? (Date.now() - effectiveLiveStartMs) / 1000
+                : NaN;
+            const useClassStartTimeline =
+              authenticatedScheduledHlsLive &&
+              Number.isFinite(expectedEventEnd) &&
+              expectedEventEnd >= 1 &&
+              expectedEventEnd <= 12 * 60 * 60 &&
+              (!shakaReportsLive || !validPlayerRange || end - start < expectedEventEnd - 30);
+
+            const timelineStart = useClassStartTimeline ? 0 : start;
+            const timelineEnd = useClassStartTimeline ? expectedEventEnd : end;
+            if (
+              (useClassStartTimeline || validPlayerRange) &&
+              Number.isFinite(timelineEnd) &&
+              timelineEnd > timelineStart &&
+              timelineEnd - timelineStart <= 12 * 60 * 60
+            ) {
+              const liveTarget = Math.max(timelineStart, timelineEnd - 1.25);
+              pendingSeekTargetRef.current = liveTarget;
               liveUserRewoundRef.current = false;
               liveStartupSyncUntilRef.current = Date.now() + 4500;
               liveStartupSyncAttemptsRef.current = 0;
 
               try {
-                if (typeof (player as any).goToLive === "function") {
+                // Shaka's goToLive relies on its internal isLive() result. For
+                // an authenticated EVENT HLS playlist that Shaka reports as
+                // VOD, seek the mapped presentation time directly instead.
+                if (shakaReportsLive && typeof (player as any).goToLive === "function") {
                   (player as any).goToLive();
                 } else {
                   video.currentTime = liveTarget;
@@ -2670,10 +2743,11 @@ function WatchVideoInner() {
               }
 
               setDisplayCurrent(liveTarget);
-              setSeekRangeStart(start);
-              setSeekRangeEnd(end);
+              setSeekRangeStart(timelineStart);
+              setSeekRangeEnd(timelineEnd);
+              setDisplayDuration(timelineEnd - timelineStart);
               setShowGoLive(false);
-              liveEdgeMediaTimeRef.current = end;
+              liveEdgeMediaTimeRef.current = timelineEnd;
               liveEdgeWallClockRef.current = Date.now();
             }
           } catch {}
@@ -2764,8 +2838,13 @@ function WatchVideoInner() {
             liveStartupSyncAttemptsRef.current += 1;
             const liveTarget = Math.max(start, end - 1.0);
             try {
-              if (typeof (player as any).goToLive === "function") (player as any).goToLive();
-              else video.currentTime = liveTarget;
+              if (typeof (player as any).isLive === "function" &&
+                  (player as any).isLive() &&
+                  typeof (player as any).goToLive === "function") {
+                (player as any).goToLive();
+              } else {
+                video.currentTime = liveTarget;
+              }
               c = liveTarget;
               setDisplayCurrent(liveTarget);
               behind = false;
@@ -3026,7 +3105,12 @@ function WatchVideoInner() {
 
       const target = Math.max(Number(start || 0), Number(end || video.currentTime) - 0.75);
 
-      if (player && typeof (player as any).goToLive === "function") {
+      if (
+        player &&
+        typeof (player as any).isLive === "function" &&
+        (player as any).isLive() &&
+        typeof (player as any).goToLive === "function"
+      ) {
         (player as any).goToLive();
         setDisplayCurrent(target);
         setShowGoLive(false);
