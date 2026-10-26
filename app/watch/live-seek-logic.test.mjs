@@ -43,12 +43,14 @@ test("live scrub freezes range and does not pause 6 seconds or seek on cancel",(
   assert.doesNotMatch(watch,/if \(behindLive && shouldPlay\) \{\s*try \{ video\.pause/);
 });
 
-test("HLS live rewind preserves PROGRAM-DATE-TIME and disables gap jumping", () => {
+test("live HLS uses the authenticated PW-style EVENT timeline on web", () => {
+  assert.match(watch, /ensureLiveEventStart\(url: string, startMs: number, permittedByOwner = false, permittedByLiveWeb = false\)/);
+  assert.match(watch, /playbackKind === 'live'[\s\S]*playbackDeviceMode === 'HLS'[\s\S]*deliveryMode === 'direct'[\s\S]*!nativePlayback/);
+  assert.match(watch, /const isLive = shakaReportsLive \|\| authenticatedScheduledHlsLive/);
   assert.match(watch, /ignoreManifestProgramDateTime:\s*false/);
   assert.match(watch, /sequenceMode:\s*false/);
-  assert.match(watch, /getPlayheadTimeAsDate\?\.\(\)/);
   assert.match(watch, /jumpLargeGaps:\s*!\(playbackDeviceMode === 'HLS'\)/);
-  assert.match(watch, /Broadcast wall-clock from HLS EXT-X-PROGRAM-DATE-TIME/);
+  assert.doesNotMatch(watch, /live-program-clock/);
 });
 
 test("live range rejects HLS/MSE 32-bit overflow duration", () => {
