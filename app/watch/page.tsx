@@ -1078,15 +1078,20 @@ function WatchVideoInner() {
             raw?.lectureDetails || raw?.liveDetails || raw;
 
           const exactStartMs = firstFiniteTimeMs(
-            details?.classActiveTime,
-            raw?.classActiveTime,
-            match?.classActiveTime,
+            // Match PW's start=<epoch> convention: use the scheduled class
+            // start first, with classActiveTime only as a fallback.
             details?.startTime,
             raw?.startTime,
             match?.startTime,
             details?.scheduleStartTime,
             raw?.scheduleStartTime,
-            match?.scheduleStartTime
+            match?.scheduleStartTime,
+            details?.scheduledStartTime,
+            raw?.scheduledStartTime,
+            match?.scheduledStartTime,
+            details?.classActiveTime,
+            raw?.classActiveTime,
+            match?.classActiveTime
           );
 
           if (Number.isFinite(exactStartMs) && exactStartMs > 0) {
@@ -1229,11 +1234,12 @@ function WatchVideoInner() {
           ? detectedLiveStartMs
           : firstFiniteTimeMs(
               params.startTime,
-              videoPayload?.data?.classActiveTime,
-              videoPayload?.data?.liveStartTime,
               videoPayload?.data?.startTime,
               videoPayload?.data?.scheduleStartTime,
-              videoPayload?.data?.scheduledStartTime
+              videoPayload?.data?.scheduledStartTime,
+              detectedLiveStartMs,
+              videoPayload?.data?.classActiveTime,
+              videoPayload?.data?.liveStartTime
             )
       );
 
