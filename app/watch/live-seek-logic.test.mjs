@@ -43,6 +43,14 @@ test("live scrub freezes range and does not pause 6 seconds or seek on cancel",(
   assert.doesNotMatch(watch,/if \(behindLive && shouldPlay\) \{\s*try \{ video\.pause/);
 });
 
+test("HLS live rewind preserves PROGRAM-DATE-TIME and disables gap jumping", () => {
+  assert.match(watch, /ignoreManifestProgramDateTime:\s*false/);
+  assert.match(watch, /sequenceMode:\s*false/);
+  assert.match(watch, /getPlayheadTimeAsDate\?\.\(\)/);
+  assert.match(watch, /jumpLargeGaps:\s*!\(playbackDeviceMode === 'HLS'\)/);
+  assert.match(watch, /Broadcast wall-clock from HLS EXT-X-PROGRAM-DATE-TIME/);
+});
+
 test("no fake 1-second live seek if provider gives no DVR window",()=>{
   assert.match(watch,/source: 'no-dvr'/);
   assert.match(watch,/window\.end - window\.start < 2/);
