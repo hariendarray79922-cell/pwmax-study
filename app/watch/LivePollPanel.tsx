@@ -11,13 +11,15 @@ import type LecturePollPanel from "./LecturePollPanel";
 import "./lecture-polls.css";
 
 type Props = ComponentProps<typeof LecturePollPanel> & {
-  liveReactions?: Array<{key:string; label:string}>;
-  onLiveReaction?: (key:string,label:string) => void;
+  liveLeaderboardLoading?: boolean;
+  liveLeaderboardLoaded?: boolean;
+  liveLeaderboardError?: string;
 };
 
 export default function LivePollPanel(props: Props) {
-  const { polls, answers, pollStartedAt, liveRankings, liveReactions,
-    onLiveReaction, onLiveLeaderboard, onSkip,
+  const { polls, answers, pollStartedAt, liveRankings,
+    liveLeaderboardLoading = false, liveLeaderboardLoaded = false,
+    liveLeaderboardError = "", onLiveLeaderboard, onSkip,
     onAnswer, onAnswerInteger, onAnswerNumerical } = props;
   const [wallNow, setWallNow] = useState(() => Date.now());
   const [selected, setSelected] = useState<number[]>([]);
@@ -50,7 +52,15 @@ export default function LivePollPanel(props: Props) {
       {!poll ? <div className="pw-poll-empty"><strong>No active poll</strong>
         <p>When the teacher starts a poll, it will open here automatically.</p>
         <button type="button" className="pw-poll-see-leaderboard"
-          onClick={onLiveLeaderboard}>See Leaderboard</button>
+          disabled={liveLeaderboardLoading}
+          aria-busy={liveLeaderboardLoading}
+          onClick={onLiveLeaderboard}>
+          {liveLeaderboardLoading ? "Loading leaderboard…" :
+            liveLeaderboardLoaded ? "Refresh Leaderboard" : "See Leaderboard"}
+        </button>
+        {liveLeaderboardError && (
+          <p className="pw-live-leaderboard-status" role="status">{liveLeaderboardError}</p>
+        )}
         {(liveRankings?.length||0)>0 && <div className="pw-live-ranks"
           aria-label="Official live class leaderboard">
           <h4>Class Leaderboard</h4>
@@ -110,7 +120,15 @@ export default function LivePollPanel(props: Props) {
         </div>}
         <button type="button" className="pw-poll-see-leaderboard"
           title="View class leaderboard even without answering"
-          onClick={onLiveLeaderboard}>See Leaderboard</button>
+          disabled={liveLeaderboardLoading}
+          aria-busy={liveLeaderboardLoading}
+          onClick={onLiveLeaderboard}>
+          {liveLeaderboardLoading ? "Loading leaderboard…" :
+            liveLeaderboardLoaded ? "Refresh Leaderboard" : "See Leaderboard"}
+        </button>
+        {liveLeaderboardError && (
+          <p className="pw-live-leaderboard-status" role="status">{liveLeaderboardError}</p>
+        )}
         {(liveRankings?.length||0)>0 && <div className="pw-live-ranks">
           <h4>Leaderboard</h4>
           {(liveRankings||[]).map(row=><div key={row.rank} className="pw-live-rank">
@@ -127,16 +145,13 @@ export default function LivePollPanel(props: Props) {
           </div>)}
           <small>PW provider rankings · Local practice submissions are not included.</small>
         </div>}
-        {(liveRankings?.length||0)===0 && <small className="pw-poll-muted">
-          The official leaderboard may not be published yet.
-        </small>}
-        {(liveReactions?.length||0)>0 && (
-          <div className="pw-live-poll-reactions" role="group" aria-label="Live reaction preview">
-            {liveReactions?.map(emoji => <button type="button" key={emoji.key}
-              aria-label={emoji.label === "Clear" ? "Clear local reactions" : "Local reaction " + emoji.label}
-              title={emoji.label === "Clear" ? "Clear local reactions" : "Reaction preview (not sent to PW)"}
-              onClick={() => onLiveReaction?.(emoji.key,emoji.label)}>{emoji.label}</button>)}
-          </div>
+        {(liveRankings?.length||0)===0 && (
+          <small className="pw-poll-muted">
+            {liveLeaderboardLoading ? "Checking the official leaderboard…" :
+              liveLeaderboardError || (liveLeaderboardLoaded
+                ? "No official leaderboard is available yet."
+                : "The official leaderboard may not be published yet.")}
+          </small>
         )}
         <button type="button" className="pw-live-poll-close" onClick={onSkip}>Skip / Close</button>
       </div>}
