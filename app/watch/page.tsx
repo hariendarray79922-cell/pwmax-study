@@ -283,6 +283,7 @@ function WatchVideoInner() {
   const [youtubeDuration, setYoutubeDuration] = useState(0);
   const [youtubeBuffered, setYoutubeBuffered] = useState(0);
   const playerRef = useRef<any>(null);
+  const liveAuxSocketRef = useRef<WebSocket | null>(null);
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -387,6 +388,9 @@ function WatchVideoInner() {
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
   const [liveRankings, setLiveRankings] = useState<Array<{rank:number;name:string;timeTakenMs:number|null}>>([]);
+  const [liveLeaderboardLoading, setLiveLeaderboardLoading] = useState(false);
+  const [liveLeaderboardLoaded, setLiveLeaderboardLoaded] = useState(false);
+  const [liveLeaderboardError, setLiveLeaderboardError] = useState("");
   const [lecturePollsError, setLecturePollsError] = useState("");
   const [lecturePollsDiagnostic, setLecturePollsDiagnostic] = useState<{
     vpdStartEvents?:number; parsedPolls?:number; ignoredStarts?:number;
@@ -402,6 +406,8 @@ function WatchVideoInner() {
   const closedLivePollsRef = useRef<Set<string>>(new Set());
   const lastLivePollIdRef = useRef("");
   const livePollEmptyCountRef = useRef(0);
+  const liveLeaderboardPendingRef = useRef(false);
+  const localReactionIdRef = useRef(0);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [livePinnedChats, setLivePinnedChats] = useState<Array<{id:string;text:string;user:string}>>([]);
   const [chatProfiles, setChatProfiles] = useState<Record<string, PwAuthorProfile>>({});
@@ -850,6 +856,10 @@ function WatchVideoInner() {
     setSlidePopup(null);
     setLecturePolls([]);
     setLiveRankings([]);
+    setLiveLeaderboardLoading(false);
+    setLiveLeaderboardLoaded(false);
+    setLiveLeaderboardError("");
+    liveLeaderboardPendingRef.current = false;
     setLivePinnedChats([]);
     setLecturePollsLoading(false);
     setLecturePollsError("");
@@ -1863,6 +1873,9 @@ function WatchVideoInner() {
         setLecturePolls(prev => prev.length ? [] : prev);
         setSelectedPollId(null);
         setLiveRankings([]);
+        setLiveLeaderboardLoading(false);
+        setLiveLeaderboardLoaded(false);
+        setLiveLeaderboardError("");
       }
       return;
     }
@@ -1870,6 +1883,12 @@ function WatchVideoInner() {
         !/^[a-zA-Z0-9_-]{12,80}$/.test(source.id) ||
         !Array.isArray(source.options) ||
         closedLivePollsRef.current.has(source.id)) return;
+    if (lastLivePollIdRef.current && lastLivePollIdRef.current !== source.id) {
+      setLiveRankings([]);
+      setLiveLeaderboardLoading(false);
+      setLiveLeaderboardLoaded(false);
+      setLiveLeaderboardError("");
+    }
     lastLivePollIdRef.current = source.id;
     livePollEmptyCountRef.current = 0;
     const options = source.options.slice(0,12).filter((o:any)=>
@@ -1922,53 +1941,79 @@ function WatchVideoInner() {
     }
   }, [params.parentId,params.childId]);
 
-  // Background ranking refresh only after a local answer; unanswered users
-  // can explicitly view the public class leaderboard through the button.
   const liveCurrentPoll = playbackKind === "live" ? lecturePolls[0] : null;
   const liveCurrentPollId = liveCurrentPoll?.id || "";
   const liveCurrentPollStarted = liveCurrentPollId ?
     Number(pollStartedAt[liveCurrentPollId] || 0) : 0;
   const liveCurrentPollDuration = liveCurrentPoll?.votingDurationSeconds || 30;
+
+  const fetchLiveLeaderboard = useCallback(async (): Promise<boolean> => {
+    if (playbackKind !== "live" || !params.parentId || !params.childId) return false;
+    if (liveLeaderboardPendingRef.current) return false;
+    liveLeaderboardPendingRef.current = true;
+    setLiveLeaderboardLoading(true);
+    setLiveLeaderboardError("");
+    const scope = params.parentId + ":" + params.childId;
+    try {
+      const q = new URLSearchParams({
+        batchId: params.parentId,
+        scheduleId: params.childId,
+        leaderboard: "1"
+      });
+      const response = await fetch("/api/live-poll?" + q.toString(), {
+        credentials: "include",
+        cache: "no-store"
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.success !== true || !Array.isArray(data?.leaderboard)) {
+        throw new Error("Leaderboard unavailable");
+      }
+      // Don't let a slow response for an old lecture overwrite the new panel.
+      if (scope !== params.parentId + ":" + params.childId) return false;
+      const rows = data.leaderboard.filter((row: any) =>
+        row && Number.isSafeInteger(Number(row.rank)) &&
+        Number(row.rank) > 0 && typeof row.name === "string" && row.name.trim()
+      ).slice(0, 10);
+      setLiveRankings(rows);
+      setLiveLeaderboardLoaded(true);
+      return rows.length > 0;
+    } catch {
+      setLiveLeaderboardLoaded(true);
+      setLiveLeaderboardError("Couldn’t load the official leaderboard. Tap to retry.");
+      return false;
+    } finally {
+      liveLeaderboardPendingRef.current = false;
+      setLiveLeaderboardLoading(false);
+    }
+  }, [playbackKind, params.parentId, params.childId]);
+
+  // Poll rankings are requested after voting closes and are retryable from the
+  // Poll panel. Provider ranks remain provider-backed; local practice votes
+  // never enter this list.
   useEffect(() => {
     if (!liveCurrentPollId || !liveCurrentPollStarted ||
-        liveRankings.length ||
-        !params.parentId || !params.childId) return;
+        liveRankings.length || !params.parentId || !params.childId) return;
     let disposed = false;
-    let pending = false;
     let attempts = 0;
     let timer: ReturnType<typeof setInterval> | null = null;
     const update = async () => {
-      if (disposed || pending || attempts >= 6 ||
-          document.visibilityState !== "visible") return;
-      if (Date.now() < liveCurrentPollStarted + liveCurrentPollDuration*1000) return;
+      if (disposed || attempts >= 6 || document.visibilityState !== "visible" ||
+          liveLeaderboardPendingRef.current) return;
+      if (Date.now() < liveCurrentPollStarted + liveCurrentPollDuration * 1000) return;
       attempts++;
-      pending = true;
-      try {
-        const q = new URLSearchParams({
-          batchId:params.parentId,scheduleId:params.childId,leaderboard:"1"
-        });
-        const response = await fetch("/api/live-poll?" + q.toString(),{
-          credentials:"include",cache:"no-store"
-        });
-        if (!response.ok) return;
-        const data = await response.json();
-        if (!disposed && Array.isArray(data?.leaderboard) && data.leaderboard.length) {
-          setLiveRankings(data.leaderboard);
-        }
-      } catch {} finally {
-        pending = false;
-        if (attempts >= 6 && timer) clearInterval(timer);
-      }
+      const found = await fetchLiveLeaderboard();
+      if (found && timer) clearInterval(timer);
+      if (attempts >= 6 && timer) clearInterval(timer);
     };
     void update();
-    timer = setInterval(() => {void update();},12_000);
+    timer = setInterval(() => { void update(); }, 12_000);
     return () => {
-      disposed=true;
+      disposed = true;
       if (timer) clearInterval(timer);
     };
   }, [
-    liveCurrentPollId,liveCurrentPollStarted,
-    liveCurrentPollDuration,liveRankings.length,params.parentId,params.childId
+    liveCurrentPollId, liveCurrentPollStarted, liveCurrentPollDuration,
+    liveRankings.length, params.parentId, params.childId, fetchLiveLeaderboard
   ]);
 
   const liveAuxPanelRef = useRef(activePanel);
@@ -2126,6 +2171,7 @@ function WatchVideoInner() {
           "pwmax-live-aux-v1","ticket." + ticketData.ticket
         ]);
         socket = ws;
+        liveAuxSocketRef.current = ws;
         // Both onopen watchdog and onmessage update the same liveness clock.
         let lastSnapshotAt = Date.now();
         ws.onopen = () => {
@@ -2182,13 +2228,18 @@ function WatchVideoInner() {
                 lastSnapshotAt = Date.now();
               }
               applyLiveSnapshot(message);
+            } else if (message.type === "error") {
+              setChatLoading(false);
+              setChatError("Live chat temporarily unavailable; retrying automatically…");
             }
           } catch {}
         };
         ws.onerror = () => { /* close controls retry/fallback */ };
         ws.onclose = () => {
           if (interval) {clearInterval(interval);interval=null;}
+          if (liveAuxSocketRef.current === ws) liveAuxSocketRef.current = null;
           if (cancelled) return;
+          setChatLoading(false);
           if (attempts >= 3) startFallback();
           queueReconnect();
         };
@@ -2218,6 +2269,7 @@ function WatchVideoInner() {
       document.removeEventListener("visibilitychange",resumeLiveConnection);
       window.removeEventListener("online",resumeLiveConnection);
       if (socket) socket.close();
+      if (liveAuxSocketRef.current === socket) liveAuxSocketRef.current = null;
       if (interval) clearInterval(interval);
       if (fallbackInterval) clearInterval(fallbackInterval);
       if (retryTimer) clearTimeout(retryTimer);
@@ -3081,34 +3133,57 @@ function WatchVideoInner() {
     if (!video) return;
 
     try {
-      const { start, end } = getAvailableSeekWindow();
+      const range = getAvailableSeekWindow();
+      const safe = normalizeDvrWindow(range.start, range.end, 12 * 60 * 60);
       pendingSeekTargetRef.current = null;
       liveUserRewoundRef.current = false;
       liveStartupSyncUntilRef.current = 0;
-      liveDvrConfig(false);
-
-      const target = Math.max(Number(start || 0), Number(end || video.currentTime) - 0.75);
-
-      if (
-        player &&
-        typeof (player as any).isLive === "function" &&
-        (player as any).isLive() &&
-        typeof (player as any).goToLive === "function"
-      ) {
-        (player as any).goToLive();
-        setDisplayCurrent(target);
-        setShowGoLive(false);
-        video.play().catch(() => {});
-      } else {
-        commitSeek(target, true);
-      }
-
+      liveStartupSyncAttemptsRef.current = 0;
       setRate(1);
       video.playbackRate = 1;
-      setShowGoLive(false);
+
+      if (safe && safe.end - safe.start >= 1) {
+        // Seeking to the actual seek-window end works for both true-live
+        // streams and EVENT HLS streams that Shaka mislabels as VOD.
+        const target = Math.max(safe.start, safe.end - 0.75);
+        commitSeek(target, true);
+        setShowGoLive(false);
+        return;
+      }
+
+      // Fallback only when the media element has no valid timeline to target.
+      if (player && typeof (player as any).isLive === "function" &&
+          (player as any).isLive() &&
+          typeof (player as any).goToLive === "function") {
+        (player as any).goToLive();
+        video.play().catch(() => {});
+        setShowGoLive(false);
+        return;
+      }
+      video.play().catch(() => {});
     } catch {}
   };
   
+  const refreshLiveChat = () => {
+    if (!chatLiveMode) return;
+    setChatError("");
+    const socket = liveAuxSocketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      setChatLoading(true);
+      try {
+        socket.send(JSON.stringify({ type: "sync", scope: "chat" }));
+      } catch {
+        setChatLoading(false);
+        setChatError("Live chat connection interrupted; retrying automatically…");
+      }
+    } else {
+      setChatError("Live chat is reconnecting; retrying automatically…");
+      // The existing connection lifecycle listens for online and remints the
+      // short-lived ticket rather than opening an unauthenticated socket.
+      window.dispatchEvent(new Event("online"));
+    }
+  };
+
   const goToCurrentChatOrLive = () => {
     // Live Chat: go to both the playback live edge and the latest message.
     // Recorded Comments: just show the newest recorded comment; never
@@ -3293,25 +3368,26 @@ function WatchVideoInner() {
   };
 
   const sendLocalReaction = (key: string, label: string) => {
-    // The supplied PW HAR captured only the emoji catalog GET, not a
-    // reaction POST/WebSocket publish contract. Reactions remain local
-    // visual feedback; never display a false provider submit success.
+    // The captured PW traffic exposes the emoji catalogue but not an authorized
+    // reaction publish endpoint. Keep feedback honest and local until that
+    // provider contract is available; never simulate a provider send success.
     if (label === "Clear") {
       setLiveReactionCounts({});
       setReactionPops([]);
       return;
     }
     setLiveReactionCounts(prev => ({
-      ...prev,[key]:Number(prev[key] || 0)+1
+      ...prev, [key]: Number(prev[key] || 0) + 1
     }));
     const pop: LiveReactionPop = {
-      id:Date.now()+Math.floor(Math.random()*1000),label,
-      x:Math.floor(Math.random()*18)
+      id: ++localReactionIdRef.current,
+      label,
+      x: Math.floor(Math.random() * 18)
     };
-    setReactionPops(prev => [...prev,pop].slice(-8));
+    setReactionPops(prev => [...prev, pop].slice(-8));
     window.setTimeout(() => {
       setReactionPops(prev => prev.filter(item => item.id !== pop.id));
-    },1900);
+    }, 1900);
   };
 
   const handleDownload = () => {
@@ -3814,16 +3890,10 @@ function WatchVideoInner() {
                 diagnostics={lecturePollsDiagnostic}
                 live={playbackKind === 'live'}
                 liveRankings={liveRankings}
-                liveReactions={chatLiveMode ? liveEmojiOptions : []}
-                onLiveReaction={sendLocalReaction}
-                onLiveLeaderboard={() => {
-                  if(playbackKind!=="live" || !params.parentId || !params.childId)return;
-                  const q=new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,leaderboard:"1"});
-                  void fetch("/api/live-poll?"+q.toString(),{credentials:"include",cache:"no-store"})
-                    .then(r=>r.ok?r.json():null).then(result=>{
-                      if(Array.isArray(result?.leaderboard))setLiveRankings(result.leaderboard);
-                    }).catch(()=>{});
-                }}
+                liveLeaderboardLoading={liveLeaderboardLoading}
+                liveLeaderboardLoaded={liveLeaderboardLoaded}
+                liveLeaderboardError={liveLeaderboardError}
+                onLiveLeaderboard={fetchLiveLeaderboard}
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
                 onSelect={id => {
@@ -4057,19 +4127,34 @@ function WatchVideoInner() {
                   </form>
 
                   {chatLiveMode && (
-                    <div className="live-chat-actions" aria-label="Live reactions (local preview)">
+                    <div className="live-chat-actions" aria-label="Live chat actions and local reaction preview">
                       <button type="button" className="live-now-action"
-                        onClick={goToCurrentChatOrLive} title="Live edge and latest chat"
+                        onClick={goToCurrentChatOrLive} title="Jump to live edge and newest chat"
                         aria-label="Go live and jump to newest live chat">
                         <span className="pw-chat-live-dot" aria-hidden="true" /> LIVE
                       </button>
                       <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
-                      {liveEmojiOptions.map(emoji => (
+                      <button type="button" className="live-chat-refresh-action"
+                        onClick={refreshLiveChat} disabled={chatLoading}
+                        title="Refresh live chat now" aria-label="Refresh live chat now">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+                          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M20 7v5h-5" /><path d="M4.7 9A7.5 7.5 0 0 1 18 6.5L20 12" />
+                          <path d="M4 17v-5h5" /><path d="M19.3 15A7.5 7.5 0 0 1 6 17.5L4 12" />
+                        </svg>
+                        {chatLoading ? "Refreshing…" : "Refresh"}
+                      </button>
+                      {liveEmojiOptions.filter(emoji => emoji.label !== "Clear").slice(0,10).map(emoji => (
                         <button type="button" key={emoji.key}
                           onClick={() => sendLocalReaction(emoji.key,emoji.label)}
-                          title={emoji.label === "Clear" ? "Clear local reactions" : "React locally (not sent to PW)"}
-                          aria-label={emoji.label === "Clear" ? "Clear local reactions" : "Local reaction " + emoji.label}>
+                          title="Quick reaction preview — local to this player"
+                          aria-label={"Local reaction preview " + emoji.label}>
                           {emoji.label}
+                          {Number(liveReactionCounts[emoji.key] || 0) > 0 && (
+                            <small style={{marginLeft:4,fontSize:9,opacity:.8}}>
+                              {liveReactionCounts[emoji.key]}
+                            </small>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -4799,6 +4884,14 @@ function WatchVideoInner() {
           border-color:#6e54e8;
           background:#6e54e8;
           color:#fff;
+        }
+        .live-chat-actions .live-chat-refresh-action {
+          display:inline-flex;align-items:center;justify-content:center;gap:4px;
+          min-width:63px;background:#f7f7fb;color:#55586b;border-color:#e6e5ef;
+          font-size:11px;
+        }
+        .live-chat-actions .live-chat-refresh-action:disabled {
+          opacity:.65;cursor:progress;
         }
 
         .live-reaction-float-layer {
