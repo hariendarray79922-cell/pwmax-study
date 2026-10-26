@@ -47,6 +47,10 @@ test("live HLS uses the authenticated PW-style EVENT timeline on web", () => {
   assert.match(watch, /ensureLiveEventStart, inheritCloudFrontAuthParams/);
   assert.match(watch, /playbackKind === 'live'[\s\S]*playbackDeviceMode === 'HLS'[\s\S]*deliveryMode === 'direct'[\s\S]*!nativePlayback/);
   assert.match(watch, /const isLive = shakaReportsLive \|\| authenticatedScheduledHlsLive/);
+  assert.match(watch, /const shouldUseEventTimeline =[\\s\\S]*observedSpan < eventElapsed - 30/);
+  assert.match(watch, /const useClassStartTimeline =[\\s\\S]*!shakaReportsLive/);
+  assert.match(watch, /if \(shakaReportsLive && typeof \(player as any\)\.goToLive === "function"\)/);
+  assert.match(watch, /const isScheduledLiveHlsWeb =[\\s\\S]*source: 'hls-event'/);
   assert.match(watch, /const authenticatedScheduledHlsLive =[\s\S]*deliveryMode === 'direct' &&\s*!nativePlayback/);
   assert.match(watch, /ignoreManifestProgramDateTime:\s*false/);
   assert.match(watch, /sequenceMode:\s*false/);
