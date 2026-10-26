@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
-import { inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
+import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
@@ -98,20 +98,6 @@ function directWatchUrl(value: string) {
   } catch {}
 
   return { url: raw, youtube: false };
-}
-
-function ensureLiveEventStart(url: string, startMs: number, permittedByOwner = false, permittedByLiveWeb = false) {
-  const raw = s(url);
-  // Provider HLS live-event playlists use start=<class-start-epoch> to expose
-  // the full EVENT timeline, exactly as PW's web player does. Only pass this
-  // permission for authenticated scheduled live web playback; native APK and
-  // user-supplied media keep their original URLs unchanged.
-  if (!permittedByOwner && !permittedByLiveWeb) return raw;
-  if (!raw || !/\.m3u8(?:$|\?)/i.test(raw)) return raw;
-  if (/[?&]start=\d+/i.test(raw)) return raw;
-  if (!Number.isFinite(startMs) || startMs <= 0) return raw;
-  const epoch = Math.floor(startMs / 1000);
-  return `${raw}${raw.includes("?") ? "&" : "?"}start=${epoch}`;
 }
 
 function formatTime(sec: number) {
