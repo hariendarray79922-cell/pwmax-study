@@ -2630,7 +2630,8 @@ function WatchVideoInner() {
           playbackDeviceMode === 'HLS' &&
           !params.sourceUrl &&
           Boolean(params.parentId && params.childId) &&
-          videoPayload?.data?.deliveryMode === 'direct';
+          videoPayload?.data?.deliveryMode === 'direct' &&
+          !nativePlayback;
         const isLive = shakaReportsLive || authenticatedScheduledHlsLive;
         setIsLiveStream(isLive);
         isVODRef.current = !isLive;
