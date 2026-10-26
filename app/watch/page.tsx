@@ -465,6 +465,8 @@ function WatchVideoInner() {
       sourceKind: s(search.get("source")),
     };
   }, [search]);
+  const liveLeaderboardScopeRef = useRef("");
+  liveLeaderboardScopeRef.current = params.parentId + ":" + params.childId;
 
   const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
   // manualMpd=1 is a separate explicit workflow: first enter/send metadata,
@@ -1969,7 +1971,7 @@ function WatchVideoInner() {
         throw new Error("Leaderboard unavailable");
       }
       // Don't let a slow response for an old lecture overwrite the new panel.
-      if (scope !== params.parentId + ":" + params.childId) return false;
+      if (scope !== liveLeaderboardScopeRef.current) return false;
       const rows = data.leaderboard.filter((row: any) =>
         row && Number.isSafeInteger(Number(row.rank)) &&
         Number(row.rank) > 0 && typeof row.name === "string" && row.name.trim()
@@ -1978,12 +1980,16 @@ function WatchVideoInner() {
       setLiveLeaderboardLoaded(true);
       return rows.length > 0;
     } catch {
-      setLiveLeaderboardLoaded(true);
-      setLiveLeaderboardError("Couldn’t load the official leaderboard. Tap to retry.");
+      if (scope === liveLeaderboardScopeRef.current) {
+        setLiveLeaderboardLoaded(true);
+        setLiveLeaderboardError("Couldn’t load the official leaderboard. Tap to retry.");
+      }
       return false;
     } finally {
-      liveLeaderboardPendingRef.current = false;
-      setLiveLeaderboardLoading(false);
+      if (scope === liveLeaderboardScopeRef.current) {
+        liveLeaderboardPendingRef.current = false;
+        setLiveLeaderboardLoading(false);
+      }
     }
   }, [playbackKind, params.parentId, params.childId]);
 
