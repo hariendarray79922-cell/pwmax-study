@@ -100,12 +100,13 @@ function directWatchUrl(value: string) {
   return { url: raw, youtube: false };
 }
 
-function ensureLiveEventStart(url: string, startMs: number, permittedByOwner = false) {
+function ensureLiveEventStart(url: string, startMs: number, permittedByOwner = false, permittedByLiveWeb = false) {
   const raw = s(url);
-  // Never mutate third-party, proxied, or signed manifests merely because a
-  // class has a start time. Extra query fields can invalidate media access.
-  // Only an explicit owned-media backend opt-in permits this feature.
-  if (!permittedByOwner) return raw;
+  // Provider HLS live-event playlists use start=<class-start-epoch> to expose
+  // the full EVENT timeline, exactly as PW's web player does. Only pass this
+  // permission for authenticated scheduled live web playback; native APK and
+  // user-supplied media keep their original URLs unchanged.
+  if (!permittedByOwner && !permittedByLiveWeb) return raw;
   if (!raw || !/\.m3u8(?:$|\?)/i.test(raw)) return raw;
   if (/[?&]start=\d+/i.test(raw)) return raw;
   if (!Number.isFinite(startMs) || startMs <= 0) return raw;
@@ -121,21 +122,6 @@ function formatTime(sec: number) {
   const ss = total % 60;
   if (h > 0) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
-}
-
-function formatProgramClock(value: unknown) {
-  const ms = typeof value === "number"
-    ? value
-    : value instanceof Date
-      ? value.getTime()
-      : Date.parse(String(value ?? ""));
-  if (!Number.isFinite(ms) || ms <= 0) return "";
-  return new Date(ms).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
 }
 
 function chatTimeMs(value: unknown) {
@@ -387,8 +373,6 @@ function WatchVideoInner() {
 
   const [displayCurrent, setDisplayCurrent] = useState(0);
   const [displayDuration, setDisplayDuration] = useState(0);
-  // Actual broadcast wall-clock mapped from HLS EXT-X-PROGRAM-DATE-TIME.
-  const [liveProgramTimeMs, setLiveProgramTimeMs] = useState<number | null>(null);
   const [displayBuffered, setDisplayBuffered] = useState(0);
   
   const [seekRangeStart, setSeekRangeStart] = useState(0);
@@ -2484,9 +2468,25 @@ function WatchVideoInner() {
         const mayAppendOwnedHlsStart =
           videoPayload?.data?.ownedMedia === true &&
           videoPayload?.data?.allowLiveManifestStart === true;
+        const nativePlayback =
+          typeof navigator !== 'undefined' &&
+          (/Android/i.test(navigator.userAgent) || /\\bwv\\b/i.test(navigator.userAgent));
+        const mayAppendAuthenticatedLiveWebStart =
+          playbackKind === 'live' &&
+          playbackDeviceMode === 'HLS' &&
+          !params.sourceUrl &&
+          Boolean(params.parentId && params.childId) &&
+          videoPayload?.data?.deliveryMode === 'direct' &&
+          !nativePlayback;
+        const mayAppendLiveHlsStart = mayAppendOwnedHlsStart || mayAppendAuthenticatedLiveWebStart;
 
         if (playbackKind === 'live' && playbackDeviceMode === 'HLS') {
-          proxyUrl = ensureLiveEventStart(proxyUrl, effectiveLiveStartMs, mayAppendOwnedHlsStart);
+          proxyUrl = ensureLiveEventStart(
+            proxyUrl,
+            effectiveLiveStartMs,
+            mayAppendOwnedHlsStart,
+            mayAppendAuthenticatedLiveWebStart
+          );
         }
 
         const shaka: any = await loadShakaFromCdn();
@@ -2521,7 +2521,12 @@ function WatchVideoInner() {
                 ) {
                   request.uris = request.uris.map((u: string) => {
                     if (/^https?:\/\//i.test(u)) {
-                      return ensureLiveEventStart(u, effectiveLiveStartMs, mayAppendOwnedHlsStart);
+                      return ensureLiveEventStart(
+                        u,
+                        effectiveLiveStartMs,
+                        mayAppendOwnedHlsStart,
+                        mayAppendAuthenticatedLiveWebStart
+                      );
                     }
                     return u;
                   });
@@ -2635,7 +2640,14 @@ function WatchVideoInner() {
         await player.load(proxyUrl);
         if (cancelled) return;
 
-        const isLive = player.isLive();
+        const shakaReportsLive = Boolean(player.isLive());
+        const authenticatedScheduledHlsLive =
+          playbackKind === 'live' &&
+          playbackDeviceMode === 'HLS' &&
+          !params.sourceUrl &&
+          Boolean(params.parentId && params.childId) &&
+          videoPayload?.data?.deliveryMode === 'direct';
+        const isLive = shakaReportsLive || authenticatedScheduledHlsLive;
         setIsLiveStream(isLive);
         isVODRef.current = !isLive;
 
@@ -2707,25 +2719,6 @@ function WatchVideoInner() {
       const player = playerRef.current;
       const video = videoRef.current;
       if (!player || !video) return;
-
-      // Shaka maps HLS EXT-X-PROGRAM-DATE-TIME to the current playhead Date.
-      // Keep this as display/diagnostic timing; all seeks still use Shaka's
-      // presentation-time seek range, which is the same timeline as currentTime.
-      if (isLiveStream && playbackDeviceMode === 'HLS') {
-        let clockMs: number | null = null;
-        try {
-          const dateValue = player.getPlayheadTimeAsDate?.();
-          const parsed = dateValue instanceof Date
-            ? dateValue.getTime()
-            : typeof dateValue === "number"
-              ? dateValue
-              : Date.parse(String(dateValue ?? ""));
-          if (Number.isFinite(parsed) && parsed > 0) clockMs = Math.floor(parsed / 1000) * 1000;
-        } catch {}
-        setLiveProgramTimeMs(previous => previous === clockMs ? previous : clockMs);
-      } else {
-        setLiveProgramTimeMs(previous => previous === null ? previous : null);
-      }
 
       try {
         const range = getAvailableSeekWindow();
@@ -3614,14 +3607,6 @@ function WatchVideoInner() {
                     )
                   ) : (
                     <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
-                  )}
-                  {isLiveStream && liveProgramTimeMs !== null && (
-                    <span
-                      className="time-display live-program-clock"
-                      title="Broadcast wall-clock from HLS EXT-X-PROGRAM-DATE-TIME"
-                    >
-                      {formatProgramClock(liveProgramTimeMs)}
-                    </span>
                   )}
                   <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
                 </div>
