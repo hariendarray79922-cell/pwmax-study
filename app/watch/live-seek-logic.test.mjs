@@ -44,7 +44,7 @@ test("live scrub freezes range and does not pause 6 seconds or seek on cancel",(
 });
 
 test("live HLS uses the authenticated PW-style EVENT timeline on web", () => {
-  assert.match(watch, /ensureLiveEventStart\(url: string, startMs: number, permittedByOwner = false, permittedByLiveWeb = false\)/);
+  assert.match(watch, /ensureLiveEventStart, inheritCloudFrontAuthParams/);
   assert.match(watch, /playbackKind === 'live'[\s\S]*playbackDeviceMode === 'HLS'[\s\S]*deliveryMode === 'direct'[\s\S]*!nativePlayback/);
   assert.match(watch, /const isLive = shakaReportsLive \|\| authenticatedScheduledHlsLive/);
   assert.match(watch, /ignoreManifestProgramDateTime:\s*false/);
