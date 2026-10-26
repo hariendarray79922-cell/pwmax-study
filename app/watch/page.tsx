@@ -1284,8 +1284,9 @@ function WatchVideoInner() {
           type: 'BATCHES', videoContainerType: requestedContainer,
           parentId: params.parentId, childId: params.childId, reqTime: String(Date.now())
         });
-        // Live HLS uses the upstream URL directly; recorded HLS is unchanged.
-        if (playbackKind === 'live' && requestedContainer === 'HLS') qs.set('liveMode', '1');
+        // Live playback of either HLS or DASH uses the original signed URL;
+        // recorded web playback keeps the normal proxy behavior.
+        if (playbackKind === 'live') qs.set('liveMode', '1');
         // A temporary DASH diagnostic; does not affect Live HLS or normal students.
         if (requestedContainer === 'DASH' && search.get('dashProbe') === '1') qs.set('dashProbe', '1');
         const response = await fetch('/api/get-video-url?' + qs.toString(), {
@@ -1461,7 +1462,7 @@ function WatchVideoInner() {
         parentId: params.parentId,
         reqTime: Date.now().toString(),
       });
-      if (playbackKind === 'live' && container === 'HLS') qs.set('liveMode', '1');
+      if (playbackKind === 'live') qs.set('liveMode', '1');
       if (container === 'DASH' && (search.get('dashProbe') === '1' || manualDeviceChoice === 'DASH')) {
         qs.set('dashProbe', '1');
       }
