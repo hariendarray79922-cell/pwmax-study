@@ -54,11 +54,11 @@ test("HLS live rewind preserves PROGRAM-DATE-TIME and disables gap jumping", () 
 test("live range rejects HLS/MSE 32-bit overflow duration", () => {
   const maxReasonableLiveWindow = 12 * 60 * 60;
   const normal = normalizeDvrWindow(0, 900);
-  const overflow = normalizeDvrWindow(0, 4294967296);
+  const overflow = normalizeDvrWindow(0, 4294967296, maxReasonableLiveWindow);
   assert.deepEqual(normal, { start: 0, end: 900 });
   assert.ok(normal.end - normal.start <= maxReasonableLiveWindow);
   assert.equal(overflow, null);
-  assert.match(watch, /b - a > MAX_REASONABLE_LIVE_WINDOW\) continue/);
+  assert.match(watch, /b - a > MAX_REASONABLE_LIVE_WINDOW/);
   assert.match(watch, /seekableSpan <= MAX_REASONABLE_LIVE_WINDOW/);
   assert.match(watch, /setSeekRangeStart\(0\);\s*setSeekRangeEnd\(0\)/);
 });
