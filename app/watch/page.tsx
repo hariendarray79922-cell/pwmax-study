@@ -2867,7 +2867,7 @@ function WatchVideoInner() {
 
   const clampSeekTarget = (target: number) => {
     const range = getAvailableSeekWindow();
-    const safe = normalizeDvrWindow(range.start, range.end);
+    const safe = normalizeDvrWindow(range.start, range.end, isLiveStream ? 12 * 60 * 60 : Infinity);
     if (!safe) return null;
     const clamped = clampDvrTarget(safe, target, isLiveStream);
     return clamped === null ? null : { ...safe, target: clamped };
@@ -2946,7 +2946,7 @@ function WatchVideoInner() {
     if (!rect.width) return null;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const available = progressDragWindowRef.current || (
-      isLiveStream ? normalizeDvrWindow(getAvailableSeekWindow().start, getAvailableSeekWindow().end)
+      isLiveStream ? normalizeDvrWindow(getAvailableSeekWindow().start, getAvailableSeekWindow().end, 12 * 60 * 60)
         : normalizeDvrWindow(0, Number(displayDuration || 0))
     );
     if (!available) return null;
@@ -2960,7 +2960,7 @@ function WatchVideoInner() {
 
   const handleProgressPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const range = getAvailableSeekWindow();
-    const window = isLiveStream ? normalizeDvrWindow(range.start, range.end)
+    const window = isLiveStream ? normalizeDvrWindow(range.start, range.end, 12 * 60 * 60)
       : normalizeDvrWindow(0, Number(displayDuration || range.end));
     // Do not capture pointer when the live origin has no seekable DVR history.
     if (!window || (isLiveStream && window.end - window.start < 2)) return;
