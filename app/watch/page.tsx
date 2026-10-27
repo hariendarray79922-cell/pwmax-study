@@ -2073,10 +2073,10 @@ function WatchVideoInner() {
             const local = prev.filter(msg => msg.isLocal);
             const existing = new Set(local.map(msg => msg.id));
             const incoming = messages.filter(msg => !existing.has(msg.id)).slice(-1000);
-            // Restore a small initial window, then stream the rest in short
-            // batches without freezing mobile UI on a 1000-row response.
-            chatQueueRef.current = incoming.slice(60);
-            return [...incoming.slice(0,60),...local].slice(-1000);
+            // Show up to 100 live comments on the first render, matching the
+            // provider request limit; keep excess rows queued for smooth render.
+            chatQueueRef.current = incoming.slice(100);
+            return [...incoming.slice(0,100),...local].slice(-1000);
           });
         } else {
           setChatMessages(prev => {
