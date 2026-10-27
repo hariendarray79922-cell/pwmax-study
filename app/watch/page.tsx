@@ -388,6 +388,9 @@ function WatchVideoInner() {
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
   const [liveRankings, setLiveRankings] = useState<Array<{rank:number;name:string;timeTakenMs:number|null}>>([]);
+  const [livePollLoading, setLivePollLoading] = useState(false);
+  const [livePollChecked, setLivePollChecked] = useState(false);
+  const [livePollError, setLivePollError] = useState("");
   const [liveLeaderboardLoading, setLiveLeaderboardLoading] = useState(false);
   const [liveLeaderboardLoaded, setLiveLeaderboardLoaded] = useState(false);
   const [liveLeaderboardError, setLiveLeaderboardError] = useState("");
@@ -406,6 +409,8 @@ function WatchVideoInner() {
   const closedLivePollsRef = useRef<Set<string>>(new Set());
   const lastLivePollIdRef = useRef("");
   const livePollEmptyCountRef = useRef(0);
+  const livePollCheckedRef = useRef(false);
+  const livePollRequestPendingRef = useRef(false);
   const liveLeaderboardPendingRef = useRef(false);
   const localReactionIdRef = useRef(0);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -864,6 +869,11 @@ function WatchVideoInner() {
     liveLeaderboardPendingRef.current = false;
     setLivePinnedChats([]);
     setLecturePollsLoading(false);
+    setLivePollLoading(false);
+    setLivePollChecked(false);
+    setLivePollError("");
+    livePollCheckedRef.current = false;
+    livePollRequestPendingRef.current = false;
     setLecturePollsError("");
     setLecturePollsDiagnostic(null);
     setSelectedPollId(null);
@@ -1866,6 +1876,11 @@ function WatchVideoInner() {
   // Live poll source is fetched by the authorized Worker using the CURRENT
   // lecture schedule ID. No hardcoded poll ID or exposed PW bearer token.
   const applyLivePoll = useCallback((source: any, checked = false) => {
+    if (checked || source) {
+      livePollCheckedRef.current = true;
+      setLivePollChecked(true);
+      setLivePollError("");
+    }
     if (!source) {
       const next = livePollMissDecision(livePollEmptyCountRef.current, checked, false);
       livePollEmptyCountRef.current = next.misses;
@@ -1943,6 +1958,47 @@ function WatchVideoInner() {
     }
   }, [params.parentId,params.childId]);
 
+  const refreshLivePoll = useCallback(async (showLoading = true): Promise<boolean> => {
+    if (playbackKind !== "live" || !params.parentId || !params.childId ||
+        livePollRequestPendingRef.current) return false;
+    livePollRequestPendingRef.current = true;
+    const shouldShowLoading = showLoading || !livePollCheckedRef.current;
+    if (shouldShowLoading) setLivePollLoading(true);
+    setLivePollError("");
+    const scope = params.parentId + ":" + params.childId;
+    try {
+      const q = new URLSearchParams({
+        batchId: params.parentId,
+        scheduleId: params.childId
+      });
+      const response = await fetch("/api/live-poll?" + q.toString(), {
+        credentials: "include",
+        cache: "no-store"
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.success !== true ||
+          (data?.checked !== true && !data?.poll)) {
+        throw new Error("Live poll status unavailable");
+      }
+      if (scope !== liveLeaderboardScopeRef.current) return false;
+      livePollCheckedRef.current = true;
+      setLivePollChecked(true);
+      setLivePollError("");
+      applyLivePoll(data.poll, data.checked === true);
+      return true;
+    } catch {
+      if (scope === liveLeaderboardScopeRef.current) {
+        setLivePollError("Couldn’t check the live poll. Tap Retry.");
+      }
+      return false;
+    } finally {
+      if (scope === liveLeaderboardScopeRef.current) {
+        livePollRequestPendingRef.current = false;
+        if (shouldShowLoading) setLivePollLoading(false);
+      }
+    }
+  }, [playbackKind, params.parentId, params.childId, applyLivePoll]);
+
   const liveCurrentPoll = playbackKind === "live" ? lecturePolls[0] : null;
   const liveCurrentPollId = liveCurrentPoll?.id || "";
   const liveCurrentPollStarted = liveCurrentPollId ?
@@ -1967,7 +2023,8 @@ function WatchVideoInner() {
         cache: "no-store"
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || data?.success !== true || !Array.isArray(data?.leaderboard)) {
+      if (!response.ok || data?.success !== true || !Array.isArray(data?.leaderboard) ||
+          (data.leaderboardChecked !== true && data.leaderboard.length === 0)) {
         throw new Error("Leaderboard unavailable");
       }
       // Don't let a slow response for an old lecture overwrite the new panel.
@@ -2117,13 +2174,7 @@ function WatchVideoInner() {
 
     const runPollFallback = async () => {
       if(cancelled || document.visibilityState !== "visible")return;
-      try{
-        const response=await fetch("/api/live-poll?" + qs.toString(),{credentials:"include",cache:"no-store"});
-        if(response.ok){
-          const data=await response.json();
-          if(data.success)applyLivePoll(data.poll,data.checked===true);
-        }
-      }catch{}
+      await refreshLivePoll(false);
     };
     const startFallback = () => {
       if (cancelled || fallbackInterval) return;
@@ -2184,6 +2235,7 @@ function WatchVideoInner() {
           if (cancelled) return;
           if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
           setChatError("");
+          if (!livePollCheckedRef.current) setLivePollLoading(true);
           let lastSyncAt = Date.now();
           lastSnapshotAt = Date.now();
           // Initial snapshot restores chat and slides, then live chat-only
@@ -2223,7 +2275,18 @@ function WatchVideoInner() {
           try {
             const message = JSON.parse(event.data);
             if (message.type === "live-poll") {
+              setLivePollLoading(false);
+              if (message.checked === true || message.poll) {
+                livePollCheckedRef.current = true;
+                setLivePollChecked(true);
+                setLivePollError("");
+              } else {
+                setLivePollError("Couldn’t check the live poll. Tap Retry.");
+              }
               applyLivePoll(message.poll,message.checked===true);
+            } else if (message.type === "live-poll-error") {
+              setLivePollLoading(false);
+              setLivePollError("Couldn’t check the live poll. Tap Retry.");
             } else if (message.type === "live-profiles") {
               mergeChatProfiles(message.profiles);
             } else if (message.type === "snapshot") {
@@ -2246,6 +2309,7 @@ function WatchVideoInner() {
           if (liveAuxSocketRef.current === ws) liveAuxSocketRef.current = null;
           if (cancelled) return;
           setChatLoading(false);
+          setLivePollLoading(false);
           if (attempts >= 3) startFallback();
           queueReconnect();
         };
@@ -2282,7 +2346,8 @@ function WatchVideoInner() {
     };
   }, [
     liveAuxVisible,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows,mergeChatProfiles,applyLivePoll
+    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows,mergeChatProfiles,
+    applyLivePoll,refreshLivePoll
   ]);
 
   const loadMoreRecordedComments = async () => {
@@ -3517,8 +3582,18 @@ function WatchVideoInner() {
                 boxShadow:'0 2px 10px rgba(0,0,0,.3)'}}
               onPointerDown={e => e.stopPropagation()}
               onPointerUp={e => e.stopPropagation()}
-              onClick={e => {e.stopPropagation();setSelectedPollId(null);
-                setActivePanel(prev => prev === 'polls' ? 'none' : 'polls');}}>
+              onClick={e => {
+                e.stopPropagation();
+                if (activePanel === "polls") {
+                  setSelectedPollId(null);
+                  setActivePanel("none");
+                } else {
+                  setActivePanel("polls");
+                  if (playbackKind === "live" && !livePollCheckedRef.current) {
+                    void refreshLivePoll(true);
+                  }
+                }
+              }}>
               <PwWatchControlIcon name="polls" />
             </button>
           )}
@@ -3895,6 +3970,10 @@ function WatchVideoInner() {
                 error={lecturePollsError}
                 diagnostics={lecturePollsDiagnostic}
                 live={playbackKind === 'live'}
+                livePollLoading={livePollLoading}
+                livePollChecked={livePollChecked}
+                livePollError={livePollError}
+                onRefreshLivePoll={() => refreshLivePoll(true)}
                 liveRankings={liveRankings}
                 liveLeaderboardLoading={liveLeaderboardLoading}
                 liveLeaderboardLoaded={liveLeaderboardLoaded}
