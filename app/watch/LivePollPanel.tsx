@@ -11,6 +11,10 @@ import type LecturePollPanel from "./LecturePollPanel";
 import "./lecture-polls.css";
 
 type Props = ComponentProps<typeof LecturePollPanel> & {
+  livePollLoading?: boolean;
+  livePollChecked?: boolean;
+  livePollError?: string;
+  onRefreshLivePoll?: () => void;
   liveLeaderboardLoading?: boolean;
   liveLeaderboardLoaded?: boolean;
   liveLeaderboardError?: string;
@@ -18,6 +22,8 @@ type Props = ComponentProps<typeof LecturePollPanel> & {
 
 export default function LivePollPanel(props: Props) {
   const { polls, answers, pollStartedAt, liveRankings,
+    livePollLoading = false, livePollChecked = false, livePollError = "",
+    onRefreshLivePoll,
     liveLeaderboardLoading = false, liveLeaderboardLoaded = false,
     liveLeaderboardError = "", onLiveLeaderboard, onSkip,
     onAnswer, onAnswerInteger, onAnswerNumerical } = props;
@@ -49,8 +55,30 @@ export default function LivePollPanel(props: Props) {
       /^[+-]?\d{1,13}(?:\.\d{1,6})?$/.test(integerInput.trim());
     return <div className="pw-poll-root pw-live-poll-root">
       <div className="pw-live-poll-title">Live Poll <span>● LIVE</span></div>
-      {!poll ? <div className="pw-poll-empty"><strong>No active poll</strong>
-        <p>When the teacher starts a poll, it will open here automatically.</p>
+      {poll && (
+        <p className="pw-live-poll-local-note" role="note">
+          Answer is saved on this device only; it is not submitted to PW.
+          <button type="button" onClick={onRefreshLivePoll} disabled={livePollLoading}>
+            {livePollLoading ? "Checking…" : "Refresh"}
+          </button>
+        </p>
+      )}
+      {!poll ? <div className="pw-poll-empty">
+        <strong>{livePollLoading ? "Checking for active poll…" :
+          livePollError ? "Poll status unavailable" :
+          livePollChecked ? "No active poll right now" : "Waiting for poll status"}</strong>
+        <p>{livePollLoading ? "Checking the current class poll." :
+          livePollError || (livePollChecked
+            ? "When the teacher starts a poll, it will appear here automatically."
+            : "Check the poll status to look for a live question.")}</p>
+        <button type="button" className="pw-poll-see-leaderboard pw-live-poll-refresh"
+          disabled={livePollLoading}
+          aria-busy={livePollLoading}
+          onClick={onRefreshLivePoll}>
+          {livePollLoading ? "Checking poll…" :
+            livePollError ? "Retry Poll" :
+            livePollChecked ? "Refresh Poll" : "Check for Poll"}
+        </button>
         <button type="button" className="pw-poll-see-leaderboard"
           disabled={liveLeaderboardLoading}
           aria-busy={liveLeaderboardLoading}
@@ -97,9 +125,9 @@ export default function LivePollPanel(props: Props) {
           </button>)}
         </div>}
         {submitted ? <p className={"pw-live-poll-saved pw-live-poll-outcome-" + outcome}>
-          {outcome === "correct" ? "✓ Correct" :
-           outcome === "wrong" ? "✕ Incorrect" :
-           outcome === "voted" ? "👍 Vote recorded" : "✓ Answer submitted"}
+          {outcome === "correct" ? "✓ Correct (local practice)" :
+           outcome === "wrong" ? "✕ Incorrect (local practice)" :
+           "✓ Saved on this device (not sent to PW)"}
         </p> :
           !voting && (clock?.ended || poll.isResultGenerated) ?
             <p className="pw-live-poll-saved">Time&apos;s up · No answer submitted</p> : null}
@@ -110,7 +138,7 @@ export default function LivePollPanel(props: Props) {
               if(poll.type==="INTEGER")onAnswerInteger(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
               else onAnswerNumerical(poll.id,integerInput.trim(),Math.round(clock?.elapsed||0));
             } else onAnswer(poll.id,selected,Math.round(clock?.elapsed||0));
-          }}>Submit {numeric ? "1" : poll.type === "MULTIPLE" ? (selected.length || 1) : "1"}</button>}
+          }}>Save {numeric ? "1" : poll.type === "MULTIPLE" ? (selected.length || 1) : "1"} locally</button>}
         {submitted && hasOfficialAnswer && outcome !== "voted" &&
           outcome !== "pending" && <div className={"pw-live-answer-feedback " +
             (outcome === "correct" ? "is-correct" : "is-wrong")} role="status">
