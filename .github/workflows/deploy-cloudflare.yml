@@ -16,6 +16,7 @@ concurrency:
 env:
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  NEXT_PUBLIC_BATCH_ALL_CDN_BASE: ${{ vars.PWMAX_BATCH_ALL_CDN_BASE }}
 
 jobs:
   deploy:
