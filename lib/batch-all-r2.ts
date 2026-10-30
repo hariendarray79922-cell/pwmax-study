@@ -73,9 +73,12 @@ function validatePublicSnapshot(raw:unknown,batchId:string):R2Snapshot|null {
   }
   if(!goodItem(value.tests)||value.tests.batchId!==batchId||
     !Array.isArray(value.tests.items)||!goodItem(value.infinity)||
-    value.infinity.batchId!==batchId||value.infinity.success!==true||
-    value.infinity.level!=="overview"||!Array.isArray(value.infinity.items))return null;
+    value.infinity.batchId!==batchId||value.infinity.level!=="overview"||
+    !Array.isArray(value.infinity.items))return null;
   if(value.tests.items.length>5000||value.infinity.items.length>250)return null;
+  const testsAvailable=value.tests.success===true;
+  const infinityAvailable=value.infinity.success===true;
+  if(!testsAvailable&&!infinityAvailable)return output;
   const testIds=new Set<string>();
   const tests=value.tests.items.map((entry:unknown)=>{
     if(!goodItem(entry))return null;
@@ -100,8 +103,11 @@ function validatePublicSnapshot(raw:unknown,batchId:string):R2Snapshot|null {
       fallbackImageUrl:goodImage(r.fallbackImageUrl)};
   });
   if(infinity.some(x=>x===null))return null;
-  output.tests={success:true,batchId,tests};
-  output.infinity={success:true,batchId,level:"overview",items:infinity};
+  // A batch switches to END when its dated course ends. If the public
+  // Test/Infinity source is temporarily unavailable, only the missing tab
+  // uses its existing API fallback; never pretend an empty list was fetched.
+  if(testsAvailable)output.tests={success:true,batchId,tests};
+  if(infinityAvailable)output.infinity={success:true,batchId,level:"overview",items:infinity};
   return output;
 }
 
