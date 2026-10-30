@@ -120,7 +120,7 @@ test("missing CDN URL, 404, corrupt JSON fail closed to existing API",async()=>{
 test("page keeps All Classes live schedules and per-tab API fallback",()=>{
   assert.match(page,/await tryLifetimeR2\(apiBatchId,controller.signal\)/);
   assert.match(page,/archiveSubjectsRef\.current\?\.batchId === apiBatchId/);
-  assert.match(page,/R2 custom-domain first/);
+  assert.match(page,/One direct R2 custom-domain request/);
   assert.match(page,/fetch\("\/api\/batch-open\?" \+ query/);
   assert.match(page,/void loadTab\(focusedTab, true, true\);/);
   assert.match(page,/void loadTab\(tab\);/);
