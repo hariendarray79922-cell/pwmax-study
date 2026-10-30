@@ -9233,8 +9233,13 @@ export default function BatchDetailPage() {
             setInfinityOverview(null);
             setTabState("infinity",{loading:false,loaded:false,error:""});
           }
-          focusedReady=focusedTab==="description" || focusedTab==="infinity" ||
-            (focusedTab==="tests" && archived.state==="END");
+          // Only mark the focused section ready when its archive payload
+          // was actually hydrated. LIVE never preloads tests or Infinity;
+          // missing END sections must fall back to their regular loader.
+          const archiveReadyTabs = new Set<TabKey>(["description"]);
+          if (archived.state === "END" && archived.tests) archiveReadyTabs.add("tests");
+          if (archived.state === "END" && archived.infinity) archiveReadyTabs.add("infinity");
+          focusedReady = archiveReadyTabs.has(focusedTab);
           return;
         }
         // Archive absent, disabled or invalid: preserve the existing one-call
