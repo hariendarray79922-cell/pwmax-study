@@ -5,6 +5,8 @@ on:
     paths:
       - "app/api/batch-open/**"
       - "lib/batch-all-r2.ts"
+      - "lib/lifetime-cdn.ts"
+      - "tests/lifetime-cdn.test.mjs"
       - "tests/batch-all-r2.test.mjs"
       - "app/study/batches/[batchId]/page.tsx"
       - "components/InfinityLearningPanel.tsx"
@@ -26,6 +28,6 @@ jobs:
           node-version: "22"
       - run: npm install --no-audit --no-fund
       - name: Check batch-open and existing Infinity regressions
-        run: node --test tests/batch-open-one-call.test.mjs tests/infinity-tab.test.mjs tests/public-notice-test-cache.test.mjs tests/batch-all-r2.test.mjs
+        run: node --test tests/batch-open-one-call.test.mjs tests/infinity-tab.test.mjs tests/public-notice-test-cache.test.mjs tests/batch-all-r2.test.mjs tests/lifetime-cdn.test.mjs
       - name: Verify TypeScript
         run: npx tsc --noEmit
