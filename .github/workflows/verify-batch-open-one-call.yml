@@ -1,0 +1,29 @@
+name: Verify one-call batch landing
+
+on:
+  pull_request:
+    paths:
+      - "app/api/batch-open/**"
+      - "app/study/batches/[batchId]/page.tsx"
+      - "components/InfinityLearningPanel.tsx"
+      - "tests/batch-open-one-call.test.mjs"
+      - ".github/workflows/verify-batch-open-one-call.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund
+      - name: Check batch-open and existing Infinity regressions
+        run: node --test tests/batch-open-one-call.test.mjs tests/infinity-tab.test.mjs tests/public-notice-test-cache.test.mjs
+      - name: Verify TypeScript
+        run: npx tsc --noEmit
