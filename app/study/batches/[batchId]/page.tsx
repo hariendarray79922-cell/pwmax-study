@@ -5,6 +5,7 @@ import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pil
 import { tryPublicBatchTestsR2 } from "../../../../lib/public-test-list-r2";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
+import { tryLifetimeR2 } from "../../../../lib/lifetime-cdn";
 
 import React, {
   useCallback,
@@ -8623,6 +8624,7 @@ export default function BatchDetailPage() {
   const [tests, setTests] = useState<TestItem[]>([]);
   const [testGroup, setTestGroup] = useState("");
   const [infinityItems, setInfinityItems] = useState<InfinityItem[]>([]);
+  const [infinityOverview, setInfinityOverview] = useState<any>(null);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [announcementPage, setAnnouncementPage] = useState(1);
   const [announcementNextPage, setAnnouncementNextPage] = useState(2);
@@ -8645,6 +8647,7 @@ export default function BatchDetailPage() {
     error: "",
   });
   const metadataSequence = useRef(0);
+  const archiveSubjectsRef = useRef<{batchId:string;payload:any}|null>(null);
   const syllabusController = useRef<AbortController | null>(null);
   const announcementMoreController = useRef<AbortController | null>(null);
   const announcementPollController = useRef<AbortController | null>(null);
@@ -8888,10 +8891,17 @@ export default function BatchDetailPage() {
 
     void (async () => {
       try {
-        const payload = await fetchJson(
-          `/api/db-batch?batchId=${encodeURIComponent(routeId)}`,
-          controller.signal
-        );
+        // An explicitly finalized END-only lifetime manifest can resolve
+        // batch identity from direct CDN without db-batch Worker calls.
+        // Missing/partial files use the existing normal API path.
+        const archived = await tryLifetimeR2(routeId,controller.signal);
+        if (controller.signal.aborted) return;
+        const payload = archived
+          ? {success:true,batchId:routeId,data:archived.description.data}
+          : await fetchJson(
+              `/api/db-batch?batchId=${encodeURIComponent(routeId)}`,
+              controller.signal
+            );
 
         if (metadataSequence.current !== sequence) return;
 
@@ -9027,11 +9037,13 @@ export default function BatchDetailPage() {
             controller.signal,
             bypassCache
           ),
-          fetchJson(
-            `/api/batch-subjects?batchId=${encoded}`,
-            controller.signal,
-            bypassCache
-          ),
+          archiveSubjectsRef.current?.batchId === apiBatchId
+            ? Promise.resolve(archiveSubjectsRef.current.payload)
+            : fetchJson(
+                `/api/batch-subjects?batchId=${encoded}`,
+                controller.signal,
+                bypassCache
+              ),
         ]);
 
         if (requestSequence.current[tab] !== sequence) return;
@@ -9154,9 +9166,11 @@ export default function BatchDetailPage() {
     setDescriptionHtml("");
     setClasses([]);
     setSubjects([]);
+    archiveSubjectsRef.current = null;
     setTests([]);
     setTestGroup("");
     setInfinityItems([]);
+    setInfinityOverview(null);
     setAnnouncements([]);
     setAnnouncementPage(1);
     setAnnouncementNextPage(2);
@@ -9175,20 +9189,137 @@ export default function BatchDetailPage() {
   }, [focusedTab, routeId]);
 
   useEffect(() => {
-    if (!routeId || !apiBatchId) return;
+    // Wait for /api/db-batch to resolve any route alias first. This keeps
+    // the composite tied to the actual batch and prevents duplicate requests.
+    if (!routeId || !apiBatchId || hydratedRoute !== routeId) return;
+    const controller = new AbortController();
+    for (const tab of ["description", "classes", "tests", "infinity"] as TabKey[]) {
+      setTabState(tab, {loading:true, loaded:false, error:""});
+    }
 
-    // Embedded shortcuts may focus classes/tests. Normal batch navigation
-    // starts on Description, with All Classes, Tests and Infinity tabs available.
-    // The effective batch changed: never reuse a previous batch's subjects/classes
-    // from browser memory/CacheStorage on this first load.
-    void loadTab(focusedTab, true, true);
-    // loadTab intentionally excluded from dependencies: it changes when batch
-    // metadata/candidate IDs change, while this fetch should key only by route
-    // and the effective API batch ID.
+    void (async () => {
+      let focusedReady = false;
+      try {
+        // One direct R2 custom-domain request checks for a FINAL END-only
+        // lifetime manifest. CDN HIT or R2 origin HIT uses no API Worker.
+        // LIVE and missing/incomplete END batches use the normal API.
+        const archived = await tryLifetimeR2(apiBatchId,controller.signal);
+        if (controller.signal.aborted) return;
+        if (archived) {
+          const details = normalizeBatch(archived.description.data,routeId);
+          setBatch(current=>normalizeBatch({...current,...details},routeId));
+          writeSelectedBatch(details,routeId);
+          // The publisher stores plain public text; escape before inserting
+          // line breaks so encoded HTML cannot become executable markup.
+          const plain = firstText(archived.description.data.description);
+          const safeHtml = plain.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+            .replace(/>/g,"&gt;").replace(/"/g,"&quot;")
+            .replace(/\n/g,"<br/>");
+          setDescriptionHtml(sanitizeDescription(safeHtml));
+          archiveSubjectsRef.current = {batchId:apiBatchId,payload:archived.subjects};
+          setSubjects(extractArray(archived.subjects,["subjects"]).map(normalizeSubject));
+          setTabState("description",{loading:false,loaded:true,error:""});
+          // Daily All Classes schedules remain on-demand and dynamic;
+          // the complete END manifest carries only safe public metadata.
+          setTabState("classes",{loading:false,loaded:false,error:""});
+          if (archived.state==="END" && archived.tests) {
+            setTests(extractArray(archived.tests,["tests"]).map(normalizeTest));
+            setTabState("tests",{loading:false,loaded:true,error:""});
+          } else setTabState("tests",{loading:false,loaded:false,error:""});
+          if (archived.state==="END" && archived.infinity) {
+            setInfinityOverview({...archived.infinity,hasMore:false,page:1});
+            setTabState("infinity",{loading:false,loaded:true,error:""});
+          } else {
+            setInfinityOverview(null);
+            setTabState("infinity",{loading:false,loaded:false,error:""});
+          }
+          // Only mark the focused section ready when its archive payload
+          // was actually hydrated. LIVE never preloads tests or Infinity;
+          // missing END sections must fall back to their regular loader.
+          const archiveReadyTabs = new Set<TabKey>(["description"]);
+          if (archived.state === "END" && archived.tests) archiveReadyTabs.add("tests");
+          if (archived.state === "END" && archived.infinity) archiveReadyTabs.add("infinity");
+          focusedReady = archiveReadyTabs.has(focusedTab);
+          return;
+        }
+        // Lifetime absent, disabled or invalid: preserve existing one-call
+        // Next/API fallback, without changing test-start or paid lecture flows.
+        const query = new URLSearchParams({batchId:apiBatchId, date:localToday()});
+        const response = await fetch("/api/batch-open?" + query, {
+          signal:controller.signal, credentials:"same-origin", cache:"no-store",
+          headers:{accept:"application/json"}
+        });
+        const overview = await response.json().catch(() => null);
+        if (!response.ok || overview?.success !== true ||
+            overview?.batchId !== apiBatchId) throw new Error("Batch overview unavailable");
+        if (controller.signal.aborted) return;
+        const data = overview.data || {};
+        const errorFor = (key: string) =>
+          overview.errors?.[key] ? "Unable to preload " + key + ". Open the tab to retry." : "";
+
+        if (data.description?.success === true) {
+          const details = normalizeBatch(data.description.data, routeId);
+          setBatch((current) => normalizeBatch({...current, ...details}, routeId));
+          writeSelectedBatch(details, routeId);
+          setDescriptionHtml(sanitizeDescription(firstText(
+            data.description.data?.shortDescription,
+            data.description.data?.description,
+            details.shortDescription, details.description
+          )));
+          setTabState("description", {loading:false, loaded:true, error:""});
+          if (focusedTab === "description") focusedReady = true;
+        } else {
+          setTabState("description", {loading:false, loaded:false, error:errorFor("description")});
+        }
+
+        if (data.schedule?.success === true && data.subjects?.success === true &&
+            data.schedule.batchId === apiBatchId && data.subjects.batchId === apiBatchId) {
+          const rows = extractArray(data.schedule, ["classes", "schedules", "lectures", "content"]);
+          const normalized = removeScheduleAttachmentDuplicates(rows.map(normalizeClass));
+          setClasses(normalized);
+          preloadBatchDetailImages(normalized.filter(item => scheduleVisual(item).isVideo));
+          setSubjects(extractArray(data.subjects, ["subjects"]).map(normalizeSubject));
+          setTabState("classes", {loading:false, loaded:true, error:""});
+          if (focusedTab === "classes") focusedReady = true;
+        } else {
+          setTabState("classes", {loading:false, loaded:false,
+            error:errorFor("schedule") || errorFor("subjects")});
+        }
+
+        if (data.tests?.success === true && data.tests.batchId === apiBatchId) {
+          setTests(extractArray(data.tests, ["tests"]).map(normalizeTest));
+          setTabState("tests", {loading:false, loaded:true, error:""});
+          if (focusedTab === "tests") focusedReady = true;
+        } else {
+          setTabState("tests", {loading:false, loaded:false, error:errorFor("tests")});
+        }
+
+        if (data.infinity?.success === true && data.infinity.level === "overview" &&
+            data.infinity.batchId === apiBatchId && Array.isArray(data.infinity.items)) {
+          setInfinityOverview(data.infinity);
+          setTabState("infinity", {loading:false, loaded:true, error:""});
+        } else {
+          setTabState("infinity", {loading:false, loaded:false, error:""});
+        }
+      } catch (error: any) {
+        if (controller.signal.aborted) return;
+        for (const tab of ["description","classes","tests","infinity"] as TabKey[]) {
+          setTabState(tab, {loading:false, loaded:false, error:""});
+        }
+      } finally {
+        // Only the failed active tab falls back to its original loader.
+        // Other tabs retry individually when opened; no repeat bulk fetch.
+        if (!controller.signal.aborted && !focusedReady) {
+          void loadTab(focusedTab, true, true);
+        }
+      }
+    })();
+    return () => controller.abort();
+    // loadTab changes when display metadata changes; initial request is keyed
+    // only by route + resolved batch ID, never by each state update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeId, apiBatchId, focusedTab]);
+  }, [routeId, apiBatchId, hydratedRoute, focusedTab, setTabState]);
 
-  // Description is long-lived and loaded only when opened.
   // Announcements keep their separate fresh poll and load on demand.
 
   useEffect(() => {
@@ -9431,7 +9562,9 @@ export default function BatchDetailPage() {
     if (tab === "infinity") return;
 
     if (tab === "classes" || tab === "tests") {
-      void loadTab(tab, true, false);
+      // The batch-open response already hydrated these tabs. Fetch only if
+      // their section failed, or when explicitly retried.
+      void loadTab(tab);
       return;
     }
 
@@ -10595,7 +10728,7 @@ export default function BatchDetailPage() {
   }
 
   function renderInfinity() {
-    return <InfinityLearningPanel batchId={routeId || apiBatchId} batchName={batch.name || "Khazana Program"} />;
+    return <InfinityLearningPanel batchId={routeId || apiBatchId} batchName={batch.name || "Khazana Program"} initialOverview={infinityOverview} />;
   }
 
   async function loadMoreAnnouncements() {
