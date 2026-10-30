@@ -111,22 +111,43 @@ function validatePublicSnapshot(raw:unknown,batchId:string):R2Snapshot|null {
   return output;
 }
 
+// Single R2 GET shared by batch identity resolution and tab hydration.
+// Successful entries stay in memory for 2 min; short negative caching prevents
+// immediate duplicate 404/CORS probes before the old API fallback.
+const stored=new Map<string,{at:number;value:R2Snapshot|null}>();
+const inflight=new Map<string,Promise<R2Snapshot|null>>();
 export async function tryBatchAllR2(batchId:string,signal?:AbortSignal)
   :Promise<R2Snapshot|null> {
   const base=configuredBase();
   if(!base||!ID.test(batchId)||signal?.aborted)return null;
-  const url=base+"/"+encodeURIComponent(ROOT)+"/by-id/"+batchId+".json";
-  try {
-    const response=await fetch(url,{method:"GET",signal,credentials:"omit",
-      cache:"default",headers:{Accept:"application/json"}});
-    if(!response.ok || !(response.headers.get("content-type")||"")
-      .toLowerCase().includes("json"))return null;
-    const contentLength=Number(response.headers.get("content-length")||0);
-    if(contentLength>MAX_RESPONSE_BYTES)return null;
-    const source=await response.text();
-    if(source.length>MAX_RESPONSE_BYTES)return null;
-    return validatePublicSnapshot(JSON.parse(source),batchId);
-  }catch{return null}
+  const key=base+"/"+batchId;
+  const previous=stored.get(key);
+  if(previous && Date.now()-previous.at<(previous.value?120000:30000))
+    return previous.value;
+  let work=inflight.get(key);
+  if(!work) {
+    const url=base+"/"+encodeURIComponent(ROOT)+"/by-id/"+batchId+".json";
+    work=(async()=>{
+      try {
+        const response=await fetch(url,{method:"GET",credentials:"omit",
+          cache:"default",headers:{Accept:"application/json"}});
+        if(!response.ok || !(response.headers.get("content-type")||"")
+          .toLowerCase().includes("json"))return null;
+        const bytes=Number(response.headers.get("content-length")||0);
+        if(bytes>MAX_RESPONSE_BYTES)return null;
+        const raw=await response.text();
+        if(raw.length>MAX_RESPONSE_BYTES)return null;
+        return validatePublicSnapshot(JSON.parse(raw),batchId);
+      }catch{return null}
+    })();
+    inflight.set(key,work);
+    void work.then(value=>{
+      if(stored.size>24)stored.delete(stored.keys().next().value!);
+      stored.set(key,{at:Date.now(),value});
+    }).finally(()=>inflight.delete(key));
+  }
+  const record=await work;
+  return signal?.aborted?null:record;
 }
 
 // Exported for focused local and CI fixture tests.
