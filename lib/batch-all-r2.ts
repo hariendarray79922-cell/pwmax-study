@@ -64,7 +64,7 @@ function validatePublicSnapshot(raw:unknown,batchId:string):R2Snapshot|null {
   if(subjects.some(x=>x===null))return null;
   const output:R2Snapshot={state:value.state,
     description:{success:true,data:desc},
-    subjects:{success:true,batchId,items:subjects}};
+    subjects:{success:true,batchId,items:subjects as Record<string,unknown>[]}};
 
   if(value.state==="LIVE"){
     // LIVE must never contain pre-archived Tests or Infinity.
@@ -106,8 +106,10 @@ function validatePublicSnapshot(raw:unknown,batchId:string):R2Snapshot|null {
   // A batch switches to END when its dated course ends. If the public
   // Test/Infinity source is temporarily unavailable, only the missing tab
   // uses its existing API fallback; never pretend an empty list was fetched.
-  if(testsAvailable)output.tests={success:true,batchId,tests};
-  if(infinityAvailable)output.infinity={success:true,batchId,level:"overview",items:infinity};
+  if(testsAvailable)output.tests={success:true,batchId,
+    tests:tests as Record<string,unknown>[]};
+  if(infinityAvailable)output.infinity={success:true,batchId,level:"overview",
+    items:infinity as Record<string,unknown>[]};
   return output;
 }
 
