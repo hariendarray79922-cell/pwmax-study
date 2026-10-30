@@ -5,7 +5,7 @@ import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pil
 import { tryPublicBatchTestsR2 } from "../../../../lib/public-test-list-r2";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
-import { tryBatchAllR2 } from "../../../../lib/batch-all-r2";
+import { tryLifetimeR2 } from "../../../../lib/lifetime-cdn";
 
 import React, {
   useCallback,
@@ -8891,10 +8891,10 @@ export default function BatchDetailPage() {
 
     void (async () => {
       try {
-        // Once the batch is archived, the same R2 CDN JSON resolves the
-        // batch identity and fills its tabs. Skip the old D1/Worker db-batch
-        // request entirely on a valid archive hit.
-        const archived = await tryBatchAllR2(routeId,controller.signal);
+        // An explicitly finalized END-only lifetime manifest can resolve
+        // batch identity from direct CDN without db-batch Worker calls.
+        // Missing/partial files use the existing normal API path.
+        const archived = await tryLifetimeR2(routeId,controller.signal);
         if (controller.signal.aborted) return;
         const payload = archived
           ? {success:true,batchId:routeId,data:archived.description.data}
@@ -9200,10 +9200,10 @@ export default function BatchDetailPage() {
     void (async () => {
       let focusedReady = false;
       try {
-        // R2 custom-domain first. LIVE contains only Description + Subjects.
-        // END additionally contains public Test listing + Infinity overview.
-        // This static read costs no frontend/API Worker execution on a CDN HIT.
-        const archived = await tryBatchAllR2(apiBatchId,controller.signal);
+        // One direct R2 custom-domain request checks for a FINAL END-only
+        // lifetime manifest. CDN HIT or R2 origin HIT uses no API Worker.
+        // LIVE and missing/incomplete END batches use the normal API.
+        const archived = await tryLifetimeR2(apiBatchId,controller.signal);
         if (controller.signal.aborted) return;
         if (archived) {
           const details = normalizeBatch(archived.description.data,routeId);
@@ -9219,8 +9219,8 @@ export default function BatchDetailPage() {
           archiveSubjectsRef.current = {batchId:apiBatchId,payload:archived.subjects};
           setSubjects(extractArray(archived.subjects,["subjects"]).map(normalizeSubject));
           setTabState("description",{loading:false,loaded:true,error:""});
-          // Daily All Classes schedules remain a separate live, on-demand
-          // request; only the stable subject list is served from R2.
+          // Daily All Classes schedules remain on-demand and dynamic;
+          // the complete END manifest carries only safe public metadata.
           setTabState("classes",{loading:false,loaded:false,error:""});
           if (archived.state==="END" && archived.tests) {
             setTests(extractArray(archived.tests,["tests"]).map(normalizeTest));
@@ -9242,7 +9242,7 @@ export default function BatchDetailPage() {
           focusedReady = archiveReadyTabs.has(focusedTab);
           return;
         }
-        // Archive absent, disabled or invalid: preserve the existing one-call
+        // Lifetime absent, disabled or invalid: preserve existing one-call
         // Next/API fallback, without changing test-start or paid lecture flows.
         const query = new URLSearchParams({batchId:apiBatchId, date:localToday()});
         const response = await fetch("/api/batch-open?" + query, {
