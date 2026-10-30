@@ -5,6 +5,7 @@ import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pil
 import { tryPublicBatchTestsR2 } from "../../../../lib/public-test-list-r2";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
+import { tryBatchAllR2 } from "../../../../lib/batch-all-r2";
 
 import React, {
   useCallback,
@@ -8646,6 +8647,7 @@ export default function BatchDetailPage() {
     error: "",
   });
   const metadataSequence = useRef(0);
+  const archiveSubjectsRef = useRef<{batchId:string;payload:any}|null>(null);
   const syllabusController = useRef<AbortController | null>(null);
   const announcementMoreController = useRef<AbortController | null>(null);
   const announcementPollController = useRef<AbortController | null>(null);
@@ -9028,11 +9030,13 @@ export default function BatchDetailPage() {
             controller.signal,
             bypassCache
           ),
-          fetchJson(
-            `/api/batch-subjects?batchId=${encoded}`,
-            controller.signal,
-            bypassCache
-          ),
+          archiveSubjectsRef.current?.batchId === apiBatchId
+            ? Promise.resolve(archiveSubjectsRef.current.payload)
+            : fetchJson(
+                `/api/batch-subjects?batchId=${encoded}`,
+                controller.signal,
+                bypassCache
+              ),
         ]);
 
         if (requestSequence.current[tab] !== sequence) return;
@@ -9155,6 +9159,7 @@ export default function BatchDetailPage() {
     setDescriptionHtml("");
     setClasses([]);
     setSubjects([]);
+    archiveSubjectsRef.current = null;
     setTests([]);
     setTestGroup("");
     setInfinityItems([]);
@@ -9188,9 +9193,45 @@ export default function BatchDetailPage() {
     void (async () => {
       let focusedReady = false;
       try {
-        // ONE browser HTTP request for all four landing tabs. The Next
-        // handler fans out existing metadata requests, preserving per-tab
-        // fallbacks and never preloading paid test-start / lecture actions.
+        // R2 custom-domain first. LIVE contains only Description + Subjects.
+        // END additionally contains public Test listing + Infinity overview.
+        // This static read costs no frontend/API Worker execution on a CDN HIT.
+        const archived = await tryBatchAllR2(apiBatchId,controller.signal);
+        if (controller.signal.aborted) return;
+        if (archived) {
+          const details = normalizeBatch(archived.description.data,routeId);
+          setBatch(current=>normalizeBatch({...current,...details},routeId));
+          writeSelectedBatch(details,routeId);
+          // The publisher stores plain public text; escape before inserting
+          // line breaks so encoded HTML cannot become executable markup.
+          const plain = firstText(archived.description.data.description);
+          const safeHtml = plain.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+            .replace(/>/g,"&gt;").replace(/"/g,"&quot;")
+            .replace(/\n/g,"<br/>");
+          setDescriptionHtml(sanitizeDescription(safeHtml));
+          archiveSubjectsRef.current = {batchId:apiBatchId,payload:archived.subjects};
+          setSubjects(extractArray(archived.subjects,["subjects"]).map(normalizeSubject));
+          setTabState("description",{loading:false,loaded:true,error:""});
+          // Daily All Classes schedules remain a separate live, on-demand
+          // request; only the stable subject list is served from R2.
+          setTabState("classes",{loading:false,loaded:false,error:""});
+          if (archived.state==="END" && archived.tests) {
+            setTests(extractArray(archived.tests,["tests"]).map(normalizeTest));
+            setTabState("tests",{loading:false,loaded:true,error:""});
+          } else setTabState("tests",{loading:false,loaded:false,error:""});
+          if (archived.state==="END" && archived.infinity) {
+            setInfinityOverview({...archived.infinity,hasMore:false,page:1});
+            setTabState("infinity",{loading:false,loaded:true,error:""});
+          } else {
+            setInfinityOverview(null);
+            setTabState("infinity",{loading:false,loaded:false,error:""});
+          }
+          focusedReady=focusedTab==="description" || focusedTab==="infinity" ||
+            (focusedTab==="tests" && archived.state==="END");
+          return;
+        }
+        // Archive absent, disabled or invalid: preserve the existing one-call
+        // Next/API fallback, without changing test-start or paid lecture flows.
         const query = new URLSearchParams({batchId:apiBatchId, date:localToday()});
         const response = await fetch("/api/batch-open?" + query, {
           signal:controller.signal, credentials:"same-origin", cache:"no-store",
