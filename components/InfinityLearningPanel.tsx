@@ -12,6 +12,7 @@ type Item = { id: string; title: string; subtitle?: string; type?: string; secti
 type Selection = { id: string; title: string };
 type ApiResult = {
   success: boolean;
+  batchId?: string;
   code?: string;
   message?: string;
   level?: Level;
@@ -76,10 +77,12 @@ function categoryFor(title: string): KhazanaMaterialTab | null {
 
 export default function InfinityLearningPanel({
   batchId,
-  batchName
+  batchName,
+  initialOverview = null
 }: {
   batchId: string;
   batchName: string;
+  initialOverview?: ApiResult | null;
 }) {
   const [path, setPath] = useState<Selection[]>([]);
   const [page, setPage] = useState(1);
@@ -113,6 +116,18 @@ export default function InfinityLearningPanel({
 
   useEffect(() => {
     if (!ID_PATTERN.test(batchId || "")) return;
+    // The parent already fetched the root overview in the single batch-open
+    // request. Reuse it only for the exact same batch and first hierarchy page.
+    // Navigation deeper into Infinity still uses its existing scoped API.
+    if (level === "overview" && path.length === 0 && page === 1 && refresh === 0 &&
+        initialOverview?.success === true && initialOverview.batchId === batchId &&
+        initialOverview.level === "overview" && Array.isArray(initialOverview.items)) {
+      setData(initialOverview);
+      setLoading(false);
+      setError("");
+      setLoadMoreError("");
+      return;
+    }
     const controller = new AbortController();
     if (page === 1) {
       setLoading(true);
@@ -155,7 +170,7 @@ export default function InfinityLearningPanel({
         }
       });
     return () => controller.abort();
-  }, [batchId, path, level, page, refresh]);
+  }, [batchId, path, level, page, refresh, initialOverview]);
 
   // The PW-style home shows each subject's teacher/course rows immediately,
   // instead of requiring the user to open four subject-cover placeholders.
