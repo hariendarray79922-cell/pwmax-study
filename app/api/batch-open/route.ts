@@ -103,7 +103,9 @@ function safeTests(payload: JsonObject, batchId: string): JsonObject {
     "isAttempted", "attempted", "isCompleted", "completed",
     "categoryLabel", "categoryName", "testCategoryName",
     "categorySectionName", "categoryKey", "state", "currentType",
-    "type", "slug"
+    "type", "slug", "tag1", "tag2", "toastMessage", "infoMessage",
+    "attempts", "attemptCount", "isResultAwaiting", "sectionName",
+    "seriesName", "testSeriesName", "testSeries", "groupName", "testGroupName"
   ];
   const tests = input.map(item => {
     const row = object(item);
@@ -114,6 +116,18 @@ function safeTests(payload: JsonObject, batchId: string): JsonObject {
       else if (typeof v === "number" && Number.isFinite(v)) safe[k] = v;
       else if (typeof v === "boolean") safe[k] = v;
     }
+    // Preserve the current Tests tab's badge, action and series grouping
+    // without copying nested student mappings, questions or answer objects.
+    const nested = object(row.test || row.testDetails || row.testData);
+    for (const k of keys) {
+      if (safe[k] !== undefined) continue;
+      const v = nested[k];
+      if (typeof v === "string") safe[k] = v.slice(0, 240);
+      else if (typeof v === "number" && Number.isFinite(v)) safe[k] = v;
+      else if (typeof v === "boolean") safe[k] = v;
+    }
+    if (!safe.categoryName) safe.categoryName =
+      str(row.category?.name || row.categorySection?.name || nested.category?.name, 180);
     return safe;
   });
   return {success:true, batchId, tests, items:tests, data:tests, count:tests.length};
