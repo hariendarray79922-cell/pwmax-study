@@ -74,6 +74,17 @@ test("END archive includes safe test list and Infinity overview",()=>{
   wrong.batchId="aaaaaaaaaaaaaaaaaaaaaaaa";
   assert.equal(validatePublicSnapshot(wrong,id),null);
 });
+test("partial END retains description and public Tests while Infinity retries on demand",()=>{
+  const {validatePublicSnapshot}=imported();
+  const partial=fixture("END");
+  partial.complete=false;
+  partial.infinity={success:false,batchId:id,level:"overview",items:[]};
+  const validated=validatePublicSnapshot(partial,id);
+  assert.equal(validated?.state,"END");
+  assert.equal(validated?.tests?.tests.length,1);
+  assert.equal(validated?.infinity,undefined);
+});
+
 test("R2 first fetch hits a stable per-id CDN key with no cookie or Worker",async()=>{
   const called=[];
   const {tryBatchAllR2}=imported(true,async(url,init)=>{
