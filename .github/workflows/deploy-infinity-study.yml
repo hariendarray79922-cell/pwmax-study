@@ -33,6 +33,8 @@ concurrency:
 jobs:
   deploy-infinity:
     name: Verify Infinity and deploy existing Study Worker
+    env:
+      NEXT_PUBLIC_BATCH_ALL_CDN_BASE: ${{ vars.PWMAX_BATCH_ALL_CDN_BASE }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
