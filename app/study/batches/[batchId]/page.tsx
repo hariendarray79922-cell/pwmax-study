@@ -8891,10 +8891,17 @@ export default function BatchDetailPage() {
 
     void (async () => {
       try {
-        const payload = await fetchJson(
-          `/api/db-batch?batchId=${encodeURIComponent(routeId)}`,
-          controller.signal
-        );
+        // Once the batch is archived, the same R2 CDN JSON resolves the
+        // batch identity and fills its tabs. Skip the old D1/Worker db-batch
+        // request entirely on a valid archive hit.
+        const archived = await tryBatchAllR2(routeId,controller.signal);
+        if (controller.signal.aborted) return;
+        const payload = archived
+          ? {success:true,batchId:routeId,data:archived.description.data}
+          : await fetchJson(
+              `/api/db-batch?batchId=${encodeURIComponent(routeId)}`,
+              controller.signal
+            );
 
         if (metadataSequence.current !== sequence) return;
 
