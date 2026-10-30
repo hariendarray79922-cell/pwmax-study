@@ -37,7 +37,7 @@ export function validateLifetimeManifest(source:unknown,batchId:string):Lifetime
   if(!ID.test(batchId)||!source||typeof source!=="object"||Array.isArray(source))return null;
   const raw=source as Record<string,unknown>;
   if(raw.source!==SOURCE || raw.schemaVersion!==1 || raw.batchId!==batchId ||
-     raw.state!=="END" || raw.complete!==true || raw.public===false)return null;
+     raw.state!=="END" || raw.complete!==true || raw.public!==true)return null;
   // Only the explicitly allowlisted public metadata makes it to React state;
   // paid media URLs, student attempt data and unpublished detail fields from
   // future versions cannot be copied from public R2 unfiltered.
