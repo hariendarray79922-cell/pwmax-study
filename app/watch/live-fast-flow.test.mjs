@@ -19,7 +19,7 @@ test("five-second Live Chat shares WebSocket with live Poll and keeps Timeline l
   assert.match(watch,/liveChatSyncInterval\("chat",liveChatRecentBurstRef\.current\)/);
   assert.match(watch,/liveChatSyncInterval\("timeline"\)/);
   assert.match(watch,/scope:includeTimeline \? "all" : "chat"/);
-  assert.match(watch,/liveChatFallbackInterval\(liveAuxPanelRef\.current\)/);
+  assert.match(watch,/liveChatFallbackInterval\(panel\)/);
   assert.match(watch,/liveChatReconnectDelay\(attempts\)/);
   assert.match(watch,/liveChatSnapshotBurst\(messages,liveChatSeenIdsRef\.current\)/);
   assert.doesNotMatch(watch,/LIVE_CHAT_SYNC_MS = 3_500/);
@@ -35,9 +35,9 @@ test("five-second Live Chat shares WebSocket with live Poll and keeps Timeline l
 });
 
 test("public live rankings load on request",()=>{
-  assert.match(watch,/if\(playbackKind!=="live" \|\| !params\.parentId \|\| !params\.childId\)return/);
-  assert.match(watch,/leaderboard:"1"/);
-  assert.match(watch,/onLiveLeaderboard=\{\(\) =>/);
+  assert.match(watch,/if \(playbackKind !== "live" \|\| !params\.parentId \|\| !params\.childId\) return false/);
+  assert.match(watch,/leaderboard: "1"/);
+  assert.match(watch,/onLiveLeaderboard=\{fetchLiveLeaderboard\}/);
 });
 
 test("latest provider comments are deduplicated before append",()=>{
@@ -48,8 +48,8 @@ test("latest provider comments are deduplicated before append",()=>{
 test("live poll leaderboard refresh runs only after original poll expiry",()=>{
   assert.match(watch,/const liveCurrentPoll = playbackKind === "live" \? lecturePolls\[0\] : null/);
   assert.match(watch,/if \(!liveCurrentPollId \|\| !liveCurrentPollStarted \|\|/);
-  assert.match(watch,/Date\.now\(\) < liveCurrentPollStarted \+ liveCurrentPollDuration\*1000/);
-  assert.match(watch,/leaderboard:"1"/);
+  assert.match(watch,/Date\.now\(\) < liveCurrentPollStarted \+ liveCurrentPollDuration \* 1000/);
+  assert.match(watch,/leaderboard: "1"/);
   assert.match(watch,/attempts >= 6/);
   assert.match(watch,/12_000/);
 });
