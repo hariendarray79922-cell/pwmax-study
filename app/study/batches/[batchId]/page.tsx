@@ -8842,12 +8842,61 @@ export default function BatchDetailPage() {
       if (!response.ok || controller.signal.aborted) return;
       const metadata = await response.json();
       if (metadata?.success !== true || controller.signal.aborted) return;
-      // Create test/testis.json and subject-wise chapter.json indices.
-      // Failed archive writes never interrupt student navigation.
-      await fetch(
-        "https://pwmax.live/api/batchtree?level=batch&batchId=" + encodeURIComponent(routeId),
-        { credentials: "omit", cache: "no-store", signal: controller.signal }
-      );
+      // Auto-populate the whole metadata tree from one batch open.
+      // Phase 1: batch/test/subject indexes. Phase 2: every subject folder,
+      // including StudyMaterial.json, DigitalBooks.json and name-wise folders.
+      // Phase 3: chapter lecture/notes/DPP JSON lists, two requests at a time.
+      // No media files or protected quiz questions are downloaded.
+      const treeUrl = "https://pwmax.live/api/batchtree";
+      const treeRequest = async (query: URLSearchParams) => {
+        const response = await fetch(treeUrl + "?" + query.toString(), {
+          credentials: "omit", cache: "no-store", signal: controller.signal
+        });
+        if (!response.ok) throw new Error("Lifetime tree unavailable");
+        const result = await response.json();
+        if (result?.success !== true) throw new Error("Lifetime tree rejected");
+        return result;
+      };
+      const initial = await treeRequest(new URLSearchParams({
+        level: "batch", batchId: routeId
+      }));
+      if (controller.signal.aborted || initial?.success !== true) return;
+
+      const subjectIds: string[] = Array.from(new Set(
+        (Array.isArray(metadata.subjects) ? metadata.subjects : [])
+          .map((subject: any) => String(subject?.id || subject?.subjectId || ""))
+          .filter((id: string) => /^[a-f0-9]{24}$/i.test(id))
+      ));
+      const chapterJobs: Array<{subjectId: string; topicId: string}> = [];
+      // Bounded concurrency prevents a single student from hammering the APIs.
+      for (let start = 0; start < subjectIds.length && !controller.signal.aborted; start += 2) {
+        const group = subjectIds.slice(start, start + 2);
+        await Promise.allSettled(group.map(async subjectId => {
+          const result = await treeRequest(new URLSearchParams({
+            level: "subject", batchId: routeId, subjectId
+          }));
+          const chapters = Array.isArray(result?.chapters) ? result.chapters : [];
+          const pending = Array.isArray(result?.pendingChapterIds)
+            ? new Set(result.pendingChapterIds.map((value: unknown) => String(value)))
+            : null;
+          for (const chapter of chapters) {
+            const topicId = String(chapter?.id || "");
+            if (/^[a-f0-9]{24}$/i.test(topicId) &&
+                (!pending || pending.has(topicId)))
+              chapterJobs.push({subjectId, topicId});
+          }
+        }));
+      }
+      // The R2-first chapter endpoint skips existing files. If navigation ends,
+      // the next batch visit can continue safely using the same saved objects.
+      for (let start = 0; start < chapterJobs.length && !controller.signal.aborted; start += 2) {
+        await Promise.allSettled(chapterJobs.slice(start, start + 2).map(async item => {
+          await treeRequest(new URLSearchParams({
+            level: "chapter", batchId: routeId,
+            subjectId: item.subjectId, topicId: item.topicId
+          }));
+        }));
+      }
     }).catch(() => {
       // Original page remains usable when lifetime metadata is unavailable.
     });
