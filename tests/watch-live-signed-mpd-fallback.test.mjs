@@ -25,7 +25,7 @@ test("never infer DASH from non-media URLs or untrusted schemes",()=>{
     "https://cdn.example.invalid/media/master.mp4"
   ];
   for(const url of invalid){
-    assert.equal(classifyWatchMedia(payload(url),"live").kind,"other",url);
+    assert.equal(classifyWatchMedia(payload(url,"DASH"),"live").kind,"other",url);
   }
 });
 
