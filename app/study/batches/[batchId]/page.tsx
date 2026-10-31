@@ -8829,6 +8829,22 @@ export default function BatchDetailPage() {
     return resolvedBatchId || routeId;
   }, [hydratedRoute, resolvedBatchId, routeId]);
 
+  // PWMax lifetime R2 snapshot warmup: first batch open creates ONE public
+  // batchmetadata.js object; later opens read R2. This is non-blocking and
+  // never changes the existing Description/Classes/Tests rendering flow.
+  useEffect(() => {
+    if (!/^[a-f0-9]{24}$/i.test(routeId)) return;
+    const controller = new AbortController();
+    fetch(
+      "https://pwmax.live/api/batchmetadata?batchId=" + encodeURIComponent(routeId),
+      { method: "GET", credentials: "omit", cache: "no-store", signal: controller.signal }
+    ).catch(() => {
+      // The original API continues to power the page if R2 is unavailable.
+    });
+    return () => controller.abort();
+  }, [routeId]);
+
+
   useEffect(() => {
     [
       "/study",
