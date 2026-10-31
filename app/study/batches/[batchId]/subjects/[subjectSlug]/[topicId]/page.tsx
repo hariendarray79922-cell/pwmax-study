@@ -529,6 +529,7 @@ export default function TopicPage() {
     return routeBatchId;
   }, [queryBatchId, queryRouteBatchId, routeBatchId]);
   const querySubjectId = firstText(searchParams.get("subjectId"), searchParams.get("batchSubjectId"));
+  const isStudyMaterial = searchParams.get("topicCategory")==="STUDY_MATERIAL";
 
   // Archive only public chapter lists: 20 lectures stay in lectures.json,
   // with separate notes/DPP PDF/quiz/video metadata files.
@@ -538,14 +539,14 @@ export default function TopicPage() {
         !/^[a-f0-9]{24}$/i.test(topicId)) return;
     const controller = new AbortController();
     const qs = new URLSearchParams({
-      level: "chapter", batchId: apiBatchId,
+      level: isStudyMaterial ? "material" : "chapter", batchId: apiBatchId,
       subjectId: querySubjectId, topicId
     });
     fetch("https://pwmax.live/api/batchtree?" + qs.toString(), {
       credentials: "omit", cache: "no-store", signal: controller.signal
     }).catch(() => {});
     return () => controller.abort();
-  }, [apiBatchId,querySubjectId,topicId]);
+  }, [apiBatchId,querySubjectId,topicId,isStudyMaterial]);
   const explicitTopicName = firstText(searchParams.get("topicName"), searchParams.get("chapterName"), searchParams.get("tagName"));
   const requestedInitialTab=firstText(searchParams.get("initialTab"));
   const initialTab:TabKey=TABS.some((item)=>item.key===requestedInitialTab)
