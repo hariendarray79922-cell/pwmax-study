@@ -8,8 +8,8 @@ const pollUI=readFileSync(new URL("./LivePollPanel.tsx",import.meta.url),"utf8")
 test("live chat stays connected outside the chat sidebar and refreshes promptly",()=>{
   assert.match(watch,/const liveAuxVisible = chatLiveMode && Boolean\(params.parentId && params.childId\)/);
   assert.match(watch,/liveChatSyncInterval\("chat",liveChatRecentBurstRef\.current/);
-  assert.match(watch,/liveChatFallbackInterval\(liveAuxPanelRef\.current/);
-  assert.match(watch,/scope:isTimeline \? "timeline" : "chat"/);
+  assert.match(watch,/liveChatFallbackInterval\(panel/);
+  assert.match(watch,/scope:includeTimeline \? "all" : "chat"/);
   assert.match(watch,/message.type === "live-profiles"/);
 });
 test("lecture-scoped local transcript deduplicates and expires without secrets",()=>{
