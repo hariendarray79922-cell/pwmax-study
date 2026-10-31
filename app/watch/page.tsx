@@ -1568,6 +1568,21 @@ function WatchVideoInner() {
             return;
           }
 
+          // Handle the same signed HLS-request -> actual DASH response
+          // when the main preflight was skipped (e.g. an already-open mode).
+          // Do not override an explicit manual HLS device choice.
+          if (playbackKind === 'live' && manualDeviceChoice === null &&
+              media.kind === 'live-dash' && payload?.success) {
+            if (!cancelled) {
+              resolvedDirectStreamRef.current = mediaKey;
+              setVideoPayload({
+                ...payload,
+                data: { ...payload.data, url: media.url, requestedContainerType: 'DASH' }
+              });
+              setPlaybackDeviceMode('DASH');
+            }
+            return;
+          }
           if (manualDeviceChoice === 'DASH' && !genuineDash && payload?.success) {
             last = { success: false, message: 'DASH is not available for this lecture. Select HLS instead.' };
             continue;
