@@ -1,0 +1,30 @@
+name: Verify signed live DASH format routing
+
+on:
+  pull_request:
+    paths:
+      - "lib/watch-media-routing.mjs"
+      - "lib/watch-media-routing.d.mts"
+      - "app/watch/page.tsx"
+      - "tests/watch-live-signed-mpd-fallback.test.mjs"
+      - ".github/workflows/verify-live-signed-mpd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signed-live-format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Signed MPD versus HLS regression
+        run: node --test tests/watch-live-signed-mpd-fallback.test.mjs tests/watch-owned-stream.test.mjs tests/watch-youtube-embed.test.mjs
+      - name: TypeScript type check
+        run: npx tsc --noEmit
