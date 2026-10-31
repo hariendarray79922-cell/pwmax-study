@@ -8838,8 +8838,18 @@ export default function BatchDetailPage() {
     fetch(
       "https://pwmax.live/api/batchmetadata?batchId=" + encodeURIComponent(routeId),
       { method: "GET", credentials: "omit", cache: "no-store", signal: controller.signal }
-    ).catch(() => {
-      // The original API continues to power the page if R2 is unavailable.
+    ).then(async response => {
+      if (!response.ok || controller.signal.aborted) return;
+      const metadata = await response.json();
+      if (metadata?.success !== true || controller.signal.aborted) return;
+      // Create test/testis.json and subject-wise chapter.json indices.
+      // Failed archive writes never interrupt student navigation.
+      await fetch(
+        "https://pwmax.live/api/batchtree?level=batch&batchId=" + encodeURIComponent(routeId),
+        { credentials: "omit", cache: "no-store", signal: controller.signal }
+      );
+    }).catch(() => {
+      // Original page remains usable when lifetime metadata is unavailable.
     });
     return () => controller.abort();
   }, [routeId]);
