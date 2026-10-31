@@ -1112,6 +1112,8 @@ export default function SubjectPage(){
       q.set("batchSubjectId",effectiveSubjectId);
     }
     q.set("topicName",item.title);
+    // Study Material ID is separate from UNITS/chapter ID.
+    q.set("topicCategory",tab==="study-material"?"STUDY_MATERIAL":"UNITS");
     q.set(
       "initialTab",
       tab==="study-material"

@@ -8867,7 +8867,7 @@ export default function BatchDetailPage() {
           .map((subject: any) => String(subject?.id || subject?.subjectId || ""))
           .filter((id: string) => /^[a-f0-9]{24}$/i.test(id))
       ));
-      const chapterJobs: Array<{subjectId: string; topicId: string}> = [];
+      const chapterJobs: Array<{subjectId: string; topicId: string; level: "chapter" | "material"}> = [];
       // Bounded concurrency prevents a single student from hammering the APIs.
       for (let start = 0; start < subjectIds.length && !controller.signal.aborted; start += 2) {
         const group = subjectIds.slice(start, start + 2);
@@ -8883,7 +8883,17 @@ export default function BatchDetailPage() {
             const topicId = String(chapter?.id || "");
             if (/^[a-f0-9]{24}$/i.test(topicId) &&
                 (!pending || pending.has(topicId)))
-              chapterJobs.push({subjectId, topicId});
+              chapterJobs.push({subjectId, topicId, level:"chapter"});
+          }
+          const materials = Array.isArray(result?.materials) ? result.materials : [];
+          const pendingMaterials = Array.isArray(result?.pendingMaterialIds)
+            ? new Set(result.pendingMaterialIds.map((value: unknown) => String(value)))
+            : null;
+          for (const material of materials) {
+            const topicId = String(material?.id || "");
+            if (/^[a-f0-9]{24}$/i.test(topicId) &&
+                (!pendingMaterials || pendingMaterials.has(topicId)))
+              chapterJobs.push({subjectId, topicId, level:"material"});
           }
         }));
       }
@@ -8892,7 +8902,7 @@ export default function BatchDetailPage() {
       for (let start = 0; start < chapterJobs.length && !controller.signal.aborted; start += 2) {
         await Promise.allSettled(chapterJobs.slice(start, start + 2).map(async item => {
           await treeRequest(new URLSearchParams({
-            level: "chapter", batchId: routeId,
+            level: item.level, batchId: routeId,
             subjectId: item.subjectId, topicId: item.topicId
           }));
         }));
