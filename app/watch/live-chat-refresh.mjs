@@ -1,17 +1,16 @@
-// Live-only network pacing. Recorded Comments use their independent cursor flow.
-// The current PW upstream socket protocol is not exposed: our browser uses a
-// single long-lived Worker WS, with bounded authenticated snapshots upstream.
+// Live-only network pacing. Recorded Comments keep their cursor flow.
+// Live Poll and Live Chat share the SAME authenticated Worker WebSocket.
+// Chat gets a five-second check even when the chat sidebar is closed.
+// Timeline is read at most every 30 seconds when its panel is selected.
 export function liveChatSyncInterval(panel, newMessages = 0) {
   if (panel === "timeline") return 30_000;
-  if (panel !== "chat") return 45_000;
-  if (newMessages >= 20) return 6_000;
-  if (newMessages >= 4) return 10_000;
-  return 18_000;
+  return 5_000;
 }
 
+// When the WebSocket is unavailable, HTTP checks the chat at the same
+// five-second interval. There is still only one in-flight fallback request.
 export function liveChatFallbackInterval(panel) {
-  if (panel === "timeline") return 30_000;
-  return panel === "chat" ? 25_000 : 60_000;
+  return 5_000;
 }
 
 export function liveChatReconnectDelay(failures) {
