@@ -15,8 +15,10 @@ test("one live WebSocket continues collecting while both side tabs are closed",(
   assert.match(cache,/MAX_MESSAGES = 1000/);
 });
 
-test("adaptive low-request Live Chat while leaving the live Poll flow unchanged",()=>{
-  assert.match(watch,/liveChatSyncInterval\(liveAuxPanelRef\.current,/);
+test("five-second Live Chat shares WebSocket with live Poll and keeps Timeline lazy",()=>{
+  assert.match(watch,/liveChatSyncInterval\("chat",liveChatRecentBurstRef\.current\)/);
+  assert.match(watch,/liveChatSyncInterval\("timeline"\)/);
+  assert.match(watch,/scope:includeTimeline \? "all" : "chat"/);
   assert.match(watch,/liveChatFallbackInterval\(liveAuxPanelRef\.current\)/);
   assert.match(watch,/liveChatReconnectDelay\(attempts\)/);
   assert.match(watch,/liveChatSnapshotBurst\(messages,liveChatSeenIdsRef\.current\)/);
