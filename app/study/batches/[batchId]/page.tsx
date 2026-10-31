@@ -8876,9 +8876,13 @@ export default function BatchDetailPage() {
             level: "subject", batchId: routeId, subjectId
           }));
           const chapters = Array.isArray(result?.chapters) ? result.chapters : [];
+          const pending = Array.isArray(result?.pendingChapterIds)
+            ? new Set(result.pendingChapterIds.map((value: unknown) => String(value)))
+            : null;
           for (const chapter of chapters) {
             const topicId = String(chapter?.id || "");
-            if (/^[a-f0-9]{24}$/i.test(topicId))
+            if (/^[a-f0-9]{24}$/i.test(topicId) &&
+                (!pending || pending.has(topicId)))
               chapterJobs.push({subjectId, topicId});
           }
         }));
