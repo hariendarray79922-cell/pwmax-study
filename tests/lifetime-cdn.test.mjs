@@ -108,8 +108,8 @@ test("404 and unavailable CDN fall back, without caching MISS for 72h",async()=>
   assert.match(source,/prior\.value\?5\*60_000:30_000/);
 });
 test("LIVE uses normal db-batch + batch-open; R2 partial job never overrides tabs",()=>{
-  assert.match(page,/await tryLifetimeR2\(routeId,controller.signal\)/);
-  assert.match(page,/await tryLifetimeR2\(apiBatchId,controller.signal\)/);
+  assert.match(page,/await tryBatchMetadataR2\(routeId,controller.signal\)/);
+  assert.match(page,/await tryBatchMetadataR2\(apiBatchId,controller.signal\)/);
   assert.match(page,/fetch\("\/api\/batch-open\?" \+ query/);
   assert.match(page,/\/api\/db-batch\?batchId=/);
   assert.match(page,/void loadTab\(focusedTab, true, true\);/);
