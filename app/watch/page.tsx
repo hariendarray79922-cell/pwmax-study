@@ -1369,6 +1369,19 @@ function WatchVideoInner() {
             setPlaybackDeviceMode('HLS'); // PW MAX custom Shaka controls, no YouTube iframe.
             return;
           }
+          if (playbackKind === 'live' && media.kind === 'live-dash') {
+            // The authorized resolver can return a .mpd (DASH) even when
+            // the request asked for HLS. Use the original signed MPD as
+            // DASH, instead of discarding it and making another resolver
+            // call which may fail for this same lecture.
+            resolvedDirectStreamRef.current = mediaKey;
+            setVideoPayload({
+              ...payload,
+              data: { ...payload.data, url: media.url, requestedContainerType: 'DASH' }
+            });
+            setPlaybackDeviceMode('DASH');
+            return;
+          }
           if (playbackKind === 'live' && media.kind === 'live-hls') {
             resolvedDirectStreamRef.current = mediaKey;
             setVideoPayload({
