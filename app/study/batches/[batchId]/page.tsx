@@ -5,7 +5,7 @@ import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pil
 import { tryPublicBatchTestsR2 } from "../../../../lib/public-test-list-r2";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
-import { tryLifetimeR2 } from "../../../../lib/lifetime-cdn";
+import { tryBatchMetadataR2 } from "../../../../lib/batch-metadata-cdn";
 
 import React, {
   useCallback,
@@ -8891,10 +8891,10 @@ export default function BatchDetailPage() {
 
     void (async () => {
       try {
-        // An explicitly finalized END-only lifetime manifest can resolve
-        // batch identity from direct CDN without db-batch Worker calls.
-        // Missing/partial files use the existing normal API path.
-        const archived = await tryLifetimeR2(routeId,controller.signal);
+        // Any verified LIVE or END public batchmetadata.json alias can resolve
+        // metadata from CDN without /api/db-batch Worker calls.
+        // A missing/invalid alias uses the normal backend fallback.
+        const archived = await tryBatchMetadataR2(routeId,controller.signal);
         if (controller.signal.aborted) return;
         const payload = archived
           ? {success:true,batchId:routeId,data:archived.description.data}
@@ -9200,10 +9200,10 @@ export default function BatchDetailPage() {
     void (async () => {
       let focusedReady = false;
       try {
-        // One direct R2 custom-domain request checks for a FINAL END-only
-        // lifetime manifest. CDN HIT or R2 origin HIT uses no API Worker.
-        // LIVE and missing/incomplete END batches use the normal API.
-        const archived = await tryLifetimeR2(apiBatchId,controller.signal);
+        // One fixed by-id R2 custom-domain GET checks public LIVE/END metadata.
+        // CDN HIT or R2 origin HIT bypasses Worker metadata requests.
+        // Dynamic schedules/entitlements still use normal APIs.
+        const archived = await tryBatchMetadataR2(apiBatchId,controller.signal);
         if (controller.signal.aborted) return;
         if (archived) {
           const details = normalizeBatch(archived.description.data,routeId);
@@ -9222,27 +9222,28 @@ export default function BatchDetailPage() {
           // Daily All Classes schedules remain on-demand and dynamic;
           // the complete END manifest carries only safe public metadata.
           setTabState("classes",{loading:false,loaded:false,error:""});
-          if (archived.state==="END" && archived.tests) {
-            setTests(extractArray(archived.tests,["tests"]).map(normalizeTest));
+          if (archived.tests) {
+            // Verified public syllabus text is reused by openSyllabus's
+            // existing sanitized embedded path, without a test-instructions
+            // API call. Missing syllabi retain their normal fallback.
+            const rows = extractArray(archived.tests,["tests"]).map((raw:any)=>{
+              const id = firstText(raw?.id,raw?._id,raw?.testId);
+              const syllabus = archived.testSyllabi[id] || "";
+              return syllabus ? {...raw,syllabus} : raw;
+            });
+            setTests(rows.map(normalizeTest));
             setTabState("tests",{loading:false,loaded:true,error:""});
           } else setTabState("tests",{loading:false,loaded:false,error:""});
-          if (archived.state==="END" && archived.infinity) {
-            setInfinityOverview({...archived.infinity,hasMore:false,page:1});
-            setTabState("infinity",{loading:false,loaded:true,error:""});
-          } else {
-            setInfinityOverview(null);
-            setTabState("infinity",{loading:false,loaded:false,error:""});
-          }
-          // Only mark the focused section ready when its archive payload
-          // was actually hydrated. LIVE never preloads tests or Infinity;
-          // missing END sections must fall back to their regular loader.
+          // Live/End metadata archive deliberately excludes Infinity and
+          // today's live schedules. Those remain on-demand authorized APIs.
+          setInfinityOverview(null);
+          setTabState("infinity",{loading:false,loaded:false,error:""});
           const archiveReadyTabs = new Set<TabKey>(["description"]);
-          if (archived.state === "END" && archived.tests) archiveReadyTabs.add("tests");
-          if (archived.state === "END" && archived.infinity) archiveReadyTabs.add("infinity");
+          if (archived.tests) archiveReadyTabs.add("tests");
           focusedReady = archiveReadyTabs.has(focusedTab);
           return;
         }
-        // Lifetime absent, disabled or invalid: preserve existing one-call
+        // Public metadata absent, disabled or invalid: preserve existing one-call
         // Next/API fallback, without changing test-start or paid lecture flows.
         const query = new URLSearchParams({batchId:apiBatchId, date:localToday()});
         const response = await fetch("/api/batch-open?" + query, {
