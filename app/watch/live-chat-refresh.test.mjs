@@ -7,15 +7,15 @@ import {
 import {readFileSync} from "node:fs";
 const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 
-test("busy live chat stays responsive while quiet/background classes make fewer API requests",()=>{
-  assert.equal(liveChatSyncInterval("chat",25),6000);
-  assert.equal(liveChatSyncInterval("chat",6),10000);
-  assert.equal(liveChatSyncInterval("chat",0),18000);
+test("live chat follows the same five-second cadence as live polls, including when closed",()=>{
+  assert.equal(liveChatSyncInterval("chat",25),5000);
+  assert.equal(liveChatSyncInterval("chat",6),5000);
+  assert.equal(liveChatSyncInterval("chat",0),5000);
   assert.equal(liveChatSyncInterval("timeline",99),30000);
-  assert.equal(liveChatSyncInterval("none",99),45000);
-  assert.equal(liveChatFallbackInterval("chat"),25000);
-  assert.equal(liveChatFallbackInterval("timeline"),30000);
-  assert.equal(liveChatFallbackInterval("none"),60000);
+  assert.equal(liveChatSyncInterval("none",99),5000);
+  assert.equal(liveChatFallbackInterval("chat"),5000);
+  assert.equal(liveChatFallbackInterval("timeline"),5000);
+  assert.equal(liveChatFallbackInterval("none"),5000);
 });
 test("socket reconnection continues throughout class rather than stopping after three failures",()=>{
   assert.equal(liveChatReconnectDelay(0),4000);
@@ -29,7 +29,7 @@ test("socket reconnection continues throughout class rather than stopping after 
   assert.match(watch,/if \(attempts >= 3\) startFallback\(\)/);
   assert.equal((watch.match(/queueReconnect\(\);/g)||[]).length,3);
 });
-test("only stable message IDs influence live chat pacing, and IDs remain bounded",()=>{
+test("only stable message IDs count burst activity, and local IDs remain bounded",()=>{
   const ids=new Set();
   const rows=(start,n)=>Array.from({length:n},(_,i)=>({id:"id-"+(start+i),text:"private message"}));
   assert.equal(liveChatSnapshotBurst(rows(0,50),ids),0); // baseline
@@ -42,8 +42,11 @@ test("only stable message IDs influence live chat pacing, and IDs remain bounded
 test("live socket remains while closed; only active channel changes; hidden tab stops polling",()=>{
   assert.match(watch,/liveAuxVisible = chatLiveMode && Boolean\(params.parentId && params.childId\)/);
   assert.match(watch,/const liveAuxPanelRef = useRef\(activePanel\)/);
-  assert.match(watch,/const wait = liveChatSyncInterval\(liveAuxPanelRef\.current,/);
+  assert.match(watch,/const wait = liveChatSyncInterval\("chat",liveChatRecentBurstRef\.current\)/);
   assert.match(watch,/if \(lastPanel !== liveAuxPanelRef\.current\) \{/);
+  assert.match(watch,/if \(lastPanel === "timeline"\) lastTimelineAt = 0;/);
+  assert.match(watch,/now-lastChatAt < wait/);
+  assert.match(watch,/scope:includeTimeline \? "all" : "chat"/);
   assert.match(watch,/document\.visibilityState !== "visible"/);
   assert.match(watch,/now-lastSnapshotAt > Math\.max\(90_000,wait\*3\)/);
   assert.match(watch,/new WebSocket\(url\.toString\(\),\[/);
