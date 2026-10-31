@@ -1369,6 +1369,19 @@ function WatchVideoInner() {
             setPlaybackDeviceMode('HLS'); // PW MAX custom Shaka controls, no YouTube iframe.
             return;
           }
+          if (playbackKind === 'live' && media.kind === 'live-dash') {
+            // The authorized resolver can return a .mpd (DASH) even when
+            // the request asked for HLS. Use the original signed MPD as
+            // DASH, instead of discarding it and making another resolver
+            // call which may fail for this same lecture.
+            resolvedDirectStreamRef.current = mediaKey;
+            setVideoPayload({
+              ...payload,
+              data: { ...payload.data, url: media.url, requestedContainerType: 'DASH' }
+            });
+            setPlaybackDeviceMode('DASH');
+            return;
+          }
           if (playbackKind === 'live' && media.kind === 'live-hls') {
             resolvedDirectStreamRef.current = mediaKey;
             setVideoPayload({
@@ -1555,6 +1568,21 @@ function WatchVideoInner() {
             return;
           }
 
+          // Handle the same signed HLS-request -> actual DASH response
+          // when the main preflight was skipped (e.g. an already-open mode).
+          // Do not override an explicit manual HLS device choice.
+          if (playbackKind === 'live' && manualDeviceChoice === null &&
+              media.kind === 'live-dash' && payload?.success) {
+            if (!cancelled) {
+              resolvedDirectStreamRef.current = mediaKey;
+              setVideoPayload({
+                ...payload,
+                data: { ...payload.data, url: media.url, requestedContainerType: 'DASH' }
+              });
+              setPlaybackDeviceMode('DASH');
+            }
+            return;
+          }
           if (manualDeviceChoice === 'DASH' && !genuineDash && payload?.success) {
             last = { success: false, message: 'DASH is not available for this lecture. Select HLS instead.' };
             continue;
