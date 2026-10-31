@@ -1,0 +1,33 @@
+name: Verify live chat shares 5s WebSocket poll cadence
+
+on:
+  pull_request:
+    paths:
+      - "app/watch/page.tsx"
+      - "app/watch/live-chat-refresh.mjs"
+      - "app/watch/live-chat-refresh.test.mjs"
+      - "app/watch/live-chat-five-second-ws.test.mjs"
+      - "app/watch/live-fast-flow.test.mjs"
+      - "app/watch/live-chat-poll.test.mjs"
+      - ".github/workflows/verify-live-chat-5s.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch-live-chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Live Chat, Poll, and recorded Comments regressions
+        run: |
+          node --test app/watch/live-chat-refresh.test.mjs app/watch/live-chat-five-second-ws.test.mjs app/watch/live-fast-flow.test.mjs app/watch/live-chat-poll.test.mjs app/watch/live-room-feed.test.mjs
+      - name: TypeScript compile
+        run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
