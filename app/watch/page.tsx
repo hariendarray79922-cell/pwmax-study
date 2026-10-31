@@ -2151,14 +2151,16 @@ function WatchVideoInner() {
       setChatLoading(false);
     };
 
-    const runFallback = async () => {
+    const runFallback = async (includeTimeline = false) => {
       if (cancelled || liveFallbackPending || document.visibilityState !== "visible") return;
       liveFallbackPending = true;
       try {
         // After WebSocket failure retain one browser request per refresh,
         // but don't fetch slides every time only chat is visible.
         const scopedQs = new URLSearchParams(qs);
-        scopedQs.set("scope",liveAuxPanelRef.current === "timeline" ? "timeline" : "chat");
+        // Keep chat updated every five seconds while only refreshing slides
+        // when Timeline is active and its 30-second refresh is due.
+        scopedQs.set("scope",includeTimeline ? "all" : "chat");
         const response = await fetch("/api/lecture-aux?" + scopedQs.toString(),{
           credentials:"include",cache:"no-store"
         });
@@ -2179,18 +2181,31 @@ function WatchVideoInner() {
     const startFallback = () => {
       if (cancelled || fallbackInterval) return;
       lastFallbackAt = Date.now();
-      void runFallback();
+      let lastTimelineFallbackAt = Date.now();
+      let lastFallbackPanel = liveAuxPanelRef.current;
+      // One initial chat+timeline snapshot on the HTTP fallback only if the
+      // Timeline is visible. All subsequent refreshes are chat-only unless
+      // that panel has been selected and a timeline refresh is due.
+      void runFallback(lastFallbackPanel === "timeline");
       void runPollFallback();
       let lastPollFallback=Date.now();
       fallbackInterval = setInterval(() => {
-        if(Date.now()-lastPollFallback >= 5_000){
-          lastPollFallback=Date.now();
+        const now = Date.now();
+        if(now-lastPollFallback >= 5_000){
+          lastPollFallback=now;
           void runPollFallback();
         }
-        const delay = liveChatFallbackInterval(liveAuxPanelRef.current);
-        if (Date.now()-lastFallbackAt >= delay) {
-          lastFallbackAt = Date.now();
-          void runFallback();
+        const panel = liveAuxPanelRef.current;
+        if(panel !== lastFallbackPanel) {
+          lastFallbackPanel=panel;
+          if(panel === "timeline") lastTimelineFallbackAt=0;
+        }
+        if(now-lastFallbackAt >= liveChatFallbackInterval(panel)) {
+          lastFallbackAt=now;
+          const includeTimeline=panel === "timeline" &&
+            now-lastTimelineFallbackAt >= liveChatSyncInterval("timeline");
+          if(includeTimeline) lastTimelineFallbackAt=now;
+          void runFallback(includeTimeline);
         }
       },1_000);
     };
@@ -2236,10 +2251,12 @@ function WatchVideoInner() {
           if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
           setChatError("");
           if (!livePollCheckedRef.current) setLivePollLoading(true);
-          let lastSyncAt = Date.now();
+          let lastChatAt = Date.now();
+          let lastTimelineAt = Date.now();
           lastSnapshotAt = Date.now();
-          // Initial snapshot restores chat and slides, then live chat-only
-          // snapshots use an adaptive interval to reduce upstream requests.
+          // One socket carries Live Poll and Live Chat. Check chat every
+          // five seconds, even with its panel closed. Slides are updated
+          // only on initial connect or when Timeline is selected.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
           ws.send(JSON.stringify({type:"poll"}));
           let lastPollAt=Date.now();
@@ -2247,13 +2264,11 @@ function WatchVideoInner() {
           interval = setInterval(() => {
             if (cancelled || document.visibilityState !== "visible" ||
                 ws.readyState !== WebSocket.OPEN) return;
-            const wait = liveChatSyncInterval(liveAuxPanelRef.current,
-              liveChatRecentBurstRef.current);
+            const wait = liveChatSyncInterval("chat",liveChatRecentBurstRef.current);
             const now = Date.now();
-            // Instant catch-up when the user returns to Chat; same socket.
             if (lastPanel !== liveAuxPanelRef.current) {
               lastPanel = liveAuxPanelRef.current;
-              lastSyncAt = 0;
+              if (lastPanel === "timeline") lastTimelineAt = 0;
             }
             if(now-lastPollAt >= 5_000){
               lastPollAt=now;
@@ -2265,9 +2280,12 @@ function WatchVideoInner() {
               ws.close(4001, "Live feed timeout");
               return;
             }
-            if (now-lastSyncAt < wait) return;
-            lastSyncAt = now;
-            ws.send(JSON.stringify({type:"sync",scope:liveAuxPanelRef.current === "timeline" ? "timeline" : "chat"}));
+            if (now-lastChatAt < wait) return;
+            lastChatAt=now;
+            const includeTimeline=liveAuxPanelRef.current === "timeline" &&
+              now-lastTimelineAt >= liveChatSyncInterval("timeline");
+            if(includeTimeline) lastTimelineAt=now;
+            ws.send(JSON.stringify({type:"sync",scope:includeTimeline ? "all" : "chat"}));
           }, 1_000);
         };
         ws.onmessage = (event) => {
