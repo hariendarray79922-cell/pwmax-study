@@ -33,8 +33,8 @@ test("adaptive low-request Live Chat while leaving the live Poll flow unchanged"
 });
 
 test("public live rankings load on request",()=>{
-  assert.match(watch,/if\(playbackKind!=="live" \|\| !params\.parentId \|\| !params\.childId\)return/);
-  assert.match(watch,/leaderboard:"1"/);
+  assert.match(watch,/if \(playbackKind !== "live" \|\| !params\.parentId \|\| !params\.childId\) return false/);
+  assert.match(watch,/leaderboard:\s*"1"/);
   assert.match(watch,/onLiveLeaderboard=\{\(\) =>/);
 });
 
@@ -48,7 +48,7 @@ test("live leaderboard uses the existing socket with a scoped HTTP fallback",()=
   assert.match(watch,/socket\.send\(JSON\.stringify\(\{type:"leaderboard"\}\)\)/);
   assert.match(watch,/message\.type === "live-leaderboard"/);
   assert.match(watch,/liveLeaderboardSocketReplyRef\.current\?\.\(/);
-  assert.match(watch,/leaderboard:"1"/);
+  assert.match(watch,/leaderboard:\s*"1"/);
   assert.match(watch,/6_000/);
   assert.match(watch,/scope !== liveLeaderboardScopeRef\.current/);
 });
