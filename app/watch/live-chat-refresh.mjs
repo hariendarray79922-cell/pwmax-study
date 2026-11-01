@@ -5,8 +5,10 @@ export function liveChatSyncInterval(panel, newMessages = 0) {
   if (panel === "timeline") return 30_000;
   if (panel !== "chat") return 45_000;
   if (newMessages >= 20) return 6_000;
-  if (newMessages >= 4) return 10_000;
-  return 18_000;
+  if (newMessages >= 4) return 8_000;
+  // Chat is socket-backed; a quiet visible chat stays reasonably fresh
+  // without an aggressive 5s provider request per viewer.
+  return 12_000;
 }
 
 export function liveChatFallbackInterval(panel) {
