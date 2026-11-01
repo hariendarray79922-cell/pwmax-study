@@ -9,8 +9,8 @@ const watch=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 
 test("busy live chat stays responsive while quiet/background classes make fewer API requests",()=>{
   assert.equal(liveChatSyncInterval("chat",25),6000);
-  assert.equal(liveChatSyncInterval("chat",6),10000);
-  assert.equal(liveChatSyncInterval("chat",0),18000);
+  assert.equal(liveChatSyncInterval("chat",6),8000);
+  assert.equal(liveChatSyncInterval("chat",0),12000);
   assert.equal(liveChatSyncInterval("timeline",99),30000);
   assert.equal(liveChatSyncInterval("none",99),45000);
   assert.equal(liveChatFallbackInterval("chat"),25000);
