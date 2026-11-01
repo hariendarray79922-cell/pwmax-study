@@ -25,5 +25,7 @@ jobs:
         run: node --test app/watch/lecture-poll-storage.test.mjs
       - name: Check provider-synced grading and poll UI
         run: node --test app/watch/lecture-poll-visibility.test.mjs app/watch/lecture-poll-ui.test.mjs
+      - name: Check live chat and leaderboard WebSocket integration
+        run: node --test app/watch/live-fast-flow.test.mjs app/watch/live-chat-refresh.test.mjs
       - name: Check TypeScript
         run: npx tsc --noEmit

@@ -1,0 +1,30 @@
+name: Verify live Watch WebSocket
+
+on:
+  pull_request:
+    paths:
+      - "app/watch/page.tsx"
+      - "app/watch/live-chat-refresh.mjs"
+      - "app/watch/live-fast-flow.test.mjs"
+      - "app/watch/live-chat-refresh.test.mjs"
+      - ".github/workflows/verify-live-watch-ws.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-watch-ws:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate live chat and leaderboard WebSocket behavior
+        run: node --test app/watch/live-fast-flow.test.mjs app/watch/live-chat-refresh.test.mjs
+      - name: TypeScript check
+        run: npx tsc --noEmit

@@ -284,6 +284,9 @@ function WatchVideoInner() {
   const [youtubeBuffered, setYoutubeBuffered] = useState(0);
   const playerRef = useRef<any>(null);
   const liveAuxSocketRef = useRef<WebSocket | null>(null);
+  // Resolves the current leaderboard request with a WS packet; the HTTP
+  // fallback runs only when the socket has closed or did not respond.
+  const liveLeaderboardSocketReplyRef = useRef<((packet: any) => void) | null>(null);
   
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -2018,12 +2021,37 @@ function WatchVideoInner() {
         scheduleId: params.childId,
         leaderboard: "1"
       });
-      const response = await fetch("/api/live-poll?" + q.toString(), {
-        credentials: "include",
-        cache: "no-store"
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || data?.success !== true || !Array.isArray(data?.leaderboard) ||
+      let data: any = null;
+      const socket = liveAuxSocketRef.current;
+      if (socket?.readyState === WebSocket.OPEN) {
+        // Same WebSocket already carries chat/timeline and active live polls.
+        // The Worker relays the provider's official rankings, without a
+        // second browser connection or client-supplied upstream identifiers.
+        data = await new Promise<any>((resolve) => {
+          const finish = (packet: any) => {
+            window.clearTimeout(timeout);
+            if (liveLeaderboardSocketReplyRef.current === finish)
+              liveLeaderboardSocketReplyRef.current = null;
+            resolve(packet);
+          };
+          const timeout = window.setTimeout(() => finish(null), 6_000);
+          liveLeaderboardSocketReplyRef.current = finish;
+          try {
+            socket.send(JSON.stringify({type:"leaderboard"}));
+          } catch { finish(null); }
+        });
+      }
+      if (!data && scope !== liveLeaderboardScopeRef.current) return false;
+      if (!data) {
+        // Backwards-compatible fallback for an unavailable/older Worker WS.
+        const response = await fetch("/api/live-poll?" + q.toString(), {
+          credentials: "include",
+          cache: "no-store"
+        });
+        data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error("Leaderboard unavailable");
+      }
+      if (data?.success !== true || !Array.isArray(data?.leaderboard) ||
           (data.leaderboardChecked !== true && data.leaderboard.length === 0)) {
         throw new Error("Leaderboard unavailable");
       }
@@ -2050,23 +2078,26 @@ function WatchVideoInner() {
     }
   }, [playbackKind, params.parentId, params.childId]);
 
-  // Poll rankings are requested after voting closes and are retryable from the
-  // Poll panel. Provider ranks remain provider-backed; local practice votes
-  // never enter this list.
+  // Official rankings are available automatically after the poll expires.
+  // Refresh while the Poll panel is open, even after first ranks arrive,
+  // because the provider can publish updated positions during the lecture.
+  // When the panel is closed, stop after six initial checks or a valid result.
   useEffect(() => {
-    if (!liveCurrentPollId || !liveCurrentPollStarted ||
-        liveRankings.length || !params.parentId || !params.childId) return;
+    if (!params.parentId || !params.childId ||
+        ((!liveCurrentPollId || !liveCurrentPollStarted) &&
+          !(liveLeaderboardLoaded && activePanel === "polls"))) return;
     let disposed = false;
     let attempts = 0;
     let timer: ReturnType<typeof setInterval> | null = null;
     const update = async () => {
-      if (disposed || attempts >= 6 || document.visibilityState !== "visible" ||
+      const watchingBoard = activePanel === "polls" && liveLeaderboardLoaded;
+      if (disposed || document.visibilityState !== "visible" ||
           liveLeaderboardPendingRef.current) return;
-      if (Date.now() < liveCurrentPollStarted + liveCurrentPollDuration * 1000) return;
+      if (!watchingBoard && (attempts >= 6 || liveRankings.length > 0)) return;
+      if (!watchingBoard && Date.now() < liveCurrentPollStarted + liveCurrentPollDuration * 1000)
+        return;
       attempts++;
-      const found = await fetchLiveLeaderboard();
-      if (found && timer) clearInterval(timer);
-      if (attempts >= 6 && timer) clearInterval(timer);
+      await fetchLiveLeaderboard();
     };
     void update();
     timer = setInterval(() => { void update(); }, 12_000);
@@ -2076,7 +2107,8 @@ function WatchVideoInner() {
     };
   }, [
     liveCurrentPollId, liveCurrentPollStarted, liveCurrentPollDuration,
-    liveRankings.length, params.parentId, params.childId, fetchLiveLeaderboard
+    liveRankings.length, liveLeaderboardLoaded, activePanel,
+    params.parentId, params.childId, fetchLiveLeaderboard
   ]);
 
   const liveAuxPanelRef = useRef(activePanel);
@@ -2287,6 +2319,12 @@ function WatchVideoInner() {
             } else if (message.type === "live-poll-error") {
               setLivePollLoading(false);
               setLivePollError("Couldn’t check the live poll. Tap Retry.");
+            } else if (message.type === "live-leaderboard" || message.type === "live-leaderboard-error") {
+              // Only the request that asked for rankings may commit the data.
+              // Its lecture-scope guard prevents stale cross-class updates.
+              liveLeaderboardSocketReplyRef.current?.(message.type === "live-leaderboard"
+                ? {success:true,leaderboard:message.leaderboard,leaderboardChecked:message.checked}
+                : null);
             } else if (message.type === "live-profiles") {
               mergeChatProfiles(message.profiles);
             } else if (message.type === "snapshot") {
@@ -2305,6 +2343,7 @@ function WatchVideoInner() {
         };
         ws.onerror = () => { /* close controls retry/fallback */ };
         ws.onclose = () => {
+          if (liveAuxSocketRef.current === ws) liveLeaderboardSocketReplyRef.current?.(null);
           if (interval) {clearInterval(interval);interval=null;}
           if (liveAuxSocketRef.current === ws) liveAuxSocketRef.current = null;
           if (cancelled) return;
@@ -2339,6 +2378,7 @@ function WatchVideoInner() {
       document.removeEventListener("visibilitychange",resumeLiveConnection);
       window.removeEventListener("online",resumeLiveConnection);
       if (socket) socket.close();
+      if (liveAuxSocketRef.current === socket) liveLeaderboardSocketReplyRef.current?.(null);
       if (liveAuxSocketRef.current === socket) liveAuxSocketRef.current = null;
       if (interval) clearInterval(interval);
       if (fallbackInterval) clearInterval(fallbackInterval);
