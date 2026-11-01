@@ -43,11 +43,20 @@ test("latest provider comments are deduplicated before append",()=>{
   assert.match(watch,/messages.filter\(msg => !existing.has\(msg.id\)\)/);
 });
 
-test("live poll leaderboard refresh runs only after original poll expiry",()=>{
-  assert.match(watch,/const liveCurrentPoll = playbackKind === "live" \? lecturePolls\[0\] : null/);
-  assert.match(watch,/if \(!liveCurrentPollId \|\| !liveCurrentPollStarted \|\|/);
-  assert.match(watch,/Date\.now\(\) < liveCurrentPollStarted \+ liveCurrentPollDuration\*1000/);
+test("live leaderboard uses the existing socket with a scoped HTTP fallback",()=>{
+  assert.match(watch,/const socket = liveAuxSocketRef\.current/);
+  assert.match(watch,/socket\.send\(JSON\.stringify\(\{type:"leaderboard"\}\)\)/);
+  assert.match(watch,/message\.type === "live-leaderboard"/);
+  assert.match(watch,/liveLeaderboardSocketReplyRef\.current\?\.\(/);
   assert.match(watch,/leaderboard:"1"/);
+  assert.match(watch,/6_000/);
+  assert.match(watch,/scope !== liveLeaderboardScopeRef\.current/);
+});
+
+test("official leaderboard refreshes after poll expiry and while viewing ranks",()=>{
+  assert.match(watch,/const liveCurrentPoll = playbackKind === "live" \? lecturePolls\[0\] : null/);
+  assert.match(watch,/Date\.now\(\) < liveCurrentPollStarted \+ liveCurrentPollDuration \* 1000/);
+  assert.match(watch,/const watchingBoard = activePanel === "polls" && liveLeaderboardLoaded/);
   assert.match(watch,/attempts >= 6/);
   assert.match(watch,/12_000/);
 });
