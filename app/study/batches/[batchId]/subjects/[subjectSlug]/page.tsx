@@ -769,7 +769,7 @@ export default function SubjectPage(){
     ctrls.current[target]=ctl;
     patch(target,{loading:true,loaded:false,error:""});
 
-    const requestRows=async(freshSubjectId="")=>{
+    const requestRows=async(freshSubjectId="",refresh=false)=>{
       if(target==="digital-books"){
         const q=subjectQuery({page:"1",limit:"20"});
         if(freshSubjectId){
@@ -789,6 +789,7 @@ export default function SubjectPage(){
         q.set("subjectId",freshSubjectId);
         q.set("batchSubjectId",freshSubjectId);
       }
+      if(refresh) q.set("refresh","1");
       const payload=await fetchJson(`/api/subject-topics?${q}`,ctl.signal);
       return extractArray(payload).map(normalizeTopic) as Array<TopicItem>;
     };
@@ -802,6 +803,11 @@ export default function SubjectPage(){
 
       let items=await requestRows(freshSubjectId);
       if(ctl.signal.aborted) return [];
+      // A stale 200/empty chapter snapshot must not hide real chapters.
+      // Revalidate the original PWMax API once, bypassing old CDN query keys.
+      if(items.length===0 && target==="chapters") {
+        items=await requestRows(freshSubjectId,true);
+      }
 
       // If subject resolution is temporarily unavailable, keep the original
       // query as a safe fallback instead of failing the whole tab.
