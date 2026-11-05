@@ -1,8 +1,6 @@
 "use client";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
-import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pilot";
-import { tryPublicBatchTestsR2 } from "../../../../lib/public-test-list-r2";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
 
@@ -758,18 +756,7 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
       if (description) return description;
     } catch { /* Missing/public-catalog failure uses the original API. */ }
   }
-  // Public list metadata only. CDN 200 HIT => no Worker invocation or VPS download.
-  // Fallback preserves the old API for missing/incomplete (>29) or invalid snapshots.
-  if (!force && path.split("?", 1)[0] === "/api/batch-tests") {
-    const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
-    const shared = await tryPublicBatchTestsR2(batchId, signal);
-    if (shared) return shared;
-  }
-  if (path.split("?", 1)[0] === "/api/batch-subjects") {
-    const pilotId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
-    const pilot = await tryPublicBatchSubjectsPilot(pilotId, signal);
-    if (pilot) return pilot;
-  }
+  // Legacy direct API is authoritative for public batch tests and subjects.
   const targetUrl = apiUrl(path);
   const publicRequest = isPublicApiUrl(targetUrl);
   const cacheKey = detailCanonicalCacheKey(path);
