@@ -7,7 +7,6 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { reviewReturnKey, saveReviewReturn, takeReviewReturn, type ReviewReturnSnapshot } from "../../../../lib/test-review-return";
 import { consumeAssessmentClick } from "../../../../lib/assessment-launch-intent";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
-import { tryApprovedAssessmentCdn } from "../../../../lib/public-assessment-cdn";
 import { isConfirmedAssessmentSubmit, isProtectedPreviewReady } from "../../../../lib/testdpp-result-policy";
 import SafeHtml from "../../../../components/SafeHtml";
 
@@ -113,26 +112,7 @@ async function getTestJson(
   body?: any,
   reviewProof?: string
 ): Promise<ApiResult> {
-  // A clicked OPEN first reads only sanitized Questions from the CDN.
-  // A CDN miss falls back to the existing authenticated Worker action.
-  // SUBMIT and protected Review are NEVER satisfied by public CDN content.
-  const isQuestionsOpen =
-  params.get("mode") === "attempt" &&
-  !reviewProof &&
-  (
-    body === undefined ||
-    body?.action === "OPEN"
-  );
-
-if (isQuestionsOpen) {
-  const publicAsset = await tryApprovedAssessmentCdn(params);
-
-  if (publicAsset) {
-    return publicAsset;
-  }
-}
-
-// CDN MISS -> existing Worker fallback
+  // Original authenticated Test/DPP API handles OPEN, SUBMIT and REVIEW.
   const path = `/api/gettestjson?${params.toString()}`;
   const hasBody = body !== undefined;
 
@@ -2627,7 +2607,7 @@ export default function UniversalTestPage() {
           const message =
             s(result.data?.message) ||
             (result.res.status === 202
-              ? "Test is being prepared in R2. Please reopen the test."
+              ? "Test is being prepared. Please reopen the test."
               : `HTTP ${result.res.status}`);
           throw new Error(message);
         }
@@ -2897,7 +2877,7 @@ export default function UniversalTestPage() {
       submittedRef.current = true;
       setSubmitted(true);
       setSubmitReason(reason);
-      setResultMessage("Submitted to PW. Checking private R2 Preview...");
+      setResultMessage("Submitted to PW. Checking Preview...");
 
       const grantedProof = s(previewData?.reviewProof);
       if (grantedProof) {
@@ -2923,12 +2903,12 @@ export default function UniversalTestPage() {
           };
         }
                   message = verified
-          ? "Submitted to PW. Q + Answers + Solutions verified from private R2 Preview."
+          ? "Submitted to PW. Questions, answers and solutions verified."
           : "Submitted to PW. Preview returned but some answers are still unavailable.";
       } else {
         submittedPreviewRef.current = null;
         setPreviewReady(false);
-        message = "Submitted successfully. PW Preview is syncing in private R2. Tap Retry Preview; no second submission will occur.";
+        message = "Submitted successfully. Preview is being prepared. Tap Retry Preview; no second submission will occur.";
       }
     } catch (e: any) {
       message = s(e?.message) || "Submit failed.";
@@ -3168,7 +3148,7 @@ export default function UniversalTestPage() {
         } else {
           setReviewMessage(
             s(preview.data?.message) ||
-            "PW Preview is not ready in private R2 yet. Retry without submitting again."
+            "Preview is not ready yet. Retry without submitting again."
           );
         }
       }
@@ -3997,7 +3977,7 @@ export default function UniversalTestPage() {
 
             {reviewMessage ? <div className="result-note" role="status">{reviewMessage}</div> : null}
             <button type="button" className="continue-review" onClick={enterReview} disabled={reviewLoading}>
-              {reviewLoading ? "CHECKING PRIVATE R2..." : previewReady ? "CONTINUE REVIEW" : "RETRY PREVIEW"}
+              {reviewLoading ? "CHECKING PREVIEW..." : previewReady ? "CONTINUE REVIEW" : "RETRY PREVIEW"}
             </button>
           </div>
         </div>

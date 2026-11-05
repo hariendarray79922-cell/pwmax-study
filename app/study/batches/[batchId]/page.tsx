@@ -1,8 +1,6 @@
 "use client";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
-import { tryPublicBatchSubjectsPilot } from "../../../../lib/public-subjects-pilot";
-import { tryPublicBatchTestsR2 } from "../../../../lib/public-test-list-r2";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
 
@@ -758,18 +756,7 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
       if (description) return description;
     } catch { /* Missing/public-catalog failure uses the original API. */ }
   }
-  // Public list metadata only. CDN 200 HIT => no Worker invocation or VPS download.
-  // Fallback preserves the old API for missing/incomplete (>29) or invalid snapshots.
-  if (!force && path.split("?", 1)[0] === "/api/batch-tests") {
-    const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
-    const shared = await tryPublicBatchTestsR2(batchId, signal);
-    if (shared) return shared;
-  }
-  if (path.split("?", 1)[0] === "/api/batch-subjects") {
-    const pilotId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
-    const pilot = await tryPublicBatchSubjectsPilot(pilotId, signal);
-    if (pilot) return pilot;
-  }
+  // Legacy direct API is authoritative for public batch tests and subjects.
   const targetUrl = apiUrl(path);
   const publicRequest = isPublicApiUrl(targetUrl);
   const cacheKey = detailCanonicalCacheKey(path);
@@ -8829,90 +8816,7 @@ export default function BatchDetailPage() {
     return resolvedBatchId || routeId;
   }, [hydratedRoute, resolvedBatchId, routeId]);
 
-  // PWMax lifetime R2 snapshot warmup: first batch open creates ONE public
-  // batchmetadata.js object; later opens read R2. This is non-blocking and
-  // never changes the existing Description/Classes/Tests rendering flow.
-  useEffect(() => {
-    if (!/^[a-f0-9]{24}$/i.test(routeId)) return;
-    const controller = new AbortController();
-    fetch(
-      "https://pwmax.live/api/batchmetadata?batchId=" + encodeURIComponent(routeId),
-      { method: "GET", credentials: "omit", cache: "no-store", signal: controller.signal }
-    ).then(async response => {
-      if (!response.ok || controller.signal.aborted) return;
-      const metadata = await response.json();
-      if (metadata?.success !== true || controller.signal.aborted) return;
-      // Auto-populate the whole metadata tree from one batch open.
-      // Phase 1: batch/test/subject indexes. Phase 2: every subject folder,
-      // including StudyMaterial.json, DigitalBooks.json and name-wise folders.
-      // Phase 3: chapter lecture/notes/DPP JSON lists, two requests at a time.
-      // No media files or protected quiz questions are downloaded.
-      const treeUrl = "https://pwmax.live/api/batchtree";
-      const treeRequest = async (query: URLSearchParams) => {
-        const response = await fetch(treeUrl + "?" + query.toString(), {
-          credentials: "omit", cache: "no-store", signal: controller.signal
-        });
-        if (!response.ok) throw new Error("Lifetime tree unavailable");
-        const result = await response.json();
-        if (result?.success !== true) throw new Error("Lifetime tree rejected");
-        return result;
-      };
-      const initial = await treeRequest(new URLSearchParams({
-        level: "batch", batchId: routeId
-      }));
-      if (controller.signal.aborted || initial?.success !== true) return;
-
-      const subjectIds: string[] = Array.from(new Set(
-        (Array.isArray(metadata.subjects) ? metadata.subjects : [])
-          .map((subject: any) => String(subject?.id || subject?.subjectId || ""))
-          .filter((id: string) => /^[a-f0-9]{24}$/i.test(id))
-      ));
-      const chapterJobs: Array<{subjectId: string; topicId: string; level: "chapter" | "material"}> = [];
-      // Bounded concurrency prevents a single student from hammering the APIs.
-      for (let start = 0; start < subjectIds.length && !controller.signal.aborted; start += 2) {
-        const group = subjectIds.slice(start, start + 2);
-        await Promise.allSettled(group.map(async subjectId => {
-          const result = await treeRequest(new URLSearchParams({
-            level: "subject", batchId: routeId, subjectId
-          }));
-          const chapters = Array.isArray(result?.chapters) ? result.chapters : [];
-          const pending = Array.isArray(result?.pendingChapterIds)
-            ? new Set(result.pendingChapterIds.map((value: unknown) => String(value)))
-            : null;
-          for (const chapter of chapters) {
-            const topicId = String(chapter?.id || "");
-            if (/^[a-f0-9]{24}$/i.test(topicId) &&
-                (!pending || pending.has(topicId)))
-              chapterJobs.push({subjectId, topicId, level:"chapter"});
-          }
-          const materials = Array.isArray(result?.materials) ? result.materials : [];
-          const pendingMaterials = Array.isArray(result?.pendingMaterialIds)
-            ? new Set(result.pendingMaterialIds.map((value: unknown) => String(value)))
-            : null;
-          for (const material of materials) {
-            const topicId = String(material?.id || "");
-            if (/^[a-f0-9]{24}$/i.test(topicId) &&
-                (!pendingMaterials || pendingMaterials.has(topicId)))
-              chapterJobs.push({subjectId, topicId, level:"material"});
-          }
-        }));
-      }
-      // The R2-first chapter endpoint skips existing files. If navigation ends,
-      // the next batch visit can continue safely using the same saved objects.
-      for (let start = 0; start < chapterJobs.length && !controller.signal.aborted; start += 2) {
-        await Promise.allSettled(chapterJobs.slice(start, start + 2).map(async item => {
-          await treeRequest(new URLSearchParams({
-            level: item.level, batchId: routeId,
-            subjectId: item.subjectId, topicId: item.topicId
-          }));
-        }));
-      }
-    }).catch(() => {
-      // Original page remains usable when lifetime metadata is unavailable.
-    });
-    return () => controller.abort();
-  }, [routeId]);
-
+  // Direct API mode: do not create R2 batch or chapter snapshots on navigation.
 
   useEffect(() => {
     [

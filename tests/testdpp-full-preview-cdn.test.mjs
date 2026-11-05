@@ -40,12 +40,13 @@ test("never accept metadata, marked answers, solution videos or nested solution 
   x=makeSafe();x.submitted=true;
   assert.equal(isApprovedPublicAssessment(x,batch,id,"dpp"),false);
 });
-test("OPEN asks qcdn first; PW Submit remains authenticated and never a local-only bypass",()=>{
+test("OPEN uses authenticated direct API; Submit has no local-only bypass",()=>{
   const src=readFileSync(new URL("../app/study/tests/[testId]/page.tsx",import.meta.url),"utf8");
   const open=src.slice(src.indexOf("async function getTestJson("),src.indexOf("// No localStorage payload cache."));
   const submit=src.slice(src.indexOf("const submitWithPreview = useCallback("),src.indexOf("  useEffect(() => {\n    if (!isDpp || !ready || submitted)"));
-  assert.match(open,/body\?\.action === "OPEN"/);
-  assert.ok(open.indexOf("tryApprovedAssessmentCdn(params)")<open.indexOf("const path = `/api/gettestjson?"));
+  assert.doesNotMatch(open,/tryApprovedAssessmentCdn/);
+  assert.match(open,/const path = `\/api\/gettestjson\?/);
+  assert.match(open,/credentials: "include"/);
   assert.doesNotMatch(src,/payload\?\.source === "r2-cdn-preview"/);
   assert.doesNotMatch(submit,/if \(previewReady && submittedPreviewRef\.current\)/);
   assert.match(submit,/const preview = await getTestJson\(submitParams, submitBody\)/);
