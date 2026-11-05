@@ -13,9 +13,9 @@ test("Only shared public metadata bypasses study Worker proxy",()=>{
     assert.doesNotMatch(route,new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")));
 });
 
-test("R2/VPS stays first and private routes keep cookies and no-store",()=>{
- assert.match(request,/tryPublicBatchSubjectsPilot/);
- assert.match(request,/tryPublicTopicsPilot/);
+test("Direct API is first and private routes keep cookies and no-store",()=>{
+ assert.doesNotMatch(request,/tryPublicBatchSubjectsPilot/);
+ assert.doesNotMatch(request,/tryPublicTopicsPilot/);
  assert.match(request,/credentials:target\.startsWith\(/);
  assert.match(request,/"omit":"include"/);
  assert.match(request,/"default":"no-store"/);
