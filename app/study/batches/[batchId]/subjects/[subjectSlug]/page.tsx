@@ -581,19 +581,6 @@ export default function SubjectPage(){
     subjectId
   );
 
-  // Ensure subject chapter.json exists when student visits a subject.
-  useEffect(()=>{
-    const sid=batchSubjectId || subjectId;
-    if(!/^[a-f0-9]{24}$/i.test(apiBatchId) || !/^[a-f0-9]{24}$/i.test(sid)) return;
-    const ctl=new AbortController();
-    fetch(
-      "https://pwmax.live/api/batchtree?level=subject&batchId=" +
-        encodeURIComponent(apiBatchId) + "&subjectId=" + encodeURIComponent(sid),
-      {credentials:"omit",cache:"no-store",signal:ctl.signal}
-    ).catch(()=>{});
-    return ()=>ctl.abort();
-  },[apiBatchId,batchSubjectId,subjectId]);
-
   const subjectName=useMemo(
     ()=>firstText(
       searchParams.get("subjectName"),
@@ -677,7 +664,7 @@ export default function SubjectPage(){
     if(!apiBatchId) return "";
     try{
       const payload=await fetchJson(
-        `${PUBLIC_API_BASE}/api/batch-subjects?batchId=${encodeURIComponent(apiBatchId)}`,
+        `/api/batch-subjects?batchId=${encodeURIComponent(apiBatchId)}`,
         signal
       );
       const rows=extractArray(payload);
