@@ -7,7 +7,6 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { reviewReturnKey, saveReviewReturn, takeReviewReturn, type ReviewReturnSnapshot } from "../../../../lib/test-review-return";
 import { consumeAssessmentClick } from "../../../../lib/assessment-launch-intent";
 import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
-import { tryApprovedAssessmentCdn } from "../../../../lib/public-assessment-cdn";
 import { isConfirmedAssessmentSubmit, isProtectedPreviewReady } from "../../../../lib/testdpp-result-policy";
 import SafeHtml from "../../../../components/SafeHtml";
 
@@ -113,26 +112,7 @@ async function getTestJson(
   body?: any,
   reviewProof?: string
 ): Promise<ApiResult> {
-  // A clicked OPEN first reads only sanitized Questions from the CDN.
-  // A CDN miss falls back to the existing authenticated Worker action.
-  // SUBMIT and protected Review are NEVER satisfied by public CDN content.
-  const isQuestionsOpen =
-  params.get("mode") === "attempt" &&
-  !reviewProof &&
-  (
-    body === undefined ||
-    body?.action === "OPEN"
-  );
-
-if (isQuestionsOpen) {
-  const publicAsset = await tryApprovedAssessmentCdn(params);
-
-  if (publicAsset) {
-    return publicAsset;
-  }
-}
-
-// CDN MISS -> existing Worker fallback
+  // Original authenticated Test/DPP API handles OPEN, SUBMIT and REVIEW.
   const path = `/api/gettestjson?${params.toString()}`;
   const hasBody = body !== undefined;
 
