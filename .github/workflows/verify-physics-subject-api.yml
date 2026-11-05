@@ -1,0 +1,24 @@
+name: Verify Physics direct API routing
+on:
+  pull_request:
+    paths:
+      - "app/study/batches/**"
+      - "tests/subject-page-direct-api-restore.test.mjs"
+      - ".github/workflows/verify-physics-subject-api.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  subject-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Confirm direct subject APIs and retired route removal
+        run: node --test tests/subject-page-direct-api-restore.test.mjs
+      - name: Check Next.js TypeScript
+        run: |
+          npm install --no-audit --no-fund --prefer-offline
+          npx tsc --noEmit
