@@ -9,11 +9,19 @@ test('active batch classes keep direct subject API and do not call batch-all arc
   assert.doesNotMatch(page, /\/api\/batchtree/);
 });
 
-test('upstream 403 and rejected subjects are not silently presented as empty', () => {
+test('upstream 403 and rejected subjects show an actionable error', () => {
   assert.match(page, /if \(!rows\.length && upstreamStatus >= 400\)/);
-  assert.match(page, /throw subjectsResult\.reason instanceof Error/);
+  assert.match(page, /setSubjectsError\(/);
+  assert.match(page, /subjectsError \? \(/);
 });
 
+test('subject authorization failure never hides an already-loaded daily schedule', () => {
+  const classes = page.slice(page.indexOf('if (tab === "classes") {'), page.indexOf('if (tab === "tests") {'));
+  assert.match(classes, /Promise\.allSettled/);
+  assert.match(classes, /setClasses\(displayClasses\)/);
+  assert.match(classes, /setSubjectsError\(/);
+  assert.doesNotMatch(classes, /throw subjectsResult\.reason/);
+});
 
 test('fresh deployed pages bypass stale empty Subjects/Tests and forced reload skips HTTP cache', () => {
   assert.match(page, /rev=subjects-direct-recovery-v1/);
