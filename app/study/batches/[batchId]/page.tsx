@@ -8608,6 +8608,7 @@ export default function BatchDetailPage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [subjectsError, setSubjectsError] = useState("");
+  const [scheduleError, setScheduleError] = useState("");
   const [tests, setTests] = useState<TestItem[]>([]);
   const [testGroup, setTestGroup] = useState("");
   const [infinityItems, setInfinityItems] = useState<InfinityItem[]>([]);
@@ -9004,6 +9005,7 @@ export default function BatchDetailPage() {
 
       if (tab === "classes") {
         setSubjectsError("");
+        setScheduleError("");
         const date = localToday();
 
         // ONE-SCHEDULE-API mode: weekly-schedules?all=1 already carries the
@@ -9085,10 +9087,16 @@ export default function BatchDetailPage() {
           );
         }
 
-        if (scheduleResult.status === "rejected" && classRows.length === 0) {
-          throw scheduleResult.reason instanceof Error
-            ? scheduleResult.reason
-            : new Error("Schedule could not be loaded");
+        // One failed endpoint must not make the other successful endpoint
+        // disappear under endless skeletons.
+        if (scheduleResult.status === "rejected") {
+          setScheduleError(
+            scheduleResult.reason instanceof Error
+              ? scheduleResult.reason.message
+              : "Today's schedule could not be loaded. Please retry."
+          );
+        } else {
+          setScheduleError("");
         }
       }
 
@@ -9161,6 +9169,7 @@ export default function BatchDetailPage() {
     setClasses([]);
     setSubjects([]);
     setSubjectsError("");
+    setScheduleError("");
     setTests([]);
     setTestGroup("");
     setInfinityItems([]);
@@ -10083,7 +10092,7 @@ export default function BatchDetailPage() {
   const activeState = loadStates[activeTab];
 
   function renderError() {
-    if (!activeState.error) return null;
+    if (!activeState.error || activeTab === "classes" || activeTab === "tests") return null;
     return (
       <div className="error-box">
         <span>{activeState.error}</span>
@@ -10099,7 +10108,14 @@ export default function BatchDetailPage() {
         {embeddedFocus !== "subjects" ? (
         <section className="content-card">
           <h3 className="section-heading">Today&apos;s Class</h3>
-          {state.loading || !state.loaded ? (
+          {state.error || scheduleError ? (
+            <div className="error-box" role="alert">
+              <span>{state.error || scheduleError}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("classes", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
+            </div>
+          ) : state.loading || !state.loaded ? (
             <div className="today-scroll">
               {Array.from({ length: 5 }).map((_, index) => (
                 <div key={index} className="class-card class-card-skeleton">
@@ -10293,7 +10309,14 @@ export default function BatchDetailPage() {
 
         <section className="content-card">
           <h2 className="big-heading">Subjects</h2>
-          {state.loading || !state.loaded ? (
+          {state.error ? (
+            <div className="error-box" role="alert">
+              <span>{state.error}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("classes", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
+            </div>
+          ) : state.loading || !state.loaded ? (
             <div className="subjects-grid">
               {Array.from({ length: 10 }).map((_, index) => (
                 <div className="subject-card subject-loading-card" key={index}>
@@ -10494,7 +10517,14 @@ export default function BatchDetailPage() {
             </div>
           ) : null}
 
-          {state.loading || !state.loaded ? (
+          {state.error ? (
+            <div className="error-box" role="alert">
+              <span>{state.error}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("tests", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
+            </div>
+          ) : state.loading || !state.loaded ? (
             <div className="tests-loading-wrap">
               <div className="test-loading-filter-row">
                 <div className="skeleton test-loading-chip wide" />
