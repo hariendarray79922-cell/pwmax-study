@@ -8607,6 +8607,7 @@ export default function BatchDetailPage() {
   const [descriptionHtml, setDescriptionHtml] = useState("");
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjectsError, setSubjectsError] = useState("");
   const [tests, setTests] = useState<TestItem[]>([]);
   const [testGroup, setTestGroup] = useState("");
   const [infinityItems, setInfinityItems] = useState<InfinityItem[]>([]);
@@ -9002,6 +9003,7 @@ export default function BatchDetailPage() {
       }
 
       if (tab === "classes") {
+        setSubjectsError("");
         const date = localToday();
 
         // ONE-SCHEDULE-API mode: weekly-schedules?all=1 already carries the
@@ -9044,6 +9046,8 @@ export default function BatchDetailPage() {
           displayClasses.filter((item) => scheduleVisual(item).isVideo)
         );
 
+        // Subjects can fail independently of the daily schedule. Do not
+        // leave an otherwise valid class rail stuck showing skeleton cards.
         if (subjectsResult.status === "fulfilled") {
           const subjectPayload: any = subjectsResult.value;
           const returnedBatchId = firstText(
@@ -9057,30 +9061,28 @@ export default function BatchDetailPage() {
           );
 
           if (returnedBatchId && !allowedIds.has(returnedBatchId)) {
-            // Never render another batch's cached subject payload.
             setSubjects([]);
-            throw new Error("Subject response belonged to a different batch. Please retry.");
+            setSubjectsError("Subject response belonged to a different batch. Please retry.");
+          } else {
+            const rows = extractArray(subjectPayload, ["subjects"]);
+            const upstreamStatus = Number(subjectPayload?.upstreamStatus || 0);
+            if (!rows.length && upstreamStatus >= 400) {
+              setSubjects([]);
+              setSubjectsError(
+                `Subjects temporarily unavailable (upstream ${upstreamStatus}). Please retry after the API token recovers.`
+              );
+            } else {
+              setSubjects(rows.map(normalizeSubject));
+              setSubjectsError("");
+            }
           }
-
-          const rows = extractArray(subjectPayload, ["subjects"]);
-          // Old 200/[] API responses can still be in browser or CDN cache.
-          // Do not tell a student that a valid active batch has no subjects
-          // when upstream explicitly returned 403/5xx.
-          const upstreamStatus = Number(subjectPayload?.upstreamStatus || 0);
-          if (!rows.length && upstreamStatus >= 400) {
-            setSubjects([]);
-            throw new Error(
-              `Subjects temporarily unavailable (upstream ${upstreamStatus}). Please retry after the API token recovers.`
-            );
-          }
-          setSubjects(rows.map(normalizeSubject));
         } else {
           setSubjects([]);
-          // Promise.allSettled must not silently translate a failed subject
-          // request into "Subjects are not available yet".
-          throw subjectsResult.reason instanceof Error
-            ? subjectsResult.reason
-            : new Error("Subjects could not be loaded. Please retry.");
+          setSubjectsError(
+            subjectsResult.reason instanceof Error
+              ? subjectsResult.reason.message
+              : "Subjects could not be loaded. Please retry."
+          );
         }
 
         if (scheduleResult.status === "rejected" && classRows.length === 0) {
@@ -9158,6 +9160,7 @@ export default function BatchDetailPage() {
     setDescriptionHtml("");
     setClasses([]);
     setSubjects([]);
+    setSubjectsError("");
     setTests([]);
     setTestGroup("");
     setInfinityItems([]);
@@ -10301,6 +10304,13 @@ export default function BatchDetailPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : subjectsError ? (
+            <div className="error-box" role="alert">
+              <span>{subjectsError}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("classes", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
             </div>
           ) : subjects.length === 0 ? (
             <div className="empty-box">Subjects are not available yet.</div>
