@@ -784,7 +784,7 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
   const response = await fetch(targetUrl, {
     method: "GET",
     credentials: publicRequest ? "omit" : "include",
-    cache: publicRequest ? "default" : "no-store",
+    cache: force ? "no-store" : (publicRequest ? "default" : "no-store"),
     signal,
     headers: publicRequest
       ? { accept: "application/json, text/plain, */*" }
@@ -9017,7 +9017,7 @@ export default function BatchDetailPage() {
             bypassCache
           ),
           fetchJson(
-            `/api/batch-subjects?batchId=${encoded}`,
+            `/api/batch-subjects?batchId=${encoded}&rev=subjects-direct-recovery-v1`,
             controller.signal,
             bypassCache
           ),
@@ -9091,7 +9091,7 @@ export default function BatchDetailPage() {
       }
 
       if (tab === "tests") {
-        const payload = await fetchJson(`/api/batch-tests?batchId=${encoded}`, controller.signal, bypassCache);
+        const payload = await fetchJson(`/api/batch-tests?batchId=${encoded}&rev=tests-direct-recovery-v1`, controller.signal, bypassCache);
         if (requestSequence.current[tab] !== sequence) return;
         setTests(extractArray(payload, ["tests"]).map(normalizeTest));
       }
