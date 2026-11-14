@@ -9063,9 +9063,24 @@ export default function BatchDetailPage() {
           }
 
           const rows = extractArray(subjectPayload, ["subjects"]);
+          // Old 200/[] API responses can still be in browser or CDN cache.
+          // Do not tell a student that a valid active batch has no subjects
+          // when upstream explicitly returned 403/5xx.
+          const upstreamStatus = Number(subjectPayload?.upstreamStatus || 0);
+          if (!rows.length && upstreamStatus >= 400) {
+            setSubjects([]);
+            throw new Error(
+              `Subjects temporarily unavailable (upstream ${upstreamStatus}). Please retry after the API token recovers.`
+            );
+          }
           setSubjects(rows.map(normalizeSubject));
         } else {
           setSubjects([]);
+          // Promise.allSettled must not silently translate a failed subject
+          // request into "Subjects are not available yet".
+          throw subjectsResult.reason instanceof Error
+            ? subjectsResult.reason
+            : new Error("Subjects could not be loaded. Please retry.");
         }
 
         if (scheduleResult.status === "rejected" && classRows.length === 0) {
