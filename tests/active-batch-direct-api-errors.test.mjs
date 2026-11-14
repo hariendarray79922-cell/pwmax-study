@@ -28,3 +28,22 @@ test('fresh deployed pages bypass stale empty Subjects/Tests and forced reload s
   assert.match(page, /rev=tests-direct-recovery-v1/);
   assert.match(page, /cache: force \? "no-store"/);
 });
+
+test('schedule and subject failures do not block each others successful data', () => {
+  const classes = page.slice(page.indexOf('if (tab === "classes") {'), page.indexOf('if (tab === "tests") {'));
+  assert.match(classes, /setScheduleError\(/);
+  assert.match(classes, /setSubjectsError\(/);
+  assert.doesNotMatch(classes, /throw scheduleResult\.reason/);
+  assert.doesNotMatch(classes, /throw subjectsResult\.reason/);
+  assert.match(page, /state\.error \|\| scheduleError/);
+  assert.match(page, /subjectsError \? \(/);
+});
+
+test('failed tests API shows retry instead of a permanent loading skeleton', () => {
+  const from = page.indexOf('function renderTests()');
+  const to = page.indexOf('function renderInfinity()', from);
+  const section = page.slice(from, to);
+  assert.match(section, /state\.error \? \(/);
+  assert.match(section, /loadTab\("tests", true\)/);
+  assert.ok(section.indexOf('state.error ? (') < section.indexOf('state.loading || !state.loaded ? ('));
+});
