@@ -1,0 +1,20 @@
+name: Verify active batch subject error presentation
+on:
+  pull_request:
+    paths:
+      - "app/study/batches/[batchId]/page.tsx"
+      - "tests/active-batch-direct-api-errors.test.mjs"
+      - ".github/workflows/verify-active-batch-errors.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Check active batch fallback and error UI
+        run: node --test tests/active-batch-direct-api-errors.test.mjs
