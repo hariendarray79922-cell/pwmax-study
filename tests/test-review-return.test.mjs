@@ -76,9 +76,14 @@ test("returning from solution restores review without a Start/Submit POST",()=>{
   assert.match(watch,/safeTestReturnPath\(returnTo, window\.location\.origin\)/);
   assert.match(watch,/router\.replace\(safePath, \{ scroll: false \}\)/);
   assert.match(watch,/onClick=\{returnFromWatch\}>Cancel/);
+  // Use the current solution playback's URL and proof checks rather than
+  // symbols retired from the pre-October player implementation.
   assert.match(watch,/search\.get\("source"\) !== "test-solution"/);
   assert.match(watch,/search\.get\("sourceUrl"\)/);
-  assert.match(watch,/url\.protocol !== "https:"/);
-  assert.match(watch,/if \(\(!params\.parentId \|\| !params\.childId\) && !isSolutionPlayback\)/);
-  assert.match(watch,/url: directSolutionUrl, requestedContainerType: mode/);
+  assert.match(watch,/parsed\.protocol !== "https:"/);
+  assert.match(watch,/if \(params\.sourceUrl\) return/);
+  assert.match(watch,/params\.sourceKind === "test-solution"/);
+  assert.match(watch,/if \(!reviewProof \|\|/);
+  assert.match(watch,/"x-pwmax-review-proof": reviewProof/);
+  assert.match(watch,/url: playbackUrl,/);
 });

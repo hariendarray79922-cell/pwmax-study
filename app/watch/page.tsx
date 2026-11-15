@@ -6,6 +6,7 @@ import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
+import { safeTestReturnPath } from "../../lib/test-review-return";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
 import LivePollPanel from "./LivePollPanel";
@@ -75,6 +76,9 @@ function directWatchUrl(value: string) {
 
   try {
     const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      return { url: "", youtube: false };
+    }
     const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
 
     if (host === "youtu.be") {
@@ -95,7 +99,9 @@ function directWatchUrl(value: string) {
         youtube: Boolean(id),
       };
     }
-  } catch {}
+  } catch {
+    return { url: "", youtube: false };
+  }
 
   return { url: raw, youtube: false };
 }
@@ -258,6 +264,7 @@ function loadYouTubeIframeApi(): Promise<any> {
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
+  const returnTo = search.get("returnTo") || "";
   const nativePlaybackDevice =
     typeof navigator !== 'undefined' &&
     (/Android/i.test(navigator.userAgent) || /\bwv\b/i.test(navigator.userAgent));
@@ -3319,6 +3326,16 @@ function WatchVideoInner() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mobileWideZoom]);
 
+  const returnFromWatch = () => {
+    // Only same-origin Test/DPP review pages are allowed as return targets.
+    const safePath = safeTestReturnPath(returnTo, window.location.origin);
+    if (safePath) {
+      router.replace(safePath, { scroll: false });
+      return;
+    }
+    router.back();
+  };
+
   const handleBackBtn = () => {
     if (mobileWideZoom) {
       setMobileWideZoom(false);
@@ -3333,7 +3350,7 @@ function WatchVideoInner() {
         try { // @ts-ignore
             if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e){}
     } else {
-        router.back();
+        returnFromWatch();
     }
   };
 
@@ -3495,7 +3512,8 @@ function WatchVideoInner() {
         >
           {((manualDeviceChoice === 'pending') ||
             (manualDeviceChoice === null && !manualMpdFlow && playbackKind === 'recorded' &&
-              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !params.childId))) && !isYoutubeVideo && (
+              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !params.childId))) &&
+            search.get("source") !== "test-solution" && !params.sourceUrl && !isYoutubeVideo && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>{manualDeviceChoice === 'pending' ? 'Manual review complete — Select Playback Device' : 'Select Playback Device'}</h2>
@@ -3510,12 +3528,14 @@ function WatchVideoInner() {
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
-                <button className="device-cancel" onClick={() => {
-                  if (manualDeviceChoice === 'pending') {
+                {manualDeviceChoice === 'pending' ? (
+                  <button className="device-cancel" onClick={() => {
                     setManualDeviceChoice(null);
                     setPlaybackDeviceMode('pending');
-                  } else router.back();
-                }}>Cancel</button>
+                  }}>Cancel</button>
+                ) : (
+                  <button className="device-cancel" onClick={returnFromWatch}>Cancel</button>
+                )}
               </div>
             </div>
           )}

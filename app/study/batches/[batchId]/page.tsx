@@ -784,7 +784,7 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
   const response = await fetch(targetUrl, {
     method: "GET",
     credentials: publicRequest ? "omit" : "include",
-    cache: publicRequest ? "default" : "no-store",
+    cache: force ? "no-store" : (publicRequest ? "default" : "no-store"),
     signal,
     headers: publicRequest
       ? { accept: "application/json, text/plain, */*" }
@@ -8607,6 +8607,8 @@ export default function BatchDetailPage() {
   const [descriptionHtml, setDescriptionHtml] = useState("");
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjectsError, setSubjectsError] = useState("");
+  const [scheduleError, setScheduleError] = useState("");
   const [tests, setTests] = useState<TestItem[]>([]);
   const [testGroup, setTestGroup] = useState("");
   const [infinityItems, setInfinityItems] = useState<InfinityItem[]>([]);
@@ -9002,6 +9004,8 @@ export default function BatchDetailPage() {
       }
 
       if (tab === "classes") {
+        setSubjectsError("");
+        setScheduleError("");
         const date = localToday();
 
         // ONE-SCHEDULE-API mode: weekly-schedules?all=1 already carries the
@@ -9017,7 +9021,7 @@ export default function BatchDetailPage() {
             bypassCache
           ),
           fetchJson(
-            `/api/batch-subjects?batchId=${encoded}`,
+            `/api/batch-subjects?batchId=${encoded}&rev=subjects-direct-recovery-v1`,
             controller.signal,
             bypassCache
           ),
@@ -9044,6 +9048,8 @@ export default function BatchDetailPage() {
           displayClasses.filter((item) => scheduleVisual(item).isVideo)
         );
 
+        // Subjects can fail independently of the daily schedule. Do not
+        // leave an otherwise valid class rail stuck showing skeleton cards.
         if (subjectsResult.status === "fulfilled") {
           const subjectPayload: any = subjectsResult.value;
           const returnedBatchId = firstText(
@@ -9057,26 +9063,45 @@ export default function BatchDetailPage() {
           );
 
           if (returnedBatchId && !allowedIds.has(returnedBatchId)) {
-            // Never render another batch's cached subject payload.
             setSubjects([]);
-            throw new Error("Subject response belonged to a different batch. Please retry.");
+            setSubjectsError("Subject response belonged to a different batch. Please retry.");
+          } else {
+            const rows = extractArray(subjectPayload, ["subjects"]);
+            const upstreamStatus = Number(subjectPayload?.upstreamStatus || 0);
+            if (!rows.length && upstreamStatus >= 400) {
+              setSubjects([]);
+              setSubjectsError(
+                `Subjects temporarily unavailable (upstream ${upstreamStatus}). Please retry after the API token recovers.`
+              );
+            } else {
+              setSubjects(rows.map(normalizeSubject));
+              setSubjectsError("");
+            }
           }
-
-          const rows = extractArray(subjectPayload, ["subjects"]);
-          setSubjects(rows.map(normalizeSubject));
         } else {
           setSubjects([]);
+          setSubjectsError(
+            subjectsResult.reason instanceof Error
+              ? subjectsResult.reason.message
+              : "Subjects could not be loaded. Please retry."
+          );
         }
 
-        if (scheduleResult.status === "rejected" && classRows.length === 0) {
-          throw scheduleResult.reason instanceof Error
-            ? scheduleResult.reason
-            : new Error("Schedule could not be loaded");
+        // One failed endpoint must not make the other successful endpoint
+        // disappear under endless skeletons.
+        if (scheduleResult.status === "rejected") {
+          setScheduleError(
+            scheduleResult.reason instanceof Error
+              ? scheduleResult.reason.message
+              : "Today's schedule could not be loaded. Please retry."
+          );
+        } else {
+          setScheduleError("");
         }
       }
 
       if (tab === "tests") {
-        const payload = await fetchJson(`/api/batch-tests?batchId=${encoded}`, controller.signal, bypassCache);
+        const payload = await fetchJson(`/api/batch-tests?batchId=${encoded}&rev=tests-direct-recovery-v1`, controller.signal, bypassCache);
         if (requestSequence.current[tab] !== sequence) return;
         setTests(extractArray(payload, ["tests"]).map(normalizeTest));
       }
@@ -9143,6 +9168,8 @@ export default function BatchDetailPage() {
     setDescriptionHtml("");
     setClasses([]);
     setSubjects([]);
+    setSubjectsError("");
+    setScheduleError("");
     setTests([]);
     setTestGroup("");
     setInfinityItems([]);
@@ -10065,7 +10092,7 @@ export default function BatchDetailPage() {
   const activeState = loadStates[activeTab];
 
   function renderError() {
-    if (!activeState.error) return null;
+    if (!activeState.error || activeTab === "classes" || activeTab === "tests") return null;
     return (
       <div className="error-box">
         <span>{activeState.error}</span>
@@ -10081,7 +10108,14 @@ export default function BatchDetailPage() {
         {embeddedFocus !== "subjects" ? (
         <section className="content-card">
           <h3 className="section-heading">Today&apos;s Class</h3>
-          {state.loading || !state.loaded ? (
+          {state.error || scheduleError ? (
+            <div className="error-box" role="alert">
+              <span>{state.error || scheduleError}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("classes", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
+            </div>
+          ) : state.loading || !state.loaded ? (
             <div className="today-scroll">
               {Array.from({ length: 5 }).map((_, index) => (
                 <div key={index} className="class-card class-card-skeleton">
@@ -10275,7 +10309,14 @@ export default function BatchDetailPage() {
 
         <section className="content-card">
           <h2 className="big-heading">Subjects</h2>
-          {state.loading || !state.loaded ? (
+          {state.error ? (
+            <div className="error-box" role="alert">
+              <span>{state.error}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("classes", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
+            </div>
+          ) : state.loading || !state.loaded ? (
             <div className="subjects-grid">
               {Array.from({ length: 10 }).map((_, index) => (
                 <div className="subject-card subject-loading-card" key={index}>
@@ -10286,6 +10327,13 @@ export default function BatchDetailPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : subjectsError ? (
+            <div className="error-box" role="alert">
+              <span>{subjectsError}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("classes", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
             </div>
           ) : subjects.length === 0 ? (
             <div className="empty-box">Subjects are not available yet.</div>
@@ -10469,7 +10517,14 @@ export default function BatchDetailPage() {
             </div>
           ) : null}
 
-          {state.loading || !state.loaded ? (
+          {state.error ? (
+            <div className="error-box" role="alert">
+              <span>{state.error}</span>
+              <button type="button" className="retry-btn" onClick={() => void loadTab("tests", true)}>
+                <Icon name="retry" size={15} /> Retry
+              </button>
+            </div>
+          ) : state.loading || !state.loaded ? (
             <div className="tests-loading-wrap">
               <div className="test-loading-filter-row">
                 <div className="skeleton test-loading-chip wide" />
