@@ -6,6 +6,7 @@ import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
+import { safeTestReturnPath } from "../../lib/test-review-return";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
 import LivePollPanel from "./LivePollPanel";
@@ -258,6 +259,7 @@ function loadYouTubeIframeApi(): Promise<any> {
 function WatchVideoInner() {
   const router = useRouter();
   const search = useSearchParams();
+  const returnTo = search.get("returnTo") || "";
   const nativePlaybackDevice =
     typeof navigator !== 'undefined' &&
     (/Android/i.test(navigator.userAgent) || /\bwv\b/i.test(navigator.userAgent));
@@ -3319,6 +3321,16 @@ function WatchVideoInner() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mobileWideZoom]);
 
+  const returnFromWatch = () => {
+    // Only same-origin Test/DPP review pages are allowed as return targets.
+    const safePath = safeTestReturnPath(returnTo, window.location.origin);
+    if (safePath) {
+      router.replace(safePath, { scroll: false });
+      return;
+    }
+    router.back();
+  };
+
   const handleBackBtn = () => {
     if (mobileWideZoom) {
       setMobileWideZoom(false);
@@ -3333,7 +3345,7 @@ function WatchVideoInner() {
         try { // @ts-ignore
             if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e){}
     } else {
-        router.back();
+        returnFromWatch();
     }
   };
 
@@ -3514,7 +3526,7 @@ function WatchVideoInner() {
                   if (manualDeviceChoice === 'pending') {
                     setManualDeviceChoice(null);
                     setPlaybackDeviceMode('pending');
-                  } else router.back();
+                  } else returnFromWatch();
                 }}>Cancel</button>
               </div>
             </div>
