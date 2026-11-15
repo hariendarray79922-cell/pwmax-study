@@ -76,6 +76,9 @@ function directWatchUrl(value: string) {
 
   try {
     const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      return { url: "", youtube: false };
+    }
     const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
 
     if (host === "youtu.be") {
@@ -96,7 +99,9 @@ function directWatchUrl(value: string) {
         youtube: Boolean(id),
       };
     }
-  } catch {}
+  } catch {
+    return { url: "", youtube: false };
+  }
 
   return { url: raw, youtube: false };
 }
@@ -3507,7 +3512,8 @@ function WatchVideoInner() {
         >
           {((manualDeviceChoice === 'pending') ||
             (manualDeviceChoice === null && !manualMpdFlow && playbackKind === 'recorded' &&
-              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !params.childId))) && !isYoutubeVideo && (
+              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !params.childId))) &&
+            search.get("source") !== "test-solution" && !params.sourceUrl && !isYoutubeVideo && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>{manualDeviceChoice === 'pending' ? 'Manual review complete — Select Playback Device' : 'Select Playback Device'}</h2>
