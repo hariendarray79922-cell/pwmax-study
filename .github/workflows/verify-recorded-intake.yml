@@ -21,6 +21,6 @@ jobs:
       - name: Verify default-off hook and secret isolation
         run: node --test tests/recorded-intake-hook.test.mjs
       - name: Install frontend dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund --prefer-offline
       - name: TypeScript
         run: npx tsc --noEmit
