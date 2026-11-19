@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import PwmaxRuntime from "../components/PwmaxRuntime";
 import GlobalStudySidebar from "../components/GlobalStudySidebar";
+import AppOnlyDownloads from "../components/AppOnlyDownloads";
 
 export const metadata: Metadata = {
   title: "PW MAX Study",
@@ -21,7 +22,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body><PwmaxRuntime /><GlobalStudySidebar />{children}</body>
+      <body><PwmaxRuntime /><GlobalStudySidebar /><AppOnlyDownloads />{children}</body>
     </html>
   );
 }
