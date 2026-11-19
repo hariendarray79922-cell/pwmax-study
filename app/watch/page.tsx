@@ -3464,15 +3464,25 @@ function WatchVideoInner() {
   const handleDownload = () => {
     if (isLiveStream) { alert("Live stream cannot be downloaded."); return; }
     const manifestUri = playerRef.current?.getAssetUri() || "";
+    if (!manifestUri) { alert("Download link is not available."); return; }
+    if (navigator.userAgent.includes("PWMaxAndroidApp/1.0")) {
+      window.location.href = `pwmaxapp://download?kind=video&url=${encodeURIComponent(manifestUri)}&title=${encodeURIComponent(params.title || "Lecture")}`;
+      return;
+    }
+    // Preserve the previous bridge for older installed APK builds.
     // @ts-ignore
-    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) { window.AndroidBridge.downloadVideo(manifestUri, params.title); } 
-    else { alert("Downloading will start inside the App!"); }
+    if (window.AndroidBridge && window.AndroidBridge.downloadVideo) { window.AndroidBridge.downloadVideo(manifestUri, params.title); }
+    else { alert("Download is available in the PWMax Android app."); }
   };
 
   const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
     e.preventDefault();
+    if (navigator.userAgent.includes("PWMaxAndroidApp/1.0")) {
+      window.location.href = `pwmaxapp://download?kind=pdf&url=${encodeURIComponent(att.url)}&title=${encodeURIComponent(att.title || "Notes.pdf")}`;
+      return;
+    }
     // @ts-ignore
-    if (window.AndroidBridge && window.AndroidBridge.openPdf) { window.AndroidBridge.openPdf(att.url, att.title); } 
+    if (window.AndroidBridge && window.AndroidBridge.openPdf) { window.AndroidBridge.openPdf(att.url, att.title); }
     else { window.open(att.url, "_blank", "noopener,noreferrer"); }
   };
 
