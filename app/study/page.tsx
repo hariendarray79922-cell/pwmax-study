@@ -2947,6 +2947,12 @@ export default function StudyPage() {
       showToast("File link not available yet.");
       return;
     }
+    // PWMax APK handles the download and lets users choose In App / Your Phone.
+    // Chrome keeps its existing external document behavior.
+    if (navigator.userAgent.includes("PWMaxAndroidApp/1.0")) {
+      window.location.href = `pwmaxapp://download?kind=pdf&url=${encodeURIComponent(url)}`;
+      return;
+    }
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
