@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { fetchXpProfile, logoutAndClearPwmax } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
+import StudyAttachmentActions from "../../components/StudyAttachmentActions";
+import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile } from "../../components/StudyFileActions";
 
 
 const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
@@ -3267,49 +3269,39 @@ export default function StudyPage() {
                               const isTest = resolvedKind === "dpp_test";
 
                               return (
-                                <button
-                                  type="button"
+                                <div
                                   className={`attachment-item attachment-item-${resolvedKind}`}
                                   key={item.id}
-                                  onClick={() =>
-                                    openAttachmentItem(item, attachmentPanel)
-                                  }
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => openAttachmentItem(item, attachmentPanel)}
+                                  onKeyDown={(event) => {
+                                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                                      event.preventDefault();
+                                      openAttachmentItem(item, attachmentPanel);
+                                    }
+                                  }}
                                 >
                                   <span className="attachment-item-icon">
                                     <AttachmentKindIcon item={item} />
                                   </span>
-
                                   <span className="attachment-item-copy">
                                     <b title={item.title}>{item.title}</b>
-                                    <small>
-                                      {isTest
-                                        ? "Quiz / Test"
-                                        : attachmentKindLabel(item)}
-                                    </small>
+                                    <small>{isTest ? "Quiz / Test" : attachmentKindLabel(item)}</small>
                                   </span>
-
                                   {isTest ? (
                                     <span className="attachment-start" aria-hidden="true">
-                                      <i>→</i>
-                                      <small>Start</small>
+                                      <i>→</i><small>Start</small>
                                     </span>
                                   ) : (
-                                    <span className="attachment-download" aria-hidden="true">
-                                      <svg
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.8"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                      >
-                                        <path d="M12 3v12" />
-                                        <path d="m7 10 5 5 5-5" />
-                                        <path d="M5 20h14" />
-                                      </svg>
-                                    </span>
+                                    <StudyAttachmentActions
+                                      url={item.url}
+                                      title={item.title}
+                                      onView={() => openAttachmentItem(item, attachmentPanel)}
+                                      onError={showToast}
+                                    />
                                   )}
-                                </button>
+                                </div>
                               );
                             })}
                           </div>
@@ -3627,31 +3619,32 @@ export default function StudyPage() {
                       ) : resourceKind === "note" ||
                         resourceKind === "dpp_pdf" ||
                         resourceKind === "file" ? (
-                        <button
-                          type="button"
-                          className="resource-download-trigger"
-                          aria-label={`Download ${lecture.title}`}
-                          title="Download"
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            openDirectUrl(lectureDirectUrl(lecture));
-                          }}
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.9"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d="M12 3v11" />
-                            <path d="m7.5 10 4.5 4.5 4.5-4.5" />
-                            <path d="M5 20h14" />
-                          </svg>
-                        </button>
+                        <div className="resource-card-actions">
+                          <button
+                            type="button"
+                            className="resource-view-trigger"
+                            title="View PDF"
+                            aria-label={`View ${lecture.title}`}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              openDirectUrl(lectureDirectUrl(lecture));
+                            }}
+                          ><StudyEyeIcon size={17}/></button>
+                          <button
+                            type="button"
+                            className="resource-download-trigger"
+                            title="Download PDF"
+                            aria-label={`Download ${lecture.title}`}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              void downloadStudyFile(lectureDirectUrl(lecture), `${lecture.title || "PW-MAX-Notes"}.pdf`).then((ok) => {
+                                if (!ok) showToast("File link not available yet.");
+                              });
+                            }}
+                          ><StudyDownloadIcon size={17}/></button>
+                        </div>
                       ) : null}
                       <div
                         className={`teacher-img ${
