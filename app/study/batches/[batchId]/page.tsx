@@ -13,6 +13,7 @@ import React, {
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
 import StudyAttachmentActions from "../../../../components/StudyAttachmentActions";
+import { viewStudyFile } from "../../../../components/StudyFileActions";
 import InfinityLearningPanel from "../../../../components/InfinityLearningPanel";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
@@ -9584,18 +9585,10 @@ export default function BatchDetailPage() {
 
   function openScheduleAttachmentUrl(url: string) {
     const href = firstText(url);
-    if (!href) return;
-
-    if (/^https?:\/\//i.test(href)) {
-      window.open(
-        href,
-        "_blank",
-        "noopener,noreferrer"
-      );
-      return;
+    if (!href || !viewStudyFile(href)) {
+      setToast("File link not available yet.");
+      window.setTimeout(() => setToast(""), 2600);
     }
-
-    window.location.href = href;
   }
 
   function openScheduleAttachmentItem(
