@@ -6443,3 +6443,22 @@ html[data-pw-theme="dark"] .lecture-card .resource-card-actions .resource-downlo
   .lecture-card .resource-card-actions{top:6px!important;right:6px!important;gap:4px!important}
   .lecture-card .resource-card-actions button{width:29px!important;height:29px!important}
 }
+
+/* Announcement document rows: only filename + View + Download buttons. */
+.study-announcement-detail-resources{
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important;
+  gap:7px!important;margin-top:12px!important
+}
+.study-announcement-resource-row{
+  width:100%;min-width:0;display:flex;align-items:center;justify-content:space-between;
+  gap:10px;padding:9px 10px;border:1px solid var(--border,#dbe3ee);
+  background:var(--panel,#fff);color:var(--text,#0f172a);border-radius:9px
+}
+.study-announcement-resource-name{
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12px;font-weight:650
+}
+.study-announcement-resource-row .study-attachment-actions{
+  flex:0 0 auto;min-width:76px;justify-content:flex-end
+}
+html[data-pw-theme="dark"] .study-announcement-resource-row{border-color:#334155;background:#111827}
