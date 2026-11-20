@@ -2945,11 +2945,9 @@ export default function StudyPage() {
   }
 
   function openDirectUrl(url: string) {
-    if (!url) {
-      showToast("File link not available yet.");
-      return;
-    }
-    window.open(url, "_blank", "noopener,noreferrer");
+    // Eye / PDF card preview goes to the native reader in the APK.
+    // It must not trigger the WebView DownloadListener.
+    if (!viewStudyFile(url)) showToast("File link not available yet.");
   }
 
   function openLecture(lecture: Lecture) {
