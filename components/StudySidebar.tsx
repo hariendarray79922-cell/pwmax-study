@@ -77,12 +77,12 @@ export default function StudySidebar({open,onClose}:{open:boolean;onClose:()=>vo
         <span className="pws-cap">🎓</span>
         <button type="button" ref={closeRef} className="pws-close" onClick={onClose} aria-label="Close sidebar">×</button>
       </div>
-      <nav className="pws-nav" onClick={onClose}>
+      <nav className="pws-nav">
         {items.map((item)=>{
           const active=!item.external && item.icon===activeKey;
           const body=<><span className="pws-icon"><NavIcon type={item.icon}/></span><span>{item.label}</span></>;
           return item.external
-            ? <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer">{body}</a>
+            ? <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" onClick={onClose}>{body}</a>
             : <Link
                 key={item.label}
                 href={item.href}
@@ -90,6 +90,7 @@ export default function StudySidebar({open,onClose}:{open:boolean;onClose:()=>vo
                 className={active?"active":""}
                 aria-current={active?"page":undefined}
                 data-nav-key={item.icon}
+                onClick={onClose}
               >{body}</Link>;
         })}
       </nav>
