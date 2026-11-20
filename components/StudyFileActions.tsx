@@ -52,6 +52,14 @@ function clickLink(url: string, filename: string, openNewTab: boolean) {
 export function viewStudyFile(raw: string): boolean {
   const url = resolvedFileUrl(raw);
   if (!url) return false;
+  // Android WebView cannot display a remote PDF directly. The updated APK
+  // handles this scheme by downloading to a temporary *preview* file and
+  // opening its native, in-app PdfRenderer (without the download prompt).
+  const nativeApp = Boolean((window as Window & { __PWMAX_NATIVE_APP__?: boolean }).__PWMAX_NATIVE_APP__);
+  if (nativeApp && /Android/i.test(navigator.userAgent)) {
+    window.location.assign("pwmaxoffline://preview?url=" + encodeURIComponent(url));
+    return true;
+  }
   window.open(url, "_blank", "noopener,noreferrer");
   return true;
 }
