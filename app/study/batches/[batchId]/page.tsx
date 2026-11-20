@@ -12,6 +12,7 @@ import React, {
   useState,
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
+import StudyAttachmentActions from "../../../../components/StudyAttachmentActions";
 import InfinityLearningPanel from "../../../../components/InfinityLearningPanel";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
@@ -11043,65 +11044,42 @@ export default function BatchDetailPage() {
                                   "dpp_test";
 
                                 return (
-                                  <button
-                                    type="button"
-                                    className={
-                                      `attachment-item ` +
-                                      `attachment-item-${resolvedKind}`
-                                    }
+                                  <div
+                                    className={`attachment-item attachment-item-${resolvedKind}`}
                                     key={attachment.id}
-                                    onClick={() =>
-                                      openScheduleAttachmentItem(
-                                        attachment,
-                                        attachmentPanel
-                                      )
-                                    }
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => openScheduleAttachmentItem(attachment, attachmentPanel)}
+                                    onKeyDown={(event) => {
+                                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                                        event.preventDefault();
+                                        openScheduleAttachmentItem(attachment, attachmentPanel);
+                                      }
+                                    }}
                                   >
                                     <span className="attachment-item-icon">
-                                      <ScheduleAttachmentIcon
-                                        item={attachment}
-                                      />
+                                      <ScheduleAttachmentIcon item={attachment} />
                                     </span>
-
                                     <span className="attachment-item-copy">
-                                      <b title={attachment.title}>
-                                        {attachment.title}
-                                      </b>
-                                      <small>
-                                        {scheduleAttachmentKindLabel(
-                                          attachment
-                                        )}
-                                      </small>
+                                      <b title={attachment.title}>{attachment.title}</b>
+                                      <small>{scheduleAttachmentKindLabel(attachment)}</small>
                                     </span>
-
                                     {isTest ? (
-                                      <span
-                                        className="attachment-start"
-                                        aria-hidden="true"
-                                      >
-                                        <i>→</i>
-                                        <small>Start</small>
+                                      <span className="attachment-start" aria-hidden="true">
+                                        <i>→</i><small>Start</small>
                                       </span>
                                     ) : (
-                                      <span
-                                        className="attachment-download"
-                                        aria-hidden="true"
-                                      >
-                                        <svg
-                                          viewBox="0 0 24 24"
-                                          fill="none"
-                                          stroke="currentColor"
-                                          strokeWidth="1.8"
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                        >
-                                          <path d="M12 3v12" />
-                                          <path d="m7 10 5 5 5-5" />
-                                          <path d="M5 20h14" />
-                                        </svg>
-                                      </span>
+                                      <StudyAttachmentActions
+                                        url={attachment.url}
+                                        title={attachment.title}
+                                        onView={() => openScheduleAttachmentItem(attachment, attachmentPanel)}
+                                        onError={(message) => {
+                                          setToast(message);
+                                          window.setTimeout(() => setToast(""), 2600);
+                                        }}
+                                      />
                                     )}
-                                  </button>
+                                  </div>
                                 );
                               }
                             )}
