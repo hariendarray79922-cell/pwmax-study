@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
 const TELEGRAM = "https://t.me/pw_max";
@@ -77,6 +77,8 @@ export default function GlobalStudySidebar() {
   const visible = shouldShow(path);
   const activeKey = activeNavKey(path);
   const [open, setOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [logo, setLogo] = useState(`${ASSET_BASE}/logos/logo.png`);
 
   useEffect(() => {
@@ -89,6 +91,32 @@ export default function GlobalStudySidebar() {
   }, [visible]);
 
   useEffect(() => setOpen(false), [path]);
+
+  // Match /study: outside tap or Escape closes the mobile navigation.
+  // Capture-phase pointerdown also works on pages where header/content CSS
+  // paints over the usual backdrop.
+  useEffect(() => {
+    if (!visible || !open) return;
+
+    const onOutsidePointer = (event: PointerEvent) => {
+      if (!window.matchMedia("(max-width: 900px)").matches) return;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (sidebarRef.current?.contains(target)) return;
+      if (menuButtonRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+
+    document.addEventListener("pointerdown", onOutsidePointer, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onOutsidePointer, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [visible, open]);
 
   if (!visible) return null;
 
@@ -105,11 +133,12 @@ export default function GlobalStudySidebar() {
     <>
       <style>{CSS}</style>
       <button className={open ? "gss-overlay show" : "gss-overlay"} onClick={() => setOpen(false)} aria-label="Close navigation" />
-      <aside className={open ? "gss-side open" : "gss-side"} aria-label="PW MAX study navigation">
+      <aside ref={sidebarRef} className={open ? "gss-side open" : "gss-side"} aria-label="PW MAX study navigation">
         <div className="gss-brand">
           <img src={logo} onError={() => setLogo("/logo.png")} alt="PW MAX" />
           <span>PW MAX</span>
           <span className="gss-cap">🎓</span>
+          <button type="button" className="gss-close" onClick={() => setOpen(false)} aria-label="Close navigation">×</button>
         </div>
 
         <nav>
@@ -134,7 +163,7 @@ export default function GlobalStudySidebar() {
           })}
         </nav>
       </aside>
-      <button type="button" className="gss-menu" onClick={() => setOpen(true)} aria-label="Open navigation">
+      <button type="button" className="gss-menu" ref={menuButtonRef} onClick={() => setOpen(true)} aria-label="Open navigation">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
       </button>
     </>
@@ -148,12 +177,17 @@ body.pwmax-shared-sidebar{margin-left:256px!important;width:calc(100% - 256px)!i
 .gss-side{position:fixed;left:0;top:0;width:256px;height:100dvh;z-index:1000;background:var(--gss-bg);border-right:1px solid var(--gss-border);color:var(--gss-text);font-family:Inter,Arial,system-ui,sans-serif}
 .gss-brand{height:74px;display:flex;align-items:center;gap:10px;padding:0 24px;border-bottom:1px solid var(--gss-border);font-size:16px;font-weight:800;letter-spacing:.02em}.gss-brand img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--gss-soft);box-shadow:0 5px 18px rgba(37,99,235,.14)}.gss-cap{margin-left:auto;font-size:16px}
 .gss-side nav{padding:16px 7px;display:flex;flex-direction:column;gap:4px}.gss-side nav a{min-height:46px;display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:6px;color:var(--gss-text);text-decoration:none;font-size:14px;font-weight:500;transition:.15s}.gss-side nav a:hover{background:var(--gss-soft)}.gss-side nav a.active{background:linear-gradient(100deg,var(--gss-active1),var(--gss-active2));color:#fff;box-shadow:0 9px 22px rgba(37,99,235,.18)}.gss-side nav:has(a[data-nav-key="books"].active) a[data-nav-key="batches"].active{background:transparent!important;color:var(--gss-text)!important;box-shadow:none!important}.gss-icon{width:22px;height:22px;display:grid;place-items:center;flex:0 0 auto}
-.gss-overlay,.gss-menu{display:none}
+.gss-overlay,.gss-menu,.gss-close{display:none}
+.gss-close{width:34px;height:34px;flex:0 0 34px;border:0;background:transparent;color:inherit;border-radius:8px;font-size:28px;line-height:1;cursor:pointer}
+.gss-close:focus-visible,.gss-menu:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 body.pwmax-shared-sidebar .pw-side,body.pwmax-shared-sidebar .pwb-sidebar,body.pwmax-shared-sidebar .pwm-sidebar,body.pwmax-shared-sidebar .pws-side,body.pwmax-shared-sidebar .tracker-app>.sidebar,body.pwmax-shared-sidebar .books-app>.side,body.pwmax-shared-sidebar .app>.side{display:none!important}
 body.pwmax-shared-sidebar .pw-mobile-overlay,body.pwmax-shared-sidebar .pwb-overlay,body.pwmax-shared-sidebar .pwm-overlay,body.pwmax-shared-sidebar .pws-overlay,body.pwmax-shared-sidebar .mobile-overlay,body.pwmax-shared-sidebar .tracker-app>.nav-mask,body.pwmax-shared-sidebar .books-app>.mask,body.pwmax-shared-sidebar .app>.backdrop{display:none!important}
 body.pwmax-shared-sidebar .pw-mobile-menu,body.pwmax-shared-sidebar .pwb-menu-button,body.pwmax-shared-sidebar .pwm-menu-button,body.pwmax-shared-sidebar .tracker-app .hamb,body.pwmax-shared-sidebar .books-app .hamb,body.pwmax-shared-sidebar .app .hamb{display:none!important}
-@media(max-width:760px){
+@media(max-width:900px){
  body.pwmax-shared-sidebar{margin-left:0!important;width:100%!important}
+ .gss-close{display:grid;place-items:center}
+ .gss-cap{display:none}
+ .gss-brand{padding-right:12px}
  .gss-side{transform:translateX(-105%);transition:transform .2s ease;box-shadow:20px 0 45px rgba(15,23,42,.22)}.gss-side.open{transform:translateX(0)}
  .gss-overlay{display:block;position:fixed;inset:0;z-index:990;border:0;background:rgba(15,23,42,.45);opacity:0;pointer-events:none;transition:.2s}.gss-overlay.show{opacity:1;pointer-events:auto}
  .gss-menu{display:grid;place-items:center;position:fixed;left:10px;top:10px;z-index:980;width:38px;height:38px;border:1px solid var(--gss-border);border-radius:10px;background:color-mix(in srgb,var(--gss-bg) 94%,transparent);color:var(--gss-text);box-shadow:0 5px 18px rgba(15,23,42,.10);backdrop-filter:blur(10px)}.gss-menu svg{width:20px;height:20px}
