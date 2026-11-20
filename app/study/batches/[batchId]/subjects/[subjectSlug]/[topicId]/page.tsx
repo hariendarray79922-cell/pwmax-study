@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import StudySidebar from "../../../../../../../components/StudySidebar";
+import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../../../../../../components/StudyFileActions";
 import { markAssessmentClick } from "../../../../../../../lib/assessment-launch-intent";
 import { firstYoutubeSource } from "../../../../../../../lib/watch-youtube-source.mjs";
 import { youtubeEmbedUrl } from "../../../../../../../lib/youtube-embed.mjs";
@@ -926,49 +927,22 @@ export default function TopicPage() {
   }
 
   function openDocument(item: ContentItem) {
-    const url = itemUrl(item);
-    if (!url) {
+    if (!viewStudyFile(itemUrl(item))) {
       setToast("File is not available yet.");
       window.setTimeout(() => setToast(""), 2500);
-      return;
     }
-    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   async function downloadDocument(item: ContentItem) {
     const url = itemUrl(item);
-    if (!url) {
+    const name = filenameFrom(firstText(item?.title, item?.topic), url, "PW-MAX-Notes");
+    if (!url || !(await downloadStudyFile(url, name))) {
       setToast("Download file is not available yet.");
       window.setTimeout(() => setToast(""), 2500);
-      return;
-    }
-
-    const name = filenameFrom(firstText(item?.title, item?.topic), url, "PW-MAX-Notes");
-    try {
-      const response = await fetch(url, { method: "GET" });
-      if (!response.ok) throw new Error("download failed");
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = objectUrl;
-      anchor.download = name;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-    } catch {
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = name;
-      anchor.target = "_blank";
-      anchor.rel = "noopener noreferrer";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
     }
   }
 
-  function openDpp(item: ContentItem) {
+    function openDpp(item: ContentItem) {
     const testId = firstText(
       item?.testId,
       item?.dppTestId,
@@ -1121,8 +1095,8 @@ export default function TopicPage() {
               <p>{formatDate(firstText(item?.date, item?.startTime)) ? `Uploaded on ${formatDate(firstText(item?.date, item?.startTime))}` : "Open document"}</p>
             </button>
             <div className="document-actions">
-              <button className="view-file" type="button" onClick={() => openDocument(item)} aria-label="Open file"><Icon name="file" size={20}/></button>
-              <button className="download-file" type="button" onClick={() => void downloadDocument(item)} aria-label="Download file"><Icon name="download" size={20}/></button>
+              <button className="view-file" type="button" onClick={() => openDocument(item)} aria-label="View PDF" title="View PDF"><StudyEyeIcon size={20}/></button>
+              <button className="download-file" type="button" onClick={() => void downloadDocument(item)} aria-label="Download PDF" title="Download PDF"><StudyDownloadIcon size={20}/></button>
             </div>
           </article>
         ))}
