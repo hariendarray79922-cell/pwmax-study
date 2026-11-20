@@ -9,7 +9,7 @@ import { fetchXpProfile, logoutAndClearPwmax } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
 import StudyAttachmentActions from "../../components/StudyAttachmentActions";
-import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile } from "../../components/StudyFileActions";
+import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../components/StudyFileActions";
 
 
 const BATCH_FOCUS_KEY = "pwmax:batch-detail-focus";
@@ -3455,7 +3455,21 @@ export default function StudyPage() {
                   ) : null}
                   {announcementDetail.resources.length ? (
                     <div className="study-announcement-detail-resources">
-                      {announcementDetail.resources.map((resource) => <a key={resource.url} href={resource.url} target="_blank" rel="noopener noreferrer">↗ {resource.label}</a>)}
+                      {announcementDetail.resources.map((resource) => (
+                        <div className="study-announcement-resource-row" key={resource.url}>
+                          <span className="study-announcement-resource-name" title={resource.label}>
+                            {resource.label}
+                          </span>
+                          <StudyAttachmentActions
+                            url={resource.url}
+                            title={resource.label}
+                            onView={() => {
+                              if (!viewStudyFile(resource.url)) showToast("File link not available.");
+                            }}
+                            onError={showToast}
+                          />
+                        </div>
+                      ))}
                     </div>
                   ) : null}
                 </div>
