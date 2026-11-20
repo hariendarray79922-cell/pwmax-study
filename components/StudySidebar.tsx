@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
 const TELEGRAM = "https://t.me/pw_max";
@@ -38,6 +39,34 @@ function activeNavKey(path:string):NavKey|""{
 export default function StudySidebar({open,onClose}:{open:boolean;onClose:()=>void}){
   const path=usePathname() || "/study";
   const activeKey=activeNavKey(path);
+  const previousPath = useRef(path);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (previousPath.current !== path) {
+      previousPath.current = path;
+      onClose();
+    }
+  }, [path, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const mobile = window.matchMedia("(max-width: 900px)").matches;
+    const oldOverflow = document.body.style.overflow;
+    if (mobile) {
+      document.body.style.overflow = "hidden";
+      closeRef.current?.focus();
+    }
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (mobile) document.body.style.overflow = oldOverflow;
+    };
+  }, [open, onClose]);
+
   return <>
     <style>{CSS}</style>
     <button type="button" aria-label="Close navigation" className={open?"pws-overlay show":"pws-overlay"} onClick={onClose}/>
@@ -46,6 +75,7 @@ export default function StudySidebar({open,onClose}:{open:boolean;onClose:()=>vo
         <img src={LOGO_URL} alt="PW MAX" onError={(e)=>{const img=e.currentTarget;if(!img.dataset.fallback){img.dataset.fallback="1";img.src="/logo.png";}}}/>
         <span>PW MAX</span>
         <span className="pws-cap">🎓</span>
+        <button type="button" ref={closeRef} className="pws-close" onClick={onClose} aria-label="Close sidebar">×</button>
       </div>
       <nav className="pws-nav" onClick={onClose}>
         {items.map((item)=>{
@@ -116,6 +146,8 @@ const CSS=`
 }
 .pws-icon{width:20px;height:20px;display:grid;place-items:center;flex:0 0 20px}
 .pws-overlay{display:none}
+.pws-close{display:none;border:0;background:transparent;color:inherit;cursor:pointer}
+.pws-side nav a:focus-visible,.pws-close:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 
 html[data-pw-theme="dark"] .pws-side{
  background:#111827;color:#f8fafc;border-right-color:#2b3a52
@@ -150,6 +182,9 @@ html[data-pw-theme="dark"] .pws-nav a:hover{background:#1e293b}
    box-shadow:20px 0 48px rgba(15,23,42,.22)
  }
  .pws-side.open{transform:translateX(0)}
+ .pws-close{display:grid;place-items:center;width:34px;height:34px;margin-left:2px;flex:0 0 34px;border-radius:8px;font-size:27px;line-height:1}
+ .pws-brand{padding-right:12px}
+ .pws-cap{display:none}
  .pws-overlay.show{
    display:block;position:fixed;inset:0;z-index:390;
    border:0;background:rgba(15,23,42,.42)
