@@ -471,49 +471,26 @@ function WatchVideoInner() {
     };
   }, [search]);
 
-  // STEP 1 (recorded PW lectures): fetch the original schedule-details metadata.
-  // The existing video resolver stays unchanged. A future Step 2 can read the
-  // sanitized handoff from sessionStorage or listen for the ready event.
+  // STEP 1 only: on lecture entry, fetch PW schedule metadata.
+  // Step 2 is not implemented: do not save, replay, or hand off the response.
+  // Existing video playback remains independent.
   useEffect(() => {
     const { parentId, subjectId, childId, sourceUrl, routeLectureType } = params;
     const validId = (value: string) => /^[a-f0-9]{24}$/i.test(value);
     if (sourceUrl || /youtube/i.test(routeLectureType) ||
         !validId(parentId) || !validId(subjectId) || !validId(childId)) return;
 
-    const handoffKey = `pwmax:lecture-step1:v1:${parentId}:${subjectId}:${childId}`;
     const controller = new AbortController();
-    // Never reuse a previous lecture's data (or a stale Step 1 response).
-    try { sessionStorage.removeItem(handoffKey); } catch {}
-    const qs = new URLSearchParams({ batchId: parentId, subjectId, scheduleId: childId });
-    void (async () => {
-      try {
-        const response = await fetch(`/api/lecture-step1-details?${qs.toString()}`, {
-          method: "GET", credentials: "include", cache: "no-store", signal: controller.signal,
-        });
-        const result = await response.json().catch(() => null);
-        if (controller.signal.aborted) return;
-        const data = result?.data;
-        if (response.ok && result?.success === true && result?.stage === "step1" &&
-            data?.schemaVersion === 1 &&
-            data?.batchId === parentId && data?.subjectId === subjectId &&
-            data?.scheduleId === childId) {
-          try { sessionStorage.setItem(handoffKey, JSON.stringify(data)); } catch {}
-          window.dispatchEvent(new CustomEvent("pwmax:lecture-step1-ready", {
-            detail: { key: handoffKey, batchId: parentId, subjectId, scheduleId: childId },
-          }));
-        } else {
-          window.dispatchEvent(new CustomEvent("pwmax:lecture-step1-error", {
-            detail: { key: handoffKey, code: String(result?.code || "STEP1_FAILED").slice(0, 60) },
-          }));
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          window.dispatchEvent(new CustomEvent("pwmax:lecture-step1-error", {
-            detail: { key: handoffKey, code: "NETWORK_ERROR" },
-          }));
-        }
-      }
-    })();
+    const query = new URLSearchParams({
+      batchId: parentId, subjectId, scheduleId: childId,
+    });
+    void fetch(`/api/lecture-step1-details?${query.toString()}`, {
+      method: "GET", credentials: "include", cache: "no-store",
+      signal: controller.signal,
+    }).catch(() => {
+      // Step 1 is independently observable in DevTools Network.
+      // Never block the existing player while Step 2 is absent.
+    });
     return () => controller.abort();
   }, [params.parentId, params.subjectId, params.childId, params.sourceUrl, params.routeLectureType]);
 
