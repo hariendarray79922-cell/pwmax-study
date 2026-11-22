@@ -470,6 +470,30 @@ function WatchVideoInner() {
       sourceKind: s(search.get("source")),
     };
   }, [search]);
+
+  // STEP 1 only: on lecture entry, fetch PW schedule metadata.
+  // Step 2 is not implemented: do not save, replay, or hand off the response.
+  // Existing video playback remains independent.
+  useEffect(() => {
+    const { parentId, subjectId, childId, sourceUrl, routeLectureType } = params;
+    const validId = (value: string) => /^[a-f0-9]{24}$/i.test(value);
+    if (sourceUrl || /youtube/i.test(routeLectureType) ||
+        !validId(parentId) || !validId(subjectId) || !validId(childId)) return;
+
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      batchId: parentId, subjectId, scheduleId: childId,
+    });
+    void fetch(`/api/lecture-step1-details?${query.toString()}`, {
+      method: "GET", credentials: "include", cache: "no-store",
+      signal: controller.signal,
+    }).catch(() => {
+      // Step 1 is independently observable in DevTools Network.
+      // Never block the existing player while Step 2 is absent.
+    });
+    return () => controller.abort();
+  }, [params.parentId, params.subjectId, params.childId, params.sourceUrl, params.routeLectureType]);
+
   const liveLeaderboardScopeRef = useRef("");
   liveLeaderboardScopeRef.current = params.parentId + ":" + params.childId;
 
