@@ -2712,6 +2712,28 @@ function WatchVideoInner() {
                 }
 
                 const uri = request.uris[0] || "";
+
+                // 👇👇👇 YAHAN SE NAYA CODE ADD KARNA HAI 👇👇👇
+                if (uri.includes("api.penpencil.co/v1/videos/get-hls-key")) {
+                    try {
+                        const originalUrl = new URL(uri);
+                        const videoKey = originalUrl.searchParams.get('videoKey');
+                        const keyName = originalUrl.searchParams.get('key');
+                        
+                        // Apne Cloudflare Worker par bhejo
+                        request.uris[0] = `https://pwmax.live/api/proxy-hls-key?videoKey=${encodeURIComponent(videoKey || '')}&key=${encodeURIComponent(keyName || '')}`;
+                        
+                        // Authorization header hatao taaki token leak na ho
+                        if (request.headers['Authorization']) delete request.headers['Authorization'];
+                        if (request.headers['authorization']) delete request.headers['authorization'];
+                        
+                        console.log("✅ HLS Key Intercepted & Proxied:", request.uris[0]);
+                    } catch (e) {
+                        console.error("HLS Proxy Error:", e);
+                    }
+                }
+                // 👆👆👆 NAYA CODE YAHAN KHATAM 👆👆👆
+
                 const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY ||
                                      uri.includes("get-hls-key") ||
                                      uri.includes("get-otp") ||
