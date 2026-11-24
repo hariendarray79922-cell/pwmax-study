@@ -1572,7 +1572,10 @@ function WatchVideoInner() {
           last = payload;
           const rawUrl = s(payload?.data?.url);
           const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
-          const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) || declared.includes('hls');
+          // Recorded HLS must really point to an m3u8 playlist. A server
+          // label alone cannot turn master.mpd into HLS media.
+          const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) ||
+            (playbackKind === 'live' && declared.includes('hls'));
           const genuineDash = /\.mpd(?:$|\?)/i.test(rawUrl) || declared.includes('dash');
           
           const media = payload?.success ? classifyWatchMedia(payload, playbackKind === 'live' ? 'live' : 'recorded') : { kind: 'other', url: '' };
