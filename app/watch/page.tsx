@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
+import { mediaExpiryMs, msUntilRenewal, canAdoptRenewedMedia, rewriteMediaRequestForRenewal } from "../../lib/playback-authorization-renewal.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
@@ -2625,6 +2626,8 @@ function WatchVideoInner() {
     if (manualWaitingForReview || playbackDeviceMode === 'pending' || !videoPayload) return;
 
     let cancelled = false;
+    let mediaRenewalTimer: ReturnType<typeof setTimeout> | null = null;
+    let mediaRenewalAbort: AbortController | null = null;
     async function boot() {
       setLoading(true); setError("");
       if (!params.sourceUrl && (!params.parentId || !params.childId)) { setError("Missing URL parameters."); setLoading(false); return; }
@@ -2645,6 +2648,106 @@ function WatchVideoInner() {
         // The old external web.val.run transport proxy now returns HTTP errors
         // and causes Shaka NETWORK.BAD_HTTP_STATUS (1001).
         let proxyUrl = String(videoPayload.data.url || "");
+
+        // Re-authorize the SAME verified lecture 45s before CDN expiry.
+        // Do not setVideoPayload, seek, reload or destroy the current Shaka player:
+        // next manifest/segment requests use the latest provider-issued grant.
+        let renewedMediaRoot = proxyUrl;
+        // Shaka may retain an older manifest/base URL across multiple renewals.
+        // Keep the original and recent grant roots for request matching.
+        const previousMediaRoots: string[] = [proxyUrl];
+        let currentExpiryMs = mediaExpiryMs(videoPayload);
+        let renewalFailures = 0;
+        let renewalInFlight = false;
+        let renewalStopped = false;
+        const mayRenewMedia = !params.sourceUrl &&
+          Boolean(params.parentId && params.childId) &&
+          (playbackDeviceMode === 'DASH' || playbackDeviceMode === 'HLS') &&
+          (videoPayload?.data?.deliveryMode === 'proxy' ||
+            videoPayload?.data?.deliveryMode === 'direct') &&
+          videoPayload?.data?.ownedMedia !== true &&
+          currentExpiryMs > 0;
+
+        const scheduleMediaRenewal = (backoffMs = 0) => {
+          if (cancelled || renewalStopped || !mayRenewMedia) return;
+          if (mediaRenewalTimer) clearTimeout(mediaRenewalTimer);
+          if (Date.now() >= currentExpiryMs) {
+            // Never keep sending requests after authorization has expired.
+            renewalStopped = true;
+            return;
+          }
+          const due = msUntilRenewal(currentExpiryMs);
+          if (due === null) return;
+          mediaRenewalTimer = setTimeout(() => {
+            mediaRenewalTimer = null;
+            void renewMediaAuthorization();
+          }, Math.max(due, backoffMs));
+        };
+
+        const renewMediaAuthorization = async () => {
+          if (!mayRenewMedia || cancelled || renewalStopped || renewalInFlight) return;
+          if (Date.now() >= currentExpiryMs) {
+            renewalStopped = true;
+            return;
+          }
+          renewalInFlight = true;
+          mediaRenewalAbort = new AbortController();
+          try {
+            const qs = new URLSearchParams({
+              type: 'BATCHES',
+              videoContainerType: playbackDeviceMode,
+              parentId: params.parentId,
+              childId: params.childId,
+              reqTime: String(Date.now()),
+            });
+            if (playbackKind === 'live') qs.set('liveMode', '1');
+            const response = await fetch('/api/get-video-url?' + qs.toString(), {
+              credentials: 'include',
+              cache: 'no-store',
+              signal: mediaRenewalAbort.signal,
+            });
+
+            // 401/403/429 can mean entitlement/session/device refusal.
+            // Do not bypass or spam a denied playback grant.
+            if ([401, 403, 429].includes(response.status)) {
+              renewalStopped = true;
+              console.warn('[PWMAX] Media renewal denied by authorization/session policy', response.status);
+              return;
+            }
+            if (!response.ok) throw new Error('Renewal endpoint unavailable');
+            const nextPayload = await response.json().catch(() => null);
+            if (cancelled) return;
+            const nextRoot = typeof nextPayload?.data?.url === 'string'
+              ? nextPayload.data.url : '';
+            const nextExpiry = mediaExpiryMs(nextPayload);
+            if (!nextPayload?.success || !canAdoptRenewedMedia(
+              renewedMediaRoot, nextRoot, currentExpiryMs, nextExpiry
+            )) {
+              throw new Error('No newer signed authorization for this media');
+            }
+            previousMediaRoots.push(nextRoot);
+            if (previousMediaRoots.length > 16) previousMediaRoots.splice(1, 1);
+            renewedMediaRoot = nextRoot;
+            currentExpiryMs = nextExpiry;
+            renewalFailures = 0;
+            console.info('[PWMAX] Signed media authorization renewed without player reload');
+          } catch (err) {
+            if (!cancelled && !(err instanceof DOMException && err.name === 'AbortError')) {
+              renewalFailures += 1;
+              console.warn('[PWMAX] Authorized media renewal not yet available');
+            }
+          } finally {
+            mediaRenewalAbort = null;
+            renewalInFlight = false;
+            if (!cancelled && !renewalStopped) {
+              // Transient failure: bounded backoff; no tight loops near expiry.
+              scheduleMediaRenewal(renewalFailures
+                ? Math.min(30_000, 5_000 * 2 ** Math.min(renewalFailures, 3))
+                : 0);
+            }
+          }
+        };
+
         // Preserve the exact media URL returned by the authorized resolver.
         // Live timestamp adjustment is disabled for third-party/VPS streams.
         const mayAppendOwnedHlsStart =
@@ -2666,6 +2769,8 @@ function WatchVideoInner() {
             mayAppendAuthenticatedLiveWebStart
           );
         }
+        renewedMediaRoot = proxyUrl;
+        previousMediaRoots[0] = proxyUrl;
 
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
@@ -2752,6 +2857,21 @@ function WatchVideoInner() {
                         }
                     } catch (err) {}
                 }
+            }
+            // DASH through VPS: replace the encoded /stream/<grant>/ prefix.
+            // HLS direct: replace only stale CloudFront query credentials.
+            // Neither path changes Shaka's loaded presentation or playhead.
+            if (renewedMediaRoot !== proxyUrl && Array.isArray(request.uris)) {
+              request.uris = request.uris.map((uri: string) => {
+                for (const earlierRoot of previousMediaRoots) {
+                  if (earlierRoot === renewedMediaRoot) continue;
+                  const candidate = rewriteMediaRequestForRenewal(
+                    uri, earlierRoot, renewedMediaRoot
+                  );
+                  if (candidate !== uri) return candidate;
+                }
+                return uri;
+              });
             }
         });
 
@@ -2840,6 +2960,7 @@ function WatchVideoInner() {
         if (cancelled) return;
         await player.load(proxyUrl);
         if (cancelled) return;
+        scheduleMediaRenewal();
 
         const shakaReportsLive = Boolean(player.isLive());
         const authenticatedScheduledHlsLive =
@@ -2937,7 +3058,12 @@ function WatchVideoInner() {
       }
     }
     void boot();
-    return () => { cancelled = true; void destroyPlayer(); };
+    return () => {
+      cancelled = true;
+      if (mediaRenewalTimer) clearTimeout(mediaRenewalTimer);
+      mediaRenewalAbort?.abort();
+      void destroyPlayer();
+    };
   }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, manualWaitingForReview]);
 
   useEffect(() => {
