@@ -2711,30 +2711,7 @@ function WatchVideoInner() {
                   });
                 }
 
-                                // 👇 1. सबसे पहले uri डिफाइन करो
                 const uri = request.uris[0] || "";
-
-                // 👇 2. फिर HLS Key Proxy का लॉजिक लगाओ
-                if (uri.includes("api.penpencil.co/v1/videos/get-hls-key")) {
-                    try {
-                        const originalUrl = new URL(uri);
-                        const videoKey = originalUrl.searchParams.get('videoKey');
-                        const keyName = originalUrl.searchParams.get('key');
-                        
-                        // 🔥 Absolute URL (window.location.origin) का इस्तेमाल करो
-                        request.uris[0] = `${window.location.origin}/api/proxy-hls-key?videoKey=${encodeURIComponent(videoKey || '')}&key=${encodeURIComponent(keyName || '')}`;
-                        
-                        // ब्राउज़र से टोकन वाले हेडर हटा दो ताकि लीक न हो
-                        if (request.headers['Authorization']) delete request.headers['Authorization'];
-                        if (request.headers['authorization']) delete request.headers['authorization'];
-                        
-                        console.log("✅ HLS Key Request Intercepted:", request.uris[0]);
-                    } catch (e) {
-                        console.error("HLS Key Proxy Redirect Failed", e);
-                    }
-                }
-
-                // 👇 3. उसके बाद Clear Keys वाला तुम्हारा पुराना लॉजिक
                 const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY ||
                                      uri.includes("get-hls-key") ||
                                      uri.includes("get-otp") ||
