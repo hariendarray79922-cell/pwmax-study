@@ -526,6 +526,17 @@ function WatchVideoInner() {
     setPlaybackDeviceMode(mode);
   }
 
+  function selectRecordedDevice(mode: 'DASH' | 'HLS') {
+    // An initial DASH type probe can precede this device modal. Choosing HLS
+    // must make a NEW get-video-url?videoContainerType=HLS request, not reuse
+    // the DASH payload or merely rename master.mpd in the browser.
+    if (mode === 'HLS') signedDashProbeRef.current = null;
+    resolvedDirectStreamRef.current = "";
+    setVideoPayload(null);
+    setError("");
+    setPlaybackDeviceMode(mode);
+  }
+
   useEffect(() => {
     setYoutubeOrigin(window.location.origin);
   }, []);
@@ -2659,8 +2670,7 @@ function WatchVideoInner() {
         await player.attach(video);
         playerRef.current = player;
 
-        const signedLiveHlsRootUrl =
-          playbackKind === 'live' &&
+        const signedDirectHlsRootUrl =
           playbackDeviceMode === 'HLS' &&
           videoPayload?.data?.deliveryMode === 'direct'
             ? proxyUrl
@@ -2668,13 +2678,15 @@ function WatchVideoInner() {
 
         player.getNetworkingEngine().registerRequestFilter((type: any, request: any) => {
             if (playbackDeviceMode === 'HLS') {
-                // CloudFront signing query params are not inherited by HLS child
-                // playlists or media segments. Keep live playback direct, but
-                // attach the already-issued signature to same-origin requests.
-                // This never changes the host or introduces a playback proxy.
-                if (signedLiveHlsRootUrl && Array.isArray(request.uris)) {
+                // For direct signed HLS (live or recorded in APK WebView),
+                // carry only the provider-issued CloudFront signature to
+                // child playlists and segments. Recorded assets are scoped to
+                // their own media folder; proxied browser media is unchanged.
+                if (signedDirectHlsRootUrl && Array.isArray(request.uris)) {
                   request.uris = request.uris.map((uri: string) =>
-                    inheritCloudFrontAuthParams(uri, signedLiveHlsRootUrl)
+                    inheritCloudFrontAuthParams(
+                      uri, signedDirectHlsRootUrl, playbackKind === 'recorded'
+                    )
                   );
                 }
 
@@ -3526,11 +3538,11 @@ function WatchVideoInner() {
                 {manualDeviceChoice === 'pending' && <p style={{ color: '#aaa', fontSize: 12, textAlign: 'center', margin: 0 }}>
                   A fresh authorized video request will run. Manual KID/PSSH are not used as playback keys.
                 </p>}
-                <button className="device-btn" onClick={() => manualDeviceChoice === 'pending' ? selectManualDevice("DASH") : setPlaybackDeviceMode("DASH")}>
+                <button className="device-btn" onClick={() => manualDeviceChoice === 'pending' ? selectManualDevice("DASH") : selectRecordedDevice("DASH")}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></div>
                   <div className="device-info"><span className="device-title">Android / Windows</span><span className="device-desc">High Quality Dash Stream</span></div>
                 </button>
-                <button className="device-btn" onClick={() => manualDeviceChoice === 'pending' ? selectManualDevice("HLS") : setPlaybackDeviceMode("HLS")}>
+                <button className="device-btn" onClick={() => manualDeviceChoice === 'pending' ? selectManualDevice("HLS") : selectRecordedDevice("HLS")}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
