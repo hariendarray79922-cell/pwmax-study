@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
+import { rewriteProviderHlsKeyUri } from "../../lib/hls-key-gateway.mjs";
 import { describeShakaPlaybackError } from "../../lib/shaka-playback-error.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
@@ -2712,9 +2713,26 @@ function WatchVideoInner() {
                   });
                 }
 
-                // AES-128 HLS keys must come from the provider-authorized
-                // EXT-X-KEY URI. DASH ClearKey values are not HLS encryption
-                // keys and must never replace a failed key request.
+                // Opt-in only after the Worker has real provider-verified,
+                // per-viewer lecture entitlement and key delivery enabled.
+                // This rewrites ONLY the exact HLS AES key URL to our own
+                // backend; no PW account Bearer token reaches the browser.
+                // Never turn this on while /api/hls-key is still fail-closed.
+                if (
+                  process.env.NEXT_PUBLIC_PWMAX_HLS_KEY_GATEWAY_ENABLED === '1' &&
+                  Array.isArray(request.uris)
+                ) {
+                  request.uris = request.uris.map((uri: string) =>
+                    rewriteProviderHlsKeyUri(uri, {
+                      batchId: params.parentId,
+                      scheduleId: params.childId,
+                      origin: window.location.origin,
+                    })
+                  );
+                }
+
+                // AES-128 HLS keys must come from a provider-authorized
+                // key endpoint. DASH ClearKeys cannot substitute for AES keys.
             }
         });
 
