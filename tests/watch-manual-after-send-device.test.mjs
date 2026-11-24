@@ -42,3 +42,19 @@ test("Manual state blocks background HLS auto-selection and recorded normal flow
   assert.match(watch, /setManualDeviceChoice\(null\)/);
   assert.doesNotMatch(watch, /manualKid:|manualPssh:|clearKeys:\s*\[\.\.\.manual/);
 });
+
+test("normal recorded HLS button invalidates old DASH probe and sends selected HLS request", () => {
+  assert.match(watch, /function selectRecordedDevice\(mode: 'DASH' \| 'HLS'\)/);
+  assert.match(watch, /if \(mode === 'HLS'\) signedDashProbeRef\.current = null/);
+  assert.match(watch, /selectRecordedDevice\("HLS"\)/);
+  assert.match(watch, /selectRecordedDevice\("DASH"\)/);
+  assert.match(watch, /videoContainerType: container,/);
+  assert.match(watch, /if \(container === 'DASH' && cached && cached\.key === mediaKey/);
+  assert.match(watch, /fetch\(\x60\/api\/get-video-url\?\$\{qs\.toString\(\)\}\x60/);
+});
+
+test("recorded signed HLS child requests inherit CloudFront auth only on direct delivery", () => {
+  assert.match(watch, /const signedDirectHlsRootUrl =\s*playbackDeviceMode === 'HLS' &&\s*videoPayload\?\.data\?\.deliveryMode === 'direct'/);
+  assert.match(watch, /inheritCloudFrontAuthParams\(\s*uri, signedDirectHlsRootUrl, playbackKind === 'recorded'/);
+  assert.match(watch, /playbackKind === 'live' && playbackDeviceMode === 'HLS'/);
+});
