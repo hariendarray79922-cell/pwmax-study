@@ -58,3 +58,9 @@ test("recorded signed HLS child requests inherit CloudFront auth only on direct 
   assert.match(watch, /inheritCloudFrontAuthParams\(\s*uri, signedDirectHlsRootUrl, playbackKind === 'recorded'/);
   assert.match(watch, /playbackKind === 'live' && playbackDeviceMode === 'HLS'/);
 });
+
+test("recorded HLS requires actual m3u8 path rather than false HLS label on MPD", () => {
+  assert.match(watch, /const genuineHls = \/\\.m3u8/);
+  assert.match(watch, /playbackKind === 'live' && declared\.includes\('hls'\)/);
+  assert.match(watch, /if \(payload\?\.success && rawUrl && \(container !== 'HLS' \|\| genuineHls\)\)/);
+});
