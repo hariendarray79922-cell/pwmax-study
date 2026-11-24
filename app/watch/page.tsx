@@ -2653,6 +2653,9 @@ function WatchVideoInner() {
         // Do not setVideoPayload, seek, reload or destroy the current Shaka player:
         // next manifest/segment requests use the latest provider-issued grant.
         let renewedMediaRoot = proxyUrl;
+        // Shaka may retain an older manifest/base URL across multiple renewals.
+        // Keep the original and recent grant roots for request matching.
+        const previousMediaRoots: string[] = [proxyUrl];
         let currentExpiryMs = mediaExpiryMs(videoPayload);
         let renewalFailures = 0;
         let renewalInFlight = false;
@@ -2722,6 +2725,8 @@ function WatchVideoInner() {
             )) {
               throw new Error('No newer signed authorization for this media');
             }
+            previousMediaRoots.push(nextRoot);
+            if (previousMediaRoots.length > 16) previousMediaRoots.splice(1, 1);
             renewedMediaRoot = nextRoot;
             currentExpiryMs = nextExpiry;
             renewalFailures = 0;
@@ -2764,6 +2769,8 @@ function WatchVideoInner() {
             mayAppendAuthenticatedLiveWebStart
           );
         }
+        renewedMediaRoot = proxyUrl;
+        previousMediaRoots[0] = proxyUrl;
 
         const shaka: any = await loadShakaFromCdn();
         shaka.polyfill.installAll();
@@ -2855,9 +2862,16 @@ function WatchVideoInner() {
             // HLS direct: replace only stale CloudFront query credentials.
             // Neither path changes Shaka's loaded presentation or playhead.
             if (renewedMediaRoot !== proxyUrl && Array.isArray(request.uris)) {
-              request.uris = request.uris.map((uri: string) =>
-                rewriteMediaRequestForRenewal(uri, proxyUrl, renewedMediaRoot)
-              );
+              request.uris = request.uris.map((uri: string) => {
+                for (const earlierRoot of previousMediaRoots) {
+                  if (earlierRoot === renewedMediaRoot) continue;
+                  const candidate = rewriteMediaRequestForRenewal(
+                    uri, earlierRoot, renewedMediaRoot
+                  );
+                  if (candidate !== uri) return candidate;
+                }
+                return uri;
+              });
             }
         });
 
