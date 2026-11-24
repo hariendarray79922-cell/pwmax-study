@@ -2720,10 +2720,10 @@ function WatchVideoInner() {
                         const videoKey = originalUrl.searchParams.get('videoKey');
                         const keyName = originalUrl.searchParams.get('key');
                         
-                        // Apne Cloudflare Worker par bhejo
+                        // 🔥 अपने Cloudflare Worker पर भेजो (Absolute URL)
                         request.uris[0] = `https://pwmax.live/api/proxy-hls-key?videoKey=${encodeURIComponent(videoKey || '')}&key=${encodeURIComponent(keyName || '')}`;
                         
-                        // Authorization header hatao taaki token leak na ho
+                        // Authorization header हटा दो ताकि टोकन लीक न हो
                         if (request.headers['Authorization']) delete request.headers['Authorization'];
                         if (request.headers['authorization']) delete request.headers['authorization'];
                         
