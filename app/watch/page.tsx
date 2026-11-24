@@ -1564,7 +1564,7 @@ function WatchVideoInner() {
         const order: Array<'DASH' | 'HLS'> =
           manualDeviceChoice === 'DASH' || manualDeviceChoice === 'HLS'
             ? [manualDeviceChoice]
-            : playbackKind === 'live' ? ['HLS', 'DASH']
+            : playbackKind === 'live' ? ['HLS']
               : [playbackDeviceMode === 'HLS' ? 'HLS' : 'DASH'];
         let last: any = null;
         for (const container of order) {

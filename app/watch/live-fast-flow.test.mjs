@@ -51,3 +51,10 @@ test("live poll leaderboard refresh runs only after original poll expiry",()=>{
   assert.match(watch,/attempts >= 6/);
   assert.match(watch,/12_000/);
 });
+
+test("automatic live playback only requests HLS without changing recorded or manual modes",()=>{
+  assert.ok(watch.includes(": playbackKind === 'live' ? ['HLS']"));
+  assert.ok(watch.includes(": [playbackDeviceMode === 'HLS' ? 'HLS' : 'DASH']"));
+  assert.ok(watch.includes("manualDeviceChoice === 'DASH' || manualDeviceChoice === 'HLS'"));
+  assert.ok(watch.includes("if (playbackKind === 'live') qs.set('liveMode', '1')"));
+});
