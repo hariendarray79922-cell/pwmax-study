@@ -5,8 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
-import { rewriteProviderHlsKeyUri } from "../../lib/hls-key-gateway.mjs";
-import { describeShakaPlaybackError } from "../../lib/shaka-playback-error.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
@@ -2713,26 +2711,25 @@ function WatchVideoInner() {
                   });
                 }
 
-                // Opt-in only after the Worker has real provider-verified,
-                // per-viewer lecture entitlement and key delivery enabled.
-                // This rewrites ONLY the exact HLS AES key URL to our own
-                // backend; no PW account Bearer token reaches the browser.
-                // Never turn this on while /api/hls-key is still fail-closed.
-                if (
-                  process.env.NEXT_PUBLIC_PWMAX_HLS_KEY_GATEWAY_ENABLED === '1' &&
-                  Array.isArray(request.uris)
-                ) {
-                  request.uris = request.uris.map((uri: string) =>
-                    rewriteProviderHlsKeyUri(uri, {
-                      batchId: params.parentId,
-                      scheduleId: params.childId,
-                      origin: window.location.origin,
-                    })
-                  );
-                }
+                const uri = request.uris[0] || "";
+                const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY ||
+                                     uri.includes("get-hls-key") ||
+                                     uri.includes("get-otp") ||
+                                     uri.includes("enc.key");
 
-                // AES-128 HLS keys must come from a provider-authorized
-                // key endpoint. DASH ClearKeys cannot substitute for AES keys.
+                if (isKeyRequest && videoPayload?.data?.hasClearKey && videoPayload.data.clearKeys?.length > 0) {
+                    try {
+                        const hexKey = videoPayload.data.clearKeys[0].split(":")[1]?.trim();
+                        if (hexKey) {
+                            const bytes = new Uint8Array(hexKey.match(/.{1,2}/g)!.map((byte: string) => parseInt(byte, 16)));
+                            let binaryString = '';
+                            for (let i = 0; i < bytes.byteLength; i++) {
+                                binaryString += String.fromCharCode(bytes[i]);
+                            }
+                            request.uris = [`data:application/octet-stream;base64,${window.btoa(binaryString)}`];
+                        }
+                    } catch (err) {}
+                }
             }
         });
 
@@ -2812,10 +2809,10 @@ function WatchVideoInner() {
           const detail = evt?.detail || evt;
           const code = Number(detail?.code || 0);
           const httpStatus = Number(detail?.data?.[1] || 0);
-          // Never log provider key URLs, signed media URLs or auth headers.
-          console.warn('Shaka playback error', { code, httpStatus });
-          const userMessage = describeShakaPlaybackError(detail, playbackDeviceMode);
-          if (userMessage) setError(userMessage);
+          console.warn('Shaka live/player error', code || detail);
+          if (code === 1001 && httpStatus) {
+            setError(`Stream request failed (HTTP ${httpStatus}).`);
+          }
         });
 
         if (cancelled) return;
@@ -2907,10 +2904,13 @@ function WatchVideoInner() {
         try { await video.play(); } catch {}
       } catch (e: any) {
         if (cancelled) return;
-        const detail = e?.detail || e;
-        const userMessage = describeShakaPlaybackError(detail, playbackDeviceMode);
-        const code = Number(detail?.code || 0);
-        setError(userMessage || (code ? `Playback error (${code}).` : "Unable to start video."));
+        const code = Number(e?.code || e?.detail?.code || 0);
+        const httpStatus = Number(e?.data?.[1] || e?.detail?.data?.[1] || 0);
+        if (code === 1001 && httpStatus) {
+          setError(`Stream request failed (HTTP ${httpStatus}).`);
+        } else {
+          setError(e?.message || "Unable to start video.");
+        }
         setLoading(false);
       }
     }
