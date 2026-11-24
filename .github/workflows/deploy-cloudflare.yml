@@ -58,5 +58,8 @@ jobs:
       - name: Verify two-hour recorded poll answers
         run: node --test app/watch/lecture-poll-storage.test.mjs
 
+      - name: Verify 45-second signed media renewal without player reboot
+        run: node --test lib/playback-authorization-renewal.test.mjs tests/watch-media-renewal-wiring.test.mjs
+
       - name: Build and deploy pwmax-study
         run: npm run deploy
