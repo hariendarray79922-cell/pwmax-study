@@ -2711,7 +2711,7 @@ function WatchVideoInner() {
                   });
                 }
 
-                // 👇 1. सबसे पहले uri डिफाइन करो (सबसे जरुरी)
+                                // 👇 1. सबसे पहले uri डिफाइन करो
                 const uri = request.uris[0] || "";
 
                 // 👇 2. फिर HLS Key Proxy का लॉजिक लगाओ
@@ -2721,12 +2721,14 @@ function WatchVideoInner() {
                         const videoKey = originalUrl.searchParams.get('videoKey');
                         const keyName = originalUrl.searchParams.get('key');
                         
-                        // अपने Cloudflare Worker के राउट पर भेजो (relative path)
-                        request.uris[0] = `/api/proxy-hls-key?videoKey=${encodeURIComponent(videoKey || '')}&key=${encodeURIComponent(keyName || '')}`;
+                        // 🔥 Absolute URL (window.location.origin) का इस्तेमाल करो
+                        request.uris[0] = `${window.location.origin}/api/proxy-hls-key?videoKey=${encodeURIComponent(videoKey || '')}&key=${encodeURIComponent(keyName || '')}`;
                         
                         // ब्राउज़र से टोकन वाले हेडर हटा दो ताकि लीक न हो
                         if (request.headers['Authorization']) delete request.headers['Authorization'];
                         if (request.headers['authorization']) delete request.headers['authorization'];
+                        
+                        console.log("✅ HLS Key Request Intercepted:", request.uris[0]);
                     } catch (e) {
                         console.error("HLS Key Proxy Redirect Failed", e);
                     }
