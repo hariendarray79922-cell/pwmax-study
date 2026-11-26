@@ -90,14 +90,16 @@ test("actual VPD ranks show after local submit while integer vote share waits fo
   assert.doesNotMatch(component, /row\.points|<span>Points<\/span>/);
 });
 
-test("watch page fetches VPD even when recorded lecture has an explicit source URL", () => {
-  assert.match(watch, /if \(playbackKind !== 'recorded' \|\| !params.parentId \|\| !params.childId \|\|/);
-  const start=watch.indexOf("// Recorded polls use sanitized provider VPD timeline events.");
-  const end=watch.indexOf("// Open once at the timestamp;",start);
+test("watch page reads VPD from initial lecture-aux even with an explicit source URL", () => {
+  const start=watch.indexOf("// RECORDED: preload Comments, Slides, Polls and Leaderboard");
+  const end=watch.indexOf("// Keep the authenticated live chat socket",start);
+  assert.ok(start >= 0 && end > start);
   const section=watch.slice(start,end);
   assert.ok(section.includes("setLecturePollsDiagnostic"));
   assert.ok(section.includes("setLecturePollsError"));
+  assert.ok(section.includes("setLecturePolls(body.polls)"));
   assert.doesNotMatch(section,/Boolean\(params.sourceUrl\)/);
+  assert.doesNotMatch(watch,/fetch\(['"]\/api\/lecture-polls\?/);
   assert.match(component, /error && <div className="pw-poll-load-error"/);
   assert.match(component, /diagnostics\.ignoredStarts/);
   assert.match(styles, /\.pw-poll-load-error/);
