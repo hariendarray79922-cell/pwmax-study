@@ -2227,10 +2227,13 @@ function WatchVideoInner() {
       if (cancelled || fallbackInterval) return;
       lastFallbackAt = Date.now();
       void runFallback();
-      void runPollFallback();
+      // A healthy open WS already fetches live polls. HTTP fallback should
+      // poll only when that socket is genuinely unavailable, not duplicate it.
+      if (socket?.readyState !== WebSocket.OPEN) void runPollFallback();
       let lastPollFallback=Date.now();
       fallbackInterval = setInterval(() => {
-        if(Date.now()-lastPollFallback >= 5_000){
+        if(socket?.readyState !== WebSocket.OPEN &&
+            Date.now()-lastPollFallback >= 5_000){
           lastPollFallback=Date.now();
           void runPollFallback();
         }
@@ -2319,7 +2322,7 @@ function WatchVideoInner() {
             if (!receivedChatSnapshot && !initialChatFallbackStarted &&
                 wsOpenedAt && now-wsOpenedAt > 15_000) {
               initialChatFallbackStarted = true;
-              void runFallback();
+              startFallback();
             }
             // A connected-but-stalled WS should not leave chat frozen forever.
             // Retry with a fresh ticket, then switch to bounded HTTP fallback.
