@@ -10,6 +10,8 @@ import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
 import LivePollPanel from "./LivePollPanel";
+import LiveChatControls from "./LiveChatControls";
+import {liveChatQuery,liveChatFallbackQuery,requestLiveChatTicket,connectLiveChatSocket} from "./live-chat-connection.mjs";
 import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
@@ -2139,9 +2141,11 @@ function WatchVideoInner() {
     let attempts = 0;
     let liveFallbackPending = false;
     let lastFallbackAt = 0;
-    const qs = new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,page:"1",feed:"live"});
-    if (params.subjectId) qs.set("subjectId",params.subjectId);
-    if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
+    const qs = liveChatQuery({
+      batchId:params.parentId,scheduleId:params.childId,
+      subjectId:params.subjectId,videoId:params.videoId
+    });
+    if (!qs) return;
     setChatLoading(true);
 
     const applyLiveSnapshot = (payload: any) => {
@@ -2196,8 +2200,7 @@ function WatchVideoInner() {
       try {
         // After WebSocket failure retain one browser request per refresh,
         // but don't fetch slides every time only chat is visible.
-        const scopedQs = new URLSearchParams(qs);
-        scopedQs.set("scope",liveAuxPanelRef.current === "timeline" ? "timeline" : "chat");
+        const scopedQs = liveChatFallbackQuery(qs,liveAuxPanelRef.current);
         const response = await fetch("/api/lecture-aux?" + scopedQs.toString(),{
           credentials:"include",cache:"no-store"
         });
@@ -2264,19 +2267,9 @@ function WatchVideoInner() {
       if (cancelled) return;
       attempts++;
       try {
-        const ticketResponse = await fetch("/api/lecture-aux-ticket?" + qs.toString(),{
-          credentials:"include",cache:"no-store"
-        });
-        const ticketData = await ticketResponse.json().catch(() => null);
-        if (!ticketResponse.ok || !ticketData?.success ||
-            typeof ticketData.ticket !== "string") throw Error("No live ticket");
+        const ticket = await requestLiveChatTicket(qs);
         if (cancelled) return;
-        const url = new URL("https://pwmax.live/api/lecture-aux-live");
-        for (const [key,value] of qs) url.searchParams.set(key,value);
-        url.protocol = "wss:";
-        const ws = new WebSocket(url.toString(),[
-          "pwmax-live-aux-v1","ticket." + ticketData.ticket
-        ]);
+        const ws:WebSocket = connectLiveChatSocket(qs,ticket);
         socket = ws;
         liveAuxSocketRef.current = ws;
         // Both onopen watchdog and onmessage update the same liveness clock.
@@ -4444,41 +4437,15 @@ function WatchVideoInner() {
                   </form>
 
                   {chatLiveMode && (
-                    <div className="live-chat-actions" aria-label="Live chat actions and local reaction preview">
-                      <button type="button" className="live-now-action"
-                        onClick={goToCurrentChatOrLive} title="Jump to live edge and newest chat"
-                        aria-label="Go live and jump to newest live chat">
-                        <span className="pw-chat-live-dot" aria-hidden="true" /> LIVE
-                      </button>
-                      <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
-                      <button type="button" className="live-chat-refresh-action"
-                        onClick={refreshLiveChat} disabled={chatLoading}
-                        title="Refresh live chat now" aria-label="Refresh live chat now">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-                          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M20 7v5h-5" /><path d="M4.7 9A7.5 7.5 0 0 1 18 6.5L20 12" />
-                          <path d="M4 17v-5h5" /><path d="M19.3 15A7.5 7.5 0 0 1 6 17.5L4 12" />
-                        </svg>
-                        {chatLoading ? "Refreshing…" : "Refresh"}
-                      </button>
-                      {liveEmojiOptions.filter(emoji => emoji.label !== "Clear").slice(0,10).map(emoji => (
-                        <button type="button" key={emoji.key}
-                          onClick={() => sendLocalReaction(emoji.key,emoji.label)}
-                          title="Quick reaction preview — local to this player"
-                          aria-label={"Local reaction preview " + emoji.label}>
-                          {emoji.label}
-                          {Number(liveReactionCounts[emoji.key] || 0) > 0 && (
-                            <small style={{marginLeft:4,fontSize:9,opacity:.8}}>
-                              {liveReactionCounts[emoji.key]}
-                            </small>
-                          )}
-                        </button>
-                      ))}
-                      <button type="button" onClick={() => sendLocalReaction("TEXT:CLEAR","Clear")}
-                        title="Clear your local reactions" aria-label="Clear your local reactions">
-                        Clear
-                      </button>
-                    </div>
+                    <LiveChatControls
+                      onGoLive={goToCurrentChatOrLive}
+                      onType={() => chatInputRef.current?.focus()}
+                      onRefresh={refreshLiveChat}
+                      refreshing={chatLoading}
+                      emojis={liveEmojiOptions}
+                      counts={liveReactionCounts}
+                      onReact={sendLocalReaction}
+                    />
                   )}
                 </div>
               </>
