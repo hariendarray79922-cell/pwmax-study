@@ -40,3 +40,16 @@ export function liveChatSnapshotBurst(rows, recentIds) {
   }
   return hadBaseline ? fresh : 0;
 }
+
+export function liveChatErrorMessage(code) {
+  switch (code) {
+    case "LIVE_ROOM_UNAVAILABLE":
+      return "Live chat room not found for this lecture. Retry or check schedule metadata.";
+    case "LIVE_CREDENTIAL_UNAVAILABLE":
+      return "Live chat needs an active authorized PW session.";
+    case "LIVE_PROVIDER_DENIED":
+      return "PW denied live chat access for this session.";
+    default:
+      return "Live comments temporarily unavailable. Retrying automatically…";
+  }
+}
