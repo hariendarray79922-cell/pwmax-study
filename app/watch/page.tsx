@@ -4448,6 +4448,10 @@ function WatchVideoInner() {
                           )}
                         </button>
                       ))}
+                      <button type="button" onClick={() => sendLocalReaction("TEXT:CLEAR","Clear")}
+                        title="Clear your local reactions" aria-label="Clear your local reactions">
+                        Clear
+                      </button>
                     </div>
                   )}
                 </div>
