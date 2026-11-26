@@ -46,7 +46,7 @@ test("live socket remains while closed; only active channel changes; hidden tab 
   assert.match(watch,/if \(lastPanel !== liveAuxPanelRef\.current\) \{/);
   assert.match(watch,/document\.visibilityState !== "visible"/);
   assert.match(watch,/now-lastSnapshotAt > Math\.max\(90_000,wait\*3\)/);
-  assert.match(watch,/new WebSocket\(url\.toString\(\),\[/);
+  assert.match(watch,/connectLiveChatSocket\(qs,ticket\)/);
   assert.match(watch,/lastSnapshotAt = Date\.now\(\)/);
 });
 test("recorded comments and live-poll code remain untouched",()=>{
