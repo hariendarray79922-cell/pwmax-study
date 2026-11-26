@@ -2279,6 +2279,9 @@ function WatchVideoInner() {
         // Both onopen watchdog and onmessage update the same liveness clock.
         let lastSnapshotAt = Date.now();
         let failedLiveSnapshots = 0;
+        let receivedChatSnapshot = false;
+        let wsOpenedAt = 0;
+        let initialChatFallbackStarted = false;
         ws.onopen = () => {
           if (cancelled) return;
           if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
@@ -2286,6 +2289,9 @@ function WatchVideoInner() {
           if (!livePollCheckedRef.current) setLivePollLoading(true);
           let lastSyncAt = Date.now();
           lastSnapshotAt = Date.now();
+          wsOpenedAt = Date.now();
+          receivedChatSnapshot = false;
+          initialChatFallbackStarted = false;
           // Initial snapshot restores chat and slides, then live chat-only
           // snapshots use an adaptive interval to reduce upstream requests.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
@@ -2306,6 +2312,14 @@ function WatchVideoInner() {
             if(now-lastPollAt >= 5_000){
               lastPollAt=now;
               ws.send(JSON.stringify({type:"poll"}));
+            }
+            // A connected WS may receive poll events but no chat snapshots.
+            // Use the existing authenticated HTTP fallback after 15 seconds;
+            // do not open another socket or assume that an open WS is healthy.
+            if (!receivedChatSnapshot && !initialChatFallbackStarted &&
+                wsOpenedAt && now-wsOpenedAt > 15_000) {
+              initialChatFallbackStarted = true;
+              void runFallback();
             }
             // A connected-but-stalled WS should not leave chat frozen forever.
             // Retry with a fresh ticket, then switch to bounded HTTP fallback.
@@ -2339,17 +2353,25 @@ function WatchVideoInner() {
               mergeChatProfiles(message.profiles);
             } else if (message.type === "snapshot") {
               if (message.success) {
-                attempts = 0;
-                // Timeline may succeed while Live Chat itself is broken.
-                // A successful timeline must never clear chat failure counts.
+                // Timeline can succeed while chat fails. Only a valid chat
+                // response counts as chat recovery and resets retry pacing.
                 lastSnapshotAt = Date.now();
               }
-              if (message.errors?.chat) failedLiveSnapshots++;
-              else if (message.chat) failedLiveSnapshots = 0;
+              if (message.errors?.chat) {
+                failedLiveSnapshots++;
+                if (failedLiveSnapshots === 1) void runFallback();
+              } else if (message.chat) {
+                failedLiveSnapshots = 0;
+                receivedChatSnapshot = true;
+                attempts = 0;
+                // Stop redundant HTTP polling once this WS reliably
+                // delivers chat messages again.
+                if (fallbackInterval) {
+                  clearInterval(fallbackInterval);
+                  fallbackInterval = null;
+                }
+              }
               applyLiveSnapshot(message);
-              // A connected socket may repeatedly receive provider failures.
-              // Trigger bounded HTTP fallback rather than waiting 90 seconds
-              // for a network-only watchdog.
               if (failedLiveSnapshots >= 2) {
                 startFallback();
                 ws.close(4002, "Live feed upstream unavailable");
@@ -2357,6 +2379,7 @@ function WatchVideoInner() {
             } else if (message.type === "error") {
               setChatLoading(false);
               setChatError("Live chat temporarily unavailable; retrying automatically…");
+              startFallback();
             }
           } catch {}
         };
@@ -4345,8 +4368,9 @@ function WatchVideoInner() {
                   )}
 
                   {chatError && (
-                    <div className="chat-refresh-note">
-                      Couldn’t refresh right now. {chatLiveMode ? 'Retrying automatically…' : 'Try again in a moment.'}
+                    <div className="chat-refresh-note" role="status">
+                      {chatLiveMode ? chatError :
+                        "Couldn’t refresh right now. Try again in a moment."}
                     </div>
                   )}
 
