@@ -16,6 +16,7 @@ import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
+import { livePollAwaitResult } from "./live-poll-answer.mjs";
 import { liveChatSyncInterval, liveChatFallbackInterval, liveChatReconnectDelay, liveChatSnapshotBurst, liveChatErrorMessage } from "./live-chat-refresh.mjs";
 import { PW_LIVE_REACTION_FALLBACK, safeLiveReactionItems, livePollMissDecision } from "./live-poll-reactions.mjs";
 import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
@@ -411,6 +412,10 @@ function WatchVideoInner() {
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const closedLivePollsRef = useRef<Set<string>>(new Set());
   const lastLivePollIdRef = useRef("");
+  // Keep the most recently closed poll briefly, so an empty active-poll
+  // snapshot does not erase a student's saved answer before PW publishes
+  // the official key. These timestamps contain no student answers.
+  const livePollEndAtRef = useRef<Record<string,number>>({});
   const livePollEmptyCountRef = useRef(0);
   const livePollCheckedRef = useRef(false);
   const livePollRequestPendingRef = useRef(false);
@@ -921,6 +926,7 @@ function WatchVideoInner() {
     autoOpenedPollsRef.current.clear();
     closedLivePollsRef.current.clear();
     lastLivePollIdRef.current = "";
+    livePollEndAtRef.current = {};
     livePollEmptyCountRef.current = 0;
     setLiveReactionCounts({});
     setReactionPops([]);
@@ -1936,7 +1942,12 @@ function WatchVideoInner() {
       const next = livePollMissDecision(livePollEmptyCountRef.current, checked, false);
       livePollEmptyCountRef.current = next.misses;
       if (next.clear) {
-        // A completed live poll never reappears from a stale cached snapshot.
+        // Empty active-poll snapshots can precede the published official
+        // answer. Keep the old poll/answer readable for a bounded interval.
+        // Do NOT grade against other students' votes or leaderboard ranks.
+        const endAt = livePollEndAtRef.current[lastLivePollIdRef.current];
+        if (livePollAwaitResult(endAt)) return;
+        // Once the grace period ends, do not reopen an old cached poll.
         if (lastLivePollIdRef.current) closedLivePollsRef.current.add(lastLivePollIdRef.current);
         setLecturePolls(prev => prev.length ? [] : prev);
         setSelectedPollId(null);
@@ -1959,6 +1970,15 @@ function WatchVideoInner() {
     }
     lastLivePollIdRef.current = source.id;
     livePollEmptyCountRef.current = 0;
+    const startedAt = Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
+      ? source.startedAtMs : livePollEndAtRef.current[source.id]
+        ? livePollEndAtRef.current[source.id] -
+          Math.max(1,Number(source.votingDurationSeconds)||30)*1000 : Date.now();
+    // Keep the first known start time to prevent repeated polls extending the
+    // result grace window indefinitely on each refresh.
+    if (!livePollEndAtRef.current[source.id])
+      livePollEndAtRef.current[source.id] = startedAt +
+        Math.max(1,Number(source.votingDurationSeconds)||30)*1000;
     const options = source.options.slice(0,12).filter((o:any)=>
       Number.isSafeInteger(o.id) && typeof o.label === "string");
     const poll: LecturePoll = {
