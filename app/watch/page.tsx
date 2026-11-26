@@ -2340,13 +2340,12 @@ function WatchVideoInner() {
             } else if (message.type === "snapshot") {
               if (message.success) {
                 attempts = 0;
-                failedLiveSnapshots = 0;
-                // Healthy provider response confirms socket liveness even
-                // when no student wrote a new message this interval.
+                // Timeline may succeed while Live Chat itself is broken.
+                // A successful timeline must never clear chat failure counts.
                 lastSnapshotAt = Date.now();
-              } else if (message.errors?.chat) {
-                failedLiveSnapshots++;
               }
+              if (message.errors?.chat) failedLiveSnapshots++;
+              else if (message.chat) failedLiveSnapshots = 0;
               applyLiveSnapshot(message);
               // A connected socket may repeatedly receive provider failures.
               // Trigger bounded HTTP fallback rather than waiting 90 seconds
