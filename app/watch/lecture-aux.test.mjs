@@ -4,13 +4,16 @@ import { readFileSync } from "node:fs";
 
 const watch = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
 
-test("recorded aux fetches comments + timeline on first tab open in one HTTP call",()=>{
+test("recorded lecture entry fetches comments, timeline, polls and ranks with one HTTP GET",()=>{
   assert.match(watch,/recordedAuxLoadedRef/);
-  assert.match(watch,/playbackKind !== "recorded"/);
-  assert.match(watch,/const recordedAuxVisible = activePanel === "chat" \|\| activePanel === "timeline"/);
+  assert.match(watch,/const recordedAuxVisible = playbackKind === "recorded" &&/);
   assert.match(watch,/fetch\("\/api\/lecture-aux\?" \+ qs\.toString\(\)/);
   assert.match(watch,/body\.chat/);
   assert.match(watch,/body\.timeline/);
+  assert.match(watch,/body\.pollsLoaded === true && Array\.isArray\(body\.polls\)/);
+  assert.match(watch,/setLecturePolls\(body\.polls\)/);
+  assert.match(watch,/setLecturePollsDiagnostic/);
+  assert.doesNotMatch(watch,/fetch\(['"]\/api\/lecture-polls\?/);
   assert.doesNotMatch(watch,/fetch\(`\/api\/get-timeline\?/);
   assert.doesNotMatch(watch,/fetch\(`\/api\/get-chat\?.*true/);
 });
