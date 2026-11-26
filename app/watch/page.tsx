@@ -975,50 +975,8 @@ function WatchVideoInner() {
   });
   const pollButtonActive = recordedPollVotingNow || livePollVotingNow;
 
-  // Recorded polls use sanitized provider VPD timeline events.
-  useEffect(() => {
-    if (playbackKind !== 'recorded' || !params.parentId || !params.childId ||
-        isYoutubeVideo) return;
-    const controller = new AbortController();
-    setLecturePollsLoading(true);
-    setLecturePollsError("");
-    setLecturePollsDiagnostic(null);
-    const q = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId });
-    fetch('/api/lecture-polls?' + q.toString(), {
-      credentials:'include', cache:'no-store', signal:controller.signal
-    }).then(async response => {
-      const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.success || !Array.isArray(data.polls)) {
-        // Errors should not be disguised as an empty, successful lecture.
-        const stage = String(data?.errorCode || ("HTTP_" + response.status))
-          .replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
-        throw Error("Poll timeline could not load (" + stage + ")");
-      }
-      if (!controller.signal.aborted) {
-        setLecturePolls(data.polls);
-        const d = data.diagnostics;
-        if (d && typeof d === "object") setLecturePollsDiagnostic({
-          vpdStartEvents:Number(d.vpdStartEvents) || 0,
-          parsedPolls:Number(d.parsedPolls) || 0,
-          ignoredStarts:Number(d.ignoredStarts) || 0,
-          unmatchedResults:Number(d.unmatchedResults) || 0,
-          vpdResultEvents:Number(d.vpdResultEvents) || 0,
-          rankedPolls:Number(d.rankedPolls) || 0
-        });
-        if (!data.polls.length && d?.vpdStartEvents > 0) {
-          setLecturePollsError("VPD has poll events but none were recognized. Check poll diagnostics.");
-        }
-      }
-    }).catch(error => {
-      if (!controller.signal.aborted) {
-        setLecturePolls([]);
-        setLecturePollsError(error instanceof Error ? error.message : "Poll timeline unavailable");
-      }
-    }).finally(() => {
-      if (!controller.signal.aborted) setLecturePollsLoading(false);
-    });
-    return () => controller.abort();
-  }, [params.parentId, params.childId, playbackKind, isYoutubeVideo]);
+  // Recorded VPD polls + leaderboard now arrive with Chat and Slides from the
+  // single initial /api/lecture-aux GET below (no separate poll request).
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
@@ -1776,9 +1734,11 @@ function WatchVideoInner() {
     setSlides(validSlides);
   }, []);
 
-  const recordedAuxVisible = activePanel === "chat" || activePanel === "timeline";
-  // RECORDED: first opening Comments OR Timeline loads both in ONE GET.
-  // Switching between the two tabs must NOT abort or repeat the shared GET.
+  const recordedAuxVisible = playbackKind === "recorded" &&
+    Boolean(params.parentId && params.childId);
+  // RECORDED: preload Comments, Slides, Polls and Leaderboard in ONE GET on
+  // entering the lecture, even when the Poll panel is not open yet.
+  // Switching tabs must NOT abort or repeat the initial request.
   useEffect(() => {
     if (playbackKind !== "recorded" || chatLiveMode ||
         !recordedAuxVisible ||
@@ -1787,6 +1747,9 @@ function WatchVideoInner() {
     let cancelled = false;
     recordedAuxLoadedRef.current = true;
     setChatLoading(true);
+    setLecturePollsLoading(true);
+    setLecturePollsError("");
+    setLecturePollsDiagnostic(null);
     const qs = new URLSearchParams({
       batchId:params.parentId, scheduleId:params.childId,
       page:"1",feed:"comments"
@@ -1799,6 +1762,27 @@ function WatchVideoInner() {
       const body = await response.json().catch(() => null);
       if (cancelled || !body || !response.ok || !body.success) {
         throw Error("Lecture comments/timeline not available");
+      }
+      // Only the first recorded page includes the provider VPD data.
+      // Leaderboard is already inside each poll's recorded result event.
+      if (body.pollsLoaded === true && Array.isArray(body.polls)) {
+        setLecturePolls(body.polls);
+        const d = body.pollsDiagnostics;
+        if (d && typeof d === "object") setLecturePollsDiagnostic({
+          vpdStartEvents:Number(d.vpdStartEvents) || 0,
+          parsedPolls:Number(d.parsedPolls) || 0,
+          ignoredStarts:Number(d.ignoredStarts) || 0,
+          unmatchedResults:Number(d.unmatchedResults) || 0,
+          vpdResultEvents:Number(d.vpdResultEvents) || 0,
+          rankedPolls:Number(d.rankedPolls) || 0
+        });
+        if (!body.polls.length && d?.vpdStartEvents > 0)
+          setLecturePollsError("VPD has poll events but none were recognized. Check poll diagnostics.");
+      } else {
+        setLecturePolls([]);
+        const stage = String(body.pollsError || "POLL_UNAVAILABLE")
+          .replace(/[^A-Z0-9_]/gi, "").slice(0,60);
+        setLecturePollsError("Poll timeline could not load (" + stage + ")");
       }
       mergeChatProfiles(body.profiles);
       if (body.timeline) {
@@ -1831,10 +1815,15 @@ function WatchVideoInner() {
     }).catch(error => {
       if (!cancelled) {
         recordedAuxLoadedRef.current = false;
+        setLecturePolls([]);
+        setLecturePollsError("Poll timeline could not load (LECTURE_AUX_UNAVAILABLE)");
         setChatError(error instanceof Error ? error.message : "Lecture auxiliary data unavailable");
       }
     }).finally(() => {
-      if (!cancelled) setChatLoading(false);
+      if (!cancelled) {
+        setChatLoading(false);
+        setLecturePollsLoading(false);
+      }
     });
     return () => {
       cancelled = true;
