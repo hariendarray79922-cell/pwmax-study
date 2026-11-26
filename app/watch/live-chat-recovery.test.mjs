@@ -30,6 +30,7 @@ test("Live Reaction emoji catalogue has working local fallback",()=>{
   assert.ok(safeLiveReactionItems([{key:"test",label:"🔥"}]).some(x=>x.label==="🔥"));
   assert.match(watch,/setLiveReactionCounts\(prev => \(\{/);
   assert.match(watch,/setReactionPops\(prev => \[\.\.\.prev, pop\]/);
-  assert.match(watch,/<LiveChatControls/);\n  assert.match(watch,/onReact=\{sendLocalReaction\}/);
+  assert.match(watch,/<LiveChatControls/);
+  assert.match(watch,/onReact=\{sendLocalReaction\}/);
   assert.doesNotMatch(watch,/\/api\/live-reactions\/send/);
 });
