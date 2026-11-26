@@ -1970,14 +1970,14 @@ function WatchVideoInner() {
     }
     lastLivePollIdRef.current = source.id;
     livePollEmptyCountRef.current = 0;
-    const startedAt = Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
+    const firstSeenStartMs = Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
       ? source.startedAtMs : livePollEndAtRef.current[source.id]
         ? livePollEndAtRef.current[source.id] -
           Math.max(1,Number(source.votingDurationSeconds)||30)*1000 : Date.now();
     // Keep the first known start time to prevent repeated polls extending the
     // result grace window indefinitely on each refresh.
     if (!livePollEndAtRef.current[source.id])
-      livePollEndAtRef.current[source.id] = startedAt +
+      livePollEndAtRef.current[source.id] = firstSeenStartMs +
         Math.max(1,Number(source.votingDurationSeconds)||30)*1000;
     const options = source.options.slice(0,12).filter((o:any)=>
       Number.isSafeInteger(o.id) && typeof o.label === "string");
