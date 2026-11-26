@@ -452,6 +452,7 @@ function WatchVideoInner() {
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
   const [reactionPops, setReactionPops] = useState<LiveReactionPop[]>([]);
   const [liveEmojiOptions, setLiveEmojiOptions] = useState<Array<{key:string;label:string}>>(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
+  const liveEmojiSocketLoadedRef = useRef(false);
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -923,6 +924,7 @@ function WatchVideoInner() {
     livePollEmptyCountRef.current = 0;
     setLiveReactionCounts({});
     setReactionPops([]);
+    liveEmojiSocketLoadedRef.current = false;
     setChatMessages([]);
     setChatProfiles({});
     setSelectedChatProfile(null);
@@ -1855,19 +1857,27 @@ function WatchVideoInner() {
   // are closed. This ensures comments arriving while watching video are kept.
   const liveAuxVisible = chatLiveMode && Boolean(params.parentId && params.childId);
   useEffect(() => {
+    // The live socket delivers the schedule's emoji catalogue. If the socket
+    // cannot supply it within 12 seconds, use the original authenticated GET.
+    // Never turn local emoji clicks into fictional PW provider submissions.
     setLiveEmojiOptions(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
+    liveEmojiSocketLoadedRef.current = false;
     if (!liveAuxVisible) return;
     const controller = new AbortController();
-    const q = new URLSearchParams({
-      batchId:params.parentId,scheduleId:params.childId
-    });
-    void fetch("/api/live-reactions?" + q.toString(),{
-      credentials:"include",cache:"no-store",signal:controller.signal
-    }).then(r => r.ok ? r.json() : null).then(data => {
-      if (!controller.signal.aborted && data?.success && Array.isArray(data.emojis))
-        setLiveEmojiOptions(safeLiveReactionItems(data.emojis));
-    }).catch(() => {});
-    return () => controller.abort();
+    const timeout = window.setTimeout(() => {
+      if (liveEmojiSocketLoadedRef.current || controller.signal.aborted) return;
+      const q = new URLSearchParams({
+        batchId:params.parentId,scheduleId:params.childId
+      });
+      void fetch("/api/live-reactions?" + q.toString(),{
+        credentials:"include",cache:"no-store",signal:controller.signal
+      }).then(r => r.ok ? r.json() : null).then(data => {
+        if (!controller.signal.aborted && !liveEmojiSocketLoadedRef.current &&
+            data?.success && Array.isArray(data.emojis))
+          setLiveEmojiOptions(safeLiveReactionItems(data.emojis));
+      }).catch(() => {});
+    },12_000);
+    return () => {window.clearTimeout(timeout);controller.abort();};
   }, [liveAuxVisible,params.parentId,params.childId]);
   // The socket stays connected when switching between Comments and Timeline.
   // A ref selects what channel to refresh next without reconnecting it.
@@ -2292,6 +2302,7 @@ function WatchVideoInner() {
           // snapshots use an adaptive interval to reduce upstream requests.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
           ws.send(JSON.stringify({type:"poll"}));
+          ws.send(JSON.stringify({type:"reactions"}));
           let lastPollAt=Date.now();
           let lastPanel = liveAuxPanelRef.current;
           interval = setInterval(() => {
@@ -2345,6 +2356,13 @@ function WatchVideoInner() {
             } else if (message.type === "live-poll-error") {
               setLivePollLoading(false);
               setLivePollError("Couldn’t check the live poll. Tap Retry.");
+            } else if (message.type === "live-reactions") {
+              if (Array.isArray(message.emojis)) {
+                liveEmojiSocketLoadedRef.current = true;
+                setLiveEmojiOptions(safeLiveReactionItems(message.emojis));
+              }
+            } else if (message.type === "live-reactions-error") {
+              // The delayed authenticated GET fallback remains available.
             } else if (message.type === "live-profiles") {
               mergeChatProfiles(message.profiles);
             } else if (message.type === "snapshot") {
