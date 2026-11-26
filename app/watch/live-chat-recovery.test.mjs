@@ -13,7 +13,7 @@ test("Live Chat error messages stay safe and actionable",()=>{
 });
 
 test("Live Chat receives same socket but falls back after upstream failures",()=>{
-  assert.match(watch,/new WebSocket\(url\.toString\(\),\[/);
+  assert.match(watch,/connectLiveChatSocket\(qs,ticket\)/);
   assert.match(watch,/ws\.send\(JSON\.stringify\(\{type:"sync",scope:"all"\}\)\)/);
   assert.match(watch,/failedLiveSnapshots\+\+/);
   assert.match(watch,/if \(failedLiveSnapshots >= 2\)/);
@@ -30,6 +30,6 @@ test("Live Reaction emoji catalogue has working local fallback",()=>{
   assert.ok(safeLiveReactionItems([{key:"test",label:"🔥"}]).some(x=>x.label==="🔥"));
   assert.match(watch,/setLiveReactionCounts\(prev => \(\{/);
   assert.match(watch,/setReactionPops\(prev => \[\.\.\.prev, pop\]/);
-  assert.match(watch,/onClick=\{\(\) => sendLocalReaction\(emoji\.key,emoji\.label\)\}/);
+  assert.match(watch,/<LiveChatControls/);\n  assert.match(watch,/onReact=\{sendLocalReaction\}/);
   assert.doesNotMatch(watch,/\/api\/live-reactions\/send/);
 });
