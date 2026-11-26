@@ -22,3 +22,12 @@ export function livePollOutcome(poll, saved) {
   const b = [...new Set(picked)].sort((x,y)=>x-y);
   return a.length === b.length && a.every((x,i)=>x===b[i]) ? "correct" : "wrong";
 }
+
+
+// When the active-poll endpoint temporarily returns an empty list just after
+// voting closes, retain the previous poll for a bounded official-result window.
+// It does not infer or publish a correct answer from a student's early vote.
+export function livePollAwaitResult(endAtMs,now=Date.now(),graceMs=5*60_000) {
+  return Number.isFinite(endAtMs) && endAtMs > 0 &&
+    Number.isFinite(now) && now < endAtMs + graceMs;
+}

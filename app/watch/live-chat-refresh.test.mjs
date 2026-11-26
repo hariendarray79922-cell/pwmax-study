@@ -26,7 +26,7 @@ test("socket reconnection continues throughout class rather than stopping after 
   assert.equal(liveChatReconnectDelay(5),120000);
   assert.equal(liveChatReconnectDelay(500),120000);
   assert.match(watch,/const queueReconnect = \(\) => \{/);
-  assert.match(watch,/if \(attempts >= 3\) startFallback\(\)/);
+  assert.match(watch,/startFallback\(\);\s*queueReconnect\(\);/);
   assert.equal((watch.match(/queueReconnect\(\);/g)||[]).length,3);
 });
 test("only stable message IDs influence live chat pacing, and IDs remain bounded",()=>{
@@ -46,7 +46,7 @@ test("live socket remains while closed; only active channel changes; hidden tab 
   assert.match(watch,/if \(lastPanel !== liveAuxPanelRef\.current\) \{/);
   assert.match(watch,/document\.visibilityState !== "visible"/);
   assert.match(watch,/now-lastSnapshotAt > Math\.max\(90_000,wait\*3\)/);
-  assert.match(watch,/new WebSocket\(url\.toString\(\),\[/);
+  assert.match(watch,/connectLiveChatSocket\(qs,ticket\)/);
   assert.match(watch,/lastSnapshotAt = Date\.now\(\)/);
 });
 test("recorded comments and live-poll code remain untouched",()=>{

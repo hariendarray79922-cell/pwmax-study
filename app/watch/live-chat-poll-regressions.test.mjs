@@ -33,10 +33,10 @@ test("poll countdown reaches 0.0, one submit, live ranks open to anyone, then cl
  assert.match(page,/ws\.send\(JSON\.stringify\(\{type:"poll"\}\)\)/);
 });
 test("live chat uses single socket and 1000-row progressive queue",()=>{
- assert.match(page,/new WebSocket\(url\.toString\(\),\[/);
+ assert.match(page,/connectLiveChatSocket\(qs,ticket\)/);
  assert.match(page,/const incoming = messages\.filter\(msg => !existing\.has\(msg\.id\)\)\.slice\(-1000\)/);
- assert.match(page,/chatQueueRef\.current = incoming\.slice\(60\)/);
- assert.match(page,/type:"sync",scope:isTimeline \? "timeline" : "chat"/);
+ assert.match(page,/chatQueueRef\.current = incoming\.slice\(100\)/);
+ assert.match(page,/type:"sync",scope:liveAuxPanelRef\.current === "timeline" \? "timeline" : "chat"/);
 });
 test("recorded repeated page permits retry, nonempty short pages don't hide Load More",()=>{
  assert.match(page,/Comments page repeated\. Tap Load More to retry/);

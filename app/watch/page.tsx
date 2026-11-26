@@ -10,11 +10,14 @@ import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
 import LivePollPanel from "./LivePollPanel";
+import LiveChatControls from "./LiveChatControls";
+import {liveChatQuery,liveChatFallbackQuery,requestLiveChatTicket,connectLiveChatSocket} from "./live-chat-connection.mjs";
 import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
-import { liveChatSyncInterval, liveChatFallbackInterval, liveChatReconnectDelay, liveChatSnapshotBurst } from "./live-chat-refresh.mjs";
+import { livePollAwaitResult } from "./live-poll-answer.mjs";
+import { liveChatSyncInterval, liveChatFallbackInterval, liveChatReconnectDelay, liveChatSnapshotBurst, liveChatErrorMessage } from "./live-chat-refresh.mjs";
 import { PW_LIVE_REACTION_FALLBACK, safeLiveReactionItems, livePollMissDecision } from "./live-poll-reactions.mjs";
 import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
 import { pwLevelBadgeUrl } from "./pw-badge-assets.mjs";
@@ -409,6 +412,10 @@ function WatchVideoInner() {
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
   const closedLivePollsRef = useRef<Set<string>>(new Set());
   const lastLivePollIdRef = useRef("");
+  // Keep the most recently closed poll briefly, so an empty active-poll
+  // snapshot does not erase a student's saved answer before PW publishes
+  // the official key. These timestamps contain no student answers.
+  const livePollEndAtRef = useRef<Record<string,number>>({});
   const livePollEmptyCountRef = useRef(0);
   const livePollCheckedRef = useRef(false);
   const livePollRequestPendingRef = useRef(false);
@@ -450,6 +457,7 @@ function WatchVideoInner() {
   const [loadingMoreComments, setLoadingMoreComments] = useState(false);
   const [reactionPops, setReactionPops] = useState<LiveReactionPop[]>([]);
   const [liveEmojiOptions, setLiveEmojiOptions] = useState<Array<{key:string;label:string}>>(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
+  const liveEmojiSocketLoadedRef = useRef(false);
   
   const params = useMemo(() => {
     const batchId = s(search.get("batchId"));
@@ -918,9 +926,11 @@ function WatchVideoInner() {
     autoOpenedPollsRef.current.clear();
     closedLivePollsRef.current.clear();
     lastLivePollIdRef.current = "";
+    livePollEndAtRef.current = {};
     livePollEmptyCountRef.current = 0;
     setLiveReactionCounts({});
     setReactionPops([]);
+    liveEmojiSocketLoadedRef.current = false;
     setChatMessages([]);
     setChatProfiles({});
     setSelectedChatProfile(null);
@@ -1853,19 +1863,27 @@ function WatchVideoInner() {
   // are closed. This ensures comments arriving while watching video are kept.
   const liveAuxVisible = chatLiveMode && Boolean(params.parentId && params.childId);
   useEffect(() => {
+    // The live socket delivers the schedule's emoji catalogue. If the socket
+    // cannot supply it within 12 seconds, use the original authenticated GET.
+    // Never turn local emoji clicks into fictional PW provider submissions.
     setLiveEmojiOptions(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
+    liveEmojiSocketLoadedRef.current = false;
     if (!liveAuxVisible) return;
     const controller = new AbortController();
-    const q = new URLSearchParams({
-      batchId:params.parentId,scheduleId:params.childId
-    });
-    void fetch("/api/live-reactions?" + q.toString(),{
-      credentials:"include",cache:"no-store",signal:controller.signal
-    }).then(r => r.ok ? r.json() : null).then(data => {
-      if (!controller.signal.aborted && data?.success && Array.isArray(data.emojis))
-        setLiveEmojiOptions(safeLiveReactionItems(data.emojis));
-    }).catch(() => {});
-    return () => controller.abort();
+    const timeout = window.setTimeout(() => {
+      if (liveEmojiSocketLoadedRef.current || controller.signal.aborted) return;
+      const q = new URLSearchParams({
+        batchId:params.parentId,scheduleId:params.childId
+      });
+      void fetch("/api/live-reactions?" + q.toString(),{
+        credentials:"include",cache:"no-store",signal:controller.signal
+      }).then(r => r.ok ? r.json() : null).then(data => {
+        if (!controller.signal.aborted && !liveEmojiSocketLoadedRef.current &&
+            data?.success && Array.isArray(data.emojis))
+          setLiveEmojiOptions(safeLiveReactionItems(data.emojis));
+      }).catch(() => {});
+    },12_000);
+    return () => {window.clearTimeout(timeout);controller.abort();};
   }, [liveAuxVisible,params.parentId,params.childId]);
   // The socket stays connected when switching between Comments and Timeline.
   // A ref selects what channel to refresh next without reconnecting it.
@@ -1924,7 +1942,12 @@ function WatchVideoInner() {
       const next = livePollMissDecision(livePollEmptyCountRef.current, checked, false);
       livePollEmptyCountRef.current = next.misses;
       if (next.clear) {
-        // A completed live poll never reappears from a stale cached snapshot.
+        // Empty active-poll snapshots can precede the published official
+        // answer. Keep the old poll/answer readable for a bounded interval.
+        // Do NOT grade against other students' votes or leaderboard ranks.
+        const endAt = livePollEndAtRef.current[lastLivePollIdRef.current];
+        if (livePollAwaitResult(endAt)) return;
+        // Once the grace period ends, do not reopen an old cached poll.
         if (lastLivePollIdRef.current) closedLivePollsRef.current.add(lastLivePollIdRef.current);
         setLecturePolls(prev => prev.length ? [] : prev);
         setSelectedPollId(null);
@@ -1947,6 +1970,15 @@ function WatchVideoInner() {
     }
     lastLivePollIdRef.current = source.id;
     livePollEmptyCountRef.current = 0;
+    const firstSeenStartMs = Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
+      ? source.startedAtMs : livePollEndAtRef.current[source.id]
+        ? livePollEndAtRef.current[source.id] -
+          Math.max(1,Number(source.votingDurationSeconds)||30)*1000 : Date.now();
+    // Keep the first known start time to prevent repeated polls extending the
+    // result grace window indefinitely on each refresh.
+    if (!livePollEndAtRef.current[source.id])
+      livePollEndAtRef.current[source.id] = firstSeenStartMs +
+        Math.max(1,Number(source.votingDurationSeconds)||30)*1000;
     const options = source.options.slice(0,12).filter((o:any)=>
       Number.isSafeInteger(o.id) && typeof o.label === "string");
     const poll: LecturePoll = {
@@ -2139,9 +2171,11 @@ function WatchVideoInner() {
     let attempts = 0;
     let liveFallbackPending = false;
     let lastFallbackAt = 0;
-    const qs = new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,page:"1",feed:"live"});
-    if (params.subjectId) qs.set("subjectId",params.subjectId);
-    if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
+    const qs = liveChatQuery({
+      batchId:params.parentId,scheduleId:params.childId,
+      subjectId:params.subjectId,videoId:params.videoId
+    });
+    if (!qs) return;
     setChatLoading(true);
 
     const applyLiveSnapshot = (payload: any) => {
@@ -2185,7 +2219,7 @@ function WatchVideoInner() {
         }
         setChatError("");
       } else if (payload.errors?.chat) {
-        setChatError("Live comments temporarily unavailable");
+        setChatError(liveChatErrorMessage(payload.liveChatErrorCode));
       }
       setChatLoading(false);
     };
@@ -2196,14 +2230,21 @@ function WatchVideoInner() {
       try {
         // After WebSocket failure retain one browser request per refresh,
         // but don't fetch slides every time only chat is visible.
-        const scopedQs = new URLSearchParams(qs);
-        scopedQs.set("scope",liveAuxPanelRef.current === "timeline" ? "timeline" : "chat");
+        const scopedQs = liveChatFallbackQuery(qs,liveAuxPanelRef.current);
         const response = await fetch("/api/lecture-aux?" + scopedQs.toString(),{
           credentials:"include",cache:"no-store"
         });
-        if (!response.ok) throw Error("Snapshot unavailable");
-        const body = await response.json();
-        if (body.success) applyLiveSnapshot(body);
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body?.success) {
+          // Recorded 502 diagnostics are intentionally not exposed here.
+          // Live errors contain safe categories, never provider credentials.
+          if (body?.liveChatErrorCode) {
+            applyLiveSnapshot(body);
+            return;
+          }
+          throw Error("Snapshot unavailable");
+        }
+        applyLiveSnapshot(body);
       } catch {
         if (!cancelled) setChatError("Live connection unavailable; retrying…");
       } finally {
@@ -2219,10 +2260,13 @@ function WatchVideoInner() {
       if (cancelled || fallbackInterval) return;
       lastFallbackAt = Date.now();
       void runFallback();
-      void runPollFallback();
+      // A healthy open WS already fetches live polls. HTTP fallback should
+      // poll only when that socket is genuinely unavailable, not duplicate it.
+      if (socket?.readyState !== WebSocket.OPEN) void runPollFallback();
       let lastPollFallback=Date.now();
       fallbackInterval = setInterval(() => {
-        if(Date.now()-lastPollFallback >= 5_000){
+        if(socket?.readyState !== WebSocket.OPEN &&
+            Date.now()-lastPollFallback >= 5_000){
           lastPollFallback=Date.now();
           void runPollFallback();
         }
@@ -2253,23 +2297,17 @@ function WatchVideoInner() {
       if (cancelled) return;
       attempts++;
       try {
-        const ticketResponse = await fetch("/api/lecture-aux-ticket?" + qs.toString(),{
-          credentials:"include",cache:"no-store"
-        });
-        const ticketData = await ticketResponse.json().catch(() => null);
-        if (!ticketResponse.ok || !ticketData?.success ||
-            typeof ticketData.ticket !== "string") throw Error("No live ticket");
+        const ticket = await requestLiveChatTicket(qs);
         if (cancelled) return;
-        const url = new URL("https://pwmax.live/api/lecture-aux-live");
-        for (const [key,value] of qs) url.searchParams.set(key,value);
-        url.protocol = "wss:";
-        const ws = new WebSocket(url.toString(),[
-          "pwmax-live-aux-v1","ticket." + ticketData.ticket
-        ]);
+        const ws:WebSocket = connectLiveChatSocket(qs,ticket);
         socket = ws;
         liveAuxSocketRef.current = ws;
         // Both onopen watchdog and onmessage update the same liveness clock.
         let lastSnapshotAt = Date.now();
+        let failedLiveSnapshots = 0;
+        let receivedChatSnapshot = false;
+        let wsOpenedAt = 0;
+        let initialChatFallbackStarted = false;
         ws.onopen = () => {
           if (cancelled) return;
           if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
@@ -2277,10 +2315,14 @@ function WatchVideoInner() {
           if (!livePollCheckedRef.current) setLivePollLoading(true);
           let lastSyncAt = Date.now();
           lastSnapshotAt = Date.now();
+          wsOpenedAt = Date.now();
+          receivedChatSnapshot = false;
+          initialChatFallbackStarted = false;
           // Initial snapshot restores chat and slides, then live chat-only
           // snapshots use an adaptive interval to reduce upstream requests.
           ws.send(JSON.stringify({type:"sync",scope:"all"}));
           ws.send(JSON.stringify({type:"poll"}));
+          ws.send(JSON.stringify({type:"reactions"}));
           let lastPollAt=Date.now();
           let lastPanel = liveAuxPanelRef.current;
           interval = setInterval(() => {
@@ -2297,6 +2339,14 @@ function WatchVideoInner() {
             if(now-lastPollAt >= 5_000){
               lastPollAt=now;
               ws.send(JSON.stringify({type:"poll"}));
+            }
+            // A connected WS may receive poll events but no chat snapshots.
+            // Use the existing authenticated HTTP fallback after 15 seconds;
+            // do not open another socket or assume that an open WS is healthy.
+            if (!receivedChatSnapshot && !initialChatFallbackStarted &&
+                wsOpenedAt && now-wsOpenedAt > 15_000) {
+              initialChatFallbackStarted = true;
+              startFallback();
             }
             // A connected-but-stalled WS should not leave chat frozen forever.
             // Retry with a fresh ticket, then switch to bounded HTTP fallback.
@@ -2326,19 +2376,44 @@ function WatchVideoInner() {
             } else if (message.type === "live-poll-error") {
               setLivePollLoading(false);
               setLivePollError("Couldn’t check the live poll. Tap Retry.");
+            } else if (message.type === "live-reactions") {
+              if (Array.isArray(message.emojis)) {
+                liveEmojiSocketLoadedRef.current = true;
+                setLiveEmojiOptions(safeLiveReactionItems(message.emojis));
+              }
+            } else if (message.type === "live-reactions-error") {
+              // The delayed authenticated GET fallback remains available.
             } else if (message.type === "live-profiles") {
               mergeChatProfiles(message.profiles);
             } else if (message.type === "snapshot") {
               if (message.success) {
-                attempts = 0;
-                // Healthy provider response confirms socket liveness even
-                // when no student wrote a new message this interval.
+                // Timeline can succeed while chat fails. Only a valid chat
+                // response counts as chat recovery and resets retry pacing.
                 lastSnapshotAt = Date.now();
               }
+              if (message.errors?.chat) {
+                failedLiveSnapshots++;
+                if (failedLiveSnapshots === 1) void runFallback();
+              } else if (message.chat) {
+                failedLiveSnapshots = 0;
+                receivedChatSnapshot = true;
+                attempts = 0;
+                // Stop redundant HTTP polling once this WS reliably
+                // delivers chat messages again.
+                if (fallbackInterval) {
+                  clearInterval(fallbackInterval);
+                  fallbackInterval = null;
+                }
+              }
               applyLiveSnapshot(message);
+              if (failedLiveSnapshots >= 2) {
+                startFallback();
+                ws.close(4002, "Live feed upstream unavailable");
+              }
             } else if (message.type === "error") {
               setChatLoading(false);
               setChatError("Live chat temporarily unavailable; retrying automatically…");
+              startFallback();
             }
           } catch {}
         };
@@ -2349,12 +2424,12 @@ function WatchVideoInner() {
           if (cancelled) return;
           setChatLoading(false);
           setLivePollLoading(false);
-          if (attempts >= 3) startFallback();
+          startFallback();
           queueReconnect();
         };
       } catch {
         if (cancelled) return;
-        if (attempts >= 3) startFallback();
+        startFallback();
         queueReconnect();
       }
     };
@@ -4327,8 +4402,9 @@ function WatchVideoInner() {
                   )}
 
                   {chatError && (
-                    <div className="chat-refresh-note">
-                      Couldn’t refresh right now. {chatLiveMode ? 'Retrying automatically…' : 'Try again in a moment.'}
+                    <div className="chat-refresh-note" role="status">
+                      {chatLiveMode ? chatError :
+                        "Couldn’t refresh right now. Try again in a moment."}
                     </div>
                   )}
 
@@ -4399,37 +4475,15 @@ function WatchVideoInner() {
                   </form>
 
                   {chatLiveMode && (
-                    <div className="live-chat-actions" aria-label="Live chat actions and local reaction preview">
-                      <button type="button" className="live-now-action"
-                        onClick={goToCurrentChatOrLive} title="Jump to live edge and newest chat"
-                        aria-label="Go live and jump to newest live chat">
-                        <span className="pw-chat-live-dot" aria-hidden="true" /> LIVE
-                      </button>
-                      <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
-                      <button type="button" className="live-chat-refresh-action"
-                        onClick={refreshLiveChat} disabled={chatLoading}
-                        title="Refresh live chat now" aria-label="Refresh live chat now">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-                          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M20 7v5h-5" /><path d="M4.7 9A7.5 7.5 0 0 1 18 6.5L20 12" />
-                          <path d="M4 17v-5h5" /><path d="M19.3 15A7.5 7.5 0 0 1 6 17.5L4 12" />
-                        </svg>
-                        {chatLoading ? "Refreshing…" : "Refresh"}
-                      </button>
-                      {liveEmojiOptions.filter(emoji => emoji.label !== "Clear").slice(0,10).map(emoji => (
-                        <button type="button" key={emoji.key}
-                          onClick={() => sendLocalReaction(emoji.key,emoji.label)}
-                          title="Quick reaction preview — local to this player"
-                          aria-label={"Local reaction preview " + emoji.label}>
-                          {emoji.label}
-                          {Number(liveReactionCounts[emoji.key] || 0) > 0 && (
-                            <small style={{marginLeft:4,fontSize:9,opacity:.8}}>
-                              {liveReactionCounts[emoji.key]}
-                            </small>
-                          )}
-                        </button>
-                      ))}
-                    </div>
+                    <LiveChatControls
+                      onGoLive={goToCurrentChatOrLive}
+                      onType={() => chatInputRef.current?.focus()}
+                      onRefresh={refreshLiveChat}
+                      refreshing={chatLoading}
+                      emojis={liveEmojiOptions}
+                      counts={liveReactionCounts}
+                      onReact={sendLocalReaction}
+                    />
                   )}
                 </div>
               </>
