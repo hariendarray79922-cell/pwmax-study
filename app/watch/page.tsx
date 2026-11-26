@@ -14,7 +14,7 @@ import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
 import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
-import { liveChatSyncInterval, liveChatFallbackInterval, liveChatReconnectDelay, liveChatSnapshotBurst } from "./live-chat-refresh.mjs";
+import { liveChatSyncInterval, liveChatFallbackInterval, liveChatReconnectDelay, liveChatSnapshotBurst, liveChatErrorMessage } from "./live-chat-refresh.mjs";
 import { PW_LIVE_REACTION_FALLBACK, safeLiveReactionItems, livePollMissDecision } from "./live-poll-reactions.mjs";
 import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
 import { pwLevelBadgeUrl } from "./pw-badge-assets.mjs";
@@ -2185,7 +2185,7 @@ function WatchVideoInner() {
         }
         setChatError("");
       } else if (payload.errors?.chat) {
-        setChatError("Live comments temporarily unavailable");
+        setChatError(liveChatErrorMessage(payload.liveChatErrorCode));
       }
       setChatLoading(false);
     };
@@ -2201,9 +2201,17 @@ function WatchVideoInner() {
         const response = await fetch("/api/lecture-aux?" + scopedQs.toString(),{
           credentials:"include",cache:"no-store"
         });
-        if (!response.ok) throw Error("Snapshot unavailable");
-        const body = await response.json();
-        if (body.success) applyLiveSnapshot(body);
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body?.success) {
+          // Recorded 502 diagnostics are intentionally not exposed here.
+          // Live errors contain safe categories, never provider credentials.
+          if (body?.liveChatErrorCode) {
+            applyLiveSnapshot(body);
+            return;
+          }
+          throw Error("Snapshot unavailable");
+        }
+        applyLiveSnapshot(body);
       } catch {
         if (!cancelled) setChatError("Live connection unavailable; retrying…");
       } finally {
@@ -2270,6 +2278,7 @@ function WatchVideoInner() {
         liveAuxSocketRef.current = ws;
         // Both onopen watchdog and onmessage update the same liveness clock.
         let lastSnapshotAt = Date.now();
+        let failedLiveSnapshots = 0;
         ws.onopen = () => {
           if (cancelled) return;
           if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
@@ -2331,11 +2340,21 @@ function WatchVideoInner() {
             } else if (message.type === "snapshot") {
               if (message.success) {
                 attempts = 0;
+                failedLiveSnapshots = 0;
                 // Healthy provider response confirms socket liveness even
                 // when no student wrote a new message this interval.
                 lastSnapshotAt = Date.now();
+              } else if (message.errors?.chat) {
+                failedLiveSnapshots++;
               }
               applyLiveSnapshot(message);
+              // A connected socket may repeatedly receive provider failures.
+              // Trigger bounded HTTP fallback rather than waiting 90 seconds
+              // for a network-only watchdog.
+              if (failedLiveSnapshots >= 2) {
+                startFallback();
+                ws.close(4002, "Live feed upstream unavailable");
+              }
             } else if (message.type === "error") {
               setChatLoading(false);
               setChatError("Live chat temporarily unavailable; retrying automatically…");
@@ -2349,12 +2368,12 @@ function WatchVideoInner() {
           if (cancelled) return;
           setChatLoading(false);
           setLivePollLoading(false);
-          if (attempts >= 3) startFallback();
+          startFallback();
           queueReconnect();
         };
       } catch {
         if (cancelled) return;
-        if (attempts >= 3) startFallback();
+        startFallback();
         queueReconnect();
       }
     };
