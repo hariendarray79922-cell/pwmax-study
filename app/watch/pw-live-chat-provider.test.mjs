@@ -8,9 +8,9 @@ test("PW LIVE_CLASS feed honors explicit live route when Shaka live flag is late
   assert.match(watch,/const chatLiveMode = playbackKind === "live" \|\|/);
   assert.match(watch,/\(playbackKind !== "recorded" && isLiveStream\)/);
   assert.match(watch,/const liveAuxVisible = chatLiveMode && Boolean\(params\.parentId && params\.childId\)/);
-  assert.match(watch,/new WebSocket\(url\.toString\(\),\[/);
+  assert.match(watch,/connectLiveChatSocket\(qs,ticket\)/);
   assert.match(watch,/ws\.send\(JSON\.stringify\(\{type:"sync",scope:"all"\}\)\)/);
-  assert.match(watch,/LIVE_CHAT_SYNC_MS/);
+  assert.match(watch,/liveChatSyncInterval\(liveAuxPanelRef\.current,/);
   assert.match(watch,/startFallback\(\)/);
 });
 
