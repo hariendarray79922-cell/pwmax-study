@@ -9206,6 +9206,30 @@ export default function BatchDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeId, apiBatchId, focusedTab]);
 
+  // Opt-in archive registration. This never changes which API the student sees.
+  // Browser sends only a batch ID to our same-origin server bridge; the secret
+  // stays on the server and the isolated archive Worker is disabled by default.
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_RECORDED_ARCHIVE_INTAKE !== "1" ||
+        !/^[a-f0-9]{24}$/i.test(apiBatchId || "")) return;
+    const cacheKey = `pwmax:recorded-intake:${apiBatchId}`;
+    try {
+      if (window.sessionStorage.getItem(cacheKey) === "done") return;
+    } catch {}
+    const controller = new AbortController();
+    void fetch("/api/recorded-intake", {
+      method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ batchId: apiBatchId }),
+      signal: controller.signal,
+    }).then(response => {
+      if (response.status === 202) {
+        try { window.sessionStorage.setItem(cacheKey, "done"); } catch {}
+      }
+    }).catch(() => { /* archive intake must never block LIVE batch opening */ });
+    return () => controller.abort();
+  }, [apiBatchId]);
+
   // Description is long-lived and loaded only when opened.
   // Announcements keep their separate fresh poll and load on demand.
 

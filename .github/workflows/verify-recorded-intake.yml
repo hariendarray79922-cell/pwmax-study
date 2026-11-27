@@ -1,0 +1,26 @@
+name: Verify recorded archive intake hook (no deploy)
+on:
+  pull_request:
+    paths:
+      - 'app/api/recorded-intake/route.ts'
+      - 'app/study/batches/[batchId]/page.tsx'
+      - 'tests/recorded-intake-hook.test.mjs'
+      - '.github/workflows/verify-recorded-intake.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recorded-intake-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify default-off hook and secret isolation
+        run: node --test tests/recorded-intake-hook.test.mjs
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund --prefer-offline
+      - name: TypeScript
+        run: npx tsc --noEmit
