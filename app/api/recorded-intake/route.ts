@@ -19,12 +19,16 @@ export async function POST(request: NextRequest) {
   const payload = await request.json().catch(() => null);
   const batchId = String(payload?.batchId || "");
   if (!ID.test(batchId)) return json({ success: false, error: "Invalid batch ID" }, 400);
-  const worker = process.env.RECORDED_ARCHIVE_WORKER_URL;
+  const worker = process.env.RECORDED_INTAKE_API_URL ||
+    "https://pwmax.live/api/recorded-batch-intake";
   const secret = process.env.ARCHIVE_ADMIN_KEY;
   if (!worker || !secret) return json({ success: false, error: "Archive not configured" }, 503);
   try {
-    const uri = new URL("/intake", worker);
-    if (uri.protocol !== "https:") throw Error("Secure HTTPS required");
+    const uri = new URL(worker);
+    if (uri.protocol !== "https:" ||
+        uri.hostname !== "pwmax.live" ||
+        uri.pathname !== "/api/recorded-batch-intake" ||
+        uri.search || uri.hash) throw Error("Untrusted intake target");
     const response = await fetch(uri, {
       method: "POST", cache: "no-store", redirect: "error",
       headers: { "content-type": "application/json", "x-archive-operator-key": secret },
