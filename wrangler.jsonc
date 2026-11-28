@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pwmax-study",
+  "account_id": "a1ce28e69b23eeebfe25499da130b43e",
+  "keep_vars": true,
   "main": ".open-next/worker.js",
   "compatibility_date": "2024-12-30",
   "workers_dev": true,
