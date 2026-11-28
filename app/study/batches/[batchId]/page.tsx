@@ -3,6 +3,7 @@
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
+import { archivedPublicBatchDescription } from "../../../../lib/public-archive-cdn";
 
 import React, {
   useCallback,
@@ -748,10 +749,13 @@ async function writeDetailRuntimeCache(
 }
 
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
-  // Public description is already in the static catalogue. Exact batch-ID
-  // matching avoids another Worker execution and never contacts the VPS.
+  // 1) Direct CDN R2 approved metadata. 2) Static catalogue. 3) Existing API.
+  // Registration is signalled separately on batch-open even when JSON is
+  // already hot in the browser/CDN cache.
   if (!force && path.split("?", 1)[0] === "/api/batch-details") {
     const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
+    const archived = await archivedPublicBatchDescription(batchId, signal);
+    if (archived) return archived;
     try {
       const catalogue = await loadBatchCatalogue(signal);
       const description = staticBatchDescription(catalogue.items, batchId);
