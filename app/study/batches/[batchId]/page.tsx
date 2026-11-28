@@ -8820,7 +8820,20 @@ export default function BatchDetailPage() {
     return resolvedBatchId || routeId;
   }, [hydratedRoute, resolvedBatchId, routeId]);
 
-  // Direct API mode: do not create R2 batch or chapter snapshots on navigation.
+  // Notify the API on each real batch-open, even if description/subject JSON
+  // came from local memory, browser cache, or CDN. The server verifies the
+  // official batch before writing its R2 name(ID) folder; student reads
+  // remain independent of this background registration.
+  useEffect(() => {
+    if (!/^[0-9a-f]{24}$/i.test(apiBatchId)) return;
+    void fetch("/api/batch-open-register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ batchId: apiBatchId.toLowerCase() }),
+      cache: "no-store",
+      credentials: "same-origin"
+    }).catch(() => undefined);
+  }, [apiBatchId]);
 
   useEffect(() => {
     [
