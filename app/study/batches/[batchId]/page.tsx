@@ -816,7 +816,7 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
               (route === "/api/batch-subjects" ||
                 (typeof data.shortDescription === "string" && data.shortDescription.trim()))) {
             const banner = vpsMetadataImage(data.bannerUrl) || vpsMetadataImage(data.imageUrl);
-            const normalized = { ...payload, data: { ...data, imageUrl: banner, image_url: banner } };
+            const normalized = { ...payload, data: { ...data, imageUrl: banner, image_url: banner, bannerUrl: banner } };
             if (vpsBatchMetadata.size >= 32) vpsBatchMetadata.delete(vpsBatchMetadata.keys().next().value!);
             vpsBatchMetadata.set(batchId, { at: Date.now(), payload: normalized });
             return route === "/api/batch-subjects"
@@ -1155,8 +1155,7 @@ function classTeacherImageSrc(item: ClassItem, batchId: string) {
     const subjectMatches = subjects.filter((s: any) => [s?._id, s?.subjectId].includes(item.subjectId));
     const candidates = (subjectMatches.length ? subjectMatches : subjects).flatMap((s: any) => Array.isArray(s.teacherIds) ? s.teacherIds : []);
     const teacher = candidates.find((t: any) => teacherId && [t?._id, t?.profileId].includes(teacherId)) ||
-      candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || [t?.firstName, t?.lastName].filter(Boolean).join(" ")).trim().toLowerCase() === name) ||
-      (subjectMatches.length === 1 && candidates.length === 1 ? candidates[0] : null);
+      candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || [t?.firstName, t?.lastName].filter(Boolean).join(" ")).trim().toLowerCase() === name);
     // No separate teacher-avatar API in the VPS pilot; retain existing direct
     // schedule images if the matching approved metadata has no image.
     return vpsMetadataImage(teacher?.imageUrl) || vpsMetadataImage(item.teacherImageUrl);
