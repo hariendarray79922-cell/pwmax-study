@@ -3083,57 +3083,60 @@ export default function StudyPage() {
       return;
     }
 
-    // Fast path: derive Notes/DPP/PDF/Test from weekly-schedules?all=1.
-    const combinedItems = scheduleAttachmentsForLecture(lecture, lectures);
-
-    if (combinedItems.length) {
-      setAttachmentPanel({
-        key,
-        lectureTitle: lecture.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        subjectId: safeString(lecture.subjectId),
-        loading: false,
-        items: combinedItems,
-        error: "",
-      });
-      return;
-    }
-
-    // Fallback only when combined schedule has none; cached for 2 hours.
     setAttachmentPanel({
-      key,
-      lectureTitle: lecture.title,
-      batchId,
-      scheduleId: scheduleRowId,
-      subjectId: safeString(lecture.subjectId),
-      loading: true,
-      items: [],
-      error: "",
+      key, lectureTitle: lecture.title, batchId, scheduleId: scheduleRowId,
+      subjectId: "", loading: true, items: [], error: "",
     });
 
     try {
-      const params = new URLSearchParams({
-        batchId,
-        scheduleId: scheduleRowId,
-        id: scheduleRowId,
-        title: safeString(lecture.title),
-      });
-      if (lecture.subjectId) params.set("subjectId", safeString(lecture.subjectId));
-      const { res, data } = await fastJson(`/api/schedule-details?${params.toString()}`);
-      const fallbackItems = res.ok ? normalizeAttachmentRows(data) : [];
-      const items = mergeAttachmentItems(combinedItems, fallbackItems);
-      setAttachmentPanel((current) => current?.key === key ? {
-        ...current,
-        loading: false,
-        items,
-        error: items.length ? "" : safeString(data?.message || data?.detail) || "No attachment is available for this class yet.",
+      const validId = (value: unknown): value is string =>
+        typeof value === "string" && /^[0-9a-f]{24}$/.test(value);
+      if (!validId(batchId) || !validId(scheduleRowId)) throw new Error("Invalid attachment IDs");
+      const readMetadata = async (route: string, query: URLSearchParams) => {
+        const response = await fetch("https://api-v2.pwmax.live/api/" + route + "?" + query.toString(), {
+          credentials: "omit", redirect: "error", headers: { accept: "application/json" },
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || response.headers.get("X-PWMAX-Public-Metadata") !== "1" || data?.success !== true)
+          throw new Error("Attachment metadata unavailable from VPS");
+        return data;
+      };
+      const raw = lecture.raw || lecture;
+      const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw;
+      let subjectId = [raw?.batchSubjectId, detail?.batchSubjectId].find(validId) || "";
+      if (!subjectId) {
+        const batch = await readMetadata("batch-details", new URLSearchParams({ batchId }));
+        if (batch?.data?._id !== batchId || !Array.isArray(batch?.data?.subjects))
+          throw new Error("Batch metadata mismatch");
+        const sourceId = [lecture.subjectId, raw?.subjectId, detail?.subjectId, detail?.subject?._id].find(validId);
+        const name = (v: unknown) => typeof v === "string" ? v.trim().replace(/\s+/g, " ").toLowerCase() : "";
+        const sourceName = name(lecture.subjectName || raw?.subjectName || detail?.subject?.name);
+        const matches = batch.data.subjects.filter((row: any) =>
+          sourceId ? [row?.batchSubjectId, row?._id, row?.id, row?.subjectId, row?.subject?._id].includes(sourceId) :
+          !!sourceName && name(row?.name || row?.subjectName || row?.subject?.name || row?.title) === sourceName);
+        const ids = Array.from(new Set<string>(matches.map((row: any) =>
+          [row?.batchSubjectId, row?._id, row?.id, row?.subjectId].find(validId)).filter(validId)));
+        if (ids.length !== 1) throw new Error("Subject mapping missing or ambiguous");
+        subjectId = ids[0];
+      }
+      const data = await readMetadata("lecture-step1-details", new URLSearchParams({
+        batchId, subjectId, scheduleId: scheduleRowId,
+      }));
+      if (data.batchId !== batchId || data.subjectId !== subjectId ||
+          data.scheduleId !== scheduleRowId || !Array.isArray(data.items))
+        throw new Error("Attachment metadata mismatch");
+      // An anonymous CDN response is metadata, not a user entitlement.
+      const items = normalizeAttachmentRows({
+        items: data.items.filter((row: any) => ["note", "dpp_pdf", "dpp_test"].includes(row?.kind))
+          .map((row: any) => ({ kind: row.kind, title: safeString(row.title) })),
+      }).filter(item => ["note", "dpp_pdf", "dpp_test"].includes(item.kind));
+      setAttachmentPanel(current => current?.key === key ? {
+        ...current, subjectId, loading: false, items,
+        error: items.length ? "" : "No attachment is available for this class yet.",
       } : current);
-    } catch {
-      setAttachmentPanel((current) => current?.key === key ? {
-        ...current,
-        loading: false,
-        error: "No attachment is available for this class yet.",
+    } catch (error: any) {
+      setAttachmentPanel(current => current?.key === key ? {
+        ...current, loading: false, error: safeString(error?.message) || "Attachment metadata could not be loaded.",
       } : current);
     }
   }
@@ -3243,7 +3246,7 @@ export default function StudyPage() {
                 </div>
               ) : attachmentPanel.items.length ? (
                 <div className="attachment-groups">
-                  {(["note", "dpp_test", "dpp_pdf", "file"] as const).map(
+                  {(["note", "dpp_test", "dpp_pdf"] as const).map(
                     (groupKind) => {
                       const groupItems = attachmentPanel.items.filter(
                         (item) => attachmentResolvedKind(item) === groupKind
@@ -3287,7 +3290,9 @@ export default function StudyPage() {
                                     <b title={item.title}>{item.title}</b>
                                     <small>{isTest ? "Quiz / Test" : attachmentKindLabel(item)}</small>
                                   </span>
-                                  {isTest ? (
+                                  {!item.url && !item.testId && !item.dppId ? (
+                                    <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>Open in PW</a>
+                                  ) : isTest ? (
                                     <span className="attachment-start" aria-hidden="true">
                                       <i>→</i><small>Start</small>
                                     </span>

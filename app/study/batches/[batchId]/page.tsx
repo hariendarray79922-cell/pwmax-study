@@ -1811,7 +1811,7 @@ function normalizeScheduleDetailAttachments(
         }
         return undefined;
       };
-      const metadataOnly = payload?.metadataOnly === true;
+      const metadataOnly = payload?.metadataOnly !== false;
       return {
         id:
           firstText(raw?.id, raw?._id) ||
@@ -9782,7 +9782,16 @@ export default function BatchDetailPage() {
       const payload = await fetchJson(
         `/api/lecture-step1-details?${query.toString()}`, controller.signal
       );
-      const items = normalizeScheduleDetailAttachments(payload);
+      // Anonymous CDN metadata does not establish a user's access rights.
+      const items = normalizeScheduleDetailAttachments({
+        metadataOnly: true,
+        items: payload.items.filter((row: any) => ["note", "dpp_pdf", "dpp_test"].includes(row?.kind))
+          .map((row: any) => ({
+            kind: row.kind, title: firstText(row.title),
+            totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
+            durationMinutes: row.durationMinutes,
+          })),
+      });
 
       setAttachmentPanel(current => current?.key === key ? {
         ...current, subjectId, loading: false, items,
@@ -11000,8 +11009,8 @@ export default function BatchDetailPage() {
                     {(
                       [
                         "note",
-                        "dpp_pdf",
                         "dpp_test",
+                        "dpp_pdf",
                       ] as const
                     ).map((groupKind) => {
                       const groupItems =
