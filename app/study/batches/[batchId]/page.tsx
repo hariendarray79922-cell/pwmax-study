@@ -3,7 +3,6 @@
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
-import { archivedPublicBatchDescription } from "../../../../lib/public-archive-cdn";
 
 import React, {
   useCallback,
@@ -748,14 +747,116 @@ async function writeDetailRuntimeCache(
   } catch {}
 }
 
+// Batch details/subjects are the verified first phase. Keep unverified routes
+// independently opt-in until their public data contract is ready.
+const VPS_PUBLIC_METADATA = process.env.NEXT_PUBLIC_PWMAX_VPS_PUBLIC_METADATA !== "0";
+const VPS_PUBLIC_EXTRA_ROUTES = process.env.NEXT_PUBLIC_PWMAX_VPS_EXTRA_ROUTES === "1";
+const VPS_PUBLIC_ORIGIN = "https://api-v2.pwmax.live";
+const VPS_PUBLIC_ROUTES = new Set([
+  "/api/batch-details", "/api/batch-subjects", "/api/weekly-schedules",
+  "/api/batch-announcements", "/api/batch-tests", "/api/test-instructions",
+]);
+const vpsBatchMetadata = new Map<string, { at: number; payload: any }>();
+
+function vpsMetadataImage(value: unknown) {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      ["static.pw.live", "d2bps9p1kiy4ka.cloudfront.net"].includes(url.hostname) &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      /\.(png|jpe?g|webp)$/i.test(url.pathname) ? url.href : "";
+  } catch { return ""; }
+}
+
+async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: boolean) {
+  const request = new URL(path, VPS_PUBLIC_ORIGIN);
+  const route = request.pathname;
+  if (!VPS_PUBLIC_METADATA || !VPS_PUBLIC_ROUTES.has(route)) return null;
+  if (route !== "/api/batch-details" && route !== "/api/batch-subjects" && !VPS_PUBLIC_EXTRA_ROUTES) return null;
+  const batchId = request.searchParams.get("batchId") || "";
+  if (!/^[0-9a-f]{24}$/.test(batchId)) return null;
+  const isDetails = route === "/api/batch-details" || route === "/api/batch-subjects";
+  const saved = vpsBatchMetadata.get(batchId);
+  if (isDetails && !force && saved && Date.now() - saved.at < 60000 &&
+      (route === "/api/batch-subjects" ||
+        (typeof saved.payload.data.shortDescription === "string" && saved.payload.data.shortDescription.trim()))) {
+    return route === "/api/batch-subjects"
+      ? { success: true, batchId, subjects: saved.payload.data.subjects }
+      : saved.payload;
+  }
+  const target = new URL(isDetails ? "/api/batch-details" : route, VPS_PUBLIC_ORIGIN);
+  for (const key of (isDetails ? ["batchId"] :
+    route === "/api/weekly-schedules" ? ["batchId","batchSubjectId","startDate","endDate","date","page","limit","all"] :
+    route === "/api/batch-announcements" ? ["batchId","page","limit"] :
+    route === "/api/batch-tests" ? ["batchId","page","limit"] : ["batchId","testId"])) {
+    const value = request.searchParams.get(key);
+    if (value !== null) target.searchParams.set(key, value);
+  }
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal.aborted) abort();
+  else signal.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(abort, 4000);
+  let denied = false;
+  try {
+    const response = await fetch(target.href, {
+      method: "GET", credentials: "omit", redirect: "error",
+      cache: force ? "no-store" : "default", signal: controller.signal,
+      headers: { accept: "application/json" },
+    });
+    denied = response.status === 401 || response.status === 403;
+    // Marker must be set only by a reviewed, allowlisted public projection.
+    if (response.ok && response.headers.get("X-PWMAX-Public-Metadata") === "1") {
+      const payload = await response.json();
+      if (payload?.success === true) {
+        if (isDetails) {
+          const data = payload.data;
+          if (data?._id === batchId && Array.isArray(data.subjects) &&
+              (route === "/api/batch-subjects" ||
+                (typeof data.shortDescription === "string" && data.shortDescription.trim()))) {
+            const banner = vpsMetadataImage(data.bannerUrl) || vpsMetadataImage(data.imageUrl);
+            const normalized = { ...payload, data: { ...data, imageUrl: banner, image_url: banner, bannerUrl: banner } };
+            if (vpsBatchMetadata.size >= 32) vpsBatchMetadata.delete(vpsBatchMetadata.keys().next().value!);
+            vpsBatchMetadata.set(batchId, { at: Date.now(), payload: normalized });
+            return route === "/api/batch-subjects"
+              ? { success: true, batchId, subjects: normalized.data.subjects }
+              : normalized;
+          }
+        } else if (payload.batchId === batchId) {
+          if (route === "/api/test-instructions") {
+            if (payload.testId === request.searchParams.get("testId") &&
+                (payload.syllabusHtml || payload.data?.syllabus)) return payload;
+          } else {
+            const field = route === "/api/weekly-schedules" ? "schedules" :
+              route === "/api/batch-announcements" ? "announcements" : "tests";
+            // Keep the established normalizers and preserve empty valid lists.
+            const rows = [payload[field], payload.items, payload.data,
+              payload.data?.[field], payload.data?.items].find(Array.isArray);
+            if (rows) return { ...payload, [field]: rows };
+          }
+        }
+      }
+    }
+  } catch {
+    // A network, CORS, timeout or malformed response keeps the old public
+    // source available. Authorization failures are handled separately.
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
+  }
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+  if (denied) throw new Error("Batch metadata access denied");
+  return null;
+}
+
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
-  // 1) Direct CDN R2 approved metadata. 2) Static catalogue. 3) Existing API.
-  // Registration is signalled separately on batch-open even when JSON is
-  // already hot in the browser/CDN cache.
+  const vps = await tryVpsPublicMetadata(path, signal, force);
+  if (vps) return vps;
+  // VPS CDN first; keep existing catalogue/API availability fallback for
+  // batches that are not published on the new origin. No R2 description read.
   if (!force && path.split("?", 1)[0] === "/api/batch-details") {
     const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
-    const archived = await archivedPublicBatchDescription(batchId, signal);
-    if (archived) return archived;
     try {
       const catalogue = await loadBatchCatalogue(signal);
       const description = staticBatchDescription(catalogue.items, batchId);
@@ -862,8 +963,10 @@ function normalizeSubject(raw: any, index: number): Subject {
     `Subject ${index + 1}`
   );
 
-  const teachers = extractArray(raw?.teachers || raw?.faculties).map((item: any) =>
-    firstText(item?.name, item?.teacherName, item)
+  const teachers = extractArray(raw?.teachers || raw?.faculties || raw?.teacherIds).map((item: any) =>
+    firstText(item?.name, item?.teacherName,
+      [item?.firstName, item?.lastName].filter(Boolean).join(" "),
+      typeof item === "string" ? item : "")
   ).filter(Boolean);
 
   const chapterCount = Math.max(
@@ -1045,6 +1148,18 @@ function classTeacherId(item: ClassItem) {
 }
 
 function classTeacherImageSrc(item: ClassItem, batchId: string) {
+  if (VPS_PUBLIC_METADATA) {
+    const subjects = vpsBatchMetadata.get(batchId)?.payload?.data?.subjects || [];
+    const teacherId = classTeacherId(item);
+    const name = (item.teacherName || "").trim().toLowerCase();
+    const subjectMatches = subjects.filter((s: any) => [s?._id, s?.subjectId].includes(item.subjectId));
+    const candidates = (subjectMatches.length ? subjectMatches : subjects).flatMap((s: any) => Array.isArray(s.teacherIds) ? s.teacherIds : []);
+    const teacher = candidates.find((t: any) => teacherId && [t?._id, t?.profileId].includes(teacherId)) ||
+      candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || [t?.firstName, t?.lastName].filter(Boolean).join(" ")).trim().toLowerCase() === name);
+    // No separate teacher-avatar API in the VPS pilot; retain existing direct
+    // schedule images if the matching approved metadata has no image.
+    return vpsMetadataImage(teacher?.imageUrl) || vpsMetadataImage(item.teacherImageUrl);
+  }
   const direct = firstText(item.teacherImageUrl);
   if (direct) return direct;
 
