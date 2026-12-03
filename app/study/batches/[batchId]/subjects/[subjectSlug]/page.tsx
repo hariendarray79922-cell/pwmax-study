@@ -657,7 +657,7 @@ export default function SubjectPage(){
   const [noticeHasMore,setNoticeHasMore]=useState(false);
   const [noticeLoadingMore,setNoticeLoadingMore]=useState(false);
 
-  const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices"|"books-status",AbortController>>>({});
+  const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices"|"books-status"|"academic-detect",AbortController>>>({});
   const lastSubjectScopeRef=useRef("");
   const freshSubjectIdRef=useRef("");
 
@@ -911,6 +911,9 @@ export default function SubjectPage(){
 
   const detectAndLoad=useCallback(async(force=false)=>{
     if(!apiBatchId || !subjectSlug) return;
+    ctrls.current["academic-detect"]?.abort();
+    const detectCtl=new AbortController();
+    ctrls.current["academic-detect"]=detectCtl;
 
     const feedHint=/\\b(notice|notices|announcement|announcements|updates?)\\b/i.test(
       `${subjectSlug} ${subjectName}`
@@ -920,12 +923,14 @@ export default function SubjectPage(){
 
     if(feedHint){
       await loadInitialFeed(force);
+      if(detectCtl.signal.aborted) return;
       setMode("feed");
       return;
     }
 
     setMode("academic");
     const chapterItems=await loadAcademicTab("chapters",force);
+    if(detectCtl.signal.aborted) return;
     void loadBooksStatus();
 
     // Resource-only subjects such as Starter Kit can legitimately have no
@@ -934,7 +939,7 @@ export default function SubjectPage(){
     // empty Chapters tab and making the subject look broken.
     if(chapterItems.length===0){
       const materialItems=await loadAcademicTab("study-material",force);
-      if(materialItems.length>0){
+      if(!detectCtl.signal.aborted && materialItems.length>0){
         setTab("study-material");
       }
     }
