@@ -749,6 +749,53 @@ async function writeDetailRuntimeCache(
 }
 
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
+  // Opt-in pilot for public, authorized batch description metadata only.
+  // Never send browser credentials or private request headers to the VPS.
+  // Keep the established catalogue/API path as the availability fallback.
+  if (
+    process.env.NEXT_PUBLIC_PWMAX_VPS_BATCH_DETAILS === "1" &&
+    path.split("?", 1)[0] === "/api/batch-details"
+  ) {
+    const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
+    if (/^[0-9a-f]{24}$/.test(batchId)) {
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+      const timeout = setTimeout(abort, 4000);
+      let denied = false;
+      try {
+        const url = new URL("https://api-v2.pwmax.live/api/batch-details");
+        url.searchParams.set("batchId", batchId);
+        const response = await fetch(url.toString(), {
+          method: "GET",
+          credentials: "omit",
+          cache: force ? "no-store" : "default",
+          redirect: "error",
+          signal: controller.signal,
+          headers: { accept: "application/json" },
+        });
+        denied = response.status === 401 || response.status === 403;
+        if (response.ok) {
+          const payload = await response.json();
+          if (
+            payload?.success === true &&
+            payload?.data?._id === batchId &&
+            typeof payload.data.batchName === "string" &&
+            typeof payload.data.shortDescription === "string" &&
+            payload.data.shortDescription.trim()
+          ) return payload;
+        }
+      } catch {
+        // Network/CORS/timeout or invalid JSON: use established public path.
+      } finally {
+        clearTimeout(timeout);
+        signal.removeEventListener("abort", abort);
+      }
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      if (denied) throw new Error("Batch metadata access denied");
+    }
+  }
   // 1) Direct CDN R2 approved metadata. 2) Static catalogue. 3) Existing API.
   // Registration is signalled separately on batch-open even when JSON is
   // already hot in the browser/CDN cache.
