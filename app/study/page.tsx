@@ -3125,7 +3125,8 @@ export default function StudyPage() {
       if (data.batchId !== batchId || data.subjectId !== subjectId ||
           data.scheduleId !== scheduleRowId || !Array.isArray(data.items))
         throw new Error("Attachment metadata mismatch");
-      const items = normalizeAttachmentRows(data.metadataOnly === false ? data : {
+      // An anonymous CDN response is metadata, not a user entitlement.
+      const items = normalizeAttachmentRows({
         items: data.items.filter((row: any) => ["note", "dpp_pdf", "dpp_test"].includes(row?.kind))
           .map((row: any) => ({ kind: row.kind, title: safeString(row.title) })),
       }).filter(item => ["note", "dpp_pdf", "dpp_test"].includes(item.kind));
