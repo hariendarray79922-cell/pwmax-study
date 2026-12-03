@@ -747,16 +747,17 @@ async function writeDetailRuntimeCache(
   } catch {}
 }
 
-// Batch details/subjects are the verified first phase. Keep unverified routes
-// independently opt-in until their public data contract is ready.
+// VPS-first for public batch metadata. Each request still requires the
+// reviewed public marker and matching batch identity; unavailable routes fall back.
 const VPS_PUBLIC_METADATA = process.env.NEXT_PUBLIC_PWMAX_VPS_PUBLIC_METADATA !== "0";
-const VPS_PUBLIC_EXTRA_ROUTES = process.env.NEXT_PUBLIC_PWMAX_VPS_EXTRA_ROUTES === "1";
+const VPS_PUBLIC_EXTRA_ROUTES = process.env.NEXT_PUBLIC_PWMAX_VPS_EXTRA_ROUTES !== "0";
 const VPS_PUBLIC_ORIGIN = "https://api-v2.pwmax.live";
 const VPS_PUBLIC_ROUTES = new Set([
   "/api/batch-details", "/api/batch-subjects", "/api/weekly-schedules",
   "/api/batch-announcements", "/api/batch-tests", "/api/test-instructions",
 ]);
 const vpsBatchMetadata = new Map<string, { at: number; payload: any }>();
+const vpsUnavailable = new Map<string, number>();
 
 function vpsMetadataImage(value: unknown) {
   if (typeof value !== "string") return "";
@@ -793,6 +794,8 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
     const value = request.searchParams.get(key);
     if (value !== null) target.searchParams.set(key, value);
   }
+  const unavailableKey = target.href;
+  if (!force && (vpsUnavailable.get(unavailableKey) || 0) > Date.now()) return null;
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal.aborted) abort();
@@ -806,6 +809,11 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
       headers: { accept: "application/json" },
     });
     denied = response.status === 401 || response.status === 403;
+    if (response.status === 404 || response.status === 503) {
+      // Do not repeatedly probe a not-yet-published route during polling.
+      if (vpsUnavailable.size >= 128) vpsUnavailable.delete(vpsUnavailable.keys().next().value!);
+      vpsUnavailable.set(unavailableKey, Date.now() + 60000);
+    }
     // Marker must be set only by a reviewed, allowlisted public projection.
     if (response.ok && response.headers.get("X-PWMAX-Public-Metadata") === "1") {
       const payload = await response.json();
@@ -816,7 +824,11 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
               (route === "/api/batch-subjects" ||
                 (typeof data.shortDescription === "string" && data.shortDescription.trim()))) {
             const banner = vpsMetadataImage(data.bannerUrl) || vpsMetadataImage(data.imageUrl);
-            const normalized = { ...payload, data: { ...data, imageUrl: banner, image_url: banner, bannerUrl: banner } };
+            const subjects = data.subjects.map((subject: any) => ({ ...subject,
+              imageUrl: [subject?.imageUrl, subject?.image?.url, subject?.image, subject?.subjectImage?.url, subject?.subjectImage]
+                .map(vpsMetadataImage).find(Boolean) || "",
+            }));
+            const normalized = { ...payload, data: { ...data, subjects, imageUrl: banner, image_url: banner, bannerUrl: banner } };
             if (vpsBatchMetadata.size >= 32) vpsBatchMetadata.delete(vpsBatchMetadata.keys().next().value!);
             vpsBatchMetadata.set(batchId, { at: Date.now(), payload: normalized });
             return route === "/api/batch-subjects"
@@ -833,7 +845,14 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
             // Keep the established normalizers and preserve empty valid lists.
             const rows = [payload[field], payload.items, payload.data,
               payload.data?.[field], payload.data?.items].find(Array.isArray);
-            if (rows) return { ...payload, [field]: rows };
+            if (rows) {
+              // The daily rail requests all rows; do not accept a known partial page.
+              const hasMore = payload.hasMore === true || payload.data?.hasMore === true ||
+                payload.pagination?.hasMore === true || payload.data?.pagination?.hasMore === true;
+              const total = Number(payload.total ?? payload.data?.total ?? payload.pagination?.total ?? 0);
+              if (route === "/api/weekly-schedules" && (hasMore || total > rows.length)) return null;
+              return { ...payload, [field]: rows };
+            }
           }
         }
       }
@@ -988,11 +1007,16 @@ function normalizeSubject(raw: any, index: number): Subject {
     slug: firstText(raw?.slug, raw?.subjectSlug),
     imageUrl: firstText(
       raw?.imageUrl,
-      raw?.image,
-      raw?.thumbnail,
-      raw?.icon,
-      raw?.subjectImage,
-      raw?.subjectIcon
+      raw?.image?.url,
+      typeof raw?.image === "string" ? raw.image : "",
+      raw?.thumbnail?.url,
+      typeof raw?.thumbnail === "string" ? raw.thumbnail : "",
+      raw?.icon?.url,
+      typeof raw?.icon === "string" ? raw.icon : "",
+      raw?.subjectImage?.url,
+      typeof raw?.subjectImage === "string" ? raw.subjectImage : "",
+      raw?.subjectIcon?.url,
+      typeof raw?.subjectIcon === "string" ? raw.subjectIcon : ""
     ),
     teacherNames: teachers,
     chapterCount,
