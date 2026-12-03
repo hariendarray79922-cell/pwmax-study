@@ -3,7 +3,6 @@
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
 import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
 import { staticBatchDescription } from "../../../../lib/public-batch-description";
-import { archivedPublicBatchDescription } from "../../../../lib/public-archive-cdn";
 
 import React, {
   useCallback,
@@ -748,9 +747,10 @@ async function writeDetailRuntimeCache(
   } catch {}
 }
 
-// Public metadata migration is opt-in until the VPS public contract, CORS and
-// cache behavior are verified. Never route admin/private responses to the CDN.
-const VPS_PUBLIC_METADATA = process.env.NEXT_PUBLIC_PWMAX_VPS_PUBLIC_METADATA === "1";
+// Batch details/subjects are the verified first phase. Keep unverified routes
+// independently opt-in until their public data contract is ready.
+const VPS_PUBLIC_METADATA = process.env.NEXT_PUBLIC_PWMAX_VPS_PUBLIC_METADATA !== "0";
+const VPS_PUBLIC_EXTRA_ROUTES = process.env.NEXT_PUBLIC_PWMAX_VPS_EXTRA_ROUTES === "1";
 const VPS_PUBLIC_ORIGIN = "https://api-v2.pwmax.live";
 const VPS_PUBLIC_ROUTES = new Set([
   "/api/batch-details", "/api/batch-subjects", "/api/weekly-schedules",
@@ -773,11 +773,14 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
   const request = new URL(path, VPS_PUBLIC_ORIGIN);
   const route = request.pathname;
   if (!VPS_PUBLIC_METADATA || !VPS_PUBLIC_ROUTES.has(route)) return null;
+  if (route !== "/api/batch-details" && route !== "/api/batch-subjects" && !VPS_PUBLIC_EXTRA_ROUTES) return null;
   const batchId = request.searchParams.get("batchId") || "";
   if (!/^[0-9a-f]{24}$/.test(batchId)) return null;
   const isDetails = route === "/api/batch-details" || route === "/api/batch-subjects";
   const saved = vpsBatchMetadata.get(batchId);
-  if (isDetails && !force && saved && Date.now() - saved.at < 60000) {
+  if (isDetails && !force && saved && Date.now() - saved.at < 60000 &&
+      (route === "/api/batch-subjects" ||
+        (typeof saved.payload.data.shortDescription === "string" && saved.payload.data.shortDescription.trim()))) {
     return route === "/api/batch-subjects"
       ? { success: true, batchId, subjects: saved.payload.data.subjects }
       : saved.payload;
@@ -810,7 +813,8 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
         if (isDetails) {
           const data = payload.data;
           if (data?._id === batchId && Array.isArray(data.subjects) &&
-              typeof data.shortDescription === "string" && data.shortDescription.trim()) {
+              (route === "/api/batch-subjects" ||
+                (typeof data.shortDescription === "string" && data.shortDescription.trim()))) {
             const banner = vpsMetadataImage(data.bannerUrl) || vpsMetadataImage(data.imageUrl);
             const normalized = { ...payload, data: { ...data, imageUrl: banner, image_url: banner } };
             if (vpsBatchMetadata.size >= 32) vpsBatchMetadata.delete(vpsBatchMetadata.keys().next().value!);
@@ -849,13 +853,10 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
 async function fetchJson(path: string, signal: AbortSignal, force = false) {
   const vps = await tryVpsPublicMetadata(path, signal, force);
   if (vps) return vps;
-  // 1) Direct CDN R2 approved metadata. 2) Static catalogue. 3) Existing API.
-  // Registration is signalled separately on batch-open even when JSON is
-  // already hot in the browser/CDN cache.
+  // VPS CDN first; keep existing catalogue/API availability fallback for
+  // batches that are not published on the new origin. No R2 description read.
   if (!force && path.split("?", 1)[0] === "/api/batch-details") {
     const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
-    const archived = await archivedPublicBatchDescription(batchId, signal);
-    if (archived) return archived;
     try {
       const catalogue = await loadBatchCatalogue(signal);
       const description = staticBatchDescription(catalogue.items, batchId);
@@ -963,7 +964,9 @@ function normalizeSubject(raw: any, index: number): Subject {
   );
 
   const teachers = extractArray(raw?.teachers || raw?.faculties || raw?.teacherIds).map((item: any) =>
-    firstText(item?.name, item?.teacherName, item)
+    firstText(item?.name, item?.teacherName,
+      [item?.firstName, item?.lastName].filter(Boolean).join(" "),
+      typeof item === "string" ? item : "")
   ).filter(Boolean);
 
   const chapterCount = Math.max(
@@ -1152,7 +1155,7 @@ function classTeacherImageSrc(item: ClassItem, batchId: string) {
     const subjectMatches = subjects.filter((s: any) => [s?._id, s?.subjectId].includes(item.subjectId));
     const candidates = (subjectMatches.length ? subjectMatches : subjects).flatMap((s: any) => Array.isArray(s.teacherIds) ? s.teacherIds : []);
     const teacher = candidates.find((t: any) => teacherId && [t?._id, t?.profileId].includes(teacherId)) ||
-      candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || "").trim().toLowerCase() === name) ||
+      candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || [t?.firstName, t?.lastName].filter(Boolean).join(" ")).trim().toLowerCase() === name) ||
       (subjectMatches.length === 1 && candidates.length === 1 ? candidates[0] : null);
     // No separate teacher-avatar API in the VPS pilot; retain existing direct
     // schedule images if the matching approved metadata has no image.
