@@ -7834,6 +7834,50 @@ html[data-pw-theme="dark"] .test-action.secondary{
 
 .pw-profile-menu-wrap{position:relative;display:flex;align-items:center}.pw-profile-trigger{border:0;background:transparent;color:var(--text);padding:0;display:flex;align-items:center;gap:10px;cursor:pointer;font:inherit}.pw-profile-trigger .pw-avatar{pointer-events:auto!important}.pw-profile-dropdown{position:absolute;right:0;top:44px;z-index:190;width:180px;padding:6px;border:1px solid var(--border);border-radius:11px;background:var(--panel);box-shadow:0 18px 42px rgba(15,23,42,.18)}.pw-profile-dropdown a,.pw-profile-dropdown button{width:100%;min-height:40px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:var(--text);display:flex;align-items:center;text-decoration:none;text-align:left;font-size:12px;font-weight:750;cursor:pointer}.pw-profile-dropdown a:hover,.pw-profile-dropdown button:hover{background:var(--soft)}.pw-profile-dropdown .logout{color:#dc2626}.pw-profile-dropdown button:disabled{opacity:.6;cursor:wait}.batch-focus-pill{display:inline-flex;align-items:center;min-height:42px;padding:0 4px;border-bottom:3px solid #6d5dfc;color:var(--text);font-size:12px;font-weight:800}
 
+
+/* ANNOUNCEMENT CONTENT-HEIGHT MASONRY */
+.announcement-grid{
+  display:block!important;
+  column-count:3;
+  column-gap:16px;
+}
+.announcement-grid > .announcement-card{
+  display:inline-block!important;
+  vertical-align:top;
+  width:100%!important;
+  height:auto!important;
+  min-height:0!important;
+  max-height:none!important;
+  margin:0 0 16px!important;
+  break-inside:avoid;
+  page-break-inside:avoid;
+}
+.announcement-card .announcement-media-grid{
+  margin-top:0!important;
+  padding-top:0!important;
+  align-items:start;
+}
+.announcement-card .announcement-media-button img{
+  display:block;
+  width:100%!important;
+  height:auto!important;
+  min-height:0!important;
+  max-height:520px!important;
+  object-fit:contain!important;
+}
+.announcement-card .announcement-message{
+  height:auto!important;
+  min-height:0!important;
+  max-height:none!important;
+  overflow:visible!important;
+}
+@media(max-width:1050px){
+  .announcement-grid{column-count:2}
+}
+@media(max-width:650px){
+  .announcement-grid{column-count:1;column-gap:0}
+  .announcement-grid > .announcement-card{margin-bottom:11px!important}
+}
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
