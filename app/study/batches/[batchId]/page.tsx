@@ -9782,7 +9782,16 @@ export default function BatchDetailPage() {
       const payload = await fetchJson(
         `/api/lecture-step1-details?${query.toString()}`, controller.signal
       );
-      const items = normalizeScheduleDetailAttachments(payload);
+      // Anonymous CDN metadata does not establish a user's access rights.
+      const items = normalizeScheduleDetailAttachments({
+        metadataOnly: true,
+        items: payload.items.filter((row: any) => ["note", "dpp_pdf", "dpp_test"].includes(row?.kind))
+          .map((row: any) => ({
+            kind: row.kind, title: firstText(row.title),
+            totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
+            durationMinutes: row.durationMinutes,
+          })),
+      });
 
       setAttachmentPanel(current => current?.key === key ? {
         ...current, subjectId, loading: false, items,
