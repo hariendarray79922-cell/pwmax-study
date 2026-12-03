@@ -1896,37 +1896,8 @@ function classKnownAttachments(
 function resolvedScheduleAttachmentKind(
   item: ScheduleDetailAttachment
 ): ScheduleDetailAttachment["kind"] {
-  if (item.kind === "note" || item.kind === "dpp_pdf" || item.kind === "dpp_test") return item.kind;
-  const url = firstText(item.url);
-  const title = firstText(item.title).toLowerCase();
-
-  const dppLike =
-    item.kind === "dpp_pdf" ||
-    item.kind === "dpp_test" ||
-    title.includes("dpp") ||
-    title.includes("practice sheet") ||
-    title.includes("assignment");
-
-  const noteLike =
-    item.kind === "note" ||
-    title.includes("note") ||
-    title.includes("notes");
-
-  if (url) {
-    if (dppLike) return "dpp_pdf";
-    if (noteLike) return "note";
-    return "file";
-  }
-
-  if (
-    item.kind === "dpp_test" ||
-    (Boolean(firstText(item.testId, item.dppId)) && dppLike)
-  ) {
-    return "dpp_test";
-  }
-
-  if (noteLike) return "note";
-  return item.kind || "file";
+  // The normalizer assigns the final attachment kind exactly once.
+  return item.kind;
 }
 
 function scheduleAttachmentGroupTitle(
