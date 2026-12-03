@@ -851,6 +851,9 @@ async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: bo
                 payload.pagination?.hasMore === true || payload.data?.pagination?.hasMore === true;
               const total = Number(payload.total ?? payload.data?.total ?? payload.pagination?.total ?? 0);
               if (route === "/api/weekly-schedules" && (hasMore || total > rows.length)) return null;
+              // Display-only rows lack the IDs and resources needed by Watch/Notes/DPP.
+              // Keep the established schedule path until an actionable contract exists.
+              if (route === "/api/weekly-schedules" && payload.metadataOnly === true && rows.length) return null;
               return { ...payload, [field]: rows };
             }
           }
@@ -2395,6 +2398,9 @@ function mediaUrl(value: any): string {
 
 function announcementImages(raw: any) {
   const candidates = [
+    raw?.publicImageUrl,
+    raw?.publicImageUrls,
+    raw?.imageUrls,
     raw?.imageUrl,
     raw?.image_url,
     raw?.image,
@@ -2497,6 +2503,8 @@ function announcementCreatedAt(raw: any, nested: any) {
     nested?.notificationDate,
     nested?.notification_date,
 
+    raw?.scheduleTime,
+    nested?.scheduleTime,
     raw?.date,
     nested?.date,
 
@@ -2568,9 +2576,11 @@ function normalizeAnnouncement(raw: any, index: number): Announcement {
     id,
     title: firstText(
       raw?.title,
+      raw?.heading,
       raw?.subject,
       raw?.name,
       nested?.title,
+      nested?.heading,
       nested?.subject,
       nested?.name
     ),
@@ -2622,6 +2632,7 @@ function announcementAvatarUrl(item: Announcement) {
 }
 
 function announcementUniqueKey(item: Announcement) {
+  if (/^[0-9a-f]{24}$/i.test(item.id)) return item.id.toLowerCase();
   return [
     item.id,
     item.createdAt || "",
@@ -10821,16 +10832,14 @@ export default function BatchDetailPage() {
       let newRows: Announcement[] = [];
       let repeatedOnly = false;
 
-      // Normally this does one request. If an API/cache layer gives us the
-      // previous page again, automatically skip forward a few pages instead
-      // of treating page 2 as the end of history.
-      for (let attempt = 0; attempt < 5; attempt += 1) {
+      // Each explicit click loads one older page; never fetch more on scroll.
+      for (let attempt = 0; attempt < 1; attempt += 1) {
         const payload = await fetchJson(
           `/api/batch-announcements?batchId=${encodeURIComponent(
             apiBatchId
           )}&page=${requestedPage}&limit=80`,
           controller.signal,
-          true
+          false
         );
 
         const rawRows = extractArray(payload, ["announcements"]);
@@ -10878,7 +10887,7 @@ export default function BatchDetailPage() {
 
       if (!hitEmptyPage && repeatedOnly && newRows.length === 0) {
         setAnnouncementLoadMoreError(
-          "Older pages repeated cached announcements. Keep scrolling to continue further back."
+          "Older pages repeated cached announcements. Click Load More to continue further back."
         );
       }
     } catch (error: any) {
@@ -10904,21 +10913,6 @@ export default function BatchDetailPage() {
     }
   }
 
-  useEffect(() => {
-    if (activeTab !== "announcements" || !announcementHasMore || announcementLoadingMore) return;
-    const onScroll = () => {
-      const root = document.documentElement;
-      if (window.innerHeight + window.scrollY >= root.scrollHeight - 900) {
-        void loadMoreAnnouncements();
-      }
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    const timer = window.setTimeout(onScroll, 120);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.clearTimeout(timer);
-    };
-  }, [activeTab, announcementHasMore, announcementLoadingMore, announcements.length]);
 
   function renderAnnouncements() {
     const state = loadStates.announcements;
@@ -11045,9 +11039,11 @@ export default function BatchDetailPage() {
                 ) : null}
 
                 {announcementHasMore ? (
-                  <span className="announcement-end-note">
-                    {announcementLoadingMore ? "Loading older announcements…" : "Scroll down to load older announcements"}
-                  </span>
+                  <button className="announcement-load-more" type="button"
+                    disabled={announcementLoadingMore}
+                    onClick={() => void loadMoreAnnouncements()}>
+                    {announcementLoadingMore ? "Loading older announcements…" : "Load More"}
+                  </button>
                 ) : (
                   <span className="announcement-end-note">
                     No older announcements are available.
