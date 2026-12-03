@@ -1811,7 +1811,7 @@ function normalizeScheduleDetailAttachments(
         }
         return undefined;
       };
-      const metadataOnly = payload?.metadataOnly === true;
+      const metadataOnly = payload?.metadataOnly !== false;
       return {
         id:
           firstText(raw?.id, raw?._id) ||
@@ -11000,8 +11000,8 @@ export default function BatchDetailPage() {
                     {(
                       [
                         "note",
-                        "dpp_pdf",
                         "dpp_test",
+                        "dpp_pdf",
                       ] as const
                     ).map((groupKind) => {
                       const groupItems =
