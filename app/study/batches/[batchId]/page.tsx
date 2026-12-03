@@ -894,6 +894,38 @@ function normalizeSubject(raw: any, index: number): Subject {
   };
 }
 
+function validAttachmentId(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === "string" && /^[0-9a-f]{24}$/.test(value)) return value;
+  }
+  return "";
+}
+
+function attachmentSubjectId(item: ClassItem, batchSubjects: any[]): string {
+  const raw: any = item.raw || {};
+  const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw?.raw || raw;
+  // A batch-subject mapping ID and the global subject ID are not interchangeable.
+  const explicit = validAttachmentId(raw?.batchSubjectId, detail?.batchSubjectId);
+  if (explicit) return explicit;
+  const sourceId = validAttachmentId(raw?.subjectId, detail?.subjectId,
+    raw?.subject?._id, detail?.subject?._id, item.subjectId);
+  const normalizeName = (v: unknown) => typeof v === "string" ? v.trim().replace(/\s+/g, " ").toLowerCase() : "";
+  const sourceName = normalizeName(firstText(raw?.subjectName, detail?.subjectName,
+    raw?.subject?.name, detail?.subject?.name));
+  const entries = (Array.isArray(batchSubjects) ? batchSubjects : []).map(row => ({
+    id: validAttachmentId(row?.batchSubjectId, row?._id, row?.id, row?.subjectId),
+    aliases: [row?.batchSubjectId, row?._id, row?.id, row?.subjectId, row?.subject?._id],
+    name: normalizeName(firstText(row?.name, row?.subjectName, row?.subject?.name, row?.title)),
+  })).filter(row => row.id);
+  const matches = sourceId ? entries.filter(row => row.aliases.includes(sourceId)) :
+    sourceName ? entries.filter(row => row.name === sourceName) : [];
+  const ids = [...new Set(matches.map(row => row.id))];
+  if (ids.length === 1) return ids[0];
+  if (ids.length > 1) return "";
+  // Explicit validated IDs from the same schedule remain usable; never guess a missing ID.
+  return sourceId;
+}
+
 function normalizeClass(raw: any, index: number): ClassItem {
   const detail =
     raw?.data ||
@@ -1413,6 +1445,9 @@ type ScheduleDetailAttachment = {
   url?: string;
   testId?: string;
   dppId?: string;
+  totalQuestions?: number;
+  totalMarks?: number;
+  durationMinutes?: number;
 };
 
 type ScheduleAttachmentPanelState = {
@@ -1765,18 +1800,30 @@ function normalizeScheduleDetailAttachments(
         ? `dpp-test|${dppId.toLowerCase()}`
         : `${kind}|${dppId.toLowerCase()}|${title.toLowerCase()}`;
 
+      // This panel is for notes, practice PDFs and DPP quizzes only.
+      if (!["note", "dpp_pdf", "dpp_test"].includes(kind)) return null;
       if (seen.has(identity)) return null;
       seen.add(identity);
-
+      const positiveNumber = (...values: unknown[]) => {
+        for (const v of values) {
+          if ((typeof v === "number" || (typeof v === "string" && v.trim())) &&
+              Number.isFinite(Number(v)) && Number(v) > 0) return Number(v);
+        }
+        return undefined;
+      };
+      const metadataOnly = payload?.metadataOnly === true;
       return {
         id:
           firstText(raw?.id, raw?._id) ||
           `attachment-${index + 1}`,
         kind,
         title,
-        url: url || undefined,
-        testId: testId || undefined,
-        dppId: dppId || undefined,
+        url: metadataOnly ? undefined : url || undefined,
+        testId: metadataOnly ? undefined : testId || undefined,
+        dppId: metadataOnly ? undefined : dppId || undefined,
+        totalQuestions: kind === "dpp_test" ? positiveNumber(raw?.totalQuestions, raw?.test?.totalQuestions) : undefined,
+        totalMarks: kind === "dpp_test" ? positiveNumber(raw?.totalMarks, raw?.test?.totalMarks) : undefined,
+        durationMinutes: kind === "dpp_test" ? positiveNumber(raw?.durationMinutes, raw?.maxDuration, raw?.test?.maxDuration) : undefined,
       } satisfies ScheduleDetailAttachment;
     })
     .filter(Boolean) as ScheduleDetailAttachment[];
@@ -1849,6 +1896,7 @@ function classKnownAttachments(
 function resolvedScheduleAttachmentKind(
   item: ScheduleDetailAttachment
 ): ScheduleDetailAttachment["kind"] {
+  if (item.kind === "note" || item.kind === "dpp_pdf" || item.kind === "dpp_test") return item.kind;
   const url = firstText(item.url);
   const title = firstText(item.title).toLowerCase();
 
@@ -1885,7 +1933,7 @@ function scheduleAttachmentGroupTitle(
   kind: ScheduleDetailAttachment["kind"]
 ) {
   if (kind === "note") return "NOTES";
-  if (kind === "dpp_test") return "DPP";
+  if (kind === "dpp_test") return "DPP QUIZ";
   if (kind === "dpp_pdf") return "DPP PDF";
   return "FILES";
 }
@@ -1897,7 +1945,7 @@ function scheduleAttachmentKindLabel(
 
   if (kind === "note") return "Notes PDF";
   if (kind === "dpp_pdf") return "DPP PDF";
-  if (kind === "dpp_test") return "Quiz / Test";
+  if (kind === "dpp_test") return "DPP Quiz";
 
   return "PDF / Attachment";
 }
@@ -9643,7 +9691,7 @@ export default function BatchDetailPage() {
   ) {
     const kind = resolvedScheduleAttachmentKind(item);
     if (!item.url && !item.testId && !item.dppId) {
-      setToast("Attachment available; file access is not included in public metadata.");
+      setToast("Open this lecture in the authorized PW account to access the attachment.");
       window.setTimeout(() => setToast(""), 3000);
       return;
     }
@@ -9723,101 +9771,57 @@ export default function BatchDetailPage() {
     event.stopPropagation();
 
     const raw: any = item.raw || {};
-
-    const scheduleRowId = firstText(
-      raw?.scheduleId,
-      raw?.batchScheduleId,
-      raw?._id,
-      raw?.id,
-      item.id,
-      item.childId
+    const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw?.raw || raw;
+    const scheduleRowId = validAttachmentId(
+      raw?.scheduleId, raw?.batchScheduleId, raw?._id, raw?.id,
+      detail?.scheduleId, detail?.batchScheduleId, detail?._id, detail?.id
     );
+    const batchId = validAttachmentId(apiBatchId);
 
-    const batchId = firstText(
-      apiBatchId,
-      raw?.batchId,
-      raw?.batch_id
-    );
-
-    if (![batchId, scheduleRowId, firstText(item.subjectId)].every(v => /^[0-9a-f]{24}$/.test(v))) {
-      setToast("Lecture or subject ID unavailable from CDN schedule.");
+    if (!batchId || !scheduleRowId) {
+      setToast("Lecture ID is missing from the CDN schedule. Please retry the class list.");
       window.setTimeout(() => setToast(""), 2600);
       return;
     }
 
     const key = `${batchId}|${scheduleRowId}`;
-
     if (attachmentPanel?.key === key) {
       setAttachmentPanel(null);
       return;
     }
 
-    const combinedItems = classKnownAttachments(item);
-
-    // One-request path: if weekly-schedules already contains attachments, use it
-    // directly and do not call the fallback endpoint.
-    if (combinedItems.length) {
-      setAttachmentPanel({
-        key,
-        lectureTitle: item.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        subjectId: firstText(item.subjectId),
-        loading: false,
-        items: combinedItems,
-        error: "",
-      });
-      return;
-    }
-
-    // Only missing combined metadata falls back to schedule-details. This
-    // endpoint is cached for 2 hours, so repeat opens do not keep hitting Worker.
     setAttachmentPanel({
-      key,
-      lectureTitle: item.title,
-      batchId,
-      scheduleId: scheduleRowId,
-      subjectId: firstText(item.subjectId),
-      loading: true,
-      items: [],
-      error: "",
+      key, lectureTitle: item.title, batchId, scheduleId: scheduleRowId,
+      subjectId: "", loading: true, items: [], error: "",
     });
 
     const controller = new AbortController();
     try {
-      const query = new URLSearchParams({ batchId, scheduleId: scheduleRowId, subjectId: firstText(item.subjectId) });
+      // Use only verified batch-details metadata from the same CDN and same batch.
+      let subjectRows = vpsBatchMetadata.get(batchId)?.payload?.data?.subjects;
+      let subjectId = attachmentSubjectId(item, subjectRows || []);
+      if (!subjectId || (!subjectRows && !validAttachmentId(raw?.batchSubjectId, detail?.batchSubjectId))) {
+        const details = await fetchJson(`/api/batch-details?batchId=${batchId}`, controller.signal);
+        subjectRows = details?.data?.subjects;
+        subjectId = attachmentSubjectId(item, subjectRows || []);
+      }
+      if (!subjectId) throw new Error("Subject ID is missing or ambiguous in CDN metadata. Please retry the class list.");
 
+      const query = new URLSearchParams({ batchId, subjectId, scheduleId: scheduleRowId });
       const payload = await fetchJson(
-        `/api/lecture-step1-details?${query.toString()}`,
-        controller.signal
+        `/api/lecture-step1-details?${query.toString()}`, controller.signal
       );
-      const fallbackItems = normalizeScheduleDetailAttachments(payload);
+      const items = normalizeScheduleDetailAttachments(payload);
 
-      setAttachmentPanel((current) =>
-        current?.key === key
-          ? {
-              ...current,
-              loading: false,
-              items: fallbackItems,
-              error: fallbackItems.length
-                ? ""
-                : "No attachment is available for this class yet.",
-            }
-          : current
-      );
+      setAttachmentPanel(current => current?.key === key ? {
+        ...current, subjectId, loading: false, items,
+        error: items.length ? "" : "No Notes PDF, DPP PDF or DPP Quiz is available for this class yet.",
+      } : current);
     } catch (error: any) {
-      setAttachmentPanel((current) =>
-        current?.key === key
-          ? {
-              ...current,
-              loading: false,
-              error: firstText(
-                error?.message,
-                "No attachment is available for this class yet."
-              ),
-            }
-          : current
-      );
+      setAttachmentPanel(current => current?.key === key ? {
+        ...current, loading: false,
+        error: firstText(error?.message, "Attachment metadata could not be loaded."),
+      } : current);
     }
   }
 
@@ -11025,9 +11029,8 @@ export default function BatchDetailPage() {
                     {(
                       [
                         "note",
-                        "dpp_test",
                         "dpp_pdf",
-                        "file",
+                        "dpp_test",
                       ] as const
                     ).map((groupKind) => {
                       const groupItems =
@@ -11089,9 +11092,17 @@ export default function BatchDetailPage() {
                                     <span className="attachment-item-copy">
                                       <b title={attachment.title}>{attachment.title}</b>
                                       <small>{scheduleAttachmentKindLabel(attachment)}</small>
+                                      {isTest && [attachment.totalQuestions, attachment.totalMarks, attachment.durationMinutes].some(Boolean) ? (
+                                        <small>{[
+                                          attachment.totalQuestions ? `${attachment.totalQuestions} questions` : "",
+                                          attachment.totalMarks ? `${attachment.totalMarks} marks` : "",
+                                          attachment.durationMinutes ? `${attachment.durationMinutes} min` : "",
+                                        ].filter(Boolean).join(" · ")}</small>
+                                      ) : null}
                                     </span>
                                     {!attachment.url && !attachment.testId && !attachment.dppId ? (
-                                      <small>Available · file access required</small>
+                                      <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer"
+                                        onClick={event => event.stopPropagation()}>Open in PW</a>
                                     ) : isTest ? (
                                       <span className="attachment-start" aria-hidden="true">
                                         <i>→</i><small>Start</small>
