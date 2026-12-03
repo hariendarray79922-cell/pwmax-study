@@ -1,8 +1,6 @@
 "use client";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
-import { loadBatchCatalogue } from "../../../../lib/batch-catalog";
-import { staticBatchDescription } from "../../../../lib/public-batch-description";
 
 import React, {
   useCallback,
@@ -123,18 +121,6 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   "";
 
-// Shared/public GETs go through the dedicated CDN hostname so Cloudflare/Gcore
-// can answer before the Worker. Private/user-specific APIs stay same-origin.
-const PUBLIC_API_BASE = "https://api.pwmax.live";
-const PUBLIC_CACHE_PATHS = new Set([
-  "/api/batch-details",
-  "/api/batch-subjects",
-  "/api/weekly-schedules",
-  "/api/batch-announcements",
-  "/api/schedule-details",
-  "/api/teacher-avatar",
-]);
-
 const ASSET_BASE = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev";
 const LOGO_URL = `${ASSET_BASE}/logos/logo.png`;
 const TELEGRAM_URL = "https://t.me/pw_max";
@@ -171,18 +157,7 @@ const INITIAL_LOAD_STATE: Record<TabKey, LoadState> = {
   announcements: { loading: false, loaded: false, error: "" },
 };
 
-function apiUrl(path: string) {
-  const clean = path.startsWith("/") ? path : `/${path}`;
-  const pathname = clean.split("?", 1)[0];
-  if (PUBLIC_CACHE_PATHS.has(pathname)) {
-    return `${PUBLIC_API_BASE}${clean}`;
-  }
-  return API_BASE ? `${API_BASE.replace(/\/+$/, "")}${clean}` : clean;
-}
-
-function isPublicApiUrl(url: string) {
-  return url.startsWith(`${PUBLIC_API_BASE}/`);
-}
+function apiUrl(path: string) { return new URL(path, "https://api-v2.pwmax.live").href; }
 
 function text(value: unknown, fallback = "") {
   if (value === null || value === undefined) return fallback;
@@ -749,15 +724,13 @@ async function writeDetailRuntimeCache(
 
 // VPS-first for public batch metadata. Each request still requires the
 // reviewed public marker and matching batch identity; unavailable routes fall back.
-const VPS_PUBLIC_METADATA = process.env.NEXT_PUBLIC_PWMAX_VPS_PUBLIC_METADATA !== "0";
-const VPS_PUBLIC_EXTRA_ROUTES = process.env.NEXT_PUBLIC_PWMAX_VPS_EXTRA_ROUTES !== "0";
 const VPS_PUBLIC_ORIGIN = "https://api-v2.pwmax.live";
 const VPS_PUBLIC_ROUTES = new Set([
   "/api/batch-details", "/api/batch-subjects", "/api/weekly-schedules",
   "/api/batch-announcements", "/api/batch-tests", "/api/test-instructions",
+  "/api/lecture-step1-details",
 ]);
 const vpsBatchMetadata = new Map<string, { at: number; payload: any }>();
-const vpsUnavailable = new Map<string, number>();
 
 function vpsMetadataImage(value: unknown) {
   if (typeof value !== "string") return "";
@@ -770,182 +743,76 @@ function vpsMetadataImage(value: unknown) {
   } catch { return ""; }
 }
 
-async function tryVpsPublicMetadata(path: string, signal: AbortSignal, force: boolean) {
+async function fetchJson(path: string, signal: AbortSignal, force = false) {
   const request = new URL(path, VPS_PUBLIC_ORIGIN);
   const route = request.pathname;
-  if (!VPS_PUBLIC_METADATA || !VPS_PUBLIC_ROUTES.has(route)) return null;
-  if (route !== "/api/batch-details" && route !== "/api/batch-subjects" && !VPS_PUBLIC_EXTRA_ROUTES) return null;
+  if (request.origin !== VPS_PUBLIC_ORIGIN || !VPS_PUBLIC_ROUTES.has(route)) throw new Error("Unsupported CDN route");
   const batchId = request.searchParams.get("batchId") || "";
-  if (!/^[0-9a-f]{24}$/.test(batchId)) return null;
+  if (!/^[0-9a-f]{24}$/.test(batchId)) throw new Error("Invalid batch ID");
   const isDetails = route === "/api/batch-details" || route === "/api/batch-subjects";
   const saved = vpsBatchMetadata.get(batchId);
-  if (isDetails && !force && saved && Date.now() - saved.at < 60000 &&
-      (route === "/api/batch-subjects" ||
-        (typeof saved.payload.data.shortDescription === "string" && saved.payload.data.shortDescription.trim()))) {
-    return route === "/api/batch-subjects"
-      ? { success: true, batchId, subjects: saved.payload.data.subjects }
-      : saved.payload;
+  if (isDetails && !force && saved && Date.now() - saved.at < 60000) {
+    return route === "/api/batch-subjects" ? { success: true, batchId, subjects: saved.payload.data.subjects } : saved.payload;
   }
   const target = new URL(isDetails ? "/api/batch-details" : route, VPS_PUBLIC_ORIGIN);
   for (const key of (isDetails ? ["batchId"] :
     route === "/api/weekly-schedules" ? ["batchId","batchSubjectId","startDate","endDate","date","page","limit","all"] :
-    route === "/api/batch-announcements" ? ["batchId","page","limit"] :
-    route === "/api/batch-tests" ? ["batchId","page","limit"] : ["batchId","testId"])) {
+    route === "/api/batch-announcements" || route === "/api/batch-tests" ? ["batchId","page","limit"] :
+    route === "/api/lecture-step1-details" ? ["batchId","subjectId","scheduleId"] : ["batchId","testId"])) {
     const value = request.searchParams.get(key);
     if (value !== null) target.searchParams.set(key, value);
   }
-  const unavailableKey = target.href;
-  if (!force && (vpsUnavailable.get(unavailableKey) || 0) > Date.now()) return null;
+  if (route === "/api/lecture-step1-details" && !["subjectId","scheduleId"].every(k => /^[0-9a-f]{24}$/.test(target.searchParams.get(k) || ""))) throw new Error("Lecture or subject ID unavailable from CDN");
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal.aborted) abort();
   else signal.addEventListener("abort", abort, { once: true });
-  const timeout = setTimeout(abort, 4000);
-  let denied = false;
+  const timeout = setTimeout(abort, 25000);
   try {
     const response = await fetch(target.href, {
       method: "GET", credentials: "omit", redirect: "error",
       cache: force ? "no-store" : "default", signal: controller.signal,
       headers: { accept: "application/json" },
     });
-    denied = response.status === 401 || response.status === 403;
-    if (response.status === 404 || response.status === 503) {
-      // Do not repeatedly probe a not-yet-published route during polling.
-      if (vpsUnavailable.size >= 128) vpsUnavailable.delete(vpsUnavailable.keys().next().value!);
-      vpsUnavailable.set(unavailableKey, Date.now() + 60000);
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(firstText(payload?.message, "CDN request failed (" + response.status + ")"));
+    if (response.headers.get("X-PWMAX-Public-Metadata") !== "1" || payload?.success !== true) throw new Error("Invalid public CDN response");
+    if (isDetails) {
+      const data = payload.data;
+      if (data?._id !== batchId || !Array.isArray(data.subjects)) throw new Error("Batch metadata mismatch");
+      const banner = vpsMetadataImage(data.bannerUrl) || vpsMetadataImage(data.imageUrl);
+      const subjects = data.subjects.map((subject: any) => ({ ...subject,
+        imageUrl: [subject?.imageUrl, subject?.image?.url, subject?.image, subject?.subjectImage?.url, subject?.subjectImage].map(vpsMetadataImage).find(Boolean) || "",
+      }));
+      const normalized = { ...payload, data: { ...data, subjects, imageUrl: banner, image_url: banner, bannerUrl: banner } };
+      if (vpsBatchMetadata.size >= 32) vpsBatchMetadata.delete(vpsBatchMetadata.keys().next().value!);
+      vpsBatchMetadata.set(batchId, { at: Date.now(), payload: normalized });
+      return route === "/api/batch-subjects" ? { success: true, batchId, subjects } : normalized;
     }
-    // Marker must be set only by a reviewed, allowlisted public projection.
-    if (response.ok && response.headers.get("X-PWMAX-Public-Metadata") === "1") {
-      const payload = await response.json();
-      if (payload?.success === true) {
-        if (isDetails) {
-          const data = payload.data;
-          if (data?._id === batchId && Array.isArray(data.subjects) &&
-              (route === "/api/batch-subjects" ||
-                (typeof data.shortDescription === "string" && data.shortDescription.trim()))) {
-            const banner = vpsMetadataImage(data.bannerUrl) || vpsMetadataImage(data.imageUrl);
-            const subjects = data.subjects.map((subject: any) => ({ ...subject,
-              imageUrl: [subject?.imageUrl, subject?.image?.url, subject?.image, subject?.subjectImage?.url, subject?.subjectImage]
-                .map(vpsMetadataImage).find(Boolean) || "",
-            }));
-            const normalized = { ...payload, data: { ...data, subjects, imageUrl: banner, image_url: banner, bannerUrl: banner } };
-            if (vpsBatchMetadata.size >= 32) vpsBatchMetadata.delete(vpsBatchMetadata.keys().next().value!);
-            vpsBatchMetadata.set(batchId, { at: Date.now(), payload: normalized });
-            return route === "/api/batch-subjects"
-              ? { success: true, batchId, subjects: normalized.data.subjects }
-              : normalized;
-          }
-        } else if (payload.batchId === batchId) {
-          if (route === "/api/test-instructions") {
-            if (payload.testId === request.searchParams.get("testId") &&
-                (payload.syllabusHtml || payload.data?.syllabus)) return payload;
-          } else {
-            const field = route === "/api/weekly-schedules" ? "schedules" :
-              route === "/api/batch-announcements" ? "announcements" : "tests";
-            // Keep the established normalizers and preserve empty valid lists.
-            const rows = [payload[field], payload.items, payload.data,
-              payload.data?.[field], payload.data?.items].find(Array.isArray);
-            if (rows) {
-              // The daily rail requests all rows; do not accept a known partial page.
-              const hasMore = payload.hasMore === true || payload.data?.hasMore === true ||
-                payload.pagination?.hasMore === true || payload.data?.pagination?.hasMore === true;
-              const total = Number(payload.total ?? payload.data?.total ?? payload.pagination?.total ?? 0);
-              if (route === "/api/weekly-schedules" && (hasMore || total > rows.length)) return null;
-              // Display-only rows lack the IDs and resources needed by Watch/Notes/DPP.
-              // Keep the established schedule path until an actionable contract exists.
-              if (route === "/api/weekly-schedules" && payload.metadataOnly === true && rows.length) return null;
-              return { ...payload, [field]: rows };
-            }
-          }
-        }
-      }
+    if (payload.batchId !== batchId) throw new Error("Batch response mismatch");
+    if (route === "/api/test-instructions") {
+      if (payload.testId !== target.searchParams.get("testId") || !(payload.syllabusHtml || payload.data?.syllabus)) throw new Error("Syllabus unavailable or test mismatch");
+      return payload;
     }
-  } catch {
-    // A network, CORS, timeout or malformed response keeps the old public
-    // source available. Authorization failures are handled separately.
+    if (route === "/api/lecture-step1-details") {
+      if (payload.subjectId !== target.searchParams.get("subjectId") || payload.scheduleId !== target.searchParams.get("scheduleId") || !Array.isArray(payload.items)) throw new Error("Attachment metadata mismatch");
+      return payload;
+    }
+    const field = route === "/api/weekly-schedules" ? "schedules" : route === "/api/batch-announcements" ? "announcements" : "tests";
+    const rows = [payload[field], payload.items, payload.data, payload.data?.[field], payload.data?.items].find(Array.isArray);
+    if (!rows) throw new Error("CDN list unavailable");
+    const hasMore = payload.hasMore === true || payload.data?.hasMore === true || payload.pagination?.hasMore === true || payload.data?.pagination?.hasMore === true;
+    const total = Number(payload.total ?? payload.data?.total ?? payload.pagination?.total ?? 0);
+    if (route === "/api/weekly-schedules" && (hasMore || total > rows.length)) throw new Error("CDN schedule incomplete");
+    return { ...payload, [field]: rows };
+  } catch (error) {
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    if (controller.signal.aborted) throw new Error("CDN request timed out. Please retry.");
+    throw error;
   } finally {
     clearTimeout(timeout);
     signal.removeEventListener("abort", abort);
   }
-  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-  if (denied) throw new Error("Batch metadata access denied");
-  return null;
-}
-
-async function fetchJson(path: string, signal: AbortSignal, force = false) {
-  const vps = await tryVpsPublicMetadata(path, signal, force);
-  if (vps) return vps;
-  // VPS CDN first; keep existing catalogue/API availability fallback for
-  // batches that are not published on the new origin. No R2 description read.
-  if (!force && path.split("?", 1)[0] === "/api/batch-details") {
-    const batchId = new URLSearchParams(path.split("?")[1] || "").get("batchId") || "";
-    try {
-      const catalogue = await loadBatchCatalogue(signal);
-      const description = staticBatchDescription(catalogue.items, batchId);
-      if (description) return description;
-    } catch { /* Missing/public-catalog failure uses the original API. */ }
-  }
-  // Legacy direct API is authoritative for public batch tests and subjects.
-  const targetUrl = apiUrl(path);
-  const publicRequest = isPublicApiUrl(targetUrl);
-  const cacheKey = detailCanonicalCacheKey(path);
-  const ttlMs = publicRequest ? 0 : detailCacheTtl(path);
-
-  if (!force && ttlMs > 0) {
-    const memory = detailApiMemoryCache.get(cacheKey);
-
-    if (memory && Date.now() - memory.at < ttlMs) {
-      return memory.payload;
-    }
-
-    const persisted = await readDetailRuntimeCache(cacheKey, ttlMs);
-
-    if (persisted !== null) {
-      detailApiMemoryCache.set(cacheKey, {
-        at: Date.now(),
-        payload: persisted,
-      });
-
-      return persisted;
-    }
-  }
-
-  const response = await fetch(targetUrl, {
-    method: "GET",
-    credentials: publicRequest ? "omit" : "include",
-    cache: force ? "no-store" : (publicRequest ? "default" : "no-store"),
-    signal,
-    headers: publicRequest
-      ? { accept: "application/json, text/plain, */*" }
-      : {
-          accept: "application/json, text/plain, */*",
-          "x-pwmax-client": "batch-detail-smart-cache-v1",
-        },
-  });
-
-  const payload = await response.json().catch(() => null);
-
-  if (!response.ok || payload?.success === false) {
-    throw new Error(
-      firstText(
-        payload?.message,
-        payload?.detail,
-        payload?.error,
-        `Request failed (${response.status})`
-      )
-    );
-  }
-
-  if (ttlMs > 0) {
-    detailApiMemoryCache.set(cacheKey, {
-      at: Date.now(),
-      payload,
-    });
-
-    await writeDetailRuntimeCache(cacheKey, payload, ttlMs);
-  }
-
-  return payload;
 }
 
 function preloadBatchDetailImages(items: ClassItem[]) {
@@ -1175,33 +1042,16 @@ function classTeacherId(item: ClassItem) {
 }
 
 function classTeacherImageSrc(item: ClassItem, batchId: string) {
-  if (VPS_PUBLIC_METADATA) {
-    const subjects = vpsBatchMetadata.get(batchId)?.payload?.data?.subjects || [];
-    const teacherId = classTeacherId(item);
-    const name = (item.teacherName || "").trim().toLowerCase();
-    const subjectMatches = subjects.filter((s: any) => [s?._id, s?.subjectId].includes(item.subjectId));
-    const candidates = (subjectMatches.length ? subjectMatches : subjects).flatMap((s: any) => Array.isArray(s.teacherIds) ? s.teacherIds : []);
-    const teacher = candidates.find((t: any) => teacherId && [t?._id, t?.profileId].includes(teacherId)) ||
-      candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || [t?.firstName, t?.lastName].filter(Boolean).join(" ")).trim().toLowerCase() === name);
-    // No separate teacher-avatar API in the VPS pilot; retain existing direct
-    // schedule images if the matching approved metadata has no image.
-    return vpsMetadataImage(teacher?.imageUrl) || vpsMetadataImage(item.teacherImageUrl);
-  }
-  const direct = firstText(item.teacherImageUrl);
-  if (direct) return direct;
-
+  const subjects = vpsBatchMetadata.get(batchId)?.payload?.data?.subjects || [];
   const teacherId = classTeacherId(item);
-  const teacherName = firstText(item.teacherName, "PW Faculty");
-
-  // Combined weekly-schedules stays first choice. Only when it has no image do
-  // we fall back to the separately cached public avatar endpoint (1 day CDN TTL).
-  if (!teacherId && !teacherName) return "";
-
-  const params = new URLSearchParams();
-  if (teacherId) params.set("id", teacherId);
-  if (teacherName) params.set("name", teacherName);
-  if (batchId) params.set("batchId", batchId);
-  return `${PUBLIC_API_BASE}/api/teacher-avatar?${params.toString()}`;
+  const name = (item.teacherName || "").trim().toLowerCase();
+  const subjectMatches = subjects.filter((s: any) => [s?._id, s?.subjectId].includes(item.subjectId));
+  const candidates = (subjectMatches.length ? subjectMatches : subjects).flatMap((s: any) => Array.isArray(s.teacherIds) ? s.teacherIds : []);
+  const teacher = candidates.find((t: any) => teacherId && [t?._id, t?.profileId].includes(teacherId)) ||
+    candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || [t?.firstName, t?.lastName].filter(Boolean).join(" ")).trim().toLowerCase() === name);
+  // No separate teacher-avatar API in the VPS pilot; retain existing direct
+  // schedule images if the matching approved metadata has no image.
+  return vpsMetadataImage(teacher?.imageUrl) || vpsMetadataImage(item.teacherImageUrl);
 }
 
 type ScheduleVisualKind =
@@ -8974,21 +8824,6 @@ export default function BatchDetailPage() {
     return resolvedBatchId || routeId;
   }, [hydratedRoute, resolvedBatchId, routeId]);
 
-  // Notify the API on each real batch-open, even if description/subject JSON
-  // came from local memory, browser cache, or CDN. The server verifies the
-  // official batch before writing its R2 name(ID) folder; student reads
-  // remain independent of this background registration.
-  useEffect(() => {
-    if (!/^[0-9a-f]{24}$/i.test(apiBatchId)) return;
-    void fetch("/api/batch-open-register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ batchId: apiBatchId.toLowerCase() }),
-      cache: "no-store",
-      credentials: "same-origin"
-    }).catch(() => undefined);
-  }, [apiBatchId]);
-
   useEffect(() => {
     [
       "/study",
@@ -9049,7 +8884,7 @@ export default function BatchDetailPage() {
     void (async () => {
       try {
         const payload = await fetchJson(
-          `/api/db-batch?batchId=${encodeURIComponent(routeId)}`,
+          `/api/batch-details?batchId=${encodeURIComponent(routeId)}`,
           controller.signal
         );
 
@@ -9763,6 +9598,11 @@ export default function BatchDetailPage() {
     panel: ScheduleAttachmentPanelState
   ) {
     const kind = resolvedScheduleAttachmentKind(item);
+    if (!item.url && !item.testId && !item.dppId) {
+      setToast("Attachment available; file access is not included in public metadata.");
+      window.setTimeout(() => setToast(""), 3000);
+      return;
+    }
 
     if (
       kind === "note" ||
@@ -9855,8 +9695,8 @@ export default function BatchDetailPage() {
       raw?.batch_id
     );
 
-    if (!batchId || !scheduleRowId) {
-      setToast("Attachment details ID missing.");
+    if (![batchId, scheduleRowId, firstText(item.subjectId)].every(v => /^[0-9a-f]{24}$/.test(v))) {
+      setToast("Lecture or subject ID unavailable from CDN schedule.");
       window.setTimeout(() => setToast(""), 2600);
       return;
     }
@@ -9901,16 +9741,10 @@ export default function BatchDetailPage() {
 
     const controller = new AbortController();
     try {
-      const query = new URLSearchParams({
-        batchId,
-        scheduleId: scheduleRowId,
-        batchScheduleId: scheduleRowId,
-        id: scheduleRowId,
-      });
-      if (item.subjectId) query.set("subjectId", firstText(item.subjectId));
+      const query = new URLSearchParams({ batchId, scheduleId: scheduleRowId, subjectId: firstText(item.subjectId) });
 
       const payload = await fetchJson(
-        `/api/schedule-details?${query.toString()}`,
+        `/api/lecture-step1-details?${query.toString()}`,
         controller.signal
       );
       const fallbackItems = normalizeScheduleDetailAttachments(payload);
@@ -9959,7 +9793,11 @@ export default function BatchDetailPage() {
       }
 
       const childId = item.childId || item.id;
-      if (!childId) return;
+      if (![apiBatchId, childId, firstText(item.subjectId)].every(v => /^[0-9a-f]{24}$/.test(v))) {
+        setToast("Lecture playback IDs are missing from CDN schedule.");
+        window.setTimeout(() => setToast(""), 3000);
+        return;
+      }
 
       const watchType = scheduleWatchType(item);
 
@@ -9975,7 +9813,6 @@ export default function BatchDetailPage() {
         Type: watchType,
         type: watchType,
         vType: "BATCHES",
-        isLocked: "false",
       });
 
       router.push(
@@ -11209,7 +11046,9 @@ export default function BatchDetailPage() {
                                       <b title={attachment.title}>{attachment.title}</b>
                                       <small>{scheduleAttachmentKindLabel(attachment)}</small>
                                     </span>
-                                    {isTest ? (
+                                    {!attachment.url && !attachment.testId && !attachment.dppId ? (
+                                      <small>Available · file access required</small>
+                                    ) : isTest ? (
                                       <span className="attachment-start" aria-hidden="true">
                                         <i>→</i><small>Start</small>
                                       </span>
