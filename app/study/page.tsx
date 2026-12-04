@@ -3215,14 +3215,13 @@ export default function StudyPage() {
                                     <span className="attachment-start" aria-hidden="true">
                                       <i>→</i><small>Start</small>
                                     </span>
-                                  ) : (
-                                    <StudyAttachmentActions
-                                      url={item.url}
-                                      title={item.title}
-                                      onView={() => openAttachmentItem(item, attachmentPanel)}
-                                      onError={showToast}
-                                    />
-                                  )}
+) : (
+          <LectureAttachmentActionButton
+            item={item}
+            panel={attachmentPanel}
+            router={router}
+          />
+        )}
                                 </div>
                               );
                             })}
