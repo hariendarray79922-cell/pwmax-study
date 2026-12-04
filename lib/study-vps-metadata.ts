@@ -101,10 +101,19 @@ export function studyTeacherImage(lecture: any, subjects: any[]): string {
   // A subject label can contain the faculty's full name while teacherIds
   // contains an abbreviated name. Only use its single faculty image if
   // there is no contradictory explicit teacher ID.
-  if (subject && !teacherIds.length && localTeachers.length === 1 &&
-      (!teacherName || teacherName === "pw faculty" || subjectLabel(subject).endsWith(" by " + teacherName))) {
-    const image = picture(localTeachers[0]);
-    if (image) return image;
+  if (!teacherIds.length) {
+    if (subject && localTeachers.length === 1 &&
+        (!teacherName || teacherName === "pw faculty" || subjectLabel(subject).endsWith(" by " + teacherName))) {
+      const image = picture(localTeachers[0]);
+      if (image) return image;
+    }
+    // The same faculty can appear in multiple subjects with an identical photo.
+    // Full name in a subject label is a safe alias only if all matching
+    // single-faculty subjects resolve to one unique image.
+    const aliasSubjects = (subject ? [subject] : scoped.length ? scoped : metadata)
+      .filter(s => teacherName && subjectLabel(s).endsWith(" by " + teacherName) && teachers([s]).length === 1);
+    const aliasImage = uniqueImage(teachers(aliasSubjects));
+    if (aliasImage) return aliasImage;
   }
   const direct = [...values(["teacherImageUrl","teacher_image_url","facultyImageUrl","facultyImage"]),
     ...teacherObjects.map(picture)].map(studyMetadataImage).find(Boolean);
