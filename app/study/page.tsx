@@ -434,95 +434,110 @@ function directResourceUrl(value: any, inheritedBase = "", seen = new Set<any>()
   return "";
 }
 
-{attachmentResolvedKind(item) === "dpp_test" ? (
-  <button
-    type="button"
-    onClick={() => {
-      const qId = safeString(item.testId || item.dppId);
-      if (!qId) return;
-      const params = new URLSearchParams({
-        batchId: attachmentPanel.batchId,
-        testId: qId,
-        exerciseId: safeString(item.dppId || qId),
-        batchScheduleId: attachmentPanel.scheduleId,
-      });
-      if (attachmentPanel.subjectId) {
-        params.set("subjectId", attachmentPanel.subjectId);
-      }
-      router.push(
-        `/study/tests/${encodeURIComponent(qId)}?${params.toString()}`,
-        { scroll: false }
-      );
-    }}
-    style={{
-      padding: "8px 16px",
-      borderRadius: "8px",
-      background: "#5a4bda",
-      color: "#fff",
-      fontWeight: 600,
-      fontSize: "13px",
-      border: "none",
-      cursor: "pointer",
-      whiteSpace: "nowrap",
-    }}
-  >
-    Start
-  </button>
-) : (
-  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-    <button
-      type="button"
-      title="View PDF"
-      aria-label="View PDF"
-      onClick={() => {
-        const pdfUrl = safeString(item.url);
-        if (!pdfUrl) return;
-        if (!viewStudyFile(pdfUrl)) {
-          window.open(pdfUrl, "_blank", "noopener,noreferrer");
-        }
-      }}
-      style={{
-        width: "36px",
-        height: "36px",
-        borderRadius: "8px",
-        border: "1px solid #e2e8f0",
-        background: "#f8fafc",
-        color: "#0f172a",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        cursor: "pointer",
-      }}
-    >
-      <StudyEyeIcon />
-    </button>
+function LectureAttachmentActionButton({
+  item,
+  panel,
+  router,
+}: {
+  item: LectureAttachment;
+  panel: AttachmentPanelState;
+  router: ReturnType<typeof useRouter>;
+}) {
+  const kind = attachmentResolvedKind(item);
+  const pdfUrl = safeString(item.url);
+  const quizId = safeString(item.testId || item.dppId);
 
-    <button
-      type="button"
-      title="Download PDF"
-      aria-label="Download PDF"
-      onClick={() => {
-        const pdfUrl = safeString(item.url);
-        if (!pdfUrl) return;
-        downloadStudyFile(pdfUrl, item.title || "document.pdf");
-      }}
-      style={{
-        width: "36px",
-        height: "36px",
-        borderRadius: "8px",
-        border: "1px solid #e2e8f0",
-        background: "#f8fafc",
-        color: "#0f172a",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        cursor: "pointer",
-      }}
-    >
-      <StudyDownloadIcon />
-    </button>
-  </div>
-)}
+  if (kind === "dpp_test") {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (!quizId) return;
+          const params = new URLSearchParams({
+            batchId: panel.batchId,
+            testId: quizId,
+            exerciseId: safeString(item.dppId || quizId),
+            batchScheduleId: panel.scheduleId,
+          });
+          if (panel.subjectId) {
+            params.set("subjectId", panel.subjectId);
+          }
+          router.push(
+            `/study/tests/${encodeURIComponent(quizId)}?${params.toString()}`,
+            { scroll: false }
+          );
+        }}
+        style={{
+          padding: "8px 16px",
+          borderRadius: "8px",
+          background: "#5a4bda",
+          color: "#fff",
+          fontWeight: 600,
+          fontSize: "13px",
+          border: "none",
+          cursor: "pointer",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Start
+      </button>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+      <button
+        type="button"
+        title="View PDF"
+        aria-label="View PDF"
+        onClick={() => {
+          if (!pdfUrl) return;
+          if (!viewStudyFile(pdfUrl)) {
+            window.open(pdfUrl, "_blank", "noopener,noreferrer");
+          }
+        }}
+        style={{
+          width: "36px",
+          height: "36px",
+          borderRadius: "8px",
+          border: "1px solid #e2e8f0",
+          background: "#f8fafc",
+          color: "#0f172a",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+        }}
+      >
+        <StudyEyeIcon />
+      </button>
+
+      <button
+        type="button"
+        title="Download PDF"
+        aria-label="Download PDF"
+        onClick={() => {
+          if (!pdfUrl) return;
+          downloadStudyFile(pdfUrl, item.title || "document.pdf");
+        }}
+        style={{
+          width: "36px",
+          height: "36px",
+          borderRadius: "8px",
+          border: "1px solid #e2e8f0",
+          background: "#f8fafc",
+          color: "#0f172a",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+        }}
+      >
+        <StudyDownloadIcon />
+      </button>
+    </div>
+  );
+}
 
 
 function attachmentIdentity(item: LectureAttachment) {
