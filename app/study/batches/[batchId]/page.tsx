@@ -1780,6 +1780,9 @@ function normalizeScheduleDetailAttachments(
         kind = "dpp_test";
       }
 
+      // The validated compact VPS contract has an explicit attachment kind.
+      if (rawKind === "note" || rawKind === "dpp_pdf" || rawKind === "dpp_test") kind = rawKind;
+
       // Real file URL wins over a stale test label.
       if (url && kind === "dpp_test") {
         kind = /dpp|practice|assignment/.test(haystack)
