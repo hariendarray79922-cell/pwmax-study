@@ -117,7 +117,31 @@ function approvedPublicAction(row: any, batchId: string, subjectId: string, sche
   return {};
 }
 
-export async function readStudyAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
+// The schedule endpoint must return metadataOnly:false and available:true only
+// for resources that the VPS has authorized for public distribution. This
+// anonymous response must never contain private or entitlement-only resources.
+function schedulePublicAction(row: any): { url?: string; testId?: string; dppId?: string } {
+  if (row.available !== true) return {};
+  if (row.kind === "note" || row.kind === "dpp_pdf") {
+    const url = publicPdfUrl(row.url);
+    if (!url || new URL(url).hostname !== "static.pw.live") return {};
+    return { url };
+  }
+  if (row.kind === "dpp_test" && id(row.testId) && id(row.dppId)) {
+    return { testId: row.testId, dppId: row.dppId };
+  }
+  return {};
+}
+
+export function readStudyAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
+  return readAttachmentMetadata(batchId, subjectId, scheduleId, signal, false);
+}
+
+export function readStudyScheduleAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
+  return readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true);
+}
+
+async function readAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal: AbortSignal | undefined, useSchedulePolicy: boolean) {
   if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
   const target = new URL("/api/lecture-step1-details", STUDY_METADATA_ORIGIN);
   target.search = new URLSearchParams({ batchId, subjectId, scheduleId }).toString();
@@ -130,14 +154,16 @@ export async function readStudyAttachmentMetadata(batchId: string, subjectId: st
     payload?.success !== true || payload.batchId !== batchId ||
     payload.subjectId !== subjectId || payload.scheduleId !== scheduleId ||
     !Array.isArray(payload.items)) throw new Error("Attachment metadata unavailable");
-  // Only individually reviewed public resources may carry actionable fields.
-  // Neither a URL nor metadataOnly:false by itself proves distribution rights.
+  // Batch Details retains exact-resource review. The Study schedule relies on
+  // the VPS's explicit public-resource authorization contract.
   const items = payload.items.filter((row: any) => ["note","dpp_test","dpp_pdf"].includes(row?.kind) && row.available !== false)
     .map((row: any) => ({
       kind: row.kind, title: typeof row.title === "string" ? row.title : "",
       totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
       durationMinutes: row.durationMinutes,
-      ...(payload.metadataOnly === false ? approvedPublicAction(row, batchId, subjectId, scheduleId) : {}),
+      ...(payload.metadataOnly === false
+        ? (useSchedulePolicy ? schedulePublicAction(row) : approvedPublicAction(row, batchId, subjectId, scheduleId))
+        : {}),
     }));
   return { success: true, batchId, subjectId, scheduleId, items, count: items.length,
     metadataOnly: !items.some((row: any) => row.url || row.testId) };
