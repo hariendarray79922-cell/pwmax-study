@@ -64,7 +64,7 @@ export function viewStudyFile(raw: string): boolean {
   return true;
 }
 
-export async function downloadStudyFile(raw: string, suggestedName: string): Promise<boolean> {
+export async function downloadStudyFile(raw: string, suggestedName: string, strictDownload = false): Promise<boolean> {
   const url = resolvedFileUrl(raw);
   if (!url) return false;
   const name = cleanFilename(suggestedName);
@@ -72,21 +72,28 @@ export async function downloadStudyFile(raw: string, suggestedName: string): Pro
 
   // Blob URLs are not handled by the existing APK's WebView DownloadListener.
   // A real HTTPS file URL gives that listener a chance to save the file.
-  if (isAndroidWebView) {
+  if (isAndroidWebView && !strictDownload) {
     clickLink(url, name, false);
     return true;
   }
 
   try {
-    const response = await fetch(url, { credentials: "include" });
+    const response = await fetch(url, { credentials: strictDownload && new URL(url).origin !== window.location.origin ? "omit" : "include" });
     if (!response.ok) throw new Error("File download failed");
     const type = response.headers.get("content-type") || "";
     if (/text\/html/i.test(type)) throw new Error("File endpoint returned a page");
-    const blobUrl = URL.createObjectURL(await response.blob());
+    const blob = await response.blob();
+    if (strictDownload && name.toLowerCase().endsWith(".pdf")) {
+      const signature = await blob.slice(0, 1024).text();
+      if (!signature.includes("%PDF-")) throw new Error("File endpoint did not return a PDF");
+    }
+    const blobUrl = URL.createObjectURL(blob);
     clickLink(blobUrl, name, false);
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
     return true;
   } catch {
+    // Strict schedule downloads must never navigate to or preview a file.
+    if (strictDownload) return false;
     // Cross-origin servers may not allow fetch; keep the direct browser option.
     clickLink(url, name, true);
     return true;
