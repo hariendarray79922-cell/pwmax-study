@@ -1,6 +1,7 @@
 "use client";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
+import { vpsBatchMetadata, readStudyAttachmentMetadata } from "../../../../lib/study-vps-metadata";
 
 import React, {
   useCallback,
@@ -730,7 +731,7 @@ const VPS_PUBLIC_ROUTES = new Set([
   "/api/batch-announcements", "/api/batch-tests", "/api/test-instructions",
   "/api/lecture-step1-details",
 ]);
-const vpsBatchMetadata = new Map<string, { at: number; payload: any }>();
+// Batch details and Study share the same bounded metadata cache.
 
 function vpsMetadataImage(value: unknown) {
   if (typeof value !== "string") return "";
@@ -1811,7 +1812,7 @@ function normalizeScheduleDetailAttachments(
         }
         return undefined;
       };
-      const metadataOnly = payload?.metadataOnly === true;
+      const metadataOnly = payload?.metadataOnly !== false;
       return {
         id:
           firstText(raw?.id, raw?._id) ||
@@ -9778,10 +9779,7 @@ export default function BatchDetailPage() {
       }
       if (!subjectId) throw new Error("Subject ID is missing or ambiguous in CDN metadata. Please retry the class list.");
 
-      const query = new URLSearchParams({ batchId, subjectId, scheduleId: scheduleRowId });
-      const payload = await fetchJson(
-        `/api/lecture-step1-details?${query.toString()}`, controller.signal
-      );
+      const payload = await readStudyAttachmentMetadata(batchId, subjectId, scheduleRowId, controller.signal);
       const items = normalizeScheduleDetailAttachments(payload);
 
       setAttachmentPanel(current => current?.key === key ? {
@@ -11000,8 +10998,8 @@ export default function BatchDetailPage() {
                     {(
                       [
                         "note",
-                        "dpp_pdf",
                         "dpp_test",
+                        "dpp_pdf",
                       ] as const
                     ).map((groupKind) => {
                       const groupItems =

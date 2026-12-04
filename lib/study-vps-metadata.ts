@@ -1,0 +1,103 @@
+// Shared, bounded in-memory cache for the reviewed batch description metadata.
+// Both Study and BatchDetail reuse this cache; HTTP/CDN caching handles reloads.
+export const vpsBatchMetadata = new Map<string, { at: number; payload: any }>();
+export const STUDY_METADATA_ORIGIN = "https://api-v2.pwmax.live";
+
+const id = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{24}$/.test(value);
+const name = (value: unknown): string => typeof value === "string" ? value.trim().replace(/\s+/g, " ").toLowerCase() : "";
+const first = (...values: unknown[]): string => values.find(v => typeof v === "string" && v.trim()) as string || "";
+
+export function studyMetadataImage(value: unknown): string {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      ["static.pw.live", "d2bps9p1kiy4ka.cloudfront.net"].includes(url.hostname) &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      /\.(png|jpe?g|webp)$/i.test(url.pathname) ? url.href : "";
+  } catch { return ""; }
+}
+
+export async function readStudyBatchMetadata(batchId: string, signal?: AbortSignal) {
+  if (!id(batchId)) throw new Error("Invalid batch ID");
+  const saved = vpsBatchMetadata.get(batchId);
+  if (saved && Date.now() - saved.at < 60000) return saved.payload;
+  const target = new URL("/api/batch-details", STUDY_METADATA_ORIGIN);
+  target.searchParams.set("batchId", batchId);
+  const response = await fetch(target.href, {
+    credentials: "omit", redirect: "error", cache: "default", signal,
+    headers: { accept: "application/json" },
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || response.headers.get("X-PWMAX-Public-Metadata") !== "1" ||
+      payload?.success !== true || payload?.data?._id !== batchId ||
+      !Array.isArray(payload?.data?.subjects)) throw new Error("Batch metadata unavailable");
+  const data = payload.data;
+  const banner = studyMetadataImage(data.bannerUrl) || studyMetadataImage(data.imageUrl);
+  const subjects = data.subjects.map((subject: any) => ({ ...subject,
+    imageUrl: [subject?.imageUrl, subject?.image?.url, subject?.image, subject?.subjectImage?.url, subject?.subjectImage].map(studyMetadataImage).find(Boolean) || "",
+  }));
+  const normalized = { ...payload, data: { ...data, subjects, imageUrl: banner, image_url: banner, bannerUrl: banner } };
+  if (vpsBatchMetadata.size >= 32) {
+    const oldest = vpsBatchMetadata.keys().next().value;
+    if (oldest !== undefined) vpsBatchMetadata.delete(oldest);
+  }
+  vpsBatchMetadata.set(batchId, { at: Date.now(), payload: normalized });
+  return normalized;
+}
+
+export function studySubjectId(lecture: any, subjects: any[]): string {
+  const raw = lecture?.raw || lecture || {};
+  const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw;
+  const explicit = [raw?.batchSubjectId, detail?.batchSubjectId, lecture?.batchSubjectId].find(id);
+  if (explicit) return explicit;
+  const sourceId = [lecture?.subjectId, raw?.subjectId, detail?.subjectId, raw?.subject?._id, detail?.subject?._id].find(id);
+  const sourceName = name(first(lecture?.subjectName, raw?.subjectName, detail?.subjectName, raw?.subject?.name, detail?.subject?.name));
+  const entries = (Array.isArray(subjects) ? subjects : []).map((row: any) => ({
+    id: [row?.batchSubjectId, row?._id, row?.id, row?.subjectId].find(id),
+    aliases: [row?.batchSubjectId, row?._id, row?.id, row?.subjectId, row?.subject?._id],
+    name: name(first(row?.name, row?.subjectName, row?.subject?.name, row?.title)),
+  }));
+  const matches = entries.filter(row => row.id && (sourceId ? row.aliases.includes(sourceId) : !!sourceName && row.name === sourceName));
+  const ids = [...new Set(matches.map(row => row.id).filter(id))];
+  return ids.length === 1 ? ids[0] : "";
+}
+
+export function studyTeacherImage(lecture: any, subjects: any[]): string {
+  const raw = lecture?.raw || lecture || {};
+  const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw;
+  const teacherId = [lecture?.teacherId, raw?.teacherId, raw?.facultyId, detail?.teacherId,
+    raw?.teacherIds?.[0], detail?.teacherIds?.[0], raw?.teachers?.[0], detail?.teachers?.[0],
+    raw?.teacher?._id, detail?.teacher?._id].find(id);
+  const teacherName = name(first(lecture?.teacherName, raw?.teacherName, detail?.teacherName));
+  const subjectId = studySubjectId(lecture, subjects);
+  const scoped = subjectId ? subjects.filter(s => [s?._id,s?.batchSubjectId,s?.subjectId,s?.id].includes(subjectId)) : [];
+  const candidates = (scoped.length ? scoped : subjects).flatMap(s => Array.isArray(s?.teacherIds) ? s.teacherIds : []);
+  const match = candidates.find((t: any) => teacherId && [t?._id,t?.profileId,t?.id].includes(teacherId)) ||
+    candidates.find((t: any) => teacherName && teacherName !== "pw faculty" &&
+      name(first(t?.name, [t?.firstName,t?.lastName].filter(Boolean).join(" "))) === teacherName);
+  return studyMetadataImage(match?.imageUrl) || studyMetadataImage(lecture?.teacherImageUrl);
+}
+
+export async function readStudyAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
+  if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
+  const target = new URL("/api/lecture-step1-details", STUDY_METADATA_ORIGIN);
+  target.search = new URLSearchParams({ batchId, subjectId, scheduleId }).toString();
+  const response = await fetch(target.href, {
+    credentials: "omit", redirect: "error", cache: "default", signal,
+    headers: { accept: "application/json" },
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || response.headers.get("X-PWMAX-Public-Metadata") !== "1" ||
+    payload?.success !== true || payload.batchId !== batchId ||
+    payload.subjectId !== subjectId || payload.scheduleId !== scheduleId ||
+    !Array.isArray(payload.items)) throw new Error("Attachment metadata unavailable");
+  // Public metadata is not a per-user content entitlement.
+  const items = payload.items.filter((row: any) => ["note","dpp_test","dpp_pdf"].includes(row?.kind) && row.available !== false)
+    .map((row: any) => ({
+      kind: row.kind, title: typeof row.title === "string" ? row.title : "",
+      totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
+      durationMinutes: row.durationMinutes,
+    }));
+  return { success: true, batchId, subjectId, scheduleId, items, count: items.length, metadataOnly: true };
+}

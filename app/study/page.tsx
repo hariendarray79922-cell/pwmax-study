@@ -9,6 +9,7 @@ import { fetchXpProfile, logoutAndClearPwmax } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
 import StudyAttachmentActions from "../../components/StudyAttachmentActions";
+import { readStudyBatchMetadata, studySubjectId, studyTeacherImage, readStudyAttachmentMetadata } from "../../lib/study-vps-metadata";
 import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../components/StudyFileActions";
 
 
@@ -84,6 +85,9 @@ type LectureAttachment = {
   url?: string;
   testId?: string;
   dppId?: string;
+  totalQuestions?: number;
+  totalMarks?: number;
+  durationMinutes?: number;
 };
 
 type AttachmentPanelState = {
@@ -1046,21 +1050,6 @@ function isPublicSchedulePath(path: string) {
   return cleanPath === "/api/weekly-schedules";
 }
 
-function isPublicAuxApiPath(path: string) {
-  const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];
-  return cleanPath === "/api/schedule-details";
-}
-
-function fastApiUrl(path: string) {
-  const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  if (isPublicSchedulePath(cleanPath)) {
-    return `${VPS_WEEKLY_SCHEDULE_ORIGIN}${cleanPath}`;
-  }
-  if (isPublicAuxApiPath(cleanPath)) {
-    return `${PUBLIC_SCHEDULE_API_BASE}${cleanPath}`;
-  }
-  return apiUrl(cleanPath);
-}
 
 const PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v4-cdn";
 const LEGACY_PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v3-smart-30m-90d";
@@ -1183,8 +1172,7 @@ async function writeRuntimeCache(cacheKey: string, res: Response, ttlMs: number)
 
 async function fastJson(path: string, signal?: AbortSignal) {
   const publicScheduleRequest = isPublicSchedulePath(path);
-  const publicApiRequest = publicScheduleRequest || isPublicAuxApiPath(path);
-  const url = fastApiUrl(path);
+  const url = new URL(path, VPS_WEEKLY_SCHEDULE_ORIGIN).href;
 
   // Weekly schedule is VPS-only. A failure must not reach the legacy API or stale cache.
   if (publicScheduleRequest) {
@@ -1210,59 +1198,7 @@ async function fastJson(path: string, signal?: AbortSignal) {
     return { res, data: { ...data, schedules: rows }, fromClientCache: false };
   }
 
-  // Other existing API routes are unchanged.
-  if (publicApiRequest) {
-    const res = await fetch(
-      new Request(url, {
-        method: "GET",
-        credentials: "omit",
-        cache: "no-cache",
-        signal,
-        headers: { accept: "application/json, text/plain, */*" },
-      })
-    );
-    const data = await res.clone().json().catch(() => null);
-    return { res, data, fromClientCache: false };
-  }
-
-  // Non-public calls (currently schedule-details) keep the existing client
-  // runtime cache until their CDN policy is migrated separately.
-  const cacheKey = clientCacheKey(url);
-  const ttlMs = cacheTtlForUrl(url);
-  const cached = await readFreshRuntimeCache(cacheKey, ttlMs);
-  if (cached) return cached;
-
-  const request = new Request(url, {
-    method: "GET",
-    credentials: publicApiRequest ? "omit" : "include",
-    cache: publicApiRequest ? "default" : "no-store",
-    signal,
-    headers: publicApiRequest
-      ? { accept: "application/json, text/plain, */*" }
-      : {
-          accept: "application/json, text/plain, */*",
-          "x-pwmax-client": "study-one-file-cache-smart-30m-90d",
-        },
-  });
-
-  try {
-    const res = await fetch(request);
-    const data = await res.clone().json().catch(() => null);
-    if (res.ok) await writeRuntimeCache(cacheKey, res, ttlMs);
-    return { res, data, fromClientCache: false };
-  } catch (error) {
-    if (typeof window !== "undefined" && "caches" in window) {
-      try {
-        const cache = await caches.open(PAGE_RUNTIME_CACHE);
-        const stale = await cache.match(cacheKey);
-        if (stale) {
-          const data = await stale.clone().json().catch(() => null);
-          return { res: stale, data, fromClientCache: true };
-        }
-      } catch {}
-    }
-    throw error;
-  }
+  throw new Error("Unsupported Study schedule route");
 }
 
 function r2(path: string) {
@@ -2746,9 +2682,12 @@ export default function StudyPage() {
           `&endDate=${encodeURIComponent(requestDate)}` +
           `&date=${encodeURIComponent(requestDate)}&page=1&limit=200&all=1`;
 
-        const { res, data } = await fastJson(path, controller.signal);
+        const [{ res, data }, metadata] = await Promise.all([
+          fastJson(path, controller.signal),
+          readStudyBatchMetadata(batchId, controller.signal).catch(() => null),
+        ]);
 
-        if (requestId !== scheduleRequestRef.current) return;
+        if (controller.signal.aborted || requestId !== scheduleRequestRef.current) return;
 
         if (!res.ok || !data?.success) {
           setLectures([]);
@@ -2760,7 +2699,12 @@ export default function StudyPage() {
 
         // No semantic type filter: keep every schedule row returned by the validated VPS.
         // Only duplicate copies of the exact same row are collapsed for stable React cards.
-        const items = cleanScheduleItems(itemsFromSchedulePayload(data));
+        const subjects = metadata?.data?.subjects || [];
+        const items = cleanScheduleItems(itemsFromSchedulePayload(data)).map(lecture => ({
+          ...lecture,
+          batchId,
+          teacherImageUrl: studyTeacherImage(lecture, subjects),
+        }));
 
         const nextMessage = !items.length
           ? String(data?.message || "Classes are not available yet.")
@@ -3080,7 +3024,7 @@ export default function StudyPage() {
       (lecture as any).scheduleId || lecture.id || lecture.childId
     );
 
-    if (!batchId || !scheduleRowId) {
+    if (![batchId, scheduleRowId].every(v => /^[0-9a-f]{24}$/.test(v))) {
       showToast("Attachment details ID missing.");
       return;
     }
@@ -3092,57 +3036,36 @@ export default function StudyPage() {
       return;
     }
 
-    // Fast path: derive Notes/DPP/PDF/Test from weekly-schedules?all=1.
-    const combinedItems = scheduleAttachmentsForLecture(lecture, lectures);
-
-    if (combinedItems.length) {
-      setAttachmentPanel({
-        key,
-        lectureTitle: lecture.title,
-        batchId,
-        scheduleId: scheduleRowId,
-        subjectId: safeString(lecture.subjectId),
-        loading: false,
-        items: combinedItems,
-        error: "",
-      });
-      return;
-    }
-
-    // Fallback only when combined schedule has none; cached for 2 hours.
     setAttachmentPanel({
-      key,
-      lectureTitle: lecture.title,
-      batchId,
-      scheduleId: scheduleRowId,
-      subjectId: safeString(lecture.subjectId),
-      loading: true,
-      items: [],
-      error: "",
+      key, lectureTitle: lecture.title, batchId, scheduleId: scheduleRowId,
+      subjectId: "", loading: true, items: [], error: "",
     });
-
     try {
-      const params = new URLSearchParams({
-        batchId,
-        scheduleId: scheduleRowId,
-        id: scheduleRowId,
-        title: safeString(lecture.title),
+      const metadata = await readStudyBatchMetadata(batchId);
+      const subjectId = studySubjectId(lecture, metadata.data.subjects);
+      if (!subjectId) throw new Error("Subject mapping missing or ambiguous");
+      const data = await readStudyAttachmentMetadata(batchId, subjectId, scheduleRowId);
+      const positive = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+      const seen = new Set<string>();
+      const items: LectureAttachment[] = data.items.flatMap((row: any, index: number) => {
+        const kind = row.kind as LectureAttachment["kind"];
+        const title = safeString(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
+        const identity = kind + "|" + title.toLowerCase();
+        if (seen.has(identity)) return [];
+        seen.add(identity);
+        return [{
+          id: "attachment-" + index, kind, title,
+          totalQuestions: positive(row.totalQuestions), totalMarks: positive(row.totalMarks),
+          durationMinutes: positive(row.durationMinutes),
+        }];
       });
-      if (lecture.subjectId) params.set("subjectId", safeString(lecture.subjectId));
-      const { res, data } = await fastJson(`/api/schedule-details?${params.toString()}`);
-      const fallbackItems = res.ok ? normalizeAttachmentRows(data) : [];
-      const items = mergeAttachmentItems(combinedItems, fallbackItems);
-      setAttachmentPanel((current) => current?.key === key ? {
-        ...current,
-        loading: false,
-        items,
-        error: items.length ? "" : safeString(data?.message || data?.detail) || "No attachment is available for this class yet.",
+      setAttachmentPanel(current => current?.key === key ? {
+        ...current, subjectId, loading: false, items,
+        error: items.length ? "" : "No attachment is available for this class yet.",
       } : current);
-    } catch {
-      setAttachmentPanel((current) => current?.key === key ? {
-        ...current,
-        loading: false,
-        error: "No attachment is available for this class yet.",
+    } catch (error: any) {
+      setAttachmentPanel(current => current?.key === key ? {
+        ...current, loading: false, error: safeString(error?.message) || "VPS attachment metadata unavailable.",
       } : current);
     }
   }
@@ -3252,7 +3175,7 @@ export default function StudyPage() {
                 </div>
               ) : attachmentPanel.items.length ? (
                 <div className="attachment-groups">
-                  {(["note", "dpp_test", "dpp_pdf", "file"] as const).map(
+                  {(["note", "dpp_test", "dpp_pdf"] as const).map(
                     (groupKind) => {
                       const groupItems = attachmentPanel.items.filter(
                         (item) => attachmentResolvedKind(item) === groupKind
@@ -3295,8 +3218,15 @@ export default function StudyPage() {
                                   <span className="attachment-item-copy">
                                     <b title={item.title}>{item.title}</b>
                                     <small>{isTest ? "Quiz / Test" : attachmentKindLabel(item)}</small>
+                                    {isTest && [item.totalQuestions, item.totalMarks, item.durationMinutes].some(Boolean) ? <small>{[
+                                      item.totalQuestions ? `${item.totalQuestions} questions` : "",
+                                      item.totalMarks ? `${item.totalMarks} marks` : "",
+                                      item.durationMinutes ? `${item.durationMinutes} min` : "",
+                                    ].filter(Boolean).join(" · ")}</small> : null}
                                   </span>
-                                  {isTest ? (
+                                  {!item.url && !item.testId && !item.dppId ? (
+                                    <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>Open in PW</a>
+                                  ) : isTest ? (
                                     <span className="attachment-start" aria-hidden="true">
                                       <i>→</i><small>Start</small>
                                     </span>
