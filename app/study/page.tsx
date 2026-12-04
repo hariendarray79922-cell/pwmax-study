@@ -3209,13 +3209,29 @@ export default function StudyPage() {
                                       item.durationMinutes ? `${item.durationMinutes} min` : "",
                                     ].filter(Boolean).join(" · ")}</small> : null}
                                   </span>
-                                  {!item.url && !item.testId && !item.dppId ? (
-                                    <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>Open in PW</a>
-                                  ) : isTest ? (
-                                    <span className="attachment-start" aria-hidden="true">
-                                      <i>→</i><small>Start</small>
+                                  {isTest ? (
+                                    <span style={{ display: "grid", justifyItems: "center", gap: "4px" }}>
+                                      <button
+                                        type="button"
+                                        className="attachment-start"
+                                        aria-label={`Start ${item.title}`}
+                                        title={item.testId || item.dppId ? "Start DPP Quiz" : "Quiz ID unavailable"}
+                                        disabled={!item.testId && !item.dppId}
+                                        style={{ border: 0, background: "transparent", padding: 0, cursor: item.testId || item.dppId ? "pointer" : "not-allowed", opacity: item.testId || item.dppId ? 1 : 0.5 }}
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          openAttachmentItem(item, attachmentPanel);
+                                        }}
+                                      >
+                                        <i aria-hidden="true">→</i><small>Start</small>
+                                      </button>
+                                      {!item.testId && !item.dppId ? (
+                                        <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>Open in PW</a>
+                                      ) : null}
                                     </span>
-) : (
+                                  ) : !item.url && !item.testId && !item.dppId ? (
+                                    <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>Open in PW</a>
+                                  ) : (
           <LectureAttachmentActionButton
             item={item}
             panel={attachmentPanel}
