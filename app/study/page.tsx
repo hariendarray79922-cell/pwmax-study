@@ -682,44 +682,9 @@ function attachmentLooksPdf(item: LectureAttachment) {
   );
 }
 
-function attachmentResolvedKind(
-  item: LectureAttachment
-): LectureAttachment["kind"] {
-  const url = safeString(item.url);
-  const title = safeString(item.title).toLowerCase();
-  const rawKind = item.kind;
-
-  const dppLike =
-    rawKind === "dpp_pdf" ||
-    rawKind === "dpp_test" ||
-    title.includes("dpp") ||
-    title.includes("practice sheet") ||
-    title.includes("assignment");
-
-  const noteLike =
-    rawKind === "note" ||
-    title.includes("note") ||
-    title.includes("notes");
-
-  // Direct PDF/file URL always wins over a mistaken quiz/test label.
-  if (url) {
-    if (dppLike) return "dpp_pdf";
-    if (noteLike) return "note";
-    if (attachmentLooksPdf(item)) return "file";
-  }
-
-  if (rawKind === "dpp_pdf") return "dpp_pdf";
-  if (noteLike) return "note";
-
-  // Test route only when there is no file to open directly.
-  if (
-    rawKind === "dpp_test" ||
-    (!url && Boolean(safeString(item.testId || item.dppId)) && dppLike)
-  ) {
-    return "dpp_test";
-  }
-
-  return rawKind || "file";
+function attachmentResolvedKind(item: LectureAttachment): LectureAttachment["kind"] {
+  // The validated VPS item kind is authoritative, including notes with DPP in the title.
+  return item.kind;
 }
 
 function attachmentKindLabel(item: LectureAttachment) {
