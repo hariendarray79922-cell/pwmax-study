@@ -490,6 +490,7 @@ function LectureAttachmentActionButton({
         type="button"
         title="View PDF"
         aria-label="View PDF"
+        disabled={!pdfUrl}
         onClick={() => {
           if (!pdfUrl) return;
           if (!viewStudyFile(pdfUrl)) {
@@ -506,7 +507,8 @@ function LectureAttachmentActionButton({
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
-          cursor: "pointer",
+          cursor: pdfUrl ? "pointer" : "not-allowed",
+          opacity: pdfUrl ? 1 : 0.5,
         }}
       >
         <StudyEyeIcon />
@@ -516,6 +518,7 @@ function LectureAttachmentActionButton({
         type="button"
         title="Download PDF"
         aria-label="Download PDF"
+        disabled={!pdfUrl}
         onClick={() => {
           if (!pdfUrl) return;
           downloadStudyFile(pdfUrl, item.title || "document.pdf");
@@ -530,7 +533,8 @@ function LectureAttachmentActionButton({
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
-          cursor: "pointer",
+          cursor: pdfUrl ? "pointer" : "not-allowed",
+          opacity: pdfUrl ? 1 : 0.5,
         }}
       >
         <StudyDownloadIcon />
@@ -3229,15 +3233,18 @@ export default function StudyPage() {
                                         <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>Open in PW</a>
                                       ) : null}
                                     </span>
-                                  ) : !item.url && !item.testId && !item.dppId ? (
-                                    <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>Open in PW</a>
                                   ) : (
-          <LectureAttachmentActionButton
-            item={item}
-            panel={attachmentPanel}
-            router={router}
-          />
-        )}
+                                    <span style={{ display: "grid", justifyItems: "end", gap: "4px" }} onClick={event => event.stopPropagation()}>
+                                      <LectureAttachmentActionButton
+                                        item={item}
+                                        panel={attachmentPanel}
+                                        router={router}
+                                      />
+                                      {!item.url ? (
+                                        <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer">Open in PW</a>
+                                      ) : null}
+                                    </span>
+                                  )}
                                 </div>
                               );
                             })}
