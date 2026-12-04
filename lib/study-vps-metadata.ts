@@ -79,6 +79,44 @@ export function studyTeacherImage(lecture: any, subjects: any[]): string {
   return studyMetadataImage(match?.imageUrl) || studyMetadataImage(lecture?.teacherImageUrl);
 }
 
+// Exact resource approvals are reviewed separately from the anonymous VPS response.
+// The list is intentionally empty until public distribution rights are verified.
+type PublicAttachmentApproval = {
+  batchId: string;
+  subjectId: string;
+  scheduleId: string;
+} & (
+  { kind: "note" | "dpp_pdf"; url: string } |
+  { kind: "dpp_test"; testId: string; dppId: string }
+);
+const reviewedPublicAttachments: readonly PublicAttachmentApproval[] = [];
+
+function publicPdfUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password &&
+      !url.search && !url.hash && /\.pdf$/i.test(url.pathname) ? url.href : "";
+  } catch { return ""; }
+}
+
+function approvedPublicAction(row: any, batchId: string, subjectId: string, scheduleId: string):
+  { url?: string; testId?: string; dppId?: string } {
+  const approvals = reviewedPublicAttachments.filter(a =>
+    a.batchId === batchId && a.subjectId === subjectId &&
+    a.scheduleId === scheduleId && a.kind === row.kind);
+  if (row.kind === "note" || row.kind === "dpp_pdf") {
+    const url = publicPdfUrl(row.url);
+    return url && approvals.some(a => "url" in a && publicPdfUrl(a.url) === url)
+      ? { url } : {};
+  }
+  if (row.kind === "dpp_test" && id(row.testId) && id(row.dppId)) {
+    return approvals.some(a => "testId" in a && a.testId === row.testId && a.dppId === row.dppId)
+      ? { testId: row.testId, dppId: row.dppId } : {};
+  }
+  return {};
+}
+
 export async function readStudyAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
   if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
   const target = new URL("/api/lecture-step1-details", STUDY_METADATA_ORIGIN);
@@ -92,12 +130,15 @@ export async function readStudyAttachmentMetadata(batchId: string, subjectId: st
     payload?.success !== true || payload.batchId !== batchId ||
     payload.subjectId !== subjectId || payload.scheduleId !== scheduleId ||
     !Array.isArray(payload.items)) throw new Error("Attachment metadata unavailable");
-  // Public metadata is not a per-user content entitlement.
+  // Only individually reviewed public resources may carry actionable fields.
+  // Neither a URL nor metadataOnly:false by itself proves distribution rights.
   const items = payload.items.filter((row: any) => ["note","dpp_test","dpp_pdf"].includes(row?.kind) && row.available !== false)
     .map((row: any) => ({
       kind: row.kind, title: typeof row.title === "string" ? row.title : "",
       totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
       durationMinutes: row.durationMinutes,
+      ...(payload.metadataOnly === false ? approvedPublicAction(row, batchId, subjectId, scheduleId) : {}),
     }));
-  return { success: true, batchId, subjectId, scheduleId, items, count: items.length, metadataOnly: true };
+  return { success: true, batchId, subjectId, scheduleId, items, count: items.length,
+    metadataOnly: !items.some((row: any) => row.url || row.testId) };
 }
