@@ -3055,6 +3055,7 @@ export default function StudyPage() {
         seen.add(identity);
         return [{
           id: "attachment-" + index, kind, title,
+          url: row.url, testId: row.testId, dppId: row.dppId,
           totalQuestions: positive(row.totalQuestions), totalMarks: positive(row.totalMarks),
           durationMinutes: positive(row.durationMinutes),
         }];
