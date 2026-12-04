@@ -6462,3 +6462,35 @@ html[data-pw-theme="dark"] .lecture-card .resource-card-actions .resource-downlo
   flex:0 0 auto;min-width:76px;justify-content:flex-end
 }
 html[data-pw-theme="dark"] .study-announcement-resource-row{border-color:#334155;background:#111827}
+
+/* Schedule attachment actions: reserve the full two-button width inside the row. */
+.attachment-panel .attachment-item-note,
+.attachment-panel .attachment-item-dpp_pdf,
+.attachment-panel .attachment-item-file {
+  box-sizing: border-box;
+  grid-template-columns: 22px minmax(0, 1fr) 70px !important;
+}
+.attachment-panel .schedule-pdf-actions {
+  width: 70px;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+.attachment-panel .schedule-pdf-actions > button {
+  box-sizing: border-box;
+}
+.attachment-panel .attachment-item a {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 10px;
+}
+.lecture-card.lecture-card-cancelled {
+  cursor: not-allowed;
+}
+.lecture-card-cancelled .attachment-trigger:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+.status-tag.cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+}
