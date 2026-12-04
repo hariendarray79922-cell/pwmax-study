@@ -34,7 +34,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const { path } = await context.params;
   const pathname = `/api/${(path || []).map(encodeURIComponent).join("/")}`;
   const recordedAux = isRecordedAuxRequest(request.method, pathname, request.nextUrl.searchParams);
-  const recordedOrigin = recordedAux ? process.env.PWMAX_RECORDED_AUX_API_ORIGIN : undefined;
+  const recordedOrigin = recordedAux ? process.env.PWMAX_RECORDED_AUX_API_ORIGIN || undefined : undefined;
   const target = new URL(pathname, privateApiOrigin(recordedOrigin));
   for (const [key, value] of request.nextUrl.searchParams) target.searchParams.append(key, value);
 
