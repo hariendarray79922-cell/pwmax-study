@@ -63,20 +63,56 @@ export function studySubjectId(lecture: any, subjects: any[]): string {
   return ids.length === 1 ? ids[0] : "";
 }
 
+// Schedule cards share one batch-scoped image resolver. Keep attachment
+// subject-ID validation separate: image fallback must not change access IDs.
 export function studyTeacherImage(lecture: any, subjects: any[]): string {
   const raw = lecture?.raw || lecture || {};
-  const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw;
-  const teacherId = [lecture?.teacherId, raw?.teacherId, raw?.facultyId, detail?.teacherId,
-    raw?.teacherIds?.[0], detail?.teacherIds?.[0], raw?.teachers?.[0], detail?.teachers?.[0],
-    raw?.teacher?._id, detail?.teacher?._id].find(id);
-  const teacherName = name(first(lecture?.teacherName, raw?.teacherName, detail?.teacherName));
-  const subjectId = studySubjectId(lecture, subjects);
-  const scoped = subjectId ? subjects.filter(s => [s?._id,s?.batchSubjectId,s?.subjectId,s?.id].includes(subjectId)) : [];
-  const candidates = (scoped.length ? scoped : subjects).flatMap(s => Array.isArray(s?.teacherIds) ? s.teacherIds : []);
-  const match = candidates.find((t: any) => teacherId && [t?._id,t?.profileId,t?.id].includes(teacherId)) ||
-    candidates.find((t: any) => teacherName && teacherName !== "pw faculty" &&
-      name(first(t?.name, [t?.firstName,t?.lastName].filter(Boolean).join(" "))) === teacherName);
-  return studyMetadataImage(match?.imageUrl) || studyMetadataImage(lecture?.teacherImageUrl);
+  const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw?.raw || raw;
+  const rows = [lecture, raw, detail];
+  const metadata = Array.isArray(subjects) ? subjects : [];
+  const values = (keys: string[]) => rows.flatMap(row => keys.map(key => row?.[key]));
+  const subjectIds = [...values(["batchSubjectId", "subjectId", "subject_id"]), ...rows.map(row => row?.subject?._id)].filter(id);
+  const subjectNames = [...values(["subjectName", "subject"]), ...rows.map(row => row?.subject?.name)].map(name).filter(Boolean);
+  const teacherName = name(first(...values(["teacherName", "facultyName"])));
+  const subjectLabel = (s: any) => name(first(s?.name, s?.subjectName, s?.subject?.name, s?.subject, s?.title));
+  const idMatches = metadata.filter(s => [s?._id, s?.batchSubjectId, s?.subjectId, s?.id, s?.subject?._id].some(v => subjectIds.includes(v)));
+  const nameMatches = metadata.filter(s => subjectNames.includes(subjectLabel(s)) || (!!teacherName && subjectLabel(s) === teacherName));
+  const scoped = idMatches.length === 1 ? idMatches : idMatches.length > 1 ? idMatches.filter(s => nameMatches.includes(s)) : nameMatches;
+  const subject = scoped.length === 1 ? scoped[0] : undefined;
+
+  const teacherObjects = rows.flatMap(row => [row?.teacher, row?.faculty, row?.teacherDetails, row?.facultyDetails,
+    ...(Array.isArray(row?.teachers) ? row.teachers : []), ...(Array.isArray(row?.faculties) ? row.faculties : []),
+    ...(Array.isArray(row?.teacherIds) ? row.teacherIds : []), ...(Array.isArray(row?.facultyIds) ? row.facultyIds : [])]);
+  const teacherIds = [...values(["teacherId", "teacher_id", "facultyId", "faculty_id"]),
+    ...teacherObjects.flatMap(t => typeof t === "string" ? [t] : [t?._id, t?.id, t?.profileId, t?.teacherId, t?.facultyId])].filter(id);
+  const teachers = (subjects: any[]) => subjects.flatMap(s => Array.isArray(s?.teacherIds) ? s.teacherIds : []);
+  const picture = (t: any) => [t?.imageUrl,t?.image_url,t?.image?.url,t?.image,t?.profilePic].map(studyMetadataImage).find(Boolean) || "";
+  const teacherLabel = (t: any) => name(first(t?.name, [t?.firstName,t?.lastName].filter(Boolean).join(" ")));
+  const uniqueImage = (entries: any[]) => {
+    const urls = [...new Set(entries.map(picture).filter(Boolean))];
+    return urls.length === 1 ? urls[0] : "";
+  };
+  const idMatch = (entries: any[]) => uniqueImage(entries.filter(t => [t?._id,t?.profileId,t?.id].some(v => teacherIds.includes(v))));
+  const nameMatch = (entries: any[]) => teacherName && teacherName !== "pw faculty" ? uniqueImage(entries.filter(t => teacherLabel(t) === teacherName)) : "";
+  const localTeachers = subject ? teachers([subject]) : [];
+  const allTeachers = teachers(metadata);
+  const exact = idMatch(localTeachers) || idMatch(allTeachers) || nameMatch(localTeachers) || nameMatch(allTeachers);
+  if (exact) return exact;
+  // A subject label can contain the faculty's full name while teacherIds
+  // contains an abbreviated name. Only use its single faculty image if
+  // there is no contradictory explicit teacher ID.
+  if (subject && !teacherIds.length && localTeachers.length === 1 &&
+      (!teacherName || teacherName === "pw faculty" || subjectLabel(subject).endsWith(" by " + teacherName))) {
+    const image = picture(localTeachers[0]);
+    if (image) return image;
+  }
+  const direct = [...values(["teacherImageUrl","teacher_image_url","facultyImageUrl","facultyImage"]),
+    ...teacherObjects.map(picture)].map(studyMetadataImage).find(Boolean);
+  if (direct) return direct;
+  // Notices/resources have no faculty. Their own subject artwork is valid.
+  const subjectImage = [subject?.imageUrl,subject?.image?.url,subject?.image].map(studyMetadataImage).find(Boolean);
+  if (subjectImage) return subjectImage;
+  return values(["scheduleImageUrl","thumbnailUrl","imageUrl","image"]).map(studyMetadataImage).find(Boolean) || "";
 }
 
 // Exact resource approvals are reviewed separately from the anonymous VPS response.
