@@ -984,16 +984,45 @@ function WatchVideoInner() {
     setLecturePollsError("");
     setLecturePollsDiagnostic(null);
     const q = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId });
-    fetch('/api/lecture-polls?' + q.toString(), {
-      credentials:'include', cache:'no-store', signal:controller.signal
+    fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
+      cache: 'default', signal: controller.signal
     }).then(async response => {
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.success || !Array.isArray(data.polls)) {
-        // Errors should not be disguised as an empty, successful lecture.
+      const rawPolls = Array.isArray(data?.polls)
+        ? data.polls
+        : Array.isArray(data?.data?.polls)
+          ? data.data.polls
+          : null;
+      if (!response.ok || !data?.success || !rawPolls) {
         const stage = String(data?.errorCode || ("HTTP_" + response.status))
           .replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
         throw Error("Poll timeline could not load (" + stage + ")");
       }
+      data.polls = rawPolls.map((p: any, idx: number) => ({
+        id: String(p?.id || p?.pollId || `poll-${idx + 1}`),
+        sequence: Number(p?.sequence ?? p?.pollSeqNumber ?? idx + 1) || (idx + 1),
+        type: p?.type || p?.start?.type || "SINGLE",
+        options: Array.isArray(p?.options)
+          ? p.options
+          : Array.isArray(p?.start?.pollOptions)
+            ? p.start.pollOptions.map((o: any, i: number) => ({
+                id: Number(o?.optionId ?? o?.id ?? i + 1),
+                label: String(o?.optionLabel ?? o?.label ?? o?.optionDescription ?? String.fromCharCode(65 + i)),
+              }))
+            : [],
+        startSeconds: Number(p?.startSeconds ?? 0) || 0,
+        stopSeconds: p?.stopSeconds ?? null,
+        resultSeconds: p?.resultSeconds ?? null,
+        correctOptionIds: Array.isArray(p?.correctOptionIds)
+          ? p.correctOptionIds
+          : Array.isArray(p?.result?.correctOption)
+            ? p.result.correctOption
+            : [],
+        correctNumericAnswer: p?.correctNumericAnswer ?? null,
+        votingDurationSeconds: Number(p?.votingDurationSeconds ?? p?.start?.expiryDuration ?? 30) || 30,
+        votes: Array.isArray(p?.votes) ? p.votes : [],
+        isResultGenerated: Boolean(p?.isResultGenerated ?? p?.result),
+      }));
       if (!controller.signal.aborted) {
         setLecturePolls(data.polls);
         const d = data.diagnostics;
@@ -1793,20 +1822,61 @@ function WatchVideoInner() {
     });
     if (params.subjectId) qs.set("subjectId",params.subjectId);
     if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
-    void fetch("/api/lecture-aux?" + qs.toString(), {
-      credentials:"include",cache:"no-store",signal:abort.signal
-    }).then(async response => {
-      const body = await response.json().catch(() => null);
-      if (cancelled || !body || !response.ok || !body.success) {
+   const commentsQs = new URLSearchParams({
+      targetId: params.childId,
+      batchId: params.parentId,
+      isPinned: "true",
+      page: "1",
+      limit: "100",
+    });
+    const timelineQs = new URLSearchParams({
+      batchId: params.parentId,
+      subjectId: params.subjectId,
+      scheduleId: params.childId,
+      page: "1",
+      limit: "100",
+    });
+
+    const commentsReq = fetch(
+      "https://api-v2.pwmax.live/api/recorded-comments?" + commentsQs.toString(),
+      { cache: "default", signal: abort.signal }
+    ).then(async r => (r.ok ? r.json().catch(() => null) : null)).catch(() => null);
+
+    const timelineReq = params.subjectId
+      ? fetch(
+          "https://api-v2.pwmax.live/api/recorded-timeline?" + timelineQs.toString(),
+          { cache: "default", signal: abort.signal }
+        ).then(async r => (r.ok ? r.json().catch(() => null) : null)).catch(() => null)
+      : Promise.resolve(null);
+
+    void Promise.all([commentsReq, timelineReq]).then(async ([commentsBody, timelineBody]) => {
+      if (cancelled) return;
+      if (!commentsBody?.success && !timelineBody?.success) {
         throw Error("Lecture comments/timeline not available");
       }
-      mergeChatProfiles(body.profiles);
-      if (body.timeline) {
-        applyTimelineData(body.timeline);
+
+      if (timelineBody?.success) {
+        applyTimelineData(timelineBody);
         recordedSlidesLoadedRef.current = true;
       }
-      if (body.chat) {
-        const chat = body.chat;
+
+      if (commentsBody?.success) {
+        const mergedProfiles: Record<string, any> = {};
+        const rawList = Array.isArray(commentsBody.comments) ? commentsBody.comments : [];
+        for (const row of rawList) {
+          const uid = s(row?.createdBy?._id || row?.userId || row?.profile?.userId).toLowerCase();
+          if (uid && row?.profile && typeof row.profile === "object") {
+            mergedProfiles[uid] = {
+              level: row.profile.CurrentLevel ?? row.profile.currentLevel ?? null,
+              top3: row.profile.inTopThree ?? row.profile.top3 ?? null,
+              streak: row.profile.streak ?? null,
+              xp: row.profile.totalXp ?? row.profile.xp ?? null,
+              avatar: safePwCommentImage(row.createdBy?.image),
+            };
+          }
+        }
+        mergeChatProfiles(mergedProfiles);
+        const chat = commentsBody;
         const explicitOff = chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
           chat.isChatEnabled === false || chat?.data?.isChatEnabled === false;
         setIsChatOff(Boolean(explicitOff));
