@@ -447,6 +447,19 @@ function normalizeAttachmentRows(payload: any): LectureAttachment[] {
   const rows = candidates.find(Array.isArray) || [];
   const seen = new Set<string>();
 
+  const positiveNumber = (...values: unknown[]) => {
+    for (const v of values) {
+      if (
+        (typeof v === "number" || (typeof v === "string" && v.trim())) &&
+        Number.isFinite(Number(v)) &&
+        Number(v) > 0
+      ) {
+        return Number(v);
+      }
+    }
+    return undefined;
+  };
+
   return (rows as any[])
     .map((row, index) => {
       const raw = row && typeof row === "object" ? row : { url: row };
@@ -473,25 +486,44 @@ function normalizeAttachmentRows(payload: any): LectureAttachment[] {
           raw.test?.id
       );
       const dppId = safeString(
-        raw.dppId || raw.dpp_id || raw.exerciseId || raw.exercise_id || raw._id || raw.id
+        raw.dppId ||
+          raw.dpp_id ||
+          raw.exerciseId ||
+          raw.exercise_id ||
+          raw._id ||
+          raw.id
       );
-      const rawKind = safeString(raw.kind || raw.type || raw.contentType).toLowerCase();
+      const rawKind = safeString(
+        raw.kind || raw.type || raw.contentType
+      ).toLowerCase();
       const text = `${rawKind} ${title}`.toLowerCase();
 
       let kind: LectureAttachment["kind"] = "file";
-      if (rawKind === "note" || text.includes("notes")) kind = "note";
-      if (rawKind === "dpp_pdf" || (text.includes("dpp") && Boolean(url))) kind = "dpp_pdf";
-      if (rawKind === "dpp_test" || (!url && Boolean(testId || dppId) && /dpp|quiz|test/.test(text))) {
+      if (rawKind === "note" || rawKind === "notes" || text.includes("notes")) {
+        kind = "note";
+      } else if (
+        rawKind === "dpp_pdf" ||
+        (text.includes("dpp") && Boolean(url))
+      ) {
+        kind = "dpp_pdf";
+      } else if (
+        rawKind === "dpp_test" ||
+        rawKind.includes("dpp_quiz") ||
+        (!url && Boolean(testId || dppId) && /dpp|quiz|test/.test(text))
+      ) {
         kind = "dpp_test";
       }
 
-      // A real file URL always wins over a stale dpp_test label.
+      // Real PDF/file URL always wins over a quiz label
       if (url && kind === "dpp_test") {
         kind = /dpp|practice|assignment/.test(text) ? "dpp_pdf" : "file";
       }
 
-      // Defensive client-side dedupe too: upstream can expose the same PDF
-      // through multiple attachment branches with different titles/ids.
+      // Missing URL on a PDF item should not stay broken if quiz IDs exist
+      if (!url && (kind === "note" || kind === "dpp_pdf") && (testId || dppId)) {
+        kind = "dpp_test";
+      }
+
       const normalizedUrl = safeString(url)
         .replace(/^https?:\/\//i, "")
         .replace(/[?#].*$/, "")
@@ -515,6 +547,22 @@ function normalizeAttachmentRows(payload: any): LectureAttachment[] {
         url: url || undefined,
         testId: testId || undefined,
         dppId: dppId || undefined,
+        totalQuestions:
+          kind === "dpp_test"
+            ? positiveNumber(raw.totalQuestions, raw.test?.totalQuestions)
+            : undefined,
+        totalMarks:
+          kind === "dpp_test"
+            ? positiveNumber(raw.totalMarks, raw.test?.totalMarks)
+            : undefined,
+        durationMinutes:
+          kind === "dpp_test"
+            ? positiveNumber(
+                raw.durationMinutes,
+                raw.maxDuration,
+                raw.test?.maxDuration
+              )
+            : undefined,
       } satisfies LectureAttachment;
     })
     .filter(Boolean) as LectureAttachment[];
