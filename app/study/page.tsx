@@ -1033,6 +1033,7 @@ const API_BASE =
 // Cloudflare -> Gcore before reaching the PWMax Worker. Other/private API
 // calls stay on the existing ACTIVE_SITE_URL / same-origin API path.
 const PUBLIC_SCHEDULE_API_BASE = "https://api.pwmax.live";
+const VPS_WEEKLY_SCHEDULE_ORIGIN = "https://api-v2.pwmax.live";
 
 function apiUrl(path: string) {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
@@ -1042,11 +1043,7 @@ function apiUrl(path: string) {
 
 function isPublicSchedulePath(path: string) {
   const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];
-  return (
-    cleanPath === "/api/weekly-schedules" ||
-    cleanPath === "/api/schedule" ||
-    cleanPath === "/api/study/fast-schedule"
-  );
+  return cleanPath === "/api/weekly-schedules";
 }
 
 function isPublicAuxApiPath(path: string) {
@@ -1056,7 +1053,10 @@ function isPublicAuxApiPath(path: string) {
 
 function fastApiUrl(path: string) {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  if (isPublicSchedulePath(cleanPath) || isPublicAuxApiPath(cleanPath)) {
+  if (isPublicSchedulePath(cleanPath)) {
+    return `${VPS_WEEKLY_SCHEDULE_ORIGIN}${cleanPath}`;
+  }
+  if (isPublicAuxApiPath(cleanPath)) {
     return `${PUBLIC_SCHEDULE_API_BASE}${cleanPath}`;
   }
   return apiUrl(cleanPath);
@@ -1186,9 +1186,31 @@ async function fastJson(path: string, signal?: AbortSignal) {
   const publicApiRequest = publicScheduleRequest || isPublicAuxApiPath(path);
   const url = fastApiUrl(path);
 
-  // Public schedule data is intentionally NOT stored in localStorage or the
-  // JS Cache API anymore. The native HTTP cache may use ETag automatically,
-  // while Cloudflare + Gcore remain the shared quota-saving cache layers.
+  // Weekly schedule is VPS-only. A failure must not reach the legacy API or stale cache.
+  if (publicScheduleRequest) {
+    const target = new URL(url);
+    const batchId = target.searchParams.get("batchId") || "";
+    if (target.origin !== VPS_WEEKLY_SCHEDULE_ORIGIN || !/^[0-9a-f]{24}$/.test(batchId)) {
+      throw new Error("Invalid VPS schedule request");
+    }
+    const res = await fetch(target.href, {
+      method: "GET", credentials: "omit", redirect: "error",
+      cache: "default", signal, headers: { accept: "application/json" },
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || data?.success !== true || res.headers.get("X-PWMAX-Public-Metadata") !== "1") {
+      throw new Error("VPS schedule unavailable (" + res.status + ")");
+    }
+    if (data.batchId !== batchId) throw new Error("VPS schedule batch mismatch");
+    const rows = [data.schedules, data.items, data.data, data.data?.schedules, data.data?.items].find(Array.isArray);
+    if (!rows) throw new Error("VPS schedule list missing");
+    const hasMore = data.hasMore === true || data.data?.hasMore === true || data.pagination?.hasMore === true || data.data?.pagination?.hasMore === true;
+    const total = Number(data.total ?? data.data?.total ?? data.pagination?.total ?? 0);
+    if (hasMore || total > rows.length) throw new Error("VPS schedule incomplete");
+    return { res, data: { ...data, schedules: rows }, fromClientCache: false };
+  }
+
+  // Other existing API routes are unchanged.
   if (publicApiRequest) {
     const res = await fetch(
       new Request(url, {
@@ -1460,7 +1482,9 @@ function normalizeLectureForCard(item: any): Lecture {
 }
 
 function itemsFromSchedulePayload(data: any): Lecture[] {
-  const arr = Array.isArray(data?.items)
+  const arr = Array.isArray(data?.schedules)
+    ? data.schedules
+    : Array.isArray(data?.items)
     ? data.items
     : Array.isArray(data?.data)
     ? data.data
@@ -1878,21 +1902,7 @@ function teacherImageSrc(lecture: Lecture) {
   const normalized = rawSrc ? getImageUrl(rawSrc) : "";
   if (normalized) return normalized;
 
-  // Separate request only when the combined schedule has no image.
-  const teacherId = safeString(
-    (lecture as any)?.teacherId ||
-      (lecture as any)?.teacherIds?.[0] ||
-      (lecture as any)?.raw?.teacherId ||
-      (lecture as any)?.raw?.facultyId
-  );
-  if (teacherId) {
-    const params = new URLSearchParams({
-      id: teacherId,
-      name: safeString((lecture as any)?.teacherName || "PW Faculty"),
-      batchId: safeString((lecture as any)?.batchId),
-    });
-    return `${PUBLIC_SCHEDULE_API_BASE}/api/teacher-avatar?${params.toString()}`;
-  }
+  // No legacy Worker avatar request. Use the schedule image or a local placeholder.
 
   const schedule = scheduleImageSrc(lecture);
   if (schedule) return schedule;
@@ -2715,10 +2725,9 @@ export default function StudyPage() {
 
       setLoading(true);
       setScheduleMessage("");
-      // Keep previous cards until fresh response arrives to avoid UI flash.
+      setLectures([]);
 
-
-      if (!batchId) {
+      if (!/^[0-9a-f]{24}$/.test(batchId)) {
         setScheduleMessage("Batch ID is missing.");
         setLoading(false);
         return;
@@ -2735,7 +2744,7 @@ export default function StudyPage() {
           `/api/weekly-schedules?batchId=${encodeURIComponent(resolvedBatchId)}` +
           `&batchSubjectId=&startDate=${encodeURIComponent(requestDate)}` +
           `&endDate=${encodeURIComponent(requestDate)}` +
-          `&date=${encodeURIComponent(requestDate)}&page=1&all=1&v=token-fallback-v2`;
+          `&date=${encodeURIComponent(requestDate)}&page=1&limit=200&all=1`;
 
         const { res, data } = await fastJson(path, controller.signal);
 
@@ -2749,7 +2758,7 @@ export default function StudyPage() {
           return;
         }
 
-        // No semantic type filter: keep every schedule row returned by the Worker.
+        // No semantic type filter: keep every schedule row returned by the validated VPS.
         // Only duplicate copies of the exact same row are collapsed for stable React cards.
         const items = cleanScheduleItems(itemsFromSchedulePayload(data));
 
@@ -2766,7 +2775,7 @@ export default function StudyPage() {
           requestId === scheduleRequestRef.current
         ) {
           setLectures([]);
-          setScheduleMessage("Schedule fetch failed");
+          setScheduleMessage("VPS schedule unavailable. Please try again.");
         }
       } finally {
         if (requestId === scheduleRequestRef.current) {
