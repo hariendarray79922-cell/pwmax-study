@@ -1050,21 +1050,6 @@ function isPublicSchedulePath(path: string) {
   return cleanPath === "/api/weekly-schedules";
 }
 
-function isPublicAuxApiPath(path: string) {
-  const cleanPath = (path.startsWith("/") ? path : `/${path}`).split("?", 1)[0];
-  return cleanPath === "/api/schedule-details";
-}
-
-function fastApiUrl(path: string) {
-  const cleanPath = path.startsWith("/") ? path : `/${path}`;
-  if (isPublicSchedulePath(cleanPath)) {
-    return `${VPS_WEEKLY_SCHEDULE_ORIGIN}${cleanPath}`;
-  }
-  if (isPublicAuxApiPath(cleanPath)) {
-    return `${PUBLIC_SCHEDULE_API_BASE}${cleanPath}`;
-  }
-  return apiUrl(cleanPath);
-}
 
 const PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v4-cdn";
 const LEGACY_PAGE_RUNTIME_CACHE = "pwmax-study-one-file-runtime-v3-smart-30m-90d";
@@ -1187,7 +1172,7 @@ async function writeRuntimeCache(cacheKey: string, res: Response, ttlMs: number)
 
 async function fastJson(path: string, signal?: AbortSignal) {
   const publicScheduleRequest = isPublicSchedulePath(path);
-  const url = fastApiUrl(path);
+  const url = new URL(path, VPS_WEEKLY_SCHEDULE_ORIGIN).href;
 
   // Weekly schedule is VPS-only. A failure must not reach the legacy API or stale cache.
   if (publicScheduleRequest) {
@@ -2718,7 +2703,6 @@ export default function StudyPage() {
         const items = cleanScheduleItems(itemsFromSchedulePayload(data)).map(lecture => ({
           ...lecture,
           batchId,
-          subjectId: studySubjectId(lecture, subjects) || lecture.subjectId,
           teacherImageUrl: studyTeacherImage(lecture, subjects),
         }));
 
