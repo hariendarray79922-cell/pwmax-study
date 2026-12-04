@@ -434,14 +434,21 @@ function directResourceUrl(value: any, inheritedBase = "", seen = new Set<any>()
   return "";
 }
 
+function schedulePdfName(title: string) {
+  const name = title.trim() || "PW-MAX-Notes";
+  return /\.pdf$/i.test(name) ? name : `${name}.pdf`;
+}
+
 function LectureAttachmentActionButton({
   item,
   panel,
   router,
+  onError,
 }: {
   item: LectureAttachment;
   panel: AttachmentPanelState;
   router: ReturnType<typeof useRouter>;
+  onError: (message: string) => void;
 }) {
   const kind = attachmentResolvedKind(item);
   const pdfUrl = safeString(item.url);
@@ -485,7 +492,7 @@ function LectureAttachmentActionButton({
   }
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+    <div className="schedule-pdf-actions" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
       <button
         type="button"
         title="View PDF"
@@ -498,8 +505,10 @@ function LectureAttachmentActionButton({
           }
         }}
         style={{
-          width: "36px",
-          height: "36px",
+          width: "32px",
+          height: "32px",
+          flexShrink: 0,
+          padding: 0,
           borderRadius: "8px",
           border: "1px solid #e2e8f0",
           background: "#f8fafc",
@@ -521,11 +530,15 @@ function LectureAttachmentActionButton({
         disabled={!pdfUrl}
         onClick={() => {
           if (!pdfUrl) return;
-          downloadStudyFile(pdfUrl, item.title || "document.pdf");
+          void downloadStudyFile(pdfUrl, schedulePdfName(item.title), true).then((ok) => {
+            if (!ok) onError("PDF download failed. The file server may not allow browser downloads.");
+          });
         }}
         style={{
-          width: "36px",
-          height: "36px",
+          width: "32px",
+          height: "32px",
+          flexShrink: 0,
+          padding: 0,
           borderRadius: "8px",
           border: "1px solid #e2e8f0",
           background: "#f8fafc",
@@ -1862,6 +1875,16 @@ function lectureCardFallbackSrc(lecture: Lecture) {
   );
 }
 
+function isCancelledClass(lecture: Lecture) {
+  if (lectureResourceKind(lecture) !== "video") return false;
+  const raw = lecture as Lecture & Record<string, any>;
+  const rows = [raw, raw.raw, raw.raw?.data, raw.raw?.scheduleDetails, raw.scheduleDetails];
+  return /^\s*class\s+cancel(?:l?ed|lation)\b/i.test(lecture.title || "") || rows.some(row => row && (
+    row.isCancelled === true || row.isCanceled === true || row.cancelled === true || row.canceled === true ||
+    [row.status, row.classStatus, row.scheduleStatus].some(value => /^(cancelled|canceled|cancel)$/i.test(String(value || "").trim()))
+  ));
+}
+
 function lectureStatus(lecture: Lecture) {
   const rawStatus = String((lecture as any)?.status || "").toLowerCase();
   const rawTag = String((lecture as any)?.tag || "").toLowerCase();
@@ -1884,6 +1907,7 @@ function lectureStatus(lecture: Lecture) {
 }
 
 function statusText(lecture: Lecture) {
+  if (isCancelledClass(lecture)) return "CANCELLED";
   const status = lectureStatus(lecture);
   if (status === "live") return "LIVE";
   if (status === "upcoming") return "UPCOMING";
@@ -2892,6 +2916,7 @@ export default function StudyPage() {
   }
 
   function openLecture(lecture: Lecture) {
+    if (isCancelledClass(lecture)) return;
     const kind = lectureResourceKind(lecture);
     const sid = scheduleId(selectedBatch);
     const batchId = lecture.batchId || sid;
@@ -3005,6 +3030,7 @@ export default function StudyPage() {
   ) {
     event.preventDefault();
     event.stopPropagation();
+    if (isCancelledClass(lecture)) return;
 
     const sid = scheduleId(selectedBatch);
     const batchId = safeString(lecture.batchId || sid);
@@ -3239,6 +3265,7 @@ export default function StudyPage() {
                                         item={item}
                                         panel={attachmentPanel}
                                         router={router}
+                                        onError={showToast}
                                       />
                                       {!item.url ? (
                                         <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer">Open in PW</a>
@@ -3539,13 +3566,15 @@ export default function StudyPage() {
                   >
                   {displayLectures.map((lecture, index) => {
                     const resourceKind = lectureResourceKind(lecture);
+                    const cancelled = isCancelledClass(lecture);
                     const showAttachments = resourceKind === "video";
                     return (
                     <div
-                      className="lecture-card"
+                      className={`lecture-card${cancelled ? " lecture-card-cancelled" : ""}`}
                       key={lectureReactKey(lecture, index)}
                       role="button"
-                      tabIndex={0}
+                      aria-disabled={cancelled || undefined}
+                      tabIndex={cancelled ? -1 : 0}
                       onClick={() => openLecture(lecture)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
@@ -3558,8 +3587,9 @@ export default function StudyPage() {
                         <button
                           type="button"
                           className="attachment-trigger"
+                          disabled={cancelled}
                           aria-label={`Attachments for ${lecture.title}`}
-                          title="Attachments"
+                          title={cancelled ? "Class cancelled" : "Attachments"}
                           onClick={(event) => void openLectureAttachments(event, lecture)}
                         >
                           <svg
@@ -3597,8 +3627,8 @@ export default function StudyPage() {
                             onClick={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
-                              void downloadStudyFile(lectureDirectUrl(lecture), `${lecture.title || "PW-MAX-Notes"}.pdf`).then((ok) => {
-                                if (!ok) showToast("File link not available yet.");
+                              void downloadStudyFile(lectureDirectUrl(lecture), schedulePdfName(lecture.title), true).then((ok) => {
+                                if (!ok) showToast("PDF download failed. The file server may not allow browser downloads.");
                               });
                             }}
                           ><StudyDownloadIcon size={17}/></button>
@@ -3668,7 +3698,7 @@ export default function StudyPage() {
                         </b>
                       </div>
                       <div className="meta-row">
-                        <span className={`status-tag ${lectureStatus(lecture)}`}>
+                        <span className={`status-tag ${cancelled ? "cancelled" : lectureStatus(lecture)}`}>
                           {statusText(lecture)}
                         </span>
                         <small>◷ {scheduleTimeText(lecture)}</small>
