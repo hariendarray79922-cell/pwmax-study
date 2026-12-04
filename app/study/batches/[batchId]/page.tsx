@@ -1,7 +1,7 @@
 "use client";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
-import { vpsBatchMetadata, readStudyAttachmentMetadata } from "../../../../lib/study-vps-metadata";
+import { vpsBatchMetadata, readStudyScheduleAttachmentMetadata } from "../../../../lib/study-vps-metadata";
 
 import React, {
   useCallback,
@@ -11,8 +11,7 @@ import React, {
   useState,
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
-import StudyAttachmentActions from "../../../../components/StudyAttachmentActions";
-import { viewStudyFile } from "../../../../components/StudyFileActions";
+import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../../../components/StudyFileActions";
 import InfinityLearningPanel from "../../../../components/InfinityLearningPanel";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
@@ -7901,6 +7900,23 @@ html[data-pw-theme="dark"] .test-action.secondary{
   .announcement-grid{column-count:1;column-gap:0}
   .announcement-grid > .announcement-card{margin-bottom:11px!important}
 }
+
+/* Match the main Study schedule attachment and cancellation controls. */
+.attachment-panel .attachment-item-note,
+.attachment-panel .attachment-item-dpp_pdf,
+.attachment-panel .attachment-item-file {
+  box-sizing:border-box!important;
+  grid-template-columns:22px minmax(0,1fr) 70px!important;
+}
+.batch-schedule-action-group{display:grid;justify-items:center;gap:4px;min-width:0}
+.batch-schedule-action-group a{max-width:100%;overflow-wrap:anywhere;font-size:10px}
+.batch-schedule-action-group .attachment-start{border:0;background:transparent;padding:0;cursor:pointer}
+.batch-schedule-pdf-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;width:70px;max-width:100%}
+.batch-schedule-pdf-actions button{box-sizing:border-box;width:32px;height:32px;flex:0 0 32px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--soft);color:var(--text);display:grid;place-items:center;cursor:pointer}
+.batch-schedule-action-group button:disabled,.class-card-cancelled .attachment-trigger:disabled{opacity:.5;cursor:not-allowed}
+.class-card.class-card-cancelled{cursor:not-allowed!important}
+.status.cancelled{background:#fee2e2!important;color:#991b1b!important}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -8110,7 +8126,18 @@ function LoadingCards({ count = 4 }: { count?: number }) {
   );
 }
 
+function isCancelledScheduleClass(item: ClassItem) {
+  if (!scheduleVisual(item).isVideo) return false;
+  const raw: any = item.raw || {};
+  const rows = [item, raw, raw.data, raw.schedule, raw.scheduleDetails, raw.raw];
+  return /^\s*class\s+cancel(?:l?ed|lation)\b/i.test(item.title || "") || rows.some(row => row && (
+    row.isCancelled === true || row.isCanceled === true || row.cancelled === true || row.canceled === true ||
+    [row.status, row.classStatus, row.scheduleStatus].some(value => /^(cancelled|canceled|cancel)$/i.test(String(value || "").trim()))
+  ));
+}
+
 function classStatus(item: ClassItem) {
+  if (isCancelledScheduleClass(item)) return "cancelled";
   const raw = text(item.status).toLowerCase();
   const now = Date.now();
   const start = item.startTime ? new Date(item.startTime).getTime() : NaN;
@@ -9744,6 +9771,7 @@ export default function BatchDetailPage() {
   ) {
     event.preventDefault();
     event.stopPropagation();
+    if (isCancelledScheduleClass(item)) return;
 
     const raw: any = item.raw || {};
     const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw?.raw || raw;
@@ -9782,7 +9810,7 @@ export default function BatchDetailPage() {
       }
       if (!subjectId) throw new Error("Subject ID is missing or ambiguous in CDN metadata. Please retry the class list.");
 
-      const payload = await readStudyAttachmentMetadata(batchId, subjectId, scheduleRowId, controller.signal);
+      const payload = await readStudyScheduleAttachmentMetadata(batchId, subjectId, scheduleRowId, controller.signal);
       const items = normalizeScheduleDetailAttachments(payload);
 
       setAttachmentPanel(current => current?.key === key ? {
@@ -9798,6 +9826,7 @@ export default function BatchDetailPage() {
   }
 
   function openClass(item: ClassItem) {
+    if (isCancelledScheduleClass(item)) return;
     const visual = scheduleVisual(item);
     const exactType = scheduleContentType(item);
     const status = classStatus(item);
@@ -10165,6 +10194,7 @@ export default function BatchDetailPage() {
             >
               {classes.map((item, index) => {
                 const status = classStatus(item);
+                const cancelled = status === "cancelled";
                 const visual = scheduleVisual(item);
                 const showAttachmentTrigger =
                   visual.isVideo;
@@ -10172,8 +10202,9 @@ export default function BatchDetailPage() {
                 return (
                   <article
                     role="button"
-                    tabIndex={0}
-                    className={`class-card schedule-${visual.kind}`}
+                    tabIndex={cancelled ? -1 : 0}
+                    aria-disabled={cancelled || undefined}
+                    className={`class-card schedule-${visual.kind}${cancelled ? " class-card-cancelled" : ""}`}
                     key={`${item.id}-${index}`}
                     onClick={() => openClass(item)}
                     onKeyDown={(event) => {
@@ -10198,8 +10229,9 @@ export default function BatchDetailPage() {
                       <button
                         type="button"
                         className="attachment-trigger"
+                        disabled={cancelled}
                         aria-label={`Attachments for ${item.title}`}
-                        title="Attachments"
+                        title={cancelled ? "Class cancelled" : "Attachments"}
                         onClick={(event) =>
                           void openClassAttachments(
                             event,
@@ -11072,23 +11104,34 @@ export default function BatchDetailPage() {
                                         ].filter(Boolean).join(" · ")}</small>
                                       ) : null}
                                     </span>
-                                    {!attachment.url && !attachment.testId && !attachment.dppId ? (
-                                      <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer"
-                                        onClick={event => event.stopPropagation()}>Open in PW</a>
-                                    ) : isTest ? (
-                                      <span className="attachment-start" aria-hidden="true">
-                                        <i>→</i><small>Start</small>
+                                    {isTest ? (
+                                      <span className="batch-schedule-action-group" onClick={event => event.stopPropagation()}>
+                                        <button type="button" className="attachment-start" aria-label={`Start ${attachment.title}`} title={attachment.testId || attachment.dppId ? "Start DPP Quiz" : "Quiz ID unavailable"} disabled={!attachment.testId && !attachment.dppId} onClick={() => openScheduleAttachmentItem(attachment, attachmentPanel)}>
+                                          <i aria-hidden="true">→</i><small>Start</small>
+                                        </button>
+                                        {!attachment.testId && !attachment.dppId ? <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer">Open in PW</a> : null}
                                       </span>
                                     ) : (
-                                      <StudyAttachmentActions
-                                        url={attachment.url}
-                                        title={attachment.title}
-                                        onView={() => openScheduleAttachmentItem(attachment, attachmentPanel)}
-                                        onError={(message) => {
-                                          setToast(message);
-                                          window.setTimeout(() => setToast(""), 2600);
-                                        }}
-                                      />
+                                      <span className="batch-schedule-action-group" onClick={event => event.stopPropagation()}>
+                                        <span className="batch-schedule-pdf-actions">
+                                          <button type="button" title="View PDF" aria-label={`View ${attachment.title}`} disabled={!attachment.url} onClick={() => openScheduleAttachmentItem(attachment, attachmentPanel)}>
+                                            <StudyEyeIcon size={17} />
+                                          </button>
+                                          <button type="button" title="Download PDF" aria-label={`Download ${attachment.title}`} disabled={!attachment.url} onClick={() => {
+                                            if (!attachment.url) return;
+                                            const name = attachment.title.trim() || "PW-MAX-Notes";
+                                            void downloadStudyFile(attachment.url, /\.pdf$/i.test(name) ? name : `${name}.pdf`, true).then(ok => {
+                                              if (!ok) {
+                                                setToast("PDF download failed. The file server may not allow browser downloads.");
+                                                window.setTimeout(() => setToast(""), 3000);
+                                              }
+                                            });
+                                          }}>
+                                            <StudyDownloadIcon size={17} />
+                                          </button>
+                                        </span>
+                                        {!attachment.url ? <a href="https://www.pw.live/" target="_blank" rel="noopener noreferrer">Open in PW</a> : null}
+                                      </span>
                                     )}
                                   </div>
                                 );
