@@ -1,7 +1,7 @@
 "use client";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
-import { vpsBatchMetadata, readStudyScheduleAttachmentMetadata } from "../../../../lib/study-vps-metadata";
+import { vpsBatchMetadata, readStudyScheduleAttachmentMetadata, studyTeacherImage } from "../../../../lib/study-vps-metadata";
 
 import React, {
   useCallback,
@@ -1075,15 +1075,7 @@ function classTeacherId(item: ClassItem) {
 
 function classTeacherImageSrc(item: ClassItem, batchId: string) {
   const subjects = vpsBatchMetadata.get(batchId)?.payload?.data?.subjects || [];
-  const teacherId = classTeacherId(item);
-  const name = (item.teacherName || "").trim().toLowerCase();
-  const subjectMatches = subjects.filter((s: any) => [s?._id, s?.subjectId].includes(item.subjectId));
-  const candidates = (subjectMatches.length ? subjectMatches : subjects).flatMap((s: any) => Array.isArray(s.teacherIds) ? s.teacherIds : []);
-  const teacher = candidates.find((t: any) => teacherId && [t?._id, t?.profileId].includes(teacherId)) ||
-    candidates.find((t: any) => name && name !== "pw faculty" && String(t?.name || [t?.firstName, t?.lastName].filter(Boolean).join(" ")).trim().toLowerCase() === name);
-  // No separate teacher-avatar API in the VPS pilot; retain existing direct
-  // schedule images if the matching approved metadata has no image.
-  return vpsMetadataImage(teacher?.imageUrl) || vpsMetadataImage(item.teacherImageUrl);
+  return studyTeacherImage(item, subjects);
 }
 
 type ScheduleVisualKind =
@@ -9138,7 +9130,11 @@ export default function BatchDetailPage() {
               ])
             : [];
 
-        const normalizedClasses = classRows.map(normalizeClass);
+        const imageSubjects = vpsBatchMetadata.get(apiBatchId)?.payload?.data?.subjects || [];
+        const normalizedClasses = classRows.map(normalizeClass).map(item => ({
+          ...item,
+          teacherImageUrl: studyTeacherImage(item, imageSubjects),
+        }));
         const displayClasses = removeScheduleAttachmentDuplicates(normalizedClasses);
 
         setClasses(displayClasses);
@@ -10274,8 +10270,14 @@ export default function BatchDetailPage() {
                                 index < 6 ? "high" : "auto"
                               }
                               onError={(event) => {
-                                event.currentTarget.style.display =
-                                  "none";
+                                const image = event.currentTarget;
+                                const fallback = vpsMetadataImage(item.teacherImageUrl);
+                                if (fallback && fallback !== image.src && image.dataset.fallbackUsed !== "1") {
+                                  image.dataset.fallbackUsed = "1";
+                                  image.src = fallback;
+                                  return;
+                                }
+                                image.style.display = "none";
                               }}
                             />
                           ) : (
