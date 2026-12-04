@@ -7,8 +7,7 @@ export const dynamic = "force-dynamic";
  * deployed to the VPS. Until then, the existing live API stays untouched.
  * Never send authenticated requests to an arbitrary host.
  */
-function privateApiOrigin(): string {
-  const configured = process.env.PWMAX_PRIVATE_API_ORIGIN || "https://pwmax.live";
+function privateApiOrigin(configured = process.env.PWMAX_PRIVATE_API_ORIGIN || "https://pwmax.live"): string {
   const url = new URL(configured);
   const host = url.hostname.toLowerCase();
   const loopback = host === "127.0.0.1" || host === "localhost";
@@ -21,9 +20,22 @@ function privateApiOrigin(): string {
   return url.origin;
 }
 
+// Cut over recorded auxiliary requests independently of playback, live
+// WebSocket/chat and other private APIs. Only enable after the destination
+// implements the same authentication and lecture entitlement checks.
+function isRecordedAuxRequest(method: string, pathname: string, query: URLSearchParams): boolean {
+  return method === "GET" && (
+    pathname === "/api/lecture-polls" ||
+    (pathname === "/api/lecture-aux" && query.get("feed") === "comments")
+  );
+}
+
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
-  const target = new URL(`/api/${(path || []).map(encodeURIComponent).join("/")}`, privateApiOrigin());
+  const pathname = `/api/${(path || []).map(encodeURIComponent).join("/")}`;
+  const recordedAux = isRecordedAuxRequest(request.method, pathname, request.nextUrl.searchParams);
+  const recordedOrigin = recordedAux ? process.env.PWMAX_RECORDED_AUX_API_ORIGIN : undefined;
+  const target = new URL(pathname, privateApiOrigin(recordedOrigin));
   for (const [key, value] of request.nextUrl.searchParams) target.searchParams.append(key, value);
 
   const headers = new Headers(request.headers);
@@ -61,7 +73,11 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const out = new Headers(response.headers);
   out.delete("content-encoding");
   out.delete("content-length");
-  out.set("cache-control", "no-store");
+  out.set("cache-control", recordedAux ? "private, no-store" : "no-store");
+  if (recordedAux) {
+    out.set("cdn-cache-control", "no-store");
+    out.set("cloudflare-cdn-cache-control", "no-store");
+  }
 
   return new Response(response.body, {
     status: response.status,
