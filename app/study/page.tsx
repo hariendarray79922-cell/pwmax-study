@@ -434,139 +434,95 @@ function directResourceUrl(value: any, inheritedBase = "", seen = new Set<any>()
   return "";
 }
 
-function normalizeAttachmentRows(payload: any): LectureAttachment[] {
-  const candidates = [
-    payload?.items,
-    payload?.data?.items,
-    payload?.attachments,
-    payload?.data?.attachments,
-    payload?.resources,
-    payload?.data?.resources,
-  ];
-
-  const rows = candidates.find(Array.isArray) || [];
-  const seen = new Set<string>();
-
-  const positiveNumber = (...values: unknown[]) => {
-    for (const v of values) {
-      if (
-        (typeof v === "number" || (typeof v === "string" && v.trim())) &&
-        Number.isFinite(Number(v)) &&
-        Number(v) > 0
-      ) {
-        return Number(v);
+{attachmentResolvedKind(item) === "dpp_test" ? (
+  <button
+    type="button"
+    onClick={() => {
+      const qId = safeString(item.testId || item.dppId);
+      if (!qId) return;
+      const params = new URLSearchParams({
+        batchId: attachmentPanel.batchId,
+        testId: qId,
+        exerciseId: safeString(item.dppId || qId),
+        batchScheduleId: attachmentPanel.scheduleId,
+      });
+      if (attachmentPanel.subjectId) {
+        params.set("subjectId", attachmentPanel.subjectId);
       }
-    }
-    return undefined;
-  };
-
-  return (rows as any[])
-    .map((row, index) => {
-      const raw = row && typeof row === "object" ? row : { url: row };
-      const title = safeString(
-        raw.title ||
-          raw.topic ||
-          raw.name ||
-          raw.note ||
-          raw.label ||
-          `Attachment ${index + 1}`
+      router.push(
+        `/study/tests/${encodeURIComponent(qId)}?${params.toString()}`,
+        { scroll: false }
       );
-      const url =
-        directResourceUrl(raw.url) ||
-        directResourceUrl(raw) ||
-        directResourceUrl(raw.file) ||
-        directResourceUrl(raw.attachment) ||
-        directResourceUrl(raw.attachmentIds);
-      const testId = safeString(
-        raw.testId ||
-          raw.test_id ||
-          raw.dppTestId ||
-          raw.dpp_test_id ||
-          raw.test?._id ||
-          raw.test?.id
-      );
-      const dppId = safeString(
-        raw.dppId ||
-          raw.dpp_id ||
-          raw.exerciseId ||
-          raw.exercise_id ||
-          raw._id ||
-          raw.id
-      );
-      const rawKind = safeString(
-        raw.kind || raw.type || raw.contentType
-      ).toLowerCase();
-      const text = `${rawKind} ${title}`.toLowerCase();
+    }}
+    style={{
+      padding: "8px 16px",
+      borderRadius: "8px",
+      background: "#5a4bda",
+      color: "#fff",
+      fontWeight: 600,
+      fontSize: "13px",
+      border: "none",
+      cursor: "pointer",
+      whiteSpace: "nowrap",
+    }}
+  >
+    Start
+  </button>
+) : (
+  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+    <button
+      type="button"
+      title="View PDF"
+      aria-label="View PDF"
+      onClick={() => {
+        const pdfUrl = safeString(item.url);
+        if (!pdfUrl) return;
+        if (!viewStudyFile(pdfUrl)) {
+          window.open(pdfUrl, "_blank", "noopener,noreferrer");
+        }
+      }}
+      style={{
+        width: "36px",
+        height: "36px",
+        borderRadius: "8px",
+        border: "1px solid #e2e8f0",
+        background: "#f8fafc",
+        color: "#0f172a",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "pointer",
+      }}
+    >
+      <StudyEyeIcon />
+    </button>
 
-      let kind: LectureAttachment["kind"] = "file";
-      if (rawKind === "note" || rawKind === "notes" || text.includes("notes")) {
-        kind = "note";
-      } else if (
-        rawKind === "dpp_pdf" ||
-        (text.includes("dpp") && Boolean(url))
-      ) {
-        kind = "dpp_pdf";
-      } else if (
-        rawKind === "dpp_test" ||
-        rawKind.includes("dpp_quiz") ||
-        (!url && Boolean(testId || dppId) && /dpp|quiz|test/.test(text))
-      ) {
-        kind = "dpp_test";
-      }
-
-      // Real PDF/file URL always wins over a quiz label
-      if (url && kind === "dpp_test") {
-        kind = /dpp|practice|assignment/.test(text) ? "dpp_pdf" : "file";
-      }
-
-      // Missing URL on a PDF item should not stay broken if quiz IDs exist
-      if (!url && (kind === "note" || kind === "dpp_pdf") && (testId || dppId)) {
-        kind = "dpp_test";
-      }
-
-      const normalizedUrl = safeString(url)
-        .replace(/^https?:\/\//i, "")
-        .replace(/[?#].*$/, "")
-        .replace(/\/+$/, "")
-        .toLowerCase();
-      const key = normalizedUrl
-        ? `file|${normalizedUrl}`
-        : testId
-        ? `test|${testId.toLowerCase()}`
-        : kind === "dpp_test" && dppId
-        ? `dpp-test|${dppId.toLowerCase()}`
-        : `${kind}|${dppId.toLowerCase()}|${title.toLowerCase()}`;
-
-      if (seen.has(key)) return null;
-      seen.add(key);
-
-      return {
-        id: safeString(raw.id || raw._id) || `attachment-${index + 1}`,
-        kind,
-        title,
-        url: url || undefined,
-        testId: testId || undefined,
-        dppId: dppId || undefined,
-        totalQuestions:
-          kind === "dpp_test"
-            ? positiveNumber(raw.totalQuestions, raw.test?.totalQuestions)
-            : undefined,
-        totalMarks:
-          kind === "dpp_test"
-            ? positiveNumber(raw.totalMarks, raw.test?.totalMarks)
-            : undefined,
-        durationMinutes:
-          kind === "dpp_test"
-            ? positiveNumber(
-                raw.durationMinutes,
-                raw.maxDuration,
-                raw.test?.maxDuration
-              )
-            : undefined,
-      } satisfies LectureAttachment;
-    })
-    .filter(Boolean) as LectureAttachment[];
-}
+    <button
+      type="button"
+      title="Download PDF"
+      aria-label="Download PDF"
+      onClick={() => {
+        const pdfUrl = safeString(item.url);
+        if (!pdfUrl) return;
+        downloadStudyFile(pdfUrl, item.title || "document.pdf");
+      }}
+      style={{
+        width: "36px",
+        height: "36px",
+        borderRadius: "8px",
+        border: "1px solid #e2e8f0",
+        background: "#f8fafc",
+        color: "#0f172a",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "pointer",
+      }}
+    >
+      <StudyDownloadIcon />
+    </button>
+  </div>
+)}
 
 
 function attachmentIdentity(item: LectureAttachment) {
