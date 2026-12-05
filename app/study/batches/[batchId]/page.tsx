@@ -789,7 +789,7 @@ async function fetchJson(path: string, signal: AbortSignal, force = false) {
       vpsBatchMetadata.set(batchId, { at: Date.now(), payload: normalized });
       return route === "/api/batch-subjects" ? { success: true, batchId, subjects } : normalized;
     }
-    if (payload.batchId !== batchId) throw new Error("Batch response mismatch");
+    if (route !== "/api/weekly-schedules" && payload.batchId !== batchId) throw new Error("Batch response mismatch");
     if (route === "/api/test-instructions") {
       if (payload.testId !== target.searchParams.get("testId") || !(payload.syllabusHtml || payload.data?.syllabus)) throw new Error("Syllabus unavailable or test mismatch");
       return payload;
@@ -927,22 +927,41 @@ function attachmentSubjectId(item: ClassItem, batchSubjects: any[]): string {
 }
 
 function normalizeClass(raw: any, index: number): ClassItem {
+  const nestedCard =
+    raw?.videoDetails ||
+    raw?.notesDetails ||
+    raw?.bulkScheduleDetails ||
+    {};
+
   const detail =
     raw?.data ||
     raw?.schedule ||
     raw?.scheduleDetails ||
     raw?.raw ||
+    nestedCard ||
     raw ||
     {};
+
+  const src =
+    nestedCard && Object.keys(nestedCard).length
+      ? nestedCard
+      : detail;
 
   const teacher =
     raw?.teacher ||
     raw?.faculty ||
     raw?.teacherDetails ||
-    detail?.teacher ||
-    detail?.faculty ||
-    detail?.teacherDetails ||
+    src?.teacher ||
+    src?.faculty ||
+    src?.teacherDetails ||
     {};
+
+  const subjectObj =
+    typeof src?.subjectId === "object" && src?.subjectId
+      ? src.subjectId
+      : typeof raw?.subjectId === "object" && raw?.subjectId
+      ? raw.subjectId
+      : {};
 
   return {
     id: firstText(
@@ -950,47 +969,47 @@ function normalizeClass(raw: any, index: number): ClassItem {
       raw?._id,
       raw?.childId,
       raw?.scheduleId,
-      detail?.id,
-      detail?._id,
-      detail?.childId,
-      detail?.scheduleId,
+      src?.id,
+      src?._id,
+      src?.childId,
+      src?.scheduleId,
       String(index)
     ),
     childId: firstText(
       raw?.childId,
       raw?.videoId,
+      raw?.videoDetails?.videoDetails?._id,
       raw?.videoDetails?._id,
-      detail?.childId,
-      detail?.videoId,
-      detail?.videoDetails?._id
+      src?.childId,
+      src?.videoId,
+      src?.videoDetails?._id
     ),
     subjectId: firstText(
-      raw?.subjectId,
-      raw?.batchSubjectId,
-      raw?.subject?._id,
-      detail?.subjectId,
-      detail?.batchSubjectId,
-      detail?.subject?._id
+      subjectObj?._id,
+      subjectObj?.id,
+      typeof src?.subjectId === "string" ? src.subjectId : "",
+      src?.batchSubjectId,
+      typeof raw?.subjectId === "string" ? raw.subjectId : "",
+      raw?.batchSubjectId
     ),
     title: firstText(
-      raw?.title,
+      src?.topic,
+      src?.title,
+      src?.name,
+      src?.videoDetails?.name,
       raw?.topic,
+      raw?.title,
       raw?.name,
-      raw?.videoDetails?.name,
-      detail?.title,
-      detail?.topic,
-      detail?.name,
-      detail?.videoDetails?.name,
-      detail?.testName,
-      detail?.noteTitle,
-      detail?.description,
+      src?.testName,
+      src?.noteTitle,
+      src?.description,
       "Schedule"
     ),
     teacherName: firstText(
       raw?.teacherName,
       raw?.facultyName,
-      detail?.teacherName,
-      detail?.facultyName,
+      src?.teacherName,
+      src?.facultyName,
       teacher?.name,
       "PW Faculty"
     ),
@@ -998,34 +1017,34 @@ function normalizeClass(raw: any, index: number): ClassItem {
       raw?.teacherImageUrl,
       raw?.teacher_image_url,
       raw?.facultyImage,
-      detail?.teacherImageUrl,
-      detail?.teacher_image_url,
-      detail?.facultyImage,
+      src?.teacherImageUrl,
+      src?.teacher_image_url,
+      src?.facultyImage,
       teacher?.imageUrl,
       teacher?.image,
       teacher?.profilePic
     ),
     startTime: firstText(
+      src?.startTime,
+      src?.date,
+      src?.scheduledAt,
       raw?.startTime,
       raw?.date,
-      raw?.scheduledAt,
-      detail?.startTime,
-      detail?.date,
-      detail?.scheduledAt
+      raw?.scheduledAt
     ),
     endTime: firstText(
+      src?.endTime,
+      src?.endsAt,
+      src?.endDate,
       raw?.endTime,
       raw?.endsAt,
-      raw?.endDate,
-      detail?.endTime,
-      detail?.endsAt,
-      detail?.endDate
+      raw?.endDate
     ),
     status: firstText(
+      src?.status,
+      src?.tag,
       raw?.status,
-      raw?.tag,
-      detail?.status,
-      detail?.tag
+      raw?.tag
     ),
     raw,
   };
@@ -1335,15 +1354,46 @@ function scheduleVisual(item: ClassItem): {
   };
 }
 
+function extractPwHomeworkPdfs(src: any): Array<{ title: string; url: string }> {
+  const hws = Array.isArray(src?.homeworkIds) ? src.homeworkIds : [];
+  const out: Array<{ title: string; url: string }> = [];
+  for (const hw of hws) {
+    const hwTitle = firstText(hw?.topic, hw?.name, "Notes");
+    const atts = Array.isArray(hw?.attachmentIds) ? hw.attachmentIds : [];
+    for (const att of atts) {
+      const base = firstText(att?.baseUrl, "https://static.pw.live/").replace(/\/+$/, "");
+      const key = firstText(att?.key, att?.url, att?.pdfUrl).replace(/^\/+/, "");
+      const fullUrl = /^https?:\/\//i.test(key) ? key : key ? `${base}/${key}` : "";
+      if (fullUrl) {
+        out.push({ title: firstText(att?.name, hwTitle, "Notes"), url: fullUrl });
+      }
+    }
+  }
+  return out;
+}
+
 function scheduleDirectUrl(item: ClassItem) {
   const raw: any = item.raw || {};
+  const nestedCard =
+    raw?.videoDetails ||
+    raw?.notesDetails ||
+    raw?.bulkScheduleDetails ||
+    {};
   const detail =
     raw?.data ||
     raw?.schedule ||
     raw?.scheduleDetails ||
     raw?.raw ||
+    nestedCard ||
     raw ||
     {};
+
+  const hwPdfs = [
+    ...extractPwHomeworkPdfs(nestedCard),
+    ...extractPwHomeworkPdfs(detail),
+    ...extractPwHomeworkPdfs(raw),
+  ];
+  if (hwPdfs.length) return hwPdfs[0].url;
 
   return firstText(
     raw?.noteUrl,
@@ -1380,7 +1430,6 @@ function scheduleDirectUrl(item: ClassItem) {
     detail?.homework?.pdfUrl
   );
 }
-
 function scheduleTestId(item: ClassItem) {
   const raw: any = item.raw || {};
   const detail =
