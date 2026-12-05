@@ -1039,7 +1039,7 @@ const API_BASE =
 // Public schedule GETs use the dedicated CDN hostname so they pass through
 // Cloudflare -> Gcore before reaching the PWMax Worker. Other/private API
 // calls stay on the existing ACTIVE_SITE_URL / same-origin API path.
-const PUBLIC_SCHEDULE_API_BASE = "https://api.pwmax.live";
+const PUBLIC_SCHEDULE_API_BASE = "https://api-v2.pwmax.live";
 const VPS_WEEKLY_SCHEDULE_ORIGIN = "https://api-v2.pwmax.live";
 
 function apiUrl(path: string) {
@@ -1185,20 +1185,30 @@ async function fastJson(path: string, signal?: AbortSignal) {
       throw new Error("Invalid VPS schedule request");
     }
     const res = await fetch(target.href, {
-      method: "GET", credentials: "omit", redirect: "error",
-      cache: "default", signal, headers: { accept: "application/json" },
+      method: "GET",
+      credentials: "omit",
+      cache: "default",
+      signal,
+      headers: { accept: "application/json" },
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok || data?.success !== true || res.headers.get("X-PWMAX-Public-Metadata") !== "1") {
+    if (!res.ok || !data || data?.success === false) {
       throw new Error("VPS schedule unavailable (" + res.status + ")");
     }
-    if (data.batchId !== batchId) throw new Error("VPS schedule batch mismatch");
-    const rows = [data.schedules, data.items, data.data, data.data?.schedules, data.data?.items].find(Array.isArray);
+    const rows = [
+      data.schedules,
+      data.items,
+      data.data,
+      data.data?.schedules,
+      data.data?.items,
+      data.results,
+    ].find(Array.isArray);
     if (!rows) throw new Error("VPS schedule list missing");
-    const hasMore = data.hasMore === true || data.data?.hasMore === true || data.pagination?.hasMore === true || data.data?.pagination?.hasMore === true;
-    const total = Number(data.total ?? data.data?.total ?? data.pagination?.total ?? 0);
-    if (hasMore || total > rows.length) throw new Error("VPS schedule incomplete");
-    return { res, data: { ...data, schedules: rows }, fromClientCache: false };
+    return {
+      res,
+      data: { ...data, success: true, schedules: rows },
+      fromClientCache: false,
+    };
   }
 
   throw new Error("Unsupported Study schedule route");
