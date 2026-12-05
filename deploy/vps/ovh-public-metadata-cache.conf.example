@@ -1,0 +1,72 @@
+# OVH public metadata cache — REVIEW ONLY; not auto-loaded by Nginx.
+# Install HTTP-context declarations separately from the location directives below.
+# Never add a new proxy_pass or expose a new endpoint based on this file.
+# Confirm the actual eight upstream routes and their public marker before activation.
+# This candidate list is derived from existing Study client requests (batch-subjects
+# is already mapped to batch-details in that client).
+#
+# HTTP context (e.g. a reviewed file under /etc/nginx/conf.d/):
+proxy_cache_path /var/cache/nginx/pwmax-public-metadata
+    levels=1:2 keys_zone=pwmax_public_metadata:10m
+    max_size=512m inactive=10m use_temp_path=off;
+
+map $uri $pwmax_metadata_route_skip {
+    default 1;
+    ~^/(?:metadata/)?api/(?:batch-details|weekly-schedules|batch-announcements|batch-tests|test-instructions|lecture-step1-details|subject-topics|digital-books-status)$ 0;
+}
+map $request_method $pwmax_metadata_method_skip {
+    default 1;
+    GET 0;
+    HEAD 0;
+}
+map $http_authorization $pwmax_metadata_auth_skip {
+    default 1;
+    "" 0;
+}
+map $http_cookie $pwmax_metadata_cookie_skip {
+    default 1;
+    "" 0;
+}
+map $http_range $pwmax_metadata_range_skip {
+    default 1;
+    "" 0;
+}
+map $http_cache_control $pwmax_metadata_reload {
+    default 0;
+    ~*(no-cache|no-store|max-age=0) 1;
+}
+map $upstream_http_x_pwmax_public_metadata $pwmax_metadata_unreviewed {
+    default 1;
+    "1" 0;
+}
+map $upstream_status $pwmax_metadata_status_skip {
+    default 1;
+    200 0;
+}
+
+# In the EXISTING reviewed public metadata reverse-proxy location ONLY,
+# uncomment/adapt these directives. Retain the current proxy_pass and CORS.
+# Do not include in a private API, playback, login, or test-submission location.
+# Set the cache directory owner to the existing Nginx worker account.
+#
+# proxy_cache pwmax_public_metadata;
+# proxy_cache_methods GET HEAD;
+# proxy_cache_key "$scheme|$host|$request_uri";
+# proxy_cache_lock on;
+# proxy_cache_lock_timeout 5s;
+# proxy_cache_valid 200 30s;
+# proxy_cache_revalidate on;
+# proxy_cache_bypass $pwmax_metadata_route_skip $pwmax_metadata_method_skip
+#                    $pwmax_metadata_auth_skip $pwmax_metadata_cookie_skip
+#                    $pwmax_metadata_range_skip $pwmax_metadata_reload;
+# proxy_no_cache $pwmax_metadata_route_skip $pwmax_metadata_method_skip
+#                $pwmax_metadata_auth_skip $pwmax_metadata_cookie_skip
+#                $pwmax_metadata_range_skip $pwmax_metadata_unreviewed
+#                $pwmax_metadata_status_skip;
+#
+# Nginx respects origin Cache-Control, Expires, Vary and Set-Cookie;
+# do not use proxy_ignore_headers or hide Set-Cookie. Origin TTL overrides
+# the 30-second fallback. Verify current origin and CDN TTL before claiming
+# freshness. Do not cache stale responses on error.
+# After backing up live config: nginx -t && systemctl reload nginx.
+# Verify public cache hits, freshness, wrong-batch isolation and auth bypass.
