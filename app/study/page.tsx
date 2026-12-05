@@ -1265,59 +1265,63 @@ function mediaValue(...values: any[]): string {
   return "";
 }
 
-function normalizeLectureForCard(item: any): Lecture {
-  const nested =
-    item?.bulkScheduleDetails ||
-    item?.scheduleDetails ||
-    item?.lectureDetails ||
-    item?.data ||
+function normalizeLectureForCard(raw: any): Lecture {
+  const nestedCard =
+    raw?.videoDetails ||
+    raw?.notesDetails ||
+    raw?.bulkScheduleDetails ||
     {};
-  const video =
-    item?.videoDetails ||
-    nested?.videoDetails ||
-    item?.video ||
-    nested?.video ||
+
+  const detail =
+    raw?.data ||
+    raw?.schedule ||
+    raw?.scheduleDetails ||
+    raw?.raw ||
+    nestedCard ||
+    raw ||
     {};
-  const subjectObj =
-    (typeof item?.subject === "object" && item?.subject) ||
-    (typeof item?.subjectId === "object" && item?.subjectId) ||
-    (typeof nested?.subject === "object" && nested?.subject) ||
-    (typeof nested?.subjectId === "object" && nested?.subjectId) ||
-    {};
+
+  const src =
+    nestedCard && typeof nestedCard === "object" && Object.keys(nestedCard).length
+      ? nestedCard
+      : detail;
 
   const teacher =
-    item?.teacher ||
-    item?.teacherDetails ||
-    item?.faculty ||
-    item?.facultyDetails ||
-    item?.teacherData ||
-    item?.facultyData ||
-    item?.teachers?.[0] ||
-    item?.faculties?.[0] ||
-    nested?.teacher ||
-    nested?.teachers?.[0] ||
-    video?.teacher ||
-    video?.faculty ||
+    raw?.teacher ||
+    raw?.faculty ||
+    raw?.teacherDetails ||
+    src?.teacher ||
+    src?.faculty ||
+    src?.teacherDetails ||
+    raw?.teachers?.[0] ||
+    src?.teachers?.[0] ||
     {};
 
+  const subjectObj =
+    typeof src?.subjectId === "object" && src?.subjectId
+      ? src.subjectId
+      : typeof raw?.subjectId === "object" && raw?.subjectId
+      ? raw.subjectId
+      : typeof src?.subject === "object" && src?.subject
+      ? src.subject
+      : typeof raw?.subject === "object" && raw?.subject
+      ? raw.subject
+      : {};
+
   let teacherImageUrl = mediaValue(
-    item?.teacherImageUrl,
-    item?.teacher_image_url,
-    item?.teacherImage,
-    item?.teacher_image,
-    item?.facultyImageUrl,
-    item?.faculty_image_url,
-    item?.facultyImage,
-    item?.faculty_image,
-    nested?.teacherImageUrl,
+    src?.teacherImageUrl,
+    src?.teacherImage,
+    src?.teacher_image_url,
+    src?.facultyImage,
+    raw?.teacherImageUrl,
+    raw?.teacherImage,
+    raw?.teacher_image_url,
+    raw?.facultyImage,
     teacher?.imageUrl,
     teacher?.image_url,
     teacher?.image,
     teacher?.profilePic,
-    teacher?.profileImage,
-    teacher?.profileImageUrl,
-    video?.teacherImageUrl,
-    video?.facultyImageUrl
+    teacher?.profileImage
   );
 
   if (teacherImageUrl.startsWith("//")) {
@@ -1325,152 +1329,126 @@ function normalizeLectureForCard(item: any): Lecture {
   }
 
   let scheduleImageUrl = mediaValue(
-    item?.scheduleImageUrl,
-    item?.schedule_image_url,
-    item?.thumbnailUrl,
-    item?.thumbnail_url,
-    nested?.thumbnailUrl,
-    video?.thumbnailUrl,
-    video?.imageUrl,
-    video?.image,
-    item?.imageUrl,
-    item?.image
+    src?.scheduleImageUrl,
+    src?.thumbnailUrl,
+    src?.imageUrl,
+    src?.image,
+    raw?.scheduleImageUrl,
+    raw?.thumbnailUrl,
+    raw?.imageUrl,
+    raw?.image
   );
 
   if (scheduleImageUrl.startsWith("//")) {
     scheduleImageUrl = `https:${scheduleImageUrl}`;
   }
 
-  const teacherId = String(
-    item?.teacherId ||
-      item?.teacher_id ||
-      item?.facultyId ||
-      item?.faculty_id ||
-      nested?.teacherId ||
-      teacher?._id ||
-      teacher?.id ||
-      ""
-  ).trim();
-
   const subjectName = String(
-    item?.subjectName ||
-      item?.subject_name ||
-      nested?.subjectName ||
-      subjectObj?.name ||
-      subjectObj?.subject ||
+    subjectObj?.name ||
+      raw?.subjectName ||
+      src?.subjectName ||
       ""
   ).trim();
 
   const title = String(
-    item?.title ||
-      item?.topic ||
-      item?.classTitle ||
-      item?.name ||
-      nested?.title ||
-      nested?.topic ||
-      nested?.classTitle ||
-      nested?.name ||
-      video?.name ||
-      video?.title ||
+    src?.topic ||
+      src?.title ||
+      src?.name ||
+      src?.videoDetails?.name ||
+      raw?.topic ||
+      raw?.title ||
+      raw?.name ||
+      src?.testName ||
+      src?.noteTitle ||
+      src?.description ||
       "Class"
   ).trim();
 
   const teacherName = String(
-    item?.teacherName ||
-      item?.teacher_name ||
-      item?.facultyName ||
-      item?.faculty_name ||
-      nested?.teacherName ||
+    raw?.teacherName ||
+      raw?.facultyName ||
+      src?.teacherName ||
+      src?.facultyName ||
       teacher?.name ||
       teacher?.fullName ||
-      teacher?.displayName ||
       subjectName ||
       "PW Faculty"
   ).trim();
 
   const startTime = String(
-    item?.startTime ||
-      item?.start_time ||
-      item?.start ||
-      item?.date ||
-      item?.scheduledAt ||
-      nested?.startTime ||
-      nested?.start_time ||
-      nested?.date ||
+    src?.startTime ||
+      src?.date ||
+      src?.scheduledAt ||
+      raw?.startTime ||
+      raw?.date ||
+      raw?.scheduledAt ||
       ""
   ).trim();
 
   const endTime = String(
-    item?.endTime ||
-      item?.end_time ||
-      item?.end ||
-      item?.endsAt ||
-      item?.endDate ||
-      nested?.endTime ||
-      nested?.end_time ||
+    src?.endTime ||
+      src?.endsAt ||
+      src?.endDate ||
+      raw?.endTime ||
+      raw?.endsAt ||
+      raw?.endDate ||
       ""
   ).trim();
 
   const subjectId = String(
-    (typeof item?.subjectId === "string" ? item.subjectId : "") ||
-      item?.batchSubjectId ||
-      item?.subject_id ||
-      (typeof nested?.subjectId === "string" ? nested.subjectId : "") ||
-      subjectObj?._id ||
+    subjectObj?._id ||
       subjectObj?.id ||
+      (typeof src?.subjectId === "string" ? src.subjectId : "") ||
+      src?.batchSubjectId ||
+      (typeof raw?.subjectId === "string" ? raw.subjectId : "") ||
+      raw?.batchSubjectId ||
       ""
   ).trim();
 
+  const id = String(
+    raw?.id ||
+      raw?._id ||
+      raw?.childId ||
+      raw?.scheduleId ||
+      src?.id ||
+      src?._id ||
+      src?.childId ||
+      src?.scheduleId ||
+      `${title}-${startTime}`
+  ).trim();
+
+  const childId = String(
+    raw?.childId ||
+      raw?.videoId ||
+      raw?.videoDetails?.videoDetails?._id ||
+      raw?.videoDetails?._id ||
+      src?.childId ||
+      src?.videoId ||
+      src?.videoDetails?._id ||
+      id
+  ).trim();
+
+  const scheduleIdVal = String(
+    raw?.scheduleId ||
+      raw?.batchScheduleId ||
+      raw?._id ||
+      src?.scheduleId ||
+      src?._id ||
+      id
+  ).trim();
+
   return {
-    ...item,
-    raw: item?.raw || item,
-    id: String(
-      item?.id ||
-        item?._id ||
-        nested?._id ||
-        nested?.id ||
-        item?.childId ||
-        item?.scheduleId ||
-        `${title}-${startTime}`
-    ),
-    batchId: String(item?.batchId || item?.batch_id || nested?.batchId || ""),
+    ...raw,
+    raw: raw?.raw || raw,
+    id,
+    batchId: String(raw?.batchId || src?.batchId || ""),
     subjectId,
-    childId: String(
-      item?.childId ||
-        item?.videoId ||
-        nested?.childId ||
-        video?._id ||
-        video?.id ||
-        item?.id ||
-        item?._id ||
-        ""
-    ),
-    scheduleId: String(
-      item?.scheduleId ||
-        item?.schedule_id ||
-        nested?._id ||
-        nested?.id ||
-        item?._id ||
-        item?.id ||
-        ""
-    ),
-    subjectPath: String(
-      item?.subjectPath ||
-        item?.subject_path ||
-        item?.topicSlug ||
-        item?.topic_slug ||
-        item?.slug ||
-        nested?.slug ||
-        ""
-    ),
-    subjectSlug: String(
-      item?.subjectSlug ||
-        item?.subject_slug ||
-        subjectObj?.slug ||
-        ""
-    ),
-    slug: String(item?.slug || nested?.slug || ""),
-    topicSlug: String(item?.topicSlug || item?.topic_slug || nested?.topicSlug || ""),
+    childId,
+    scheduleId: scheduleIdVal,
+    subjectPath: String(raw?.subjectPath || src?.subjectPath || src?.slug || raw?.slug || ""),
+    subjectSlug: String(raw?.subjectSlug || src?.subjectSlug || subjectObj?.slug || ""),
+    slug: String(raw?.slug || src?.slug || ""),
+    topicSlug: String(raw?.topicSlug || src?.topicSlug || ""),
     title,
     teacherName,
     teacherImageUrl,
@@ -1479,20 +1457,19 @@ function normalizeLectureForCard(item: any): Lecture {
     image: scheduleImageUrl,
     thumbnailUrl: scheduleImageUrl,
     subjectName,
-    contentType: String(
-      item?.contentType ||
-        item?.content_type ||
-        item?.materialType ||
-        item?.material_type ||
-        nested?.contentType ||
-        ""
-    ),
-    type: String(item?.type || item?.classType || item?.videoType || nested?.type || ""),
+    contentType: String(raw?.contentType || src?.contentType || ""),
+    type: String(raw?.type || src?.type || ""),
     startTime,
     endTime,
-    status: item?.status || nested?.status,
-    isLocked: Boolean(item?.isLocked ?? nested?.isLocked),
-    teacherId,
+    status: src?.status || src?.tag || raw?.status || raw?.tag,
+    isLocked: Boolean(raw?.isLocked ?? src?.isLocked),
+    teacherId: String(
+      raw?.teacherId ||
+        src?.teacherId ||
+        teacher?._id ||
+        teacher?.id ||
+        ""
+    ).trim(),
   };
 }
 
