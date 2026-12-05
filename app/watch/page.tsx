@@ -1052,34 +1052,7 @@ fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
     });
     return () => controller.abort();
   }, [params.parentId, params.childId, playbackKind, isYoutubeVideo]);
-  // Recorded timeline (slides) loads alongside polls as soon as a recorded
-  // lecture is identified, without waiting for a panel or subjectId.
-  useEffect(() => {
-    if (playbackKind !== "recorded" || !params.parentId || !params.childId ||
-        isYoutubeVideo || recordedSlidesLoadedRef.current) return;
-    const controller = new AbortController();
-    const timelineQs = new URLSearchParams({
-      batchId: params.parentId,
-      scheduleId: params.childId,
-      page: "1",
-      limit: "100",
-    });
-    if (params.subjectId) timelineQs.set("subjectId", params.subjectId);
 
-    void fetch(
-      "https://api-v2.pwmax.live/api/recorded-timeline?" + timelineQs.toString(),
-      { cache: "default", signal: controller.signal }
-    )
-      .then(async r => (r.ok ? r.json().catch(() => null) : null))
-      .then(timelineBody => {
-        if (controller.signal.aborted || !timelineBody?.success) return;
-        applyTimelineData(timelineBody);
-        recordedSlidesLoadedRef.current = true;
-      })
-      .catch(() => {});
-
-    return () => controller.abort();
-  }, [params.parentId, params.childId, params.subjectId, playbackKind, isYoutubeVideo, applyTimelineData]);
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
@@ -1836,6 +1809,64 @@ fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
     validSlides.sort((x,y) => x.time-y.time);
     setSlides(validSlides);
   }, []);
+  // Recorded timeline (slides) loads immediately after applyTimelineData is declared.
+  useEffect(() => {
+    if (playbackKind !== "recorded" || !params.parentId || !params.childId ||
+        isYoutubeVideo || recordedSlidesLoadedRef.current) return;
+    const controller = new AbortController();
+    const timelineQs = new URLSearchParams({
+      batchId: params.parentId,
+      scheduleId: params.childId,
+      page: "1",
+      limit: "100",
+    });
+    if (params.subjectId) timelineQs.set("subjectId", params.subjectId);
+
+    void fetch(
+      "https://api-v2.pwmax.live/api/recorded-timeline?" + timelineQs.toString(),
+      { cache: "default", signal: controller.signal }
+    )
+      .then(async r => (r.ok ? r.json().catch(() => null) : null))
+      .then(timelineBody => {
+        if (controller.signal.aborted || !timelineBody?.success) return;
+        applyTimelineData(timelineBody);
+        recordedSlidesLoadedRef.current = true;
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [params.parentId, params.childId, params.subjectId, playbackKind, isYoutubeVideo, applyTimelineData]);
+
+  // Preload Attachments for BOTH Recorded and Live lectures so the 3-dots menu opens instantly.
+  const attachmentsLoadedKeyRef = useRef("");
+  useEffect(() => {
+    if (playbackKind === "checking" || !params.parentId || !params.childId) return;
+    const scopeKey = `${params.parentId}:${params.childId}:${params.subjectId}:${scheduleSlug}`;
+    if (attachmentsLoadedKeyRef.current === scopeKey) return;
+    attachmentsLoadedKeyRef.current = scopeKey;
+    const controller = new AbortController();
+    const qs = new URLSearchParams({
+      batchId: params.parentId,
+      scheduleId: params.childId,
+      subjectId: params.subjectId,
+      title: params.title,
+      scheduleSlug: scheduleSlug,
+    });
+    void fetch(`/api/schedule-details?${qs.toString()}`, {
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(r => (r.ok ? r.json().catch(() => null) : null))
+      .then(json => {
+        if (!controller.signal.aborted && json?.success && Array.isArray(json.items)) {
+          setAttachments(json.items);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) attachmentsLoadedKeyRef.current = "";
+      });
+    return () => controller.abort();
+  }, [playbackKind, params.parentId, params.childId, params.subjectId, params.title, scheduleSlug]);
 
   const recordedAuxVisible = activePanel === "chat" || activePanel === "timeline";
   // RECORDED: first opening Comments OR Timeline loads both in ONE GET.
@@ -2701,14 +2732,23 @@ const readPage = async (withCursor: boolean) => {
   const fetchAttachments = async () => {
     if (activePanel === 'attachments') { setActivePanel('none'); return; }
     setActivePanel('attachments');
+    if (attachments.length > 0) return;
     setLoadingAttachments(true);
     try {
-      const qs = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId, subjectId: params.subjectId, title: params.title, scheduleSlug: scheduleSlug });
+      const qs = new URLSearchParams({
+        batchId: params.parentId,
+        scheduleId: params.childId,
+        subjectId: params.subjectId,
+        title: params.title,
+        scheduleSlug: scheduleSlug,
+      });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) setAttachments(json.items);
       else setAttachments([]);
-    } catch (e) { setAttachments([]); }
+    } catch {
+      setAttachments([]);
+    }
     setLoadingAttachments(false);
   };
 
