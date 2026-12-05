@@ -2668,12 +2668,16 @@ export default function StudyPage() {
     const controller = new AbortController();
     const requestId = ++scheduleRequestRef.current;
 
-    async function loadSchedule() {
+    let refreshing = false;
+    async function loadSchedule(background = false) {
+      if (controller.signal.aborted || refreshing) return;
       const batchId = scheduleId(selectedBatch);
 
-      setLoading(true);
-      setScheduleMessage("");
-      setLectures([]);
+      if (!background) {
+        setLoading(true);
+        setScheduleMessage("");
+        setLectures([]);
+      }
 
       if (!/^[0-9a-f]{24}$/.test(batchId)) {
         setScheduleMessage("Batch ID is missing.");
@@ -2681,6 +2685,7 @@ export default function StudyPage() {
         return;
       }
 
+      refreshing = true;
       try {
         // LOW-API mode: selected batch already stores the schedule/API id.
         // Skip the extra /api/db-batch preflight request.
@@ -2702,6 +2707,7 @@ export default function StudyPage() {
         if (controller.signal.aborted || requestId !== scheduleRequestRef.current) return;
 
         if (!res.ok || !data?.success) {
+          if (background) return;
           setLectures([]);
           setScheduleMessage(
             String(data?.message || data?.detail || "Schedule API failed")
@@ -2727,22 +2733,38 @@ export default function StudyPage() {
         preloadTeacherImages(items);
       } catch (error: any) {
         if (
-          error?.name !== "AbortError" &&
+          !background && error?.name !== "AbortError" &&
           requestId === scheduleRequestRef.current
         ) {
           setLectures([]);
           setScheduleMessage("VPS schedule unavailable. Please try again.");
         }
       } finally {
-        if (requestId === scheduleRequestRef.current) {
+        refreshing = false;
+        if (!background && !controller.signal.aborted && requestId === scheduleRequestRef.current) {
           setLoading(false);
         }
       }
     }
 
     void loadSchedule();
-
-    return () => controller.abort();
+    // Keep the public, batch-validated schedule fresh while the page is visible.
+    // Respect HTTP/CDN caching, avoid overlapping requests and preserve existing
+    // cards if a background refresh fails. Never switch to a private API.
+    const refreshVisibleSchedule = () => {
+      if (document.visibilityState === "visible" && String(date || localToday()).slice(0, 10) >= localToday()) {
+        void loadSchedule(true);
+      }
+    };
+    const pollTimer = window.setInterval(refreshVisibleSchedule, 60_000);
+    document.addEventListener("visibilitychange", refreshVisibleSchedule);
+    window.addEventListener("focus", refreshVisibleSchedule);
+    return () => {
+      window.clearInterval(pollTimer);
+      document.removeEventListener("visibilitychange", refreshVisibleSchedule);
+      window.removeEventListener("focus", refreshVisibleSchedule);
+      controller.abort();
+    };
   }, [selectedBatch, date]);
 
   function selectBatch(id: string) {
