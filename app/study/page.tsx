@@ -1266,6 +1266,25 @@ function mediaValue(...values: any[]): string {
 }
 
 function normalizeLectureForCard(item: any): Lecture {
+  const nested =
+    item?.bulkScheduleDetails ||
+    item?.scheduleDetails ||
+    item?.lectureDetails ||
+    item?.data ||
+    {};
+  const video =
+    item?.videoDetails ||
+    nested?.videoDetails ||
+    item?.video ||
+    nested?.video ||
+    {};
+  const subjectObj =
+    (typeof item?.subject === "object" && item?.subject) ||
+    (typeof item?.subjectId === "object" && item?.subjectId) ||
+    (typeof nested?.subject === "object" && nested?.subject) ||
+    (typeof nested?.subjectId === "object" && nested?.subjectId) ||
+    {};
+
   const teacher =
     item?.teacher ||
     item?.teacherDetails ||
@@ -1275,8 +1294,10 @@ function normalizeLectureForCard(item: any): Lecture {
     item?.facultyData ||
     item?.teachers?.[0] ||
     item?.faculties?.[0] ||
-    item?.videoDetails?.teacher ||
-    item?.videoDetails?.faculty ||
+    nested?.teacher ||
+    nested?.teachers?.[0] ||
+    video?.teacher ||
+    video?.faculty ||
     {};
 
   let teacherImageUrl = mediaValue(
@@ -1288,14 +1309,15 @@ function normalizeLectureForCard(item: any): Lecture {
     item?.faculty_image_url,
     item?.facultyImage,
     item?.faculty_image,
+    nested?.teacherImageUrl,
     teacher?.imageUrl,
     teacher?.image_url,
     teacher?.image,
     teacher?.profilePic,
     teacher?.profileImage,
     teacher?.profileImageUrl,
-    item?.videoDetails?.teacherImageUrl,
-    item?.videoDetails?.facultyImageUrl
+    video?.teacherImageUrl,
+    video?.facultyImageUrl
   );
 
   if (teacherImageUrl.startsWith("//")) {
@@ -1307,8 +1329,10 @@ function normalizeLectureForCard(item: any): Lecture {
     item?.schedule_image_url,
     item?.thumbnailUrl,
     item?.thumbnail_url,
-    item?.videoDetails?.thumbnailUrl,
-    item?.videoDetails?.imageUrl,
+    nested?.thumbnailUrl,
+    video?.thumbnailUrl,
+    video?.imageUrl,
+    video?.image,
     item?.imageUrl,
     item?.image
   );
@@ -1322,16 +1346,32 @@ function normalizeLectureForCard(item: any): Lecture {
       item?.teacher_id ||
       item?.facultyId ||
       item?.faculty_id ||
+      nested?.teacherId ||
       teacher?._id ||
       teacher?.id ||
+      ""
+  ).trim();
+
+  const subjectName = String(
+    item?.subjectName ||
+      item?.subject_name ||
+      nested?.subjectName ||
+      subjectObj?.name ||
+      subjectObj?.subject ||
       ""
   ).trim();
 
   const title = String(
     item?.title ||
       item?.topic ||
+      item?.classTitle ||
       item?.name ||
-      item?.videoDetails?.name ||
+      nested?.title ||
+      nested?.topic ||
+      nested?.classTitle ||
+      nested?.name ||
+      video?.name ||
+      video?.title ||
       "Class"
   ).trim();
 
@@ -1340,33 +1380,67 @@ function normalizeLectureForCard(item: any): Lecture {
       item?.teacher_name ||
       item?.facultyName ||
       item?.faculty_name ||
+      nested?.teacherName ||
       teacher?.name ||
       teacher?.fullName ||
       teacher?.displayName ||
-      item?.subjectName ||
+      subjectName ||
       "PW Faculty"
+  ).trim();
+
+  const startTime = String(
+    item?.startTime ||
+      item?.start_time ||
+      item?.start ||
+      item?.date ||
+      item?.scheduledAt ||
+      nested?.startTime ||
+      nested?.start_time ||
+      nested?.date ||
+      ""
+  ).trim();
+
+  const endTime = String(
+    item?.endTime ||
+      item?.end_time ||
+      item?.end ||
+      item?.endsAt ||
+      item?.endDate ||
+      nested?.endTime ||
+      nested?.end_time ||
+      ""
+  ).trim();
+
+  const subjectId = String(
+    (typeof item?.subjectId === "string" ? item.subjectId : "") ||
+      item?.batchSubjectId ||
+      item?.subject_id ||
+      (typeof nested?.subjectId === "string" ? nested.subjectId : "") ||
+      subjectObj?._id ||
+      subjectObj?.id ||
+      ""
   ).trim();
 
   return {
     ...item,
+    raw: item?.raw || item,
     id: String(
       item?.id ||
         item?._id ||
+        nested?._id ||
+        nested?.id ||
         item?.childId ||
         item?.scheduleId ||
-        `${title}-${item?.startTime || ""}`
+        `${title}-${startTime}`
     ),
-    batchId: String(item?.batchId || item?.batch_id || ""),
-    subjectId: String(
-      item?.subjectId ||
-        item?.batchSubjectId ||
-        item?.subject_id ||
-        ""
-    ),
+    batchId: String(item?.batchId || item?.batch_id || nested?.batchId || ""),
+    subjectId,
     childId: String(
       item?.childId ||
         item?.videoId ||
-        item?.videoDetails?._id ||
+        nested?.childId ||
+        video?._id ||
+        video?.id ||
         item?.id ||
         item?._id ||
         ""
@@ -1374,6 +1448,8 @@ function normalizeLectureForCard(item: any): Lecture {
     scheduleId: String(
       item?.scheduleId ||
         item?.schedule_id ||
+        nested?._id ||
+        nested?.id ||
         item?._id ||
         item?.id ||
         ""
@@ -1384,16 +1460,17 @@ function normalizeLectureForCard(item: any): Lecture {
         item?.topicSlug ||
         item?.topic_slug ||
         item?.slug ||
+        nested?.slug ||
         ""
     ),
     subjectSlug: String(
       item?.subjectSlug ||
         item?.subject_slug ||
-        item?.subject?.slug ||
+        subjectObj?.slug ||
         ""
     ),
-    slug: String(item?.slug || ""),
-    topicSlug: String(item?.topicSlug || item?.topic_slug || ""),
+    slug: String(item?.slug || nested?.slug || ""),
+    topicSlug: String(item?.topicSlug || item?.topic_slug || nested?.topicSlug || ""),
     title,
     teacherName,
     teacherImageUrl,
@@ -1401,31 +1478,20 @@ function normalizeLectureForCard(item: any): Lecture {
     imageUrl: scheduleImageUrl,
     image: scheduleImageUrl,
     thumbnailUrl: scheduleImageUrl,
-    subjectName: String(item?.subjectName || item?.subject?.name || ""),
+    subjectName,
     contentType: String(
       item?.contentType ||
         item?.content_type ||
         item?.materialType ||
         item?.material_type ||
+        nested?.contentType ||
         ""
     ),
-    type: String(item?.type || item?.classType || item?.videoType || ""),
-    startTime: String(
-      item?.startTime ||
-        item?.start_time ||
-        item?.date ||
-        item?.scheduledAt ||
-        ""
-    ),
-    endTime: String(
-      item?.endTime ||
-        item?.end_time ||
-        item?.endsAt ||
-        item?.endDate ||
-        ""
-    ),
-    status: item?.status,
-    isLocked: Boolean(item?.isLocked),
+    type: String(item?.type || item?.classType || item?.videoType || nested?.type || ""),
+    startTime,
+    endTime,
+    status: item?.status || nested?.status,
+    isLocked: Boolean(item?.isLocked ?? nested?.isLocked),
     teacherId,
   };
 }
