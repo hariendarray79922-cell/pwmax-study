@@ -409,6 +409,8 @@ function directResourceUrl(value: any, inheritedBase = "", seen = new Set<any>()
     value.pdfAttachments,
     value.homework,
     value.homeworks,
+    value.homeworkIds,
+    value.videoDetails,
     value.material,
     value.materials,
     value.notesDetails,
@@ -2987,9 +2989,14 @@ export default function StudyPage() {
   }
 
   function openDirectUrl(url: string) {
-    // Eye / PDF card preview goes to the native reader in the APK.
-    // It must not trigger the WebView DownloadListener.
-    if (!viewStudyFile(url)) showToast("File link not available yet.");
+    const cleanUrl = safeString(url);
+    if (!cleanUrl) {
+      showToast("File link not available yet.");
+      return;
+    }
+    if (!viewStudyFile(cleanUrl)) {
+      window.open(cleanUrl, "_blank", "noopener,noreferrer");
+    }
   }
 
   function openLecture(lecture: Lecture) {
