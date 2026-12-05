@@ -51,7 +51,7 @@ const LOCAL_CACHE_PREFIX = "pwmax_subject_v16_route_batch_scope";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
-const PUBLIC_API_BASE = "https://api.pwmax.live"; // Existing digital-book list only.
+const PUBLIC_API_BASE = "api-v2.pwmax.live"; // Existing digital-book list only.
 const SUBJECT_CDN = "https://api-v2.pwmax.live";
 
 function apiRequestUrl(path:string){
@@ -60,7 +60,7 @@ function apiRequestUrl(path:string){
   const route=request.pathname;
   if(route==="/api/digital-books"){
     // The new endpoint supplies availability only, not the book list or access.
-    return PUBLIC_API_BASE+route+request.search;
+  return SUBJECT_CDN+route+request.search;
   }
   const target=new URL(route==="/api/batch-subjects"?"/api/batch-details":route,SUBJECT_CDN);
   const keys=route==="/api/batch-subjects"?["batchId"]:
