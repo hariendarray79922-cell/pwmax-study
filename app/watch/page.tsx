@@ -1052,6 +1052,34 @@ fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
     });
     return () => controller.abort();
   }, [params.parentId, params.childId, playbackKind, isYoutubeVideo]);
+  // Recorded timeline (slides) loads alongside polls as soon as a recorded
+  // lecture is identified, without waiting for a panel or subjectId.
+  useEffect(() => {
+    if (playbackKind !== "recorded" || !params.parentId || !params.childId ||
+        isYoutubeVideo || recordedSlidesLoadedRef.current) return;
+    const controller = new AbortController();
+    const timelineQs = new URLSearchParams({
+      batchId: params.parentId,
+      scheduleId: params.childId,
+      page: "1",
+      limit: "100",
+    });
+    if (params.subjectId) timelineQs.set("subjectId", params.subjectId);
+
+    void fetch(
+      "https://api-v2.pwmax.live/api/recorded-timeline?" + timelineQs.toString(),
+      { cache: "default", signal: controller.signal }
+    )
+      .then(async r => (r.ok ? r.json().catch(() => null) : null))
+      .then(timelineBody => {
+        if (controller.signal.aborted || !timelineBody?.success) return;
+        applyTimelineData(timelineBody);
+        recordedSlidesLoadedRef.current = true;
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [params.parentId, params.childId, params.subjectId, playbackKind, isYoutubeVideo, applyTimelineData]);
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
@@ -1841,30 +1869,18 @@ fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
       limit: "100",
     });
 
-    const commentsReq = fetch(
+void fetch(
       "https://api-v2.pwmax.live/api/recorded-comments?" + commentsQs.toString(),
       { cache: "default", signal: abort.signal }
-    ).then(async r => (r.ok ? r.json().catch(() => null) : null)).catch(() => null);
-
-    const timelineReq = params.subjectId
-      ? fetch(
-          "https://api-v2.pwmax.live/api/recorded-timeline?" + timelineQs.toString(),
-          { cache: "default", signal: abort.signal }
-        ).then(async r => (r.ok ? r.json().catch(() => null) : null)).catch(() => null)
-      : Promise.resolve(null);
-
-    void Promise.all([commentsReq, timelineReq]).then(async ([commentsBody, timelineBody]) => {
-      if (cancelled) return;
-      if (!commentsBody?.success && !timelineBody?.success) {
-        throw Error("Lecture comments/timeline not available");
-      }
-
-      if (timelineBody?.success) {
-        applyTimelineData(timelineBody);
-        recordedSlidesLoadedRef.current = true;
-      }
-
-      if (commentsBody?.success) {
+    )
+      .then(async r => (r.ok ? r.json().catch(() => null) : null))
+      .catch(() => null)
+      .then(async commentsBody => {
+        if (cancelled) return;
+        if (!commentsBody?.success) {
+          throw Error("Lecture comments not available");
+        }
+        if (commentsBody?.success) {
         const mergedProfiles: Record<string, any> = {};
         const rawList = Array.isArray(commentsBody.comments) ? commentsBody.comments : [];
         for (const row of rawList) {
