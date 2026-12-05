@@ -311,8 +311,8 @@ function normalizeStudyAnnouncements(payload: any): StudyAnnouncement[] {
         nested?.content ||
         nested?.body ||
         nested?.text ||
-        announcementTopicFromRaw(row) ||
-        announcementTopicFromRaw(nested) ||
+        row?.topic ||
+        nested?.topic ||
         ""
       ),
       createdAt: safeString(
