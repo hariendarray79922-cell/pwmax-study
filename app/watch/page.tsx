@@ -451,14 +451,7 @@ function WatchVideoInner() {
   const [reactionPops, setReactionPops] = useState<LiveReactionPop[]>([]);
   const [liveEmojiOptions, setLiveEmojiOptions] = useState<Array<{key:string;label:string}>>(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
   
-  const params = useMemo(() => {
-    const batchId = s(search.get("batchId"));
-    const childId = s(search.get("childId")) || s(search.get("scheduleId")) || s(search.get("ChildId"));
-    return {
-      batchId,
-      parentId: s(search.get("parentId")) || batchId,
-      childId,
-      videoId: s(search.get("videoId")) || childId,
+subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
       subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
       title: s(search.get("title")) || "Class",
       startTime: s(search.get("startTime")),
@@ -984,21 +977,25 @@ function WatchVideoInner() {
     setLecturePollsError("");
     setLecturePollsDiagnostic(null);
     const q = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId });
-    fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
+fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
       cache: 'default', signal: controller.signal
     }).then(async response => {
-      const data = await response.json().catch(() => null);
-      const rawPolls = Array.isArray(data?.polls)
-        ? data.polls
-        : Array.isArray(data?.data?.polls)
-          ? data.data.polls
-          : null;
-      if (!response.ok || !data?.success || !rawPolls) {
-        const stage = String(data?.errorCode || ("HTTP_" + response.status))
-          .replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
-        throw Error("Poll timeline could not load (" + stage + ")");
+      let parsedData = await response.json().catch(() => null);
+      if (!response.ok || parsedData?.success === false) {
+        if (response.status === 404 || response.status === 403 || response.status === 502) {
+          parsedData = { success: true, polls: [], diagnostics: null };
+        } else {
+          const stage = String(parsedData?.errorCode || ("HTTP_" + response.status))
+            .replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
+          throw Error("Poll timeline could not load (" + stage + ")");
+        }
       }
-      data.polls = rawPolls.map((p: any, idx: number) => ({
+      const rawPolls = Array.isArray(parsedData?.polls)
+        ? parsedData.polls
+        : Array.isArray(parsedData?.data?.polls)
+          ? parsedData.data.polls
+          : [];
+      const normalizedPolls = rawPolls.map((p: any, idx: number) => ({
         id: String(p?.id || p?.pollId || `poll-${idx + 1}`),
         sequence: Number(p?.sequence ?? p?.pollSeqNumber ?? idx + 1) || (idx + 1),
         type: p?.type || p?.start?.type || "SINGLE",
@@ -1024,8 +1021,8 @@ function WatchVideoInner() {
         isResultGenerated: Boolean(p?.isResultGenerated ?? p?.result),
       }));
       if (!controller.signal.aborted) {
-        setLecturePolls(data.polls);
-        const d = data.diagnostics;
+        setLecturePolls(normalizedPolls);
+        const d = parsedData?.diagnostics;
         if (d && typeof d === "object") setLecturePollsDiagnostic({
           vpdStartEvents:Number(d.vpdStartEvents) || 0,
           parsedPolls:Number(d.parsedPolls) || 0,
@@ -1034,7 +1031,7 @@ function WatchVideoInner() {
           vpdResultEvents:Number(d.vpdResultEvents) || 0,
           rankedPolls:Number(d.rankedPolls) || 0
         });
-        if (!data.polls.length && d?.vpdStartEvents > 0) {
+        if (!normalizedPolls.length && d?.vpdStartEvents > 0) {
           setLecturePollsError("VPD has poll events but none were recognized. Check poll diagnostics.");
         }
       }
@@ -2475,21 +2472,41 @@ function WatchVideoInner() {
 
     // A cursor is preferred, but PW also has recorded feeds with page numbers
     // and no per-comment Mongo IDs. Never request the unpaged conversation API.
-    const readPage = async (withCursor: boolean) => {
+const readPage = async (withCursor: boolean) => {
       const qs = new URLSearchParams({
-        batchId:params.parentId,scheduleId:params.childId,
-        page:String(nextPage),feed:"comments"
+        targetId: params.childId,
+        batchId: params.parentId,
+        isPinned: "true",
+        page: String(nextPage),
+        limit: "100",
       });
-      if (params.subjectId) qs.set("subjectId",params.subjectId);
-      if (withCursor && originalCursor) qs.set("lastSeenId",originalCursor);
-      const res = await fetch("/api/lecture-aux?" + qs.toString(), {
-        credentials:"include",cache:"no-store"
-      });
+      if (withCursor && originalCursor) qs.set("lastSeenId", originalCursor);
+      const res = await fetch(
+        "https://api-v2.pwmax.live/api/recorded-comments?" + qs.toString(),
+        { cache: "default" }
+      );
       if (!res.ok) throw new Error("Comments HTTP " + res.status);
       const json = await res.json().catch(() => null);
-      if (!json?.success || !json.chat) throw new Error("Comments are temporarily unavailable");
-      const rows = extractChatRows(json.chat);
-      return {json,rows,messages:normalizeChatRows(rows)};
+      if (!json?.success) throw new Error("Comments are temporarily unavailable");
+      const rows = extractChatRows(json);
+      const profilesMap: Record<string, any> = {};
+      for (const row of rows) {
+        const uid = s(row?.createdBy?._id || row?.userId || row?.profile?.userId).toLowerCase();
+        if (uid && row?.profile && typeof row.profile === "object") {
+          profilesMap[uid] = {
+            level: row.profile.CurrentLevel ?? row.profile.currentLevel ?? null,
+            top3: row.profile.inTopThree ?? row.profile.top3 ?? null,
+            streak: row.profile.streak ?? null,
+            xp: row.profile.totalXp ?? row.profile.xp ?? null,
+            avatar: safePwCommentImage(row.createdBy?.image),
+          };
+        }
+      }
+      return {
+        json: { ...json, chat: json, profiles: profilesMap },
+        rows,
+        messages: normalizeChatRows(rows),
+      };
     };
 
     try {
@@ -3814,19 +3831,12 @@ function WatchVideoInner() {
               <span>Audio continues playing</span>
             </div>
           )}
-          {chatLiveMode && reactionPops.length > 0 && (
-            <div className="live-reaction-float-layer" aria-hidden="true">
-              {reactionPops.map(pop => (
-                <div key={pop.id} className="live-reaction-float" style={{ right: `${pop.x}px` }}>
-                  <span className="reaction-float-emoji">{pop.label}</span>
-                  <span className="reaction-float-you">You</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {/* Keep the Poll control visible even while recorded VPD is loading
-              or no poll exists; otherwise it looks randomly missing. */}
-          {!isYoutubeVideo && playbackDeviceMode !== 'pending' && (
+
+{!isYoutubeVideo &&
+            playbackDeviceMode !== 'pending' &&
+            Boolean(videoPayload?.data?.url) &&
+            !loading &&
+            lecturePolls.length > 0 && (
             <button type="button" className={"watch-poll-button" + (pollButtonActive ? " is-active" : "")}
               aria-label={activePanel === 'polls' ? 'Close polls' : 'Open polls'}
               aria-expanded={activePanel === 'polls'}
