@@ -1011,15 +1011,18 @@ function normalizeClass(raw: any, index: number): ClassItem {
       src?.teacherName,
       src?.facultyName,
       teacher?.name,
+      subjectObj?.name,
       "PW Faculty"
     ),
     teacherImageUrl: firstText(
-      raw?.teacherImageUrl,
-      raw?.teacher_image_url,
-      raw?.facultyImage,
       src?.teacherImageUrl,
+      src?.teacherImage,
       src?.teacher_image_url,
       src?.facultyImage,
+      raw?.teacherImageUrl,
+      raw?.teacherImage,
+      raw?.teacher_image_url,
+      raw?.facultyImage,
       teacher?.imageUrl,
       teacher?.image,
       teacher?.profilePic
@@ -1093,6 +1096,7 @@ function classTeacherId(item: ClassItem) {
 }
 
 function classTeacherImageSrc(item: ClassItem, batchId: string) {
+  if (item.teacherImageUrl) return item.teacherImageUrl;
   const subjects = vpsBatchMetadata.get(batchId)?.payload?.data?.subjects || [];
   return studyTeacherImage(item, subjects);
 }
