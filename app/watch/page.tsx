@@ -451,7 +451,14 @@ function WatchVideoInner() {
   const [reactionPops, setReactionPops] = useState<LiveReactionPop[]>([]);
   const [liveEmojiOptions, setLiveEmojiOptions] = useState<Array<{key:string;label:string}>>(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
   
-subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
+const params = useMemo(() => {
+    const batchId = s(search.get("batchId"));
+    const childId = s(search.get("childId")) || s(search.get("scheduleId")) || s(search.get("ChildId"));
+    return {
+      batchId,
+      parentId: s(search.get("parentId")) || batchId,
+      childId,
+      videoId: s(search.get("videoId")) || childId,
       subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
       title: s(search.get("title")) || "Class",
       startTime: s(search.get("startTime")),
