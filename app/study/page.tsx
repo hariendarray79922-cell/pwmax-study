@@ -88,6 +88,9 @@ type LectureAttachment = {
   url?: string;
   testId?: string;
   dppId?: string;
+  chapterId?: string;
+  batchSubjectId?: string;
+  sourceSubjectId?: string;
   totalQuestions?: number;
   totalMarks?: number;
   durationMinutes?: number;
@@ -99,6 +102,8 @@ type AttachmentPanelState = {
   batchId: string;
   scheduleId: string;
   subjectId: string;
+  chapterId?: string;
+  sourceSubjectId?: string;
   loading: boolean;
   items: LectureAttachment[];
   error: string;
@@ -473,9 +478,13 @@ function LectureAttachmentActionButton({
             exerciseId: safeString(item.dppId || quizId),
             batchScheduleId: panel.scheduleId,
           });
-          if (panel.subjectId) {
-            params.set("subjectId", panel.subjectId);
-          }
+          params.set("source", "dpp");
+          params.set("testSource", "BATCH_QUIZ");
+          if (item.dppId) params.set("dppId", item.dppId);
+          if (item.batchSubjectId || panel.subjectId) params.set("batchSubjectId", item.batchSubjectId || panel.subjectId);
+          if (item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId) params.set("subjectId", item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId);
+          if (item.chapterId || panel.chapterId) params.set("chapterId", item.chapterId || panel.chapterId || "");
+          try { sessionStorage.setItem(`pwmax:clicked-assessment:v1:${encodeURIComponent(panel.batchId)}:${encodeURIComponent(quizId)}`, String(Date.now())); } catch {}
           router.push(
             `/study/tests/${encodeURIComponent(quizId)}?${params.toString()}`,
             { scroll: false }
@@ -3091,7 +3100,14 @@ export default function StudyPage() {
         exerciseId: safeString(item.dppId || testId),
         batchScheduleId: safeString(panel.scheduleId),
       });
-      if (panel.subjectId) testParams.set("subjectId", panel.subjectId);
+      testParams.set("source", "dpp");
+      testParams.set("testSource", "BATCH_QUIZ");
+      if (item.dppId) testParams.set("dppId", item.dppId);
+      if (item.batchSubjectId || panel.subjectId) testParams.set("batchSubjectId", item.batchSubjectId || panel.subjectId);
+      if (item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId) testParams.set("subjectId", item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId);
+      const chapterId = item.chapterId || panel.chapterId;
+      if (chapterId) testParams.set("chapterId", chapterId);
+      try { sessionStorage.setItem(`pwmax:clicked-assessment:v1:${encodeURIComponent(batchId)}:${encodeURIComponent(testId)}`, String(Date.now())); } catch {}
 
       setAttachmentPanel(null);
       router.push(
@@ -3135,9 +3151,15 @@ export default function StudyPage() {
       return;
     }
 
+    const raw = lecture.raw || {};
+    const detail = raw.data || raw.schedule || raw.scheduleDetails || raw;
+    const validId = (...values: unknown[]) => values.find(v => typeof v === "string" && /^[a-f0-9]{24}$/i.test(v)) as string | undefined;
     setAttachmentPanel({
       key, lectureTitle: lecture.title, batchId, scheduleId: scheduleRowId,
-      subjectId: "", loading: true, items: [], error: "",
+      subjectId: "",
+      chapterId: validId(raw.chapterId, raw.tagId, raw.batchTagId, raw.chapter?._id, detail.chapterId, detail.tagId, detail.batchTagId),
+      sourceSubjectId: validId(raw.subjectId, raw.subject?._id, detail.subjectId, detail.subject?._id),
+      loading: true, items: [], error: "",
     });
     try {
       const metadata = await readStudyBatchMetadata(batchId);
@@ -3149,12 +3171,13 @@ export default function StudyPage() {
       const items: LectureAttachment[] = data.items.flatMap((row: any, index: number) => {
         const kind = row.kind as LectureAttachment["kind"];
         const title = safeString(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
-        const identity = kind + "|" + title.toLowerCase();
+        const identity = kind + "|" + (row.url || row.testId || row.dppId || title.toLowerCase());
         if (seen.has(identity)) return [];
         seen.add(identity);
         return [{
           id: "attachment-" + index, kind, title,
           url: row.url, testId: row.testId, dppId: row.dppId,
+          chapterId: row.chapterId, batchSubjectId: row.batchSubjectId, sourceSubjectId: row.sourceSubjectId,
           totalQuestions: positive(row.totalQuestions), totalMarks: positive(row.totalMarks),
           durationMinutes: positive(row.durationMinutes),
         }];
