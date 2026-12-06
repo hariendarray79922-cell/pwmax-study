@@ -1,6 +1,6 @@
 "use client";
 
-// PWMAX TEST/DPP PAGE V9 - one gettestjson request; backend owns status/actions/result storage.
+// PWMAX TEST/DPP PAGE - direct VPS/CDN resolver routing; backend owns authenticated assessment state.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -81,10 +81,7 @@ type ResultSummary = {
   marksAvailable: boolean;
 };
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  "";
+const ASSESSMENT_CDN_ORIGIN = "https://api-v2.pwmax.live";
 
 const LANGUAGE_LABELS: Record<string, string> = {
   en: "English",
@@ -101,15 +98,13 @@ const LANGUAGE_LABELS: Record<string, string> = {
   ur: "Urdu",
 };
 
-function apiUrl(path: string) {
-  const clean = path.startsWith("/") ? path : `/${path}`;
-  if (!API_BASE) return clean;
-  return `${API_BASE.replace(/\/+$/, "")}${clean}`;
-}
-
-// Resolver lookup is advisory only. The authenticated assessment endpoint
-// remains authoritative for attempt state, questions, submission and review.
-async function resolveAssessmentStatus(params: URLSearchParams): Promise<"START" | "RESUME" | undefined> {
+// All assessment requests use one of the two explicitly configured VPS routes.
+// Keep user actions as authenticated POSTs and protected review as a proof-bound GET.
+async function fetchAssessment(
+  params: URLSearchParams,
+  body?: any,
+  reviewProof?: string
+): Promise<ApiResult> {
   const batchId = params.get("batchid") || "";
   const testId = params.get("testid") || "";
   const isDpp = params.get("source") === "dpp";
@@ -121,52 +116,36 @@ async function resolveAssessmentStatus(params: URLSearchParams): Promise<"START"
     batchScheduleId: params.get("batchScheduleId") || "",
     subjectId: params.get("subjectId") || "",
   }) : new URLSearchParams({ batchId, testId });
-  // Never manufacture an ID from a different assessment or schedule.
-  if (Array.from(query.values()).some(value => !/^[a-f0-9]{24}$/i.test(value))) return;
-  const endpoint = isDpp ? "/api/dpp-resolve" : "/api/test-resolve";
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
-  try {
-    const response = await fetch("https://api-v2.pwmax.live" + endpoint + "?" + query.toString(), {
-      method: "GET", credentials: "include", cache: "no-store",
-      redirect: "error", signal: controller.signal, headers: { accept: "application/json" },
-    });
-    // No resolver payload is persisted or treated as proof of entitlement,
-    // submission, or readiness to expose answers.
-    if (!response.ok) { await response.body?.cancel(); return; }
-    const payload = await response.json().catch(() => null);
-    if (payload?.success !== true) return;
-    const hint = payload?.suggestedAction ?? payload?.data?.suggestedAction;
-    if (hint === "START" || hint === "RESUME") return hint;
-  } catch {
-    // The existing authenticated assessment flow remains available.
-  } finally {
-    clearTimeout(timer);
+  if (Array.from(query.values()).some(value => !/^[a-f0-9]{24}$/i.test(value))) {
+    return {
+      res: new Response(null, { status: 400 }),
+      data: { success: false, message: isDpp ? "Required DPP resolver IDs are missing." : "Required test resolver IDs are missing." },
+    };
   }
-}
 
-async function getTestJson(
-  params: URLSearchParams,
-  body?: any,
-  reviewProof?: string
-): Promise<ApiResult> {
-  // Original authenticated Test/DPP API handles OPEN, SUBMIT and REVIEW.
-  const path = `/api/gettestjson?${params.toString()}`;
   const hasBody = body !== undefined;
-
-  const res = await fetch(apiUrl(path), {
+  const isReview = !hasBody && params.get("mode") === "review";
+  if (isReview) {
+    if (!reviewProof) return {
+      res: new Response(null, { status: 403 }),
+      data: { success: false, message: "Submit this assessment before opening its protected review." },
+    };
+    query.set("mode", "review");
+  }
+  const endpoint = isDpp ? "/api/dpp-resolve" : "/api/test-resolve";
+  const res = await fetch(ASSESSMENT_CDN_ORIGIN + endpoint + "?" + query.toString(), {
     method: hasBody ? "POST" : "GET",
     credentials: "include",
-    cache: "no-cache",
+    cache: "no-store",
+    redirect: "error",
     headers: {
       accept: "application/json, text/plain, */*",
       ...(hasBody ? { "content-type": "application/json" } : {}),
       "x-pwmax-client": "pwmax-testdpp-preview-storage-v3",
       ...(reviewProof ? { "x-pwmax-review-proof": reviewProof } : {}),
     },
-    ...(hasBody ? { body: JSON.stringify(body ?? {}) } : {}),
+    ...(hasBody ? { body: JSON.stringify({ ...Object.fromEntries(params.entries()), ...body }) } : {}),
   });
-
   const data = await res.json().catch(() => null);
   return { res, data };
 }
@@ -2551,10 +2530,8 @@ export default function UniversalTestPage() {
       setSuggestedAction("");
 
       try {
-        // SINGLE UI REQUEST:
-        // Browser asks only gettestjson. R2 lookup, Preview recovery and any
-        // upstream recovery belong to the backend. The page never calls
-        // status/instructions/start/resume/reattempt/preview directly.
+        // Single direct resolver request. The backend owns attempt status,
+        // authorization, storage recovery, and assessment actions.
         const qs = new URLSearchParams({
           batchid: batchId,
           testid: testId,
@@ -2603,10 +2580,6 @@ export default function UniversalTestPage() {
 
         // Always revalidate online. Cloudflare edge cache + ETag handles repeat opens
         // without keeping canonical Test/DPP JSON in localStorage.
-        const cachedPayload =
-          readLongCache(questionsCacheKey) ||
-          readLongCache(previewTestCacheKey);
-
         // A Test/DPP card's START click is a fresh, explicit user action.
         // Consume the one-shot intent BEFORE the initial network call and
         // send a single authenticated POST action=OPEN. The Worker chooses
@@ -2628,27 +2601,19 @@ export default function UniversalTestPage() {
           batchScheduleId: scheduleId,
           subjectId: currentSubjectId,
         } : undefined;
-        let resolverHint: "START" | "RESUME" | undefined;
-        if (clickedOpen) {
-          const resolverParams = new URLSearchParams(qs);
-          if (isDpp) {
-            resolverParams.set("dppId", s(search.get("dppId")));
-            resolverParams.set("batchSubjectId", s(search.get("batchSubjectId")));
-            resolverParams.set("subjectId", s(search.get("subjectId")));
-          }
-          resolverHint = await resolveAssessmentStatus(resolverParams);
-          if (cancelled) return;
+        if (isDpp) {
+          qs.set("dppId", s(search.get("dppId")));
+          qs.set("batchSubjectId", s(search.get("batchSubjectId")));
+          qs.set("subjectId", s(search.get("subjectId")));
         }
-        const result = cachedPayload
-          ? cachedApiResult(cachedPayload)
-          : await getTestJson(qs, openBody, returnReviewGrant || undefined);
+        const result = await fetchAssessment(qs, openBody, returnReviewGrant || undefined);
 
         if (cancelled) return;
 
         if (!result.res.ok || !result.data?.success) {
           if (result.res.status === 202) {
             const backendAction = result.data?.suggestedAction;
-            const neededAction = backendAction === "RESUME" || backendAction === "START" ? backendAction : resolverHint || "START";
+            const neededAction = backendAction === "RESUME" ? "RESUME" : "START";
             setSuggestedAction(neededAction);
             // If the initial explicit OPEN POST already ran, do not send
             // any other Start/Resume request behind the student's back.
@@ -2916,7 +2881,12 @@ export default function UniversalTestPage() {
       // The same POST can return the private R2 Preview and Review proof.
       let previewData: any = null;
       // 1 API CALL: Normal submit flow
-      const preview = await getTestJson(submitParams, submitBody);
+      if (isDpp) {
+        submitParams.set("dppId", s(search.get("dppId")));
+        submitParams.set("batchSubjectId", s(search.get("batchSubjectId")));
+        submitParams.set("subjectId", s(search.get("subjectId")));
+      }
+      const preview = await fetchAssessment(submitParams, submitBody);
       if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
         throw new Error(
           s(preview.data?.message) ||
@@ -3190,7 +3160,12 @@ export default function UniversalTestPage() {
           try { grant = sessionStorage.getItem("pwmax:review-grant:v1:" + batchId + ":" + testId) || ""; } catch {}
         }
         if (!grant) throw new Error("Submit this assessment before opening its protected review.");
-        const preview = await getTestJson(reviewParams, undefined, grant);
+        if (isDpp) {
+          reviewParams.set("dppId", s(search.get("dppId")));
+          reviewParams.set("batchSubjectId", s(search.get("batchSubjectId")));
+          reviewParams.set("subjectId", s(search.get("subjectId")));
+        }
+        const preview = await fetchAssessment(reviewParams, undefined, grant);
 
         if (preview.res.ok && isProtectedPreviewReady(preview.data)) {
           previewData = preview.data;
@@ -3399,14 +3374,12 @@ export default function UniversalTestPage() {
         }
         if (chapterId) params.set("chapterId", chapterId);
       }
-      const resolverParams = new URLSearchParams(params);
       if (isDpp) {
-        resolverParams.set("dppId", s(search.get("dppId")));
-        resolverParams.set("batchSubjectId", s(search.get("batchSubjectId")));
-        resolverParams.set("subjectId", s(search.get("subjectId")));
+        params.set("dppId", s(search.get("dppId")));
+        params.set("batchSubjectId", s(search.get("batchSubjectId")));
+        params.set("subjectId", s(search.get("subjectId")));
       }
-      await resolveAssessmentStatus(resolverParams);
-      const prepared = await getTestJson(params, {
+      const prepared = await fetchAssessment(params, {
         action: requestedAction,
         cohortId: resolvedCohortId || s(search.get("cohortId")),
         subjectId: currentSubject,
