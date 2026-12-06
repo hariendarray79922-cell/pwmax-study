@@ -482,11 +482,11 @@ const params = useMemo(() => {
         !validId(parentId) || !validId(subjectId) || !validId(childId)) return;
 
     const controller = new AbortController();
-    const query = new URLSearchParams({
+   const query = new URLSearchParams({
       batchId: parentId, subjectId, scheduleId: childId,
     });
-    void fetch(`https://api-v2.pwmax.live/v1/batches/${parentId}/subject/${subjectId}/schedule/${childId}/schedule-details`, {
-  method: "GET", credentials: "include", cache: "no-store",
+    void fetch(`https://api-v2.pwmax.live/v1/batches/${parentId}/subject/${subjectId}/schedule/${childId}/schedule-details?${query.toString()}`, {
+  method: "GET", cache: "no-store",
   signal: controller.signal,
 }).catch(() => {
   // Step 1 is independently observable in DevTools Network.
@@ -527,14 +527,53 @@ const params = useMemo(() => {
     setPlaybackDeviceMode(mode);
   }
 
-  function selectRecordedDevice(mode: 'DASH' | 'HLS') {
-    // An initial DASH type probe can precede this device modal. Choosing HLS
-    // must make a NEW get-video-url?videoContainerType=HLS request, not reuse
-    // the DASH payload or merely rename master.mpd in the browser.
-    if (mode === 'HLS') signedDashProbeRef.current = null;
+ function selectRecordedDevice(mode: 'DASH' | 'HLS') {
     resolvedDirectStreamRef.current = "";
-    setVideoPayload(null);
     setError("");
+
+    if (mode === 'HLS') {
+      const baseData = videoPayload?.data || signedDashProbeRef.current?.payload?.data || null;
+      const baseUrl = s(baseData?.url);
+      if (baseUrl) {
+        let hlsUrl = baseUrl;
+        try {
+          const u = new URL(baseUrl);
+          if (/\.mpd$/i.test(u.pathname)) {
+            u.pathname = u.pathname.replace(/\.mpd$/i, ".m3u8");
+          } else if (u.pathname.includes(".mpd")) {
+            u.pathname = u.pathname.replace(/\.mpd(?=\/|$)/i, ".m3u8");
+          }
+          hlsUrl = u.toString();
+        } catch {
+          hlsUrl = baseUrl.replace(/\.mpd(\?|$)/i, ".m3u8$1");
+        }
+
+        const clearKeyPair =
+          (baseData?.clearkey?.kid && baseData?.clearkey?.key
+            ? `${baseData.clearkey.kid}:${baseData.clearkey.key}`
+            : "") ||
+          s(baseData?.enc?.pair) ||
+          (Array.isArray(baseData?.clearKeys) ? s(baseData.clearKeys[0]) : "");
+
+        setPlaybackDeviceMode('HLS');
+        setVideoPayload({
+          ...(videoPayload || signedDashProbeRef.current?.payload || { success: true }),
+          success: true,
+          data: {
+            ...baseData,
+            url: hlsUrl,
+            videoContainer: 'HLS',
+            requestedContainerType: 'HLS',
+            format: 'HLS',
+            hasClearKey: Boolean(clearKeyPair),
+            clearKeys: clearKeyPair ? [clearKeyPair] : [],
+          },
+        });
+        return;
+      }
+    }
+
+    setVideoPayload(null);
     setPlaybackDeviceMode(mode);
   }
 
@@ -2381,26 +2420,23 @@ const qs = new URLSearchParams({
     // A cursor is preferred, but PW also has recorded feeds with page numbers
     // and no per-comment Mongo IDs. Never request the unpaged conversation API.
 const readPage = async (withCursor: boolean) => {
-      
-      const resolverQs = new URLSearchParams({
+      const commentsQs = new URLSearchParams({
         batchId: params.parentId,
         subjectId: params.subjectId,
         scheduleId: params.childId,
-        videoContainerType: playbackDeviceMode === "HLS" ? "HLS" : "DASH",
         page: String(nextPage),
+        limit: "20",
         reqTime: String(Date.now()),
       });
-      if (withCursor && originalCursor) resolverQs.set("lastSeenId", originalCursor);
+      if (withCursor && originalCursor) commentsQs.set("lastSeenId", originalCursor);
       const res = await fetch(
-        "https://api-v2.pwmax.live/api/resolver?" + resolverQs.toString(),
-        { credentials: "include", cache: "no-store" }
+        "https://api-v2.pwmax.live/api/resolver/comments?" + commentsQs.toString(),
+        { cache: "no-store" }
       );
       if (!res.ok) throw new Error("Comments HTTP " + res.status);
-      const rawJson = await res.json().catch(() => null);
-      const g = rawJson?.getVideoURL || null;
-      if (!rawJson?.success || !g) throw new Error("Comments are temporarily unavailable");
-      const json = { ...rawJson, comments: Array.isArray(g.comments) ? g.comments : [] };
-      const rows = Array.isArray(g.comments) ? g.comments : [];
+      const json = await res.json().catch(() => null);
+      if (!json?.success) throw new Error("Comments are temporarily unavailable");
+      const rows = extractChatRows(json);
       const profilesMap: Record<string, any> = {};
       for (const row of rows) {
         const uid = s(row?.createdBy?._id || row?.userId || row?.profile?.userId).toLowerCase();
@@ -2458,10 +2494,14 @@ const readPage = async (withCursor: boolean) => {
       chatStickToBottomRef.current = false;
       setChatMessages(prev => mergeRecordedCommentPages(prev,result.messages,900));
       setRecordedChatPage(nextPage);
-      setHasMoreRecordedComments(recordedCommentsHasMore(
-        result.json.chat,result.rows,
-        chatMessages.filter(row=>!row.isLocal).length+fresh.length
-      ));
+      setHasMoreRecordedComments(
+        typeof result.json?.hasMore === "boolean"
+          ? result.json.hasMore
+          : recordedCommentsHasMore(
+              result.json.chat,result.rows,
+              chatMessages.filter(row=>!row.isLocal).length+fresh.length
+            )
+      );
       setChatError("");
     } catch (err: any) {
       setChatError(err?.message || "Could not load more comments");
