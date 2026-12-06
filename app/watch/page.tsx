@@ -5508,6 +5508,40 @@ if (isKeyRequest) {
   );
 }
 
+function validateBatchWatchQuery(search: { get(name: string): string | null; getAll(name: string): string[] }): string | null {
+  if (search.get("type") !== "penpencilvdo" || search.get("vType") !== "BATCHES" || search.get("sourceUrl")) return null;
+  const groups: Array<[string, string[]]> = [
+    ["batch", ["batchId", "parentId"]],
+    ["subject", ["subjectId", "SubjectId"]],
+    ["schedule", ["childId", "scheduleId", "ChildId"]],
+  ];
+  for (const [label, keys] of groups) {
+    const values = keys.flatMap(key => search.getAll(key));
+    if (!values.length || values.some(value => !/^[a-f0-9]{24}$/i.test(value))) return `Missing or invalid ${label} ID.`;
+    if (new Set(values).size !== 1) return `Conflicting ${label} IDs in the Watch URL.`;
+  }
+  if (!search.get("batchId")) return "Missing batch ID.";
+  return null;
+}
+
+function ValidatedWatchPage() {
+  const search = useSearchParams();
+  const issue = validateBatchWatchQuery(search);
+  if (issue) {
+    return (
+      <main style={{ minHeight: "100vh", background: "#111", color: "#fff", display: "grid", placeItems: "center", padding: 24 }}>
+        <section role="alert" style={{ maxWidth: 440, textAlign: "center" }}>
+          <h1>Invalid Watch URL</h1>
+          <p>{issue}</p>
+          <p>Open the lecture again from the Study page.</p>
+          <a href="/study" style={{ color: "#bdb5ff", textDecoration: "underline" }}>Back to Study</a>
+        </section>
+      </main>
+    );
+  }
+  return <WatchVideoInner />;
+}
+
 export default function WatchPage() {
-  return <Suspense fallback={<div style={{background:'#000', height:'100vh'}} />}><WatchVideoInner /></Suspense>;
+  return <Suspense fallback={<div style={{background:'#000', height:'100vh'}} />}><ValidatedWatchPage /></Suspense>;
 }
