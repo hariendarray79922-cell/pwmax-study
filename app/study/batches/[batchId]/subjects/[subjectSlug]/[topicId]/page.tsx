@@ -32,7 +32,7 @@ const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
 const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const PAGE_LIMIT = 20;
 const CACHE_PREFIX = "pwmax_topic_tab_v7_strict_batch";
-const PUBLIC_API_BASE = "https://api.pwmax.live";
+const PUBLIC_API_BASE = "https://api-v2.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
 
