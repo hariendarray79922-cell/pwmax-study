@@ -549,6 +549,7 @@ function normalizeTopicItems(rows: ContentItem[], tab: TabKey, subjectFallback: 
         title: firstText(item.title, test.name, test.title, title),
         testId: topicIdValue(item.testId, item.dppTestId, item.raw?.resolved?.testId, quiz.testId, test, item.test, quiz, item._id, item.id),
         exerciseId: topicIdValue(item.exerciseId, item.raw?.resolved?.exerciseId, quiz.exerciseId),
+        dppId: topicIdValue(item.dppId, item.raw?.resolved?.dppId, quiz.dppId, item.exerciseId, quiz.exerciseId),
         mappingId: topicIdValue(item.mappingId, item.testStudentMappingId, item.raw?.resolved?.mappingId, mapping),
         batchScheduleId: topicIdValue(item.batchScheduleId, item.scheduleId, item.raw?.resolved?.batchScheduleId, quiz.scheduleId, quiz.batchScheduleId),
         cohortId: topicIdValue(item.cohortId, item.raw?.resolved?.cohortId, quiz.cohortId),
@@ -1154,6 +1155,8 @@ export default function TopicPage() {
       "DPP Quiz"
     );
 
+    const dppId = topicIdValue(item.dppId, item.raw?.resolved?.dppId, item.exerciseId);
+    if (dppId) query.set("dppId", dppId);
     if (mappingId) query.set("mappingId", mappingId);
     if (batchScheduleId) query.set("batchScheduleId", batchScheduleId);
     if (cohortId) query.set("cohortId", cohortId);
