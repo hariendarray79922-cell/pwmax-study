@@ -109,7 +109,7 @@ function apiUrl(path: string) {
 
 // Resolver lookup is advisory only. The authenticated assessment endpoint
 // remains authoritative for attempt state, questions, submission and review.
-async function resolveAssessmentStatus(params: URLSearchParams): Promise<void> {
+async function resolveAssessmentStatus(params: URLSearchParams): Promise<"START" | "RESUME" | undefined> {
   const batchId = params.get("batchid") || "";
   const testId = params.get("testid") || "";
   const isDpp = params.get("source") === "dpp";
@@ -133,7 +133,11 @@ async function resolveAssessmentStatus(params: URLSearchParams): Promise<void> {
     });
     // No resolver payload is persisted or treated as proof of entitlement,
     // submission, or readiness to expose answers.
-    await response.body?.cancel();
+    if (!response.ok) { await response.body?.cancel(); return; }
+    const payload = await response.json().catch(() => null);
+    if (payload?.success !== true) return;
+    const hint = payload?.suggestedAction ?? payload?.data?.suggestedAction;
+    if (hint === "START" || hint === "RESUME") return hint;
   } catch {
     // The existing authenticated assessment flow remains available.
   } finally {
@@ -2624,6 +2628,7 @@ export default function UniversalTestPage() {
           batchScheduleId: scheduleId,
           subjectId: currentSubjectId,
         } : undefined;
+        let resolverHint: "START" | "RESUME" | undefined;
         if (clickedOpen) {
           const resolverParams = new URLSearchParams(qs);
           if (isDpp) {
@@ -2631,7 +2636,7 @@ export default function UniversalTestPage() {
             resolverParams.set("batchSubjectId", s(search.get("batchSubjectId")));
             resolverParams.set("subjectId", s(search.get("subjectId")));
           }
-          await resolveAssessmentStatus(resolverParams);
+          resolverHint = await resolveAssessmentStatus(resolverParams);
           if (cancelled) return;
         }
         const result = cachedPayload
@@ -2642,7 +2647,8 @@ export default function UniversalTestPage() {
 
         if (!result.res.ok || !result.data?.success) {
           if (result.res.status === 202) {
-            const neededAction = result.data?.suggestedAction === "RESUME" ? "RESUME" : "START";
+            const backendAction = result.data?.suggestedAction;
+            const neededAction = backendAction === "RESUME" || backendAction === "START" ? backendAction : resolverHint || "START";
             setSuggestedAction(neededAction);
             // If the initial explicit OPEN POST already ran, do not send
             // any other Start/Resume request behind the student's back.
