@@ -463,9 +463,11 @@ function scheduleIdForLecture(item: ContentItem) {
   return firstText(
     item?.scheduleId,
     item?.batchScheduleId,
-    data?._id,
     data?.scheduleId,
     data?.batchScheduleId,
+    raw?.scheduleId,
+    raw?.batchScheduleId,
+    data?._id,
     raw?._id,
     item?.childId,
     item?.id,
@@ -896,12 +898,8 @@ export default function TopicPage() {
     }
     const query = new URLSearchParams({
       batchId: apiBatchId,
-      SubjectId: subjectId,
       subjectId,
-      ChildId: scheduleId,
       childId: scheduleId,
-      parentId: apiBatchId,
-      scheduleId,
       startTime: firstText(item?.startTime, item?.date),
       Type: "penpencilvdo",
       type: "penpencilvdo",
