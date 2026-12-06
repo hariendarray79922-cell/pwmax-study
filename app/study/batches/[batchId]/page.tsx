@@ -9900,13 +9900,12 @@ export default function BatchDetailPage() {
       const watchType = scheduleWatchType(item);
 
       const query = new URLSearchParams({
-        batchId: apiBatchId,
-        subjectId: item.subjectId || "",
-        childId,
-        startTime: item.startTime || "",
-        type: watchType,
-        vType: "BATCHES",
+        b: apiBatchId,
+        s: item.subjectId || "",
+        v: childId,
+        t: item.startTime || "",
       });
+      if (watchType !== "penpencilvdo") query.set("type", watchType);
 
       router.push(
         `/watch?${query.toString()}`,

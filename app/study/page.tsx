@@ -3036,13 +3036,10 @@ export default function StudyPage() {
     const childId = lecture.childId || lecture.id || "";
 
     const params = new URLSearchParams({
-      batchId,
-      subjectId,
-      childId,
-      startTime: lecture.startTime || "",
-      type: "penpencilvdo",
-      vType: "BATCHES",
-      isLocked: String(Boolean(lecture.isLocked)),
+      b: batchId,
+      s: subjectId,
+      v: childId,
+      t: lecture.startTime || "",
     });
 
     router.push(`/watch?${params.toString()}`, { scroll: false });
