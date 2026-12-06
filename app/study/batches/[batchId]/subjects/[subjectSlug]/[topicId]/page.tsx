@@ -499,7 +499,7 @@ function topicResourceUrl(value: any, inheritedBase = "", depth = 0): string {
 }
 
 function normalizeTopicItems(rows: ContentItem[], tab: TabKey, subjectFallback: string): ContentItem[] {
-  return rows.flatMap(item => {
+  return rows.flatMap<ContentItem>(item => {
     if (!item || typeof item !== "object") return [];
     const records = topicRecords(item);
     const video = records.flatMap(r => [r.videoDetails, r.lectureDetails, r.dppVideoDetails]).find(v => v && typeof v === "object") || {};
@@ -520,7 +520,7 @@ function normalizeTopicItems(rows: ContentItem[], tab: TabKey, subjectFallback: 
         const url = topicResourceUrl(file, inheritedBase);
         if (!url || seen.has(url) || /\.(?:png|jpe?g|gif|webp|svg|mp4|m3u8)(?:[?#]|$)/i.test(url)) return;
         seen.add(url);
-        documents.push({ title: firstText(file?.title, file?.name, label, title), url, id: firstText(file?._id, file?.id, url) });
+        documents.push({ title: firstText(file?.title, label, file?.name, title), url, id: firstText(file?._id, file?.id, url) });
       };
       // Only declared document/attachment fields, never arbitrary links in the row.
       for (const r of scopes) {
@@ -1042,7 +1042,7 @@ export default function TopicPage() {
       childId: scheduleId,
       videoId: lectureVideoDetailsId(item, data, raw),
       startTime: firstText(item?.startTime, data?.startTime, raw?.startTime, item?.date, data?.date),
-      isLocked: lectureLockFlag(item, data, raw),
+      isLocked: lectureLockFlag(item, data, raw, data?.videoDetails),
     });
     if (youtubeUrl) {
       query.set("youtubeUrl", youtubeUrl);
