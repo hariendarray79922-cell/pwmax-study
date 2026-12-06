@@ -728,7 +728,7 @@ const VPS_PUBLIC_ORIGIN = "https://api-v2.pwmax.live";
 const VPS_PUBLIC_ROUTES = new Set([
   "/api/batch-details", "/api/batch-subjects", "/api/weekly-schedules",
   "/api/batch-announcements", "/api/batch-tests", "/api/test-instructions",
-  "/api/lecture-step1-details",
+  "/v1/batches",
 ]);
 // Batch details and Study share the same bounded metadata cache.
 
