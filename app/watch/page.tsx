@@ -1486,11 +1486,49 @@ useEffect(() => {
           : rawJson;
         if (cancelled) return;
         if (response.status === 401 || response.status === 403 || payload?.code === 'PW_PLAYBACK_ACCESS_DENIED') {
+          if (response.status === 403 && !resolvedScheduleId && /^[a-f0-9]{24}$/i.test(params.childId)) {
+            try {
+              const date = (params.startTime && params.startTime.slice(0, 10)) || new Date().toISOString().slice(0, 10);
+              const wqs = new URLSearchParams({
+                batchId: params.parentId,
+                batchSubjectId: "",
+                startDate: date,
+                endDate: date,
+                date,
+                page: "1",
+              });
+              const wRes = await fetch(`/api/weekly-schedules?${wqs.toString()}`, {
+                credentials: "include",
+                cache: "no-store",
+                signal: controller.signal,
+              });
+              const wJson = await wRes.json().catch(() => ({}));
+              const rows = Array.isArray(wJson?.items) ? wJson.items
+                : Array.isArray(wJson?.data) ? wJson.data
+                : Array.isArray(wJson?.results) ? wJson.results
+                : Array.isArray(wJson?.data?.items) ? wJson.data.items
+                : Array.isArray(wJson?.data?.data) ? wJson.data.data
+                : [];
+              const hit = rows.find((row: any) => {
+                const raw = row?.raw || row || {};
+                const vid = s(raw?.videoDetails?._id || raw?.videoDetails?.id || raw?.videoId || row?.videoId);
+                const sid = s(raw?._id || raw?.scheduleId || row?.scheduleId || row?.id);
+                return vid === params.childId || sid === params.childId;
+              });
+              const rawHit = hit?.raw || hit || {};
+              const mappedId = s(rawHit?.videoDetails?.findKey || rawHit?._id || rawHit?.scheduleId || hit?.scheduleId || hit?.id);
+              if (!cancelled && /^[a-f0-9]{24}$/i.test(mappedId) && mappedId !== params.childId) {
+                setResolvedScheduleId(mappedId);
+                return;
+              }
+            } catch {}
+          }
+
           setVideoPayload({
             success: false,
             code: payload?.code || 'PW_PLAYBACK_ACCESS_DENIED',
             message: response.status === 403 || payload?.code === 'PW_PLAYBACK_ACCESS_DENIED'
-              ? "यह लेक्चर अभी प्लेबैक के लिए उपलब्ध नहीं है (Access Denied)।"
+              ? `यह लेक्चर अभी प्लेबैक के लिए उपलब्ध नहीं है (Access Denied) — scheduleId: ${effectiveScheduleId}`
               : (payload?.message || "Unauthorized stream access."),
           });
           setPlaybackDeviceMode('DASH');
