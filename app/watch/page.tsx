@@ -1245,7 +1245,7 @@ const [resolvedScheduleId, setResolvedScheduleId] = useState<string>("");
     setPlaybackDeviceMode('pending');
     void detectPlaybackKind();
     return () => { cancelled = true; };
-  }, [params.parentId, params.childId, params.startTime, params.routeStatus, params.routeLectureType, params.title]);
+  }, [params.parentId, params.childId, effectiveScheduleId, params.startTime, params.routeStatus, params.routeLectureType, params.title]);
 
   function getAvailableSeekWindow() {
     const video = videoRef.current;
