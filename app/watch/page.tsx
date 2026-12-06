@@ -485,13 +485,13 @@ const params = useMemo(() => {
     const query = new URLSearchParams({
       batchId: parentId, subjectId, scheduleId: childId,
     });
-    void fetch(`/api/lecture-step1-details?${query.toString()}`, {
-      method: "GET", credentials: "include", cache: "no-store",
-      signal: controller.signal,
-    }).catch(() => {
-      // Step 1 is independently observable in DevTools Network.
-      // Never block the existing player while Step 2 is absent.
-    });
+    void fetch(`https://api-v2.pwmax.live/v1/batches/${parentId}/subject/${subjectId}/schedule/${childId}/schedule-details`, {
+  method: "GET", credentials: "include", cache: "no-store",
+  signal: controller.signal,
+}).catch(() => {
+  // Step 1 is independently observable in DevTools Network.
+  // Never block the existing player while Step 2 is absent.
+});
     return () => controller.abort();
   }, [params.parentId, params.subjectId, params.childId, params.sourceUrl, params.routeLectureType]);
 
