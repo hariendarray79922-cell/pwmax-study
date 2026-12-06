@@ -141,7 +141,6 @@ async function fetchAssessment(
     headers: {
       accept: "application/json, text/plain, */*",
       ...(hasBody ? { "content-type": "application/json" } : {}),
-      "x-pwmax-client": "pwmax-testdpp-preview-storage-v3",
       ...(reviewProof ? { "x-pwmax-review-proof": reviewProof } : {}),
     },
     ...(hasBody ? { body: JSON.stringify({ ...Object.fromEntries(params.entries()), ...body }) } : {}),
@@ -548,6 +547,7 @@ function looksLikeQuestion(value: any) {
   const hasContent = Boolean(
     value.question ||
       value.questionText ||
+      value.texts ||
       value.text ||
       value.title ||
       value.description ||
@@ -570,7 +570,7 @@ function rawQuestionArray(payload: any): any[] {
     let n = 0;
     for (const q of arr.slice(0, 5)) {
       if (looksLikeQuestion(q)) n += 4;
-      else if (q && typeof q === "object") n += 1;
+      else if (looksLikeQuestion(q?.question) || looksLikeQuestion(q?.raw)) n += 4;
     }
     return n;
   }
@@ -2416,7 +2416,6 @@ export default function UniversalTestPage() {
   const reviewReturnRef = useRef<ReviewReturnSnapshot | null>(null);
   const reviewReturnScopeRef = useRef("");
   const reviewReturnRestoredRef = useRef(false);
-  const autoStartFromClickRef = useRef(false);
 
   const [state, setState] = useState<LoadState>({
     title: queryTitle || (isDpp ? "DPP Quiz" : "Test"),
@@ -2503,9 +2502,6 @@ export default function UniversalTestPage() {
     submittedRef.current = false;
     reviewProofRef.current = "";
     submittedPreviewRef.current = null;
-    // A different Test/DPP in the same client-side page instance needs its
-    // own fresh one-click card intent; never reuse the prior test's flag.
-    autoStartFromClickRef.current = false;
   }, [testId, batchId]);
 
   useEffect(() => {
@@ -2578,46 +2574,25 @@ export default function UniversalTestPage() {
           }
         }
 
-        // Always revalidate online. Cloudflare edge cache + ETag handles repeat opens
-        // without keeping canonical Test/DPP JSON in localStorage.
-        // A Test/DPP card's START click is a fresh, explicit user action.
-        // Consume the one-shot intent BEFORE the initial network call and
-        // send a single authenticated POST action=OPEN. The Worker chooses
-        // START/RESUME according to the actual upstream status and returns
-        // answer-free questions in this very response. Deep links, reloads
-        // and Review returns stay read-only GET.
-        let clickedOpen = false;
-        if (!returnReviewGrant && !reviewReturnRef.current &&
-            !autoStartFromClickRef.current) {
-          try {
-            clickedOpen = consumeAssessmentClick(sessionStorage, batchId, testId);
-          } catch {}
-          if (clickedOpen) autoStartFromClickRef.current = true;
-        }
-        const openBody = clickedOpen ? {
-          action: "OPEN",
-          exerciseId,
-          cohortId,
-          batchScheduleId: scheduleId,
-          subjectId: currentSubjectId,
-        } : undefined;
+        // Match the resolver's direct browser GET contract on initial load.
+        // Explicit mutation requests still require a user action and private
+        // POST support from the VPS; a read never claims a submission.
+        try { consumeAssessmentClick(sessionStorage, batchId, testId); } catch {}
         if (isDpp) {
           qs.set("dppId", s(search.get("dppId")));
           qs.set("batchSubjectId", s(search.get("batchSubjectId")));
           qs.set("subjectId", s(search.get("subjectId")));
         }
-        const result = await fetchAssessment(qs, openBody, returnReviewGrant || undefined);
+        const result = await fetchAssessment(qs, undefined, returnReviewGrant || undefined);
 
         if (cancelled) return;
 
-        if (!result.res.ok || !result.data?.success) {
+        if (!result.res.ok || !result.data || result.data.success === false) {
           if (result.res.status === 202) {
             const backendAction = result.data?.suggestedAction;
             const neededAction = backendAction === "RESUME" ? "RESUME" : "START";
             setSuggestedAction(neededAction);
-            // If the initial explicit OPEN POST already ran, do not send
-            // any other Start/Resume request behind the student's back.
-            // Offer the manual retry button with status-specific action.
+            // Offer the explicit Start/Resume button for a backend-requested action.
           }
           const message =
             s(result.data?.message) ||
@@ -2628,12 +2603,18 @@ export default function UniversalTestPage() {
         }
 
         const payload = result.data || {};
-        const item = payload?.item || payload?.data || {};
+        const item = payload?.item || payload?.data?.item || payload?.data?.data || payload?.data || {};
         const globalMarks = globalMarkingFromInstructions(item, payload);
         const questions = normalizeQuestions(payload, globalMarks);
 
         if (!questions.length) {
-          throw new Error("stored JSON loaded but no renderable questions were found.");
+          const sections = payload?.data?.sections || payload?.sections;
+          if (Array.isArray(sections) && sections.some((section: any) => typeof section?.totalQuestions === "number")) {
+            const action = payload?.suggestedAction ?? payload?.data?.suggestedAction;
+            if (action === "START" || action === "RESUME") setSuggestedAction(action);
+            throw new Error("Resolver returned test statistics, not question content. The VPS must return authorized questions to open the test player.");
+          }
+          throw new Error("Resolver returned JSON, but no renderable questions were found.");
         }
 
         // The successful backend payload may already be canonical Preview/Result
@@ -2743,7 +2724,7 @@ export default function UniversalTestPage() {
         setReady(true);
       } catch (e: any) {
         if (!cancelled) {
-          setError(s(e?.message) || "Test panel could not be loaded.");
+          setError(e instanceof TypeError && /fetch|network/i.test(e.message) ? "Resolver request blocked or unreachable. Check VPS CORS for https://study.pwmax.live and credentialed GET." : s(e?.message) || "Test panel could not be loaded.");
           setReady(false);
         }
       } finally {
