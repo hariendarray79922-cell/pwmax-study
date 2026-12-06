@@ -3037,14 +3037,9 @@ export default function StudyPage() {
 
     const params = new URLSearchParams({
       batchId,
-      SubjectId: subjectId,
       subjectId,
-      ChildId: childId,
       childId,
-      parentId: batchId,
-      scheduleId: childId,
       startTime: lecture.startTime || "",
-      Type: "penpencilvdo",
       type: "penpencilvdo",
       vType: "BATCHES",
       isLocked: String(Boolean(lecture.isLocked)),

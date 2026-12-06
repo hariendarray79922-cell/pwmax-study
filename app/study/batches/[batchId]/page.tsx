@@ -9901,14 +9901,9 @@ export default function BatchDetailPage() {
 
       const query = new URLSearchParams({
         batchId: apiBatchId,
-        SubjectId: item.subjectId || "",
         subjectId: item.subjectId || "",
-        ChildId: childId,
         childId,
-        parentId: apiBatchId,
-        scheduleId: childId,
         startTime: item.startTime || "",
-        Type: watchType,
         type: watchType,
         vType: "BATCHES",
       });
