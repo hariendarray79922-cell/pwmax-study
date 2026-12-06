@@ -189,7 +189,7 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
   const scope = { batchId, subjectId, scheduleId };
   const publicData = await readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true).catch(() => null);
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-  if (publicData?.items.length && publicData.items.every(row => row.url || row.testId)) return publicData;
+  if (publicData?.items.length && publicData.items.every((row: any) => row.url || row.testId)) return publicData;
 
   // Credentials stay on the existing same-origin private route. Never
   // reconstruct a protected link from anonymous metadata or cached rows.
@@ -207,7 +207,7 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
       throw new Error("Authorized attachment details unavailable");
     }
 
-    const items = payload.items.flatMap((row: any) => {
+    const items: Array<{ kind: string; title: string; url?: string; testId?: string; dppId?: string; chapterId?: string; batchSubjectId?: string; sourceSubjectId?: string; totalQuestions?: number; totalMarks?: number; durationMinutes?: number }> = payload.items.flatMap((row: any) => {
       const kind = String(row?.kind || row?.type || "").toLowerCase();
       const normalizedKind = kind === "notes" || kind === "class_notes" ? "note" :
         kind === "dpp_quiz" ? "dpp_test" : kind;
@@ -243,7 +243,7 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
       } catch { return []; }
     });
     if (items.length) {
-      const unresolved = (publicData?.items || []).filter(row =>
+      const unresolved = (publicData?.items || []).filter((row: any) =>
         !items.some((next: any) => next.kind === row.kind && next.title === row.title));
       const merged = [...items, ...unresolved];
       return { success: true, ...scope, items: merged, count: merged.length, metadataOnly: false };
