@@ -107,6 +107,40 @@ function apiUrl(path: string) {
   return `${API_BASE.replace(/\/+$/, "")}${clean}`;
 }
 
+// Resolver lookup is advisory only. The authenticated assessment endpoint
+// remains authoritative for attempt state, questions, submission and review.
+async function resolveAssessmentStatus(params: URLSearchParams): Promise<void> {
+  const batchId = params.get("batchid") || "";
+  const testId = params.get("testid") || "";
+  const isDpp = params.get("source") === "dpp";
+  const query = isDpp ? new URLSearchParams({
+    batchId,
+    dppId: params.get("dppId") || "",
+    batchSubjectId: params.get("batchSubjectId") || "",
+    chapterId: params.get("chapterId") || "",
+    batchScheduleId: params.get("batchScheduleId") || "",
+    subjectId: params.get("subjectId") || "",
+  }) : new URLSearchParams({ batchId, testId });
+  // Never manufacture an ID from a different assessment or schedule.
+  if (Array.from(query.values()).some(value => !/^[a-f0-9]{24}$/i.test(value))) return;
+  const endpoint = isDpp ? "/api/dpp-resolve" : "/api/test-resolve";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch("https://api-v2.pwmax.live" + endpoint + "?" + query.toString(), {
+      method: "GET", credentials: "include", cache: "no-store",
+      redirect: "error", signal: controller.signal, headers: { accept: "application/json" },
+    });
+    // No resolver payload is persisted or treated as proof of entitlement,
+    // submission, or readiness to expose answers.
+    await response.body?.cancel();
+  } catch {
+    // The existing authenticated assessment flow remains available.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function getTestJson(
   params: URLSearchParams,
   body?: any,
@@ -2590,6 +2624,16 @@ export default function UniversalTestPage() {
           batchScheduleId: scheduleId,
           subjectId: currentSubjectId,
         } : undefined;
+        if (clickedOpen) {
+          const resolverParams = new URLSearchParams(qs);
+          if (isDpp) {
+            resolverParams.set("dppId", s(search.get("dppId")));
+            resolverParams.set("batchSubjectId", s(search.get("batchSubjectId")));
+            resolverParams.set("subjectId", s(search.get("subjectId")));
+          }
+          await resolveAssessmentStatus(resolverParams);
+          if (cancelled) return;
+        }
         const result = cachedPayload
           ? cachedApiResult(cachedPayload)
           : await getTestJson(qs, openBody, returnReviewGrant || undefined);
@@ -3349,6 +3393,13 @@ export default function UniversalTestPage() {
         }
         if (chapterId) params.set("chapterId", chapterId);
       }
+      const resolverParams = new URLSearchParams(params);
+      if (isDpp) {
+        resolverParams.set("dppId", s(search.get("dppId")));
+        resolverParams.set("batchSubjectId", s(search.get("batchSubjectId")));
+        resolverParams.set("subjectId", s(search.get("subjectId")));
+      }
+      await resolveAssessmentStatus(resolverParams);
       const prepared = await getTestJson(params, {
         action: requestedAction,
         cohortId: resolvedCohortId || s(search.get("cohortId")),
