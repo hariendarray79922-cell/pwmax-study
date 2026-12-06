@@ -450,8 +450,136 @@ function formatDuration(value: any) {
     : `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+// Accept both the legacy normalized items and the VPS nested schedule rows.
+function topicRecords(item: any): any[] {
+  const raw = item?.raw?.wrapper || item?.raw || item;
+  const data = raw?.data || raw?.schedule || raw?.scheduleDetails || raw;
+  const row = item?.raw?.row || data;
+  return [item, data, raw, row].filter(value => value && typeof value === "object");
+}
+
+function topicIdValue(...values: any[]): string {
+  for (const value of values) {
+    const id = typeof value === "string" ? value : value?._id || value?.id;
+    if (typeof id === "string" && /^[a-f0-9]{24}$/i.test(id.trim())) return id.trim();
+  }
+  return "";
+}
+
+function topicResourceUrl(value: any, inheritedBase = "", depth = 0): string {
+  if (!value || depth > 5) return "";
+  if (typeof value === "string") {
+    const input = value.trim();
+    if (!input) return "";
+    try {
+      const candidate = input.startsWith("//") ? "https:" + input
+        : /^https?:\/\//i.test(input) ? input
+        : /^static\.pw\.live\//i.test(input) ? "https://" + input
+        : /^https?:\/\//i.test(inheritedBase) && !/^[a-z][a-z0-9+.-]*:/i.test(input)
+          ? inheritedBase.replace(/\/+$/, "") + "/" + input.replace(/^\/+/, "") : "";
+      if (!candidate) return "";
+      const parsed = new URL(candidate);
+      return /^https?:$/.test(parsed.protocol) && !parsed.username && !parsed.password ? parsed.href : "";
+    } catch { return ""; }
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const url = topicResourceUrl(entry, inheritedBase, depth + 1);
+      if (url) return url;
+    }
+    return "";
+  }
+  if (typeof value !== "object") return "";
+  const base = firstText(value.baseUrl, value.base_url, value.fileBaseUrl, value.file_base_url, inheritedBase);
+  for (const field of ["pdfUrl", "pdf_url", "fileUrl", "file_url", "downloadUrl", "download_url", "url", "link", "src", "imageUrl", "key", "path", "fileKey", "filePath", "attachment", "file", "fileId", "attachmentIds", "attachments", "files"]) {
+    const url = topicResourceUrl(value[field], base, depth + 1);
+    if (url) return url;
+  }
+  return "";
+}
+
+function normalizeTopicItems(rows: ContentItem[], tab: TabKey, subjectFallback: string): ContentItem[] {
+  return rows.flatMap(item => {
+    if (!item || typeof item !== "object") return [];
+    const records = topicRecords(item);
+    const video = records.flatMap(r => [r.videoDetails, r.lectureDetails, r.dppVideoDetails]).find(v => v && typeof v === "object") || {};
+    const note = records.flatMap(r => [r.notesDetails, r.noteDetails, r.dppPdfDetails, r.dppPDFDetails]).find(v => v && typeof v === "object") || {};
+    const quiz = records.flatMap(r => [r.dppQuizDetails, r.testDetails, r.test]).find(v => v && typeof v === "object") || {};
+    const isDocument = tab === "NOTES" || tab === "DPP_PDF";
+    const detail = tab === "DPP_QUIZ" ? quiz : isDocument ? note : video;
+    const scopes = [detail, ...records];
+    const pick = (...keys: string[]) => firstText(...scopes.flatMap(r => keys.map(k => r?.[k])));
+    const subjectId = topicIdValue(...records.flatMap(r => [r.batchSubjectId, r.subjectId]), detail.batchSubjectId, detail.subjectId, subjectFallback);
+    const title = firstText(item.title, detail.topic, detail.title, detail.name, detail.test?.name, detail.videoDetails?.name, pick("topic", "title", "name", "noteTitle", "testName"));
+    const date = pick("date", "startTime", "scheduledAt", "createdAt");
+    const base = { ...item, title, subjectId, date };
+    if (isDocument) {
+      const documents: { title: string; url: string; id: string }[] = [];
+      const seen = new Set<string>();
+      const add = (file: any, label: string, inheritedBase = "") => {
+        const url = topicResourceUrl(file, inheritedBase);
+        if (!url || seen.has(url) || /\.(?:png|jpe?g|gif|webp|svg|mp4|m3u8)(?:[?#]|$)/i.test(url)) return;
+        seen.add(url);
+        documents.push({ title: firstText(file?.title, file?.name, label, title), url, id: firstText(file?._id, file?.id, url) });
+      };
+      // Only declared document/attachment fields, never arbitrary links in the row.
+      for (const r of scopes) {
+        for (const hw of Array.isArray(r.homeworkIds) ? r.homeworkIds : []) {
+          const label = firstText(hw?.topic, hw?.title, hw?.name, title);
+          for (const att of Array.isArray(hw?.attachmentIds) ? hw.attachmentIds : []) {
+            add(att, label, "https://static.pw.live/");
+          }
+        }
+        for (const field of ["attachmentIds", "attachments", "files", "fileIds", "file", "attachment", "fileId", "pdf", "note", "document"]) {
+          const values = Array.isArray(r[field]) ? r[field] : [r[field]];
+          for (const file of values) add(file, title, firstText(r.baseUrl, r.base_url));
+        }
+        for (const field of ["pdfUrl", "pdf_url", "noteUrl", "fileUrl", "file_url", "downloadUrl", "download_url", "documentUrl", "attachmentUrl", "url"]) {
+          add(r[field], title, firstText(r.baseUrl, r.base_url));
+        }
+        if (r.baseUrl && r.key) add({ baseUrl: r.baseUrl, key: r.key }, title);
+      }
+      return documents.length ? documents.map(doc => ({ ...base, id: doc.id, title: doc.title, url: doc.url, pdfUrl: doc.url })) : [base];
+    }
+    if (tab === "DPP_QUIZ") {
+      const test = quiz.test || quiz.testDetails || {};
+      const mapping = quiz.testStudentMapping || item.testStudentMapping || {};
+      return [{
+        ...base,
+        title: firstText(item.title, test.name, test.title, title),
+        testId: topicIdValue(item.testId, item.dppTestId, item.raw?.resolved?.testId, quiz.testId, test, item.test, quiz, item._id, item.id),
+        exerciseId: topicIdValue(item.exerciseId, item.raw?.resolved?.exerciseId, quiz.exerciseId),
+        mappingId: topicIdValue(item.mappingId, item.testStudentMappingId, item.raw?.resolved?.mappingId, mapping),
+        batchScheduleId: topicIdValue(item.batchScheduleId, item.scheduleId, item.raw?.resolved?.batchScheduleId, quiz.scheduleId, quiz.batchScheduleId),
+        cohortId: topicIdValue(item.cohortId, item.raw?.resolved?.cohortId, quiz.cohortId),
+        tag: firstText(item.tag, item.raw?.resolved?.tag, quiz.tag),
+        testActivityStatus: firstText(item.testActivityStatus, item.raw?.resolved?.testActivityStatus, mapping.testActivityStatus, quiz.testActivityStatus),
+      }];
+    }
+    let imageUrl = "";
+    for (const r of [item, video, video.videoDetails, ...records].filter(Boolean)) {
+      for (const field of ["scheduleImageUrl", "thumbnailUrl", "imageUrl", "thumbnail", "banner", "bannerUrl", "image", "thumbnailImage", "thumbnailImageId", "imageId", "poster"]) {
+        imageUrl = topicResourceUrl(r[field], firstText(r.baseUrl, r.base_url));
+        if (imageUrl) break;
+      }
+      if (imageUrl) break;
+    }
+    const scheduleId = topicIdValue(...records.flatMap(r => [r.scheduleId, r.batchScheduleId]), video.scheduleId, video.batchScheduleId, ...records.flatMap(r => [r.childId, r._id, r.id]));
+    return [{
+      ...base,
+      scheduleId,
+      videoId: lectureVideoDetailsId(...records, video),
+      startTime: pick("startTime", "date", "scheduledAt"),
+      imageUrl,
+      duration: pick("duration", "videoDuration") || video.videoDetails?.duration,
+      teacherName: firstText(pick("teacherName", "facultyName"), video.teacher, video.faculty, item.teacher, item.faculty),
+      isLocked: lectureLockFlag(...records, video, video.videoDetails),
+    }];
+  });
+}
+
 function itemUrl(item: ContentItem) {
-  return firstText(item?.url, item?.pdfUrl, item?.fileUrl, item?.downloadUrl, item?.raw?.url, item?.raw?.pdfUrl);
+  return topicResourceUrl(item?.pdfUrl) || topicResourceUrl(item?.url) || topicResourceUrl(item?.fileUrl) || topicResourceUrl(item?.downloadUrl);
 }
 
 function rawLectureData(item: ContentItem) {
@@ -740,11 +868,12 @@ export default function TopicPage() {
         );
       }
 
-      const incoming = Array.isArray(payload?.items)
+      const rows = Array.isArray(payload?.items)
         ? payload.items
         : Array.isArray(payload?.data)
           ? payload.data
-          : [];
+          : Array.isArray(payload?.data?.items) ? payload.data.items : [];
+      const incoming = normalizeTopicItems(rows, tab, subjectId);
 
       const now = Date.now();
 
@@ -789,7 +918,7 @@ export default function TopicPage() {
             ? page
             : Math.max(1, previousPage),
           hasMore:
-            Boolean(payload?.hasMore ?? payload?.paginate?.hasMore ?? incoming.length >= limit),
+            Boolean(payload?.hasMore ?? payload?.paginate?.hasMore ?? rows.length >= limit),
         };
 
         writeTabCache(key, next, {
@@ -888,8 +1017,8 @@ export default function TopicPage() {
   }, []);
 
   function openLecture(item: ContentItem) {
-    const scheduleId = scheduleIdForLecture(item);
-    const subjectId = subjectIdForItem(item, querySubjectId);
+    const scheduleId = topicIdValue(item.scheduleId, scheduleIdForLecture(item));
+    const subjectId = topicIdValue(item.subjectId, subjectIdForItem(item, querySubjectId), querySubjectId);
     const { raw, data } = rawLectureData(item);
     // A genuine YouTube source opens straight in the official Watch iframe.
     const youtubeUrl = firstYoutubeSource(
@@ -934,7 +1063,8 @@ export default function TopicPage() {
   }
 
   function openDocument(item: ContentItem) {
-    if (!viewStudyFile(itemUrl(item))) {
+    const url = itemUrl(item);
+    if (!url || !viewStudyFile(url)) {
       setToast("File is not available yet.");
       window.setTimeout(() => setToast(""), 2500);
     }
@@ -1071,13 +1201,12 @@ export default function TopicPage() {
           return (
             <article className="lecture-card" key={`${firstText(item?.id, item?._id)}-${index}`} onClick={() => openLecture(item)}>
               <div className="lecture-thumb">
-                {image ? <img src={image} alt="" loading="lazy" decoding="async" /> : (
-                  <div className="lecture-fallback">
+                <div className="lecture-fallback">
                     <small>{pageTitle}</small>
                     <strong>{firstText(item?.title, item?.topic, "Lecture")}</strong>
                     {teacher ? <span>By {teacher}</span> : null}
-                  </div>
-                )}
+                </div>
+                {image ? <img src={image} alt="" loading="lazy" decoding="async" style={{ position: "absolute", inset: 0 }} onError={event => { event.currentTarget.style.display = "none"; }} /> : null}
                 <span className="play-fab"><Icon name="play" size={21}/></span>
               </div>
               <div className="lecture-meta-row">
