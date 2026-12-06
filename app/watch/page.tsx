@@ -975,85 +975,6 @@ const params = useMemo(() => {
   });
   const pollButtonActive = recordedPollVotingNow || livePollVotingNow;
 
-  // Recorded polls use sanitized provider VPD timeline events.
-  useEffect(() => {
-    if (playbackKind !== 'recorded' || !params.parentId || !params.childId ||
-        isYoutubeVideo) return;
-    const controller = new AbortController();
-    setLecturePollsLoading(true);
-    setLecturePollsError("");
-    setLecturePollsDiagnostic(null);
-    const q = new URLSearchParams({ batchId: params.parentId, scheduleId: params.childId });
-fetch('https://api-v2.pwmax.live/api/recorded-polls?' + q.toString(), {
-      cache: 'default', signal: controller.signal
-    }).then(async response => {
-      let parsedData = await response.json().catch(() => null);
-      if (!response.ok || parsedData?.success === false) {
-        if (response.status === 404 || response.status === 403 || response.status === 502) {
-          parsedData = { success: true, polls: [], diagnostics: null };
-        } else {
-          const stage = String(parsedData?.errorCode || ("HTTP_" + response.status))
-            .replace(/[^A-Z0-9_]/gi, "").slice(0, 60);
-          throw Error("Poll timeline could not load (" + stage + ")");
-        }
-      }
-      const rawPolls = Array.isArray(parsedData?.polls)
-        ? parsedData.polls
-        : Array.isArray(parsedData?.data?.polls)
-          ? parsedData.data.polls
-          : [];
-      const normalizedPolls = rawPolls.map((p: any, idx: number) => ({
-        id: String(p?.id || p?.pollId || `poll-${idx + 1}`),
-        sequence: Number(p?.sequence ?? p?.pollSeqNumber ?? idx + 1) || (idx + 1),
-        type: p?.type || p?.start?.type || "SINGLE",
-        options: Array.isArray(p?.options)
-          ? p.options
-          : Array.isArray(p?.start?.pollOptions)
-            ? p.start.pollOptions.map((o: any, i: number) => ({
-                id: Number(o?.optionId ?? o?.id ?? i + 1),
-                label: String(o?.optionLabel ?? o?.label ?? o?.optionDescription ?? String.fromCharCode(65 + i)),
-              }))
-            : [],
-        startSeconds: Number(p?.startSeconds ?? 0) || 0,
-        stopSeconds: p?.stopSeconds ?? null,
-        resultSeconds: p?.resultSeconds ?? null,
-        correctOptionIds: Array.isArray(p?.correctOptionIds)
-          ? p.correctOptionIds
-          : Array.isArray(p?.result?.correctOption)
-            ? p.result.correctOption
-            : [],
-        correctNumericAnswer: p?.correctNumericAnswer ?? null,
-        votingDurationSeconds: Number(p?.votingDurationSeconds ?? p?.start?.expiryDuration ?? 30) || 30,
-        votes: Array.isArray(p?.votes) ? p.votes : [],
-        isResultGenerated: Boolean(p?.isResultGenerated ?? p?.result),
-      }));
-      if (!controller.signal.aborted) {
-        setLecturePolls(normalizedPolls);
-        const d = parsedData?.diagnostics;
-        if (d && typeof d === "object") setLecturePollsDiagnostic({
-          vpdStartEvents:Number(d.vpdStartEvents) || 0,
-          parsedPolls:Number(d.parsedPolls) || 0,
-          ignoredStarts:Number(d.ignoredStarts) || 0,
-          unmatchedResults:Number(d.unmatchedResults) || 0,
-          vpdResultEvents:Number(d.vpdResultEvents) || 0,
-          rankedPolls:Number(d.rankedPolls) || 0
-        });
-        if (!normalizedPolls.length && d?.vpdStartEvents > 0) {
-          setLecturePollsError("VPD has poll events but none were recognized. Check poll diagnostics.");
-        }
-      }
-    }).catch(error => {
-      if (!controller.signal.aborted) {
-        setLecturePolls([]);
-        setLecturePollsError(error instanceof Error ? error.message : "Poll timeline unavailable");
-      }
-    }).finally(() => {
-      if (!controller.signal.aborted) setLecturePollsLoading(false);
-    });
-    return () => controller.abort();
-  }, [params.parentId, params.childId, playbackKind, isYoutubeVideo]);
-
-
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
     if (playbackKind !== 'recorded' || (!playing && displayCurrent <= 0) || isDragging || isYoutubeVideo ||
@@ -1440,9 +1361,8 @@ const requestedContainer = playbackKind === 'live' ? 'HLS' : 'DASH';
             }
           : rawJson;
         if (cancelled) return;
-        if (response.status === 401 && payload?.adsRequired) {
-          redirecting = true;
-          window.location.replace('https://pwmax.live/key?next=' + encodeURIComponent(window.location.href));
+        if (response.status === 401) {
+          setVideoPayload({ success: false, message: payload?.message || "Unauthorized stream access." });
           return;
         }
 if (response.ok && payload?.success) {
@@ -1870,33 +1790,7 @@ const qs = new URLSearchParams({
     validSlides.sort((x,y) => x.time-y.time);
     setSlides(validSlides);
   }, []);
-  // Recorded timeline (slides) loads immediately after applyTimelineData is declared.
-  useEffect(() => {
-    if (playbackKind !== "recorded" || !params.parentId || !params.childId ||
-        isYoutubeVideo || recordedSlidesLoadedRef.current) return;
-    const controller = new AbortController();
-    const timelineQs = new URLSearchParams({
-      batchId: params.parentId,
-      scheduleId: params.childId,
-      page: "1",
-      limit: "100",
-    });
-    if (params.subjectId) timelineQs.set("subjectId", params.subjectId);
 
-    void fetch(
-      "https://api-v2.pwmax.live/api/recorded-timeline?" + timelineQs.toString(),
-      { cache: "default", signal: controller.signal }
-    )
-      .then(async r => (r.ok ? r.json().catch(() => null) : null))
-      .then(timelineBody => {
-        if (controller.signal.aborted || !timelineBody?.success) return;
-        applyTimelineData(timelineBody);
-        recordedSlidesLoadedRef.current = true;
-      })
-      .catch(() => {});
-
-    return () => controller.abort();
-  }, [params.parentId, params.childId, params.subjectId, playbackKind, isYoutubeVideo, applyTimelineData]);
 
   // Preload Attachments for BOTH Recorded and Live lectures so the 3-dots menu opens instantly.
   const attachmentsLoadedKeyRef = useRef("");
@@ -1929,107 +1823,6 @@ const qs = new URLSearchParams({
     return () => controller.abort();
   }, [playbackKind, params.parentId, params.childId, params.subjectId, params.title, scheduleSlug]);
 
-  const recordedAuxVisible = activePanel === "chat" || activePanel === "timeline";
-  // RECORDED: first opening Comments OR Timeline loads both in ONE GET.
-  // Switching between the two tabs must NOT abort or repeat the shared GET.
-  useEffect(() => {
-    if (playbackKind !== "recorded" || chatLiveMode ||
-        !recordedAuxVisible ||
-        !params.parentId || !params.childId || recordedAuxLoadedRef.current) return;
-    const abort = new AbortController();
-    let cancelled = false;
-    recordedAuxLoadedRef.current = true;
-    setChatLoading(true);
-    const qs = new URLSearchParams({
-      batchId:params.parentId, scheduleId:params.childId,
-      page:"1",feed:"comments"
-    });
-    if (params.subjectId) qs.set("subjectId",params.subjectId);
-    if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
-   const commentsQs = new URLSearchParams({
-      targetId: params.childId,
-      batchId: params.parentId,
-      isPinned: "true",
-      page: "1",
-      limit: "100",
-    });
-    const timelineQs = new URLSearchParams({
-      batchId: params.parentId,
-      subjectId: params.subjectId,
-      scheduleId: params.childId,
-      page: "1",
-      limit: "100",
-    });
-
-void fetch(
-      "https://api-v2.pwmax.live/api/recorded-comments?" + commentsQs.toString(),
-      { cache: "default", signal: abort.signal }
-    )
-      .then(async r => (r.ok ? r.json().catch(() => null) : null))
-      .catch(() => null)
-      .then(async commentsBody => {
-        if (cancelled) return;
-        if (!commentsBody?.success) {
-          throw Error("Lecture comments not available");
-        }
-        if (commentsBody?.success) {
-        const mergedProfiles: Record<string, any> = {};
-        const rawList = Array.isArray(commentsBody.comments) ? commentsBody.comments : [];
-        for (const row of rawList) {
-          const uid = s(row?.createdBy?._id || row?.userId || row?.profile?.userId).toLowerCase();
-          if (uid && row?.profile && typeof row.profile === "object") {
-            mergedProfiles[uid] = {
-              level: row.profile.CurrentLevel ?? row.profile.currentLevel ?? null,
-              top3: row.profile.inTopThree ?? row.profile.top3 ?? null,
-              streak: row.profile.streak ?? null,
-              xp: row.profile.totalXp ?? row.profile.xp ?? null,
-              avatar: safePwCommentImage(row.createdBy?.image),
-            };
-          }
-        }
-        mergeChatProfiles(mergedProfiles);
-        const chat = commentsBody;
-        const explicitOff = chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
-          chat.isChatEnabled === false || chat?.data?.isChatEnabled === false;
-        setIsChatOff(Boolean(explicitOff));
-        const rawComments = extractChatRows(chat);
-        // Match PW's recorded comment feed (latest first, older on Load More).
-        const messages = normalizeChatRows(rawComments).reverse();
-        recordedChatCursorRef.current = recordedCommentCursor(rawComments);
-        recordedChatPagingModeRef.current = recordedChatCursorRef.current ? "cursor" : "page";
-        recordedChatLoadedRef.current = true;
-        setRecordedChatPage(1);
-        // Some valid PW pages have no Mongo cursor, but support page=2.
-        setHasMoreRecordedComments(recordedCommentsHasMore(chat,rawComments,messages.length));
-        setChatMessages(previous => {
-          const locals = previous.filter(row => row.isLocal);
-          const localIds = new Set(locals.map(row => row.id));
-          return [...locals, ...messages.filter(row => !localIds.has(row.id))].slice(0,900);
-        });
-        setChatError("");
-      } else {
-        setChatError("Recorded comments are temporarily unavailable");
-      }
-    }).catch(error => {
-      if (!cancelled) {
-        recordedAuxLoadedRef.current = false;
-        setChatError(error instanceof Error ? error.message : "Lecture auxiliary data unavailable");
-      }
-    }).finally(() => {
-      if (!cancelled) setChatLoading(false);
-    });
-    return () => {
-      cancelled = true;
-      abort.abort();
-      // If a tab switch cancels the initial shared GET, allow the next tab
-      // to retry instead of leaving the lecture permanently marked as loaded.
-      if (!recordedChatLoadedRef.current && !recordedSlidesLoadedRef.current)
-        recordedAuxLoadedRef.current = false;
-    };
-  }, [
-    recordedAuxVisible,playbackKind, chatLiveMode,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,extractChatRows,normalizeChatRows,mergeChatProfiles
-  ]);
 
   // Keep the authenticated live chat socket running even when Chat/Timeline
   // are closed. This ensures comments arriving while watching video are kept.
@@ -2588,22 +2381,26 @@ void fetch(
     // A cursor is preferred, but PW also has recorded feeds with page numbers
     // and no per-comment Mongo IDs. Never request the unpaged conversation API.
 const readPage = async (withCursor: boolean) => {
-      const qs = new URLSearchParams({
-        targetId: params.childId,
+      
+      const resolverQs = new URLSearchParams({
         batchId: params.parentId,
-        isPinned: "true",
+        subjectId: params.subjectId,
+        scheduleId: params.childId,
+        videoContainerType: playbackDeviceMode === "HLS" ? "HLS" : "DASH",
         page: String(nextPage),
-        limit: "100",
+        reqTime: String(Date.now()),
       });
-      if (withCursor && originalCursor) qs.set("lastSeenId", originalCursor);
+      if (withCursor && originalCursor) resolverQs.set("lastSeenId", originalCursor);
       const res = await fetch(
-        "https://api-v2.pwmax.live/api/recorded-comments?" + qs.toString(),
-        { cache: "default" }
+        "https://api-v2.pwmax.live/api/resolver?" + resolverQs.toString(),
+        { credentials: "include", cache: "no-store" }
       );
       if (!res.ok) throw new Error("Comments HTTP " + res.status);
-      const json = await res.json().catch(() => null);
-      if (!json?.success) throw new Error("Comments are temporarily unavailable");
-      const rows = extractChatRows(json);
+      const rawJson = await res.json().catch(() => null);
+      const g = rawJson?.getVideoURL || null;
+      if (!rawJson?.success || !g) throw new Error("Comments are temporarily unavailable");
+      const json = { ...rawJson, comments: Array.isArray(g.comments) ? g.comments : [] };
+      const rows = Array.isArray(g.comments) ? g.comments : [];
       const profilesMap: Record<string, any> = {};
       for (const row of rows) {
         const uid = s(row?.createdBy?._id || row?.userId || row?.profile?.userId).toLowerCase();
@@ -2904,15 +2701,15 @@ const readPage = async (withCursor: boolean) => {
           renewalInFlight = true;
           mediaRenewalAbort = new AbortController();
           try {
-            const qs = new URLSearchParams({
-              type: 'BATCHES',
+           const qs = new URLSearchParams({
+              batchId: params.parentId,
+              subjectId: params.subjectId,
+              scheduleId: params.childId,
               videoContainerType: playbackDeviceMode,
-              parentId: params.parentId,
-              childId: params.childId,
               reqTime: String(Date.now()),
             });
             if (playbackKind === 'live') qs.set('liveMode', '1');
-            const response = await fetch('/api/get-video-url?' + qs.toString(), {
+            const response = await fetch('https://api-v2.pwmax.live/api/resolver?' + qs.toString(), {
               credentials: 'include',
               cache: 'no-store',
               signal: mediaRenewalAbort.signal,
