@@ -16,6 +16,42 @@ function MinimalWatch() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
 
+  // Canonicalize old Study/Batch links in the address bar without a reload.
+  // Keep special-route parameters and access-related flags when present.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const old = url.searchParams;
+    const groups = [
+      ["b", "batchId", "parentId"],
+      ["s", "subjectId", "SubjectId"],
+      ["v", "childId", "ChildId", "scheduleId"],
+      ["t", "startTime"],
+    ];
+    const compact = new URLSearchParams();
+    for (const [key, ...aliases] of groups) {
+      const values = [key, ...aliases].flatMap(name => old.getAll(name)).filter(Boolean);
+      // Never silently choose between conflicting identifiers.
+      if (new Set(values).size > 1) return;
+      if (values.length) compact.set(key, values[0]);
+    }
+    if (!["b", "s", "v"].every(key => /^[0-9a-f]{24}$/i.test(compact.get(key) || ""))) return;
+    const aliases = new Set(groups.flat());
+    const types = [...old.getAll("type"), ...old.getAll("Type")].filter(Boolean);
+    const normalLecture = !old.has("sourceUrl") && !old.has("source") && !old.has("videoId") &&
+      types.every(value => value === "penpencilvdo") &&
+      old.getAll("vType").every(value => value === "BATCHES");
+    old.forEach((value, key) => {
+      if (aliases.has(key)) return;
+      if (normalLecture && ["type", "Type", "vType"].includes(key)) return;
+      if (normalLecture && key === "isLocked" && old.getAll(key).every(v => v === "false")) return;
+      compact.append(key, value);
+    });
+    const target = url.pathname + "?" + compact.toString() + url.hash;
+    if (target !== url.pathname + url.search + url.hash) {
+      window.history.replaceState(window.history.state, "", target);
+    }
+  }, [search]);
+
   useEffect(() => {
     if (!valid) {
       setHealth("Missing or invalid lecture identifiers.");
