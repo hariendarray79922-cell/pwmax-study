@@ -30,8 +30,7 @@ const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
 const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
-const PAGE_LIMIT = 20;
-const CACHE_PREFIX = "pwmax_topic_tab_v7_strict_batch";
+const CACHE_PREFIX = "pwmax_topic_tab_v8_vps_contract";
 const PUBLIC_API_BASE = "https://api-v2.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
@@ -694,23 +693,33 @@ export default function TopicPage() {
       });
     }
 
-    const query = new URLSearchParams({
-      batchId: apiBatchId,
-      subjectSlug,
-      topicId,
-      contentType: tab,
-      page: String(page),
-      limit: String(PAGE_LIMIT),
-    });
-
-    if (querySubjectId) {
-      query.set("subjectId", querySubjectId);
-      query.set("batchSubjectId", querySubjectId);
-    }
+    const limit = tab === "DPP_PDF" ? 20 : 100;
+    const subjectId = querySubjectId || (/^[a-f0-9]{24}$/i.test(subjectSlug) ? subjectSlug : "");
 
     try {
+      if (![apiBatchId, subjectId, topicId].every(value => /^[a-f0-9]{24}$/i.test(value))) {
+        throw new Error("Verified batch, subject or topic ID is missing. Reopen the topic from its subject page.");
+      }
+      const isQuiz = tab === "DPP_QUIZ";
+      const query = isQuiz
+        ? new URLSearchParams({
+            batchId: apiBatchId,
+            batchSubjectId: subjectId,
+            chapterId: topicId,
+            page: String(page),
+            limit: String(limit),
+          })
+        : new URLSearchParams({
+            batchId: apiBatchId,
+            subjectId,
+            tagId: topicId,
+            contentType: tab,
+            skip: String((page - 1) * limit),
+            limit: String(limit),
+          });
+      const endpoint = isQuiz ? "/api/dpp-list" : "/api/topic-contents";
       const response = await fetch(
-        `${PUBLIC_API_BASE}/api/topic-contents?${query.toString()}`,
+        `${PUBLIC_API_BASE}${endpoint}?${query.toString()}`,
         {
           credentials: "omit",
           cache: "no-cache",
@@ -720,7 +729,7 @@ export default function TopicPage() {
 
       const payload = await response.json().catch(() => null);
 
-      if (!response.ok) {
+      if (!response.ok || !payload || payload.success === false) {
         throw new Error(
           firstText(
             payload?.message,
@@ -779,8 +788,7 @@ export default function TopicPage() {
             ? page
             : Math.max(1, previousPage),
           hasMore:
-            Boolean(payload?.hasMore ?? incoming.length >= PAGE_LIMIT) ||
-            Boolean(cachedState?.hasMore),
+            Boolean(payload?.hasMore ?? payload?.paginate?.hasMore ?? incoming.length >= limit),
         };
 
         writeTabCache(key, next, {
