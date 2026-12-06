@@ -182,8 +182,77 @@ export function readStudyAttachmentMetadata(batchId: string, subjectId: string, 
   return readAttachmentMetadata(batchId, subjectId, scheduleId, signal, false);
 }
 
-export function readStudyScheduleAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
-  return readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true);
+// The anonymous metadata endpoint does not grant access to a protected file.
+// When necessary, use the same authenticated schedule-details route as Watch.
+export async function readStudyScheduleAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
+  if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
+  const scope = { batchId, subjectId, scheduleId };
+  const publicData = await readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true).catch(() => null);
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  if (publicData?.items.length && publicData.items.every(row => row.url || row.testId)) return publicData;
+
+  // Credentials stay on the existing same-origin private route. Never
+  // reconstruct a protected link from anonymous metadata or cached rows.
+  try {
+    const query = new URLSearchParams(scope);
+    const response = await fetch("/api/schedule-details?" + query.toString(), {
+      credentials: "include", redirect: "error", cache: "no-store", signal,
+      headers: { accept: "application/json" },
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || payload?.success !== true || payload?.metadataOnly === true ||
+        payload?.authorized === false || payload?.entitled === false ||
+        !Array.isArray(payload?.items) ||
+        Object.entries(scope).some(([key, value]) => payload[key] != null && payload[key] !== value)) {
+      throw new Error("Authorized attachment details unavailable");
+    }
+
+    const items = payload.items.flatMap((row: any) => {
+      const kind = String(row?.kind || row?.type || "").toLowerCase();
+      const normalizedKind = kind === "notes" || kind === "class_notes" ? "note" :
+        kind === "dpp_quiz" ? "dpp_test" : kind;
+      if (!["note", "dpp_pdf", "dpp_test"].includes(normalizedKind) ||
+          row.available === false || row.authorized === false || row.entitled === false ||
+          row.metadataOnly === true) return [];
+      // Require an explicit action grant from the authenticated backend.
+      const allowed = row.authorized === true || row.entitled === true ||
+        payload.authorized === true || payload.entitled === true ||
+        (payload.metadataOnly === false && row.available === true);
+      if (!allowed) return [];
+      const title = first(row.title, row.topic, row.name) ||
+        (normalizedKind === "note" ? "Class Notes" : normalizedKind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
+      const resource = {
+        kind: normalizedKind, title, totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
+        durationMinutes: row.durationMinutes,
+        chapterId: [row.chapterId, row.tagId, row.batchTagId, row.chapter?._id, payload.chapterId].find(id),
+        batchSubjectId: [row.batchSubjectId, payload.batchSubjectId, subjectId].find(id),
+        sourceSubjectId: [row.subjectId, payload.sourceSubjectId].find(id),
+        url: undefined as string | undefined, testId: undefined as string | undefined, dppId: undefined as string | undefined,
+      };
+      if (normalizedKind === "dpp_test") {
+        const testId = [row.testId, row.dppTestId, row.test?._id].find(id);
+        const dppId = [row.dppId, row.exerciseId].find(id);
+        return testId && dppId ? [{ ...resource, testId, dppId }] : [];
+      }
+      const rawUrl = first(row.url, row.pdfUrl, row.fileUrl, row.downloadUrl);
+      try {
+        const url = new URL(rawUrl);
+        if (url.protocol !== "https:" || url.username || url.password ||
+            !["static.pw.live", "d2bps9p1kiy4ka.cloudfront.net", "api-v2.pwmax.live", "study.pwmax.live"].includes(url.hostname)) return [];
+        return [{ ...resource, url: url.href }];
+      } catch { return []; }
+    });
+    if (items.length) {
+      const unresolved = (publicData?.items || []).filter(row =>
+        !items.some((next: any) => next.kind === row.kind && next.title === row.title));
+      const merged = [...items, ...unresolved];
+      return { success: true, ...scope, items: merged, count: merged.length, metadataOnly: false };
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+  if (publicData) return publicData;
+  throw new Error("Attachment details unavailable. Open the lecture in your authorized account.");
 }
 
 async function readAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal: AbortSignal | undefined, useSchedulePolicy: boolean) {
@@ -206,6 +275,9 @@ async function readAttachmentMetadata(batchId: string, subjectId: string, schedu
       kind: row.kind, title: typeof row.title === "string" ? row.title : "",
       totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
       durationMinutes: row.durationMinutes,
+      chapterId: [row.chapterId, row.tagId, row.batchTagId, payload.chapterId].find(id),
+      batchSubjectId: [row.batchSubjectId, payload.batchSubjectId, subjectId].find(id),
+      sourceSubjectId: [row.subjectId, payload.sourceSubjectId].find(id),
       ...(payload.metadataOnly === false
         ? (useSchedulePolicy ? schedulePublicAction(row) : approvedPublicAction(row, batchId, subjectId, scheduleId))
         : {}),
