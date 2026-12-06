@@ -31,6 +31,7 @@ const LEGACY_THEME_KEY = "pwmax_theme";
 const TAB_CACHE_RETENTION_MS = 6 * 60 * 60 * 1000;
 const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const CACHE_PREFIX = "pwmax_topic_tab_v8_vps_contract";
+// VPS topic API: chapter IDs are tagId for contents and chapterId for quizzes.
 const PUBLIC_API_BASE = "https://api-v2.pwmax.live";
 const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
 const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
