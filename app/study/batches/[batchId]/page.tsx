@@ -1502,6 +1502,8 @@ type ScheduleDetailAttachment = {
   testId?: string;
   dppId?: string;
   chapterId?: string;
+  batchSubjectId?: string;
+  sourceSubjectId?: string;
   totalQuestions?: number;
   totalMarks?: number;
   durationMinutes?: number;
@@ -1884,6 +1886,8 @@ function normalizeScheduleDetailAttachments(
         testId: metadataOnly ? undefined : testId || undefined,
         dppId: metadataOnly ? undefined : dppId || undefined,
         chapterId: validAttachmentId(raw?.chapterId, raw?.tagId, raw?.batchTagId, raw?.chapter?._id, raw?.batchTag?._id),
+        batchSubjectId: validAttachmentId(raw?.batchSubjectId),
+        sourceSubjectId: validAttachmentId(raw?.sourceSubjectId),
         totalQuestions: kind === "dpp_test" ? positiveNumber(raw?.totalQuestions, raw?.test?.totalQuestions) : undefined,
         totalMarks: kind === "dpp_test" ? positiveNumber(raw?.totalMarks, raw?.test?.totalMarks) : undefined,
         durationMinutes: kind === "dpp_test" ? positiveNumber(raw?.durationMinutes, raw?.maxDuration, raw?.test?.maxDuration) : undefined,
@@ -9808,9 +9812,9 @@ export default function BatchDetailPage() {
       query.set("source", "dpp");
       query.set("testSource", "BATCH_QUIZ");
       if (item.dppId) query.set("dppId", item.dppId);
-      if (panel.subjectId) {
-        query.set("batchSubjectId", panel.subjectId);
-        query.set("subjectId", panel.sourceSubjectId || panel.subjectId);
+      if (item.batchSubjectId || panel.subjectId) {
+        query.set("batchSubjectId", item.batchSubjectId || panel.subjectId);
+        query.set("subjectId", item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId);
       }
       const chapterId = validAttachmentId(item.chapterId, panel.chapterId);
       if (chapterId) query.set("chapterId", chapterId);
