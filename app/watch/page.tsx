@@ -452,14 +452,14 @@ function WatchVideoInner() {
   const [liveEmojiOptions, setLiveEmojiOptions] = useState<Array<{key:string;label:string}>>(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
   
 const params = useMemo(() => {
-    const batchId = s(search.get("batchId"));
-    const childId = s(search.get("childId")) || s(search.get("scheduleId")) || s(search.get("ChildId"));
+    const batchId = s(search.get("batchId")) || s(search.get("parentId")) || s(search.get("b"));
+    const childId = s(search.get("childId")) || s(search.get("scheduleId")) || s(search.get("ChildId")) || s(search.get("v"));
     return {
       batchId,
       parentId: s(search.get("parentId")) || batchId,
       childId,
       videoId: s(search.get("videoId")) || childId,
-      subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || "",
+      subjectId: s(search.get("subjectId")) || s(search.get("SubjectId")) || s(search.get("s")) || "",
       title: s(search.get("title")) || "Class",
       startTime: s(search.get("startTime")),
       routeStatus: s(search.get("status") || search.get("tag")),
@@ -510,6 +510,7 @@ const [resolvedScheduleId, setResolvedScheduleId] = useState<string>("");
           if (trueScheduleId !== childId && typeof window !== "undefined") {
             const nextUrl = new URL(window.location.href);
             nextUrl.searchParams.set("childId", trueScheduleId);
+            for (const alias of ["scheduleId", "ChildId", "v"]) nextUrl.searchParams.delete(alias);
             if (!nextUrl.searchParams.get("videoId")) {
               nextUrl.searchParams.set("videoId", childId);
             }
@@ -554,6 +555,7 @@ const [resolvedScheduleId, setResolvedScheduleId] = useState<string>("");
               if (mappedId !== childId && typeof window !== "undefined") {
                 const nextUrl = new URL(window.location.href);
                 nextUrl.searchParams.set("childId", mappedId);
+            for (const alias of ["scheduleId", "ChildId", "v"]) nextUrl.searchParams.delete(alias);
                 if (!nextUrl.searchParams.get("videoId")) {
                   nextUrl.searchParams.set("videoId", childId);
                 }
