@@ -1501,6 +1501,7 @@ type ScheduleDetailAttachment = {
   url?: string;
   testId?: string;
   dppId?: string;
+  chapterId?: string;
   totalQuestions?: number;
   totalMarks?: number;
   durationMinutes?: number;
@@ -1512,6 +1513,8 @@ type ScheduleAttachmentPanelState = {
   batchId: string;
   scheduleId: string;
   subjectId: string;
+  chapterId?: string;
+  sourceSubjectId?: string;
   loading: boolean;
   items: ScheduleDetailAttachment[];
   error: string;
@@ -1880,6 +1883,7 @@ function normalizeScheduleDetailAttachments(
         url: metadataOnly ? undefined : url || undefined,
         testId: metadataOnly ? undefined : testId || undefined,
         dppId: metadataOnly ? undefined : dppId || undefined,
+        chapterId: validAttachmentId(raw?.chapterId, raw?.tagId, raw?.batchTagId, raw?.chapter?._id, raw?.batchTag?._id),
         totalQuestions: kind === "dpp_test" ? positiveNumber(raw?.totalQuestions, raw?.test?.totalQuestions) : undefined,
         totalMarks: kind === "dpp_test" ? positiveNumber(raw?.totalMarks, raw?.test?.totalMarks) : undefined,
         durationMinutes: kind === "dpp_test" ? positiveNumber(raw?.durationMinutes, raw?.maxDuration, raw?.test?.maxDuration) : undefined,
@@ -9801,9 +9805,16 @@ export default function BatchDetailPage() {
         batchScheduleId: panel.scheduleId,
       });
 
+      query.set("source", "dpp");
+      query.set("testSource", "BATCH_QUIZ");
+      if (item.dppId) query.set("dppId", item.dppId);
       if (panel.subjectId) {
-        query.set("subjectId", panel.subjectId);
+        query.set("batchSubjectId", panel.subjectId);
+        query.set("subjectId", panel.sourceSubjectId || panel.subjectId);
       }
+      const chapterId = validAttachmentId(item.chapterId, panel.chapterId);
+      if (chapterId) query.set("chapterId", chapterId);
+      try { sessionStorage.setItem(`pwmax:clicked-assessment:v1:${encodeURIComponent(panel.batchId)}:${encodeURIComponent(testId)}`, String(Date.now())); } catch {}
 
       setAttachmentPanel(null);
 
@@ -9855,7 +9866,9 @@ export default function BatchDetailPage() {
 
     setAttachmentPanel({
       key, lectureTitle: item.title, batchId, scheduleId: scheduleRowId,
-      subjectId: "", loading: true, items: [], error: "",
+      subjectId: "", chapterId: validAttachmentId(raw?.chapterId, raw?.tagId, raw?.batchTagId, raw?.chapter?._id, raw?.batchTag?._id, detail?.chapterId, detail?.tagId, detail?.batchTagId),
+      sourceSubjectId: validAttachmentId(raw?.subjectId, raw?.subject?._id, detail?.subjectId, detail?.subject?._id),
+      loading: true, items: [], error: "",
     });
 
     const controller = new AbortController();
@@ -9962,6 +9975,24 @@ export default function BatchDetailPage() {
           batchId: apiBatchId,
           testId,
         });
+        if (exactType === "DPP_QUIZ" || visual.kind === "dpp") {
+          const raw: any = item.raw || {};
+          const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw?.raw || raw;
+          const quiz = detail?.dppQuizDetails || raw?.dppQuizDetails || {};
+          const dppId = validAttachmentId(raw?.dppId, detail?.dppId, quiz?.dppId, raw?.exerciseId, detail?.exerciseId, quiz?.exerciseId);
+          const batchSubjectId = attachmentSubjectId(item, vpsBatchMetadata.get(apiBatchId)?.payload?.data?.subjects || []);
+          const subjectId = validAttachmentId(raw?.subjectId, detail?.subjectId, raw?.subject?._id, detail?.subject?._id, item.subjectId, batchSubjectId);
+          const chapterId = validAttachmentId(quiz?.chapterId, raw?.chapterId, raw?.tagId, raw?.batchTagId, detail?.chapterId, detail?.tagId, detail?.batchTagId, raw?.chapter?._id);
+          const scheduleId = validAttachmentId(item.scheduleId, raw?.batchScheduleId, raw?.scheduleId, detail?.scheduleId);
+          query.set("source", "dpp");
+          query.set("testSource", "BATCH_QUIZ");
+          if (dppId) { query.set("dppId", dppId); query.set("exerciseId", dppId); }
+          if (batchSubjectId) query.set("batchSubjectId", batchSubjectId);
+          if (subjectId) query.set("subjectId", subjectId);
+          if (chapterId) query.set("chapterId", chapterId);
+          if (scheduleId) query.set("batchScheduleId", scheduleId);
+        }
+        try { sessionStorage.setItem(`pwmax:clicked-assessment:v1:${encodeURIComponent(apiBatchId)}:${encodeURIComponent(testId)}`, String(Date.now())); } catch {}
 
         router.push(
           `/study/tests/${encodeURIComponent(testId)}?${query.toString()}`,
