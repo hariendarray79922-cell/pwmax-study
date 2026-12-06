@@ -1,5 +1,7 @@
 "use client";
 
+import { buildStudyWatchQuery, lectureVideoDetailsId, lectureLockFlag } from "../../../../../../../lib/study-watch-url";
+
 import Link from "next/link";
 import StudySidebar from "../../../../../../../components/StudySidebar";
 import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../../../../../../components/StudyFileActions";
@@ -896,15 +898,13 @@ export default function TopicPage() {
       window.setTimeout(() => setToast(""), 2500);
       return;
     }
-    const query = new URLSearchParams({
+    const query = buildStudyWatchQuery({
       batchId: apiBatchId,
       subjectId,
       childId: scheduleId,
-      startTime: firstText(item?.startTime, item?.date),
-      Type: "penpencilvdo",
-      type: "penpencilvdo",
-      vType: "BATCHES",
-      isLocked: "false",
+      videoId: lectureVideoDetailsId(item, data, raw),
+      startTime: firstText(item?.startTime, data?.startTime, raw?.startTime, item?.date, data?.date),
+      isLocked: lectureLockFlag(item, data, raw),
     });
     if (youtubeUrl) {
       query.set("youtubeUrl", youtubeUrl);

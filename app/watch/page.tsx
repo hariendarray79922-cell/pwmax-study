@@ -511,9 +511,7 @@ const [resolvedScheduleId, setResolvedScheduleId] = useState<string>("");
             const nextUrl = new URL(window.location.href);
             nextUrl.searchParams.set("childId", trueScheduleId);
             for (const alias of ["scheduleId", "ChildId", "v"]) nextUrl.searchParams.delete(alias);
-            if (!nextUrl.searchParams.get("videoId")) {
-              nextUrl.searchParams.set("videoId", childId);
-            }
+            // Keep videoId independent of scheduleId. Never invent a video ID.
             window.history.replaceState(null, "", nextUrl.toString());
           }
           return;
@@ -555,10 +553,7 @@ const [resolvedScheduleId, setResolvedScheduleId] = useState<string>("");
               if (mappedId !== childId && typeof window !== "undefined") {
                 const nextUrl = new URL(window.location.href);
                 nextUrl.searchParams.set("childId", mappedId);
-            for (const alias of ["scheduleId", "ChildId", "v"]) nextUrl.searchParams.delete(alias);
-                if (!nextUrl.searchParams.get("videoId")) {
-                  nextUrl.searchParams.set("videoId", childId);
-                }
+                for (const alias of ["scheduleId", "ChildId", "v"]) nextUrl.searchParams.delete(alias);
                 window.history.replaceState(null, "", nextUrl.toString());
               }
             }

@@ -1,5 +1,7 @@
 "use client";
 
+import { buildStudyWatchQuery, lectureVideoDetailsId, lectureLockFlag } from "../../lib/study-watch-url";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import "./study.css";
 import Link from "next/link";
@@ -51,6 +53,7 @@ type Lecture = {
   subjectId?: string;
   childId?: string;
   scheduleId?: string;
+  videoId?: string;
   subjectPath?: string;
   subjectSlug?: string;
   slug?: string;
@@ -1433,9 +1436,12 @@ function normalizeLectureForCard(raw: any): Lecture {
   const scheduleIdVal = String(
     raw?.scheduleId ||
       raw?.batchScheduleId ||
-      raw?._id ||
+      detail?.scheduleId ||
+      detail?.batchScheduleId ||
       src?.scheduleId ||
-      src?._id ||
+      src?.batchScheduleId ||
+      raw?._id ||
+      (detail !== nestedCard ? detail?._id : "") ||
       id
   ).trim();
 
@@ -1447,6 +1453,7 @@ function normalizeLectureForCard(raw: any): Lecture {
     subjectId,
     childId,
     scheduleId: scheduleIdVal,
+    videoId: lectureVideoDetailsId(raw, detail, src),
     subjectPath: String(raw?.subjectPath || src?.subjectPath || src?.slug || raw?.slug || ""),
     subjectSlug: String(raw?.subjectSlug || src?.subjectSlug || subjectObj?.slug || ""),
     slug: String(raw?.slug || src?.slug || ""),
@@ -3033,16 +3040,15 @@ export default function StudyPage() {
     }
 
     const subjectId = lecture.subjectId || "";
-    const childId = lecture.childId || lecture.id || "";
-
-    const params = new URLSearchParams({
+    const childId = lecture.scheduleId || lecture.id || "";
+    const videoId = lecture.videoId || lectureVideoDetailsId(lecture.raw);
+    const params = buildStudyWatchQuery({
       batchId,
       subjectId,
       childId,
-      startTime: lecture.startTime || "",
-      type: "penpencilvdo",
-      vType: "BATCHES",
-      isLocked: String(Boolean(lecture.isLocked)),
+      videoId,
+      startTime: lecture.startTime,
+      isLocked: lectureLockFlag(lecture, lecture.raw),
     });
 
     router.push(`/watch?${params.toString()}`, { scroll: false });

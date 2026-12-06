@@ -1,5 +1,7 @@
 "use client";
 
+import { buildStudyWatchQuery, lectureVideoDetailsId, lectureLockFlag } from "../../../../lib/study-watch-url";
+
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
 import { vpsBatchMetadata, readStudyScheduleAttachmentMetadata, studyTeacherImage } from "../../../../lib/study-vps-metadata";
 
@@ -56,6 +58,8 @@ type Subject = {
 type ClassItem = {
   id: string;
   childId?: string;
+  scheduleId?: string;
+  videoId?: string;
   subjectId?: string;
   title: string;
   teacherName?: string;
@@ -984,6 +988,13 @@ function normalizeClass(raw: any, index: number): ClassItem {
       src?.videoId,
       src?.videoDetails?._id
     ),
+    scheduleId: firstText(
+      raw?.scheduleId, raw?.batchScheduleId,
+      detail?.scheduleId, detail?.batchScheduleId,
+      src?.scheduleId, src?.batchScheduleId,
+      raw?._id, detail !== nestedCard ? detail?._id : "", raw?.id
+    ),
+    videoId: lectureVideoDetailsId(raw, detail, src),
     subjectId: firstText(
       subjectObj?._id,
       subjectObj?.id,
@@ -9890,22 +9901,21 @@ export default function BatchDetailPage() {
         return;
       }
 
-      const childId = item.childId || item.id;
+      const childId = item.scheduleId || item.id;
       if (![apiBatchId, childId, firstText(item.subjectId)].every(v => /^[0-9a-f]{24}$/.test(v))) {
         setToast("Lecture playback IDs are missing from CDN schedule.");
         window.setTimeout(() => setToast(""), 3000);
         return;
       }
 
-      const watchType = scheduleWatchType(item);
-
-      const query = new URLSearchParams({
+      const raw: any = item.raw || {};
+      const query = buildStudyWatchQuery({
         batchId: apiBatchId,
         subjectId: item.subjectId || "",
         childId,
-        startTime: item.startTime || "",
-        type: watchType,
-        vType: "BATCHES",
+        videoId: item.videoId || lectureVideoDetailsId(raw, raw?.data, raw?.raw),
+        startTime: item.startTime,
+        isLocked: lectureLockFlag(raw, raw?.data, raw?.raw, raw?.videoDetails),
       });
 
       router.push(
