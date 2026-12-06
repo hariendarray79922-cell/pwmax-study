@@ -188,7 +188,7 @@ export function readStudyScheduleAttachmentMetadata(batchId: string, subjectId: 
 
 async function readAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal: AbortSignal | undefined, useSchedulePolicy: boolean) {
   if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
-  const target = new URL("/api/lecture-step1-details", STUDY_METADATA_ORIGIN);
+  const target = new URL(`/v1/batches/${batchId}/subject/${subjectId}/schedule/${scheduleId}/schedule-details`, STUDY_METADATA_ORIGIN);
   target.search = new URLSearchParams({ batchId, subjectId, scheduleId }).toString();
   const response = await fetch(target.href, {
     credentials: "omit", redirect: "error", cache: "default", signal,
