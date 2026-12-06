@@ -472,31 +472,111 @@ const params = useMemo(() => {
     };
   }, [search]);
 
-  // STEP 1 only: on lecture entry, fetch PW schedule metadata.
-  // Step 2 is not implemented: do not save, replay, or hand off the response.
-  // Existing video playback remains independent.
+const [resolvedScheduleId, setResolvedScheduleId] = useState<string>("");
+  const [scheduleIdChecking, setScheduleIdChecking] = useState<boolean>(false);
+  const effectiveScheduleId = resolvedScheduleId || params.childId;
+
   useEffect(() => {
-    const { parentId, subjectId, childId, sourceUrl, routeLectureType } = params;
+    setResolvedScheduleId("");
+    const { parentId, subjectId, childId, sourceUrl, routeLectureType, startTime } = params;
     const validId = (value: string) => /^[a-f0-9]{24}$/i.test(value);
     if (sourceUrl || /youtube/i.test(routeLectureType) ||
-        !validId(parentId) || !validId(subjectId) || !validId(childId)) return;
+        !validId(parentId) || !validId(subjectId) || !validId(childId)) {
+      setScheduleIdChecking(false);
+      return;
+    }
 
+    let cancelled = false;
     const controller = new AbortController();
-   const query = new URLSearchParams({
-      batchId: parentId, subjectId, scheduleId: childId,
-    });
-    void fetch(`https://api-v2.pwmax.live/v1/batches/${parentId}/subject/${subjectId}/schedule/${childId}/schedule-details?${query.toString()}`, {
-  method: "GET", cache: "no-store",
-  signal: controller.signal,
-}).catch(() => {
-  // Step 1 is independently observable in DevTools Network.
-  // Never block the existing player while Step 2 is absent.
-});
-    return () => controller.abort();
-  }, [params.parentId, params.subjectId, params.childId, params.sourceUrl, params.routeLectureType]);
+    setScheduleIdChecking(true);
+
+    async function resolveCanonicalScheduleId() {
+      try {
+        const query = new URLSearchParams({
+          batchId: parentId,
+          subjectId,
+          scheduleId: childId,
+        });
+        const res = await fetch(
+          `https://api-v2.pwmax.live/v1/batches/${parentId}/subject/${subjectId}/schedule/${childId}/schedule-details?${query.toString()}`,
+          { method: "GET", cache: "no-store", signal: controller.signal }
+        );
+        const json = await res.json().catch(() => null);
+        const data = json?.data || json;
+        const trueScheduleId = s(data?.findKey || data?._id || data?.scheduleId);
+
+        if (!cancelled && validId(trueScheduleId)) {
+          setResolvedScheduleId(trueScheduleId);
+          if (trueScheduleId !== childId && typeof window !== "undefined") {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set("childId", trueScheduleId);
+            if (!nextUrl.searchParams.get("videoId")) {
+              nextUrl.searchParams.set("videoId", childId);
+            }
+            window.history.replaceState(null, "", nextUrl.toString());
+          }
+          return;
+        }
+
+        if (!cancelled && (!res.ok || !json?.success)) {
+          const date = (startTime && startTime.slice(0, 10)) || new Date().toISOString().slice(0, 10);
+          const wqs = new URLSearchParams({
+            batchId: parentId,
+            batchSubjectId: "",
+            startDate: date,
+            endDate: date,
+            date,
+            page: "1",
+          });
+          const wRes = await fetch(`/api/weekly-schedules?${wqs.toString()}`, {
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          const wJson = await wRes.json().catch(() => ({}));
+          const rows = Array.isArray(wJson?.items) ? wJson.items
+            : Array.isArray(wJson?.data) ? wJson.data
+            : Array.isArray(wJson?.results) ? wJson.results
+            : Array.isArray(wJson?.data?.items) ? wJson.data.items
+            : Array.isArray(wJson?.data?.data) ? wJson.data.data
+            : [];
+          const hit = rows.find((row: any) => {
+            const raw = row?.raw || row || {};
+            const vid = s(raw?.videoDetails?._id || raw?.videoDetails?.id || row?.videoId);
+            const sid = s(raw?._id || raw?.scheduleId || row?.scheduleId || row?.id);
+            return vid === childId || sid === childId;
+          });
+          if (hit) {
+            const raw = hit?.raw || hit || {};
+            const mappedId = s(raw?.videoDetails?.findKey || raw?._id || raw?.scheduleId || hit?.scheduleId || hit?.id);
+            if (!cancelled && validId(mappedId)) {
+              setResolvedScheduleId(mappedId);
+              if (mappedId !== childId && typeof window !== "undefined") {
+                const nextUrl = new URL(window.location.href);
+                nextUrl.searchParams.set("childId", mappedId);
+                if (!nextUrl.searchParams.get("videoId")) {
+                  nextUrl.searchParams.set("videoId", childId);
+                }
+                window.history.replaceState(null, "", nextUrl.toString());
+              }
+            }
+          }
+        }
+      } catch {
+      } finally {
+        if (!cancelled) setScheduleIdChecking(false);
+      }
+    }
+
+    void resolveCanonicalScheduleId();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [params.parentId, params.subjectId, params.childId, params.sourceUrl, params.routeLectureType, params.startTime]);
 
   const liveLeaderboardScopeRef = useRef("");
-  liveLeaderboardScopeRef.current = params.parentId + ":" + params.childId;
+  liveLeaderboardScopeRef.current = params.parentId + ":" + effectiveScheduleId;
 
   const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
   // manualMpd=1 is a separate explicit workflow: first enter/send metadata,
@@ -504,7 +584,7 @@ const params = useMemo(() => {
   const manualMpdFlow = search.get("manualMpd") === "1" && !params.sourceUrl;
   const manualWaitingForReview = manualMpdFlow &&
     (manualDeviceChoice === null || manualDeviceChoice === 'pending');
-  const mediaKey = params.parentId + ":" + params.childId + ":" + playbackKind;
+  const mediaKey = params.parentId + ":" + effectiveScheduleId + ":" + playbackKind;
   const mediaProbeReady = mediaProbe.key === mediaKey && mediaProbe.finished;
 
   function onManualReviewComplete() {
@@ -1121,7 +1201,11 @@ const params = useMemo(() => {
           : Array.isArray(json?.data?.items) ? json.data.items
           : Array.isArray(json?.data?.data) ? json.data.data
           : [];
-        const match = rows.find((row: any) => idOf(row) === params.childId);
+        const match = rows.find((row: any) => {
+          const raw = row?.raw || row || {};
+          const vid = s(raw?.videoDetails?._id || raw?.videoDetails?.id);
+          return idOf(row) === effectiveScheduleId || (vid && vid === params.childId);
+        });
 
         if (!cancelled && match) {
           const raw = match?.raw || match || {};
@@ -1354,19 +1438,20 @@ const params = useMemo(() => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  useEffect(() => {
-    if (manualMpdFlow || manualDeviceChoice !== null || params.sourceUrl || playbackKind === 'checking' || playbackDeviceMode !== 'pending' ||
-        mediaProbeReady || !params.parentId || !params.childId) return;
+useEffect(() => {
+    if (manualMpdFlow || manualDeviceChoice !== null || params.sourceUrl || playbackKind === 'checking' ||
+        scheduleIdChecking || playbackDeviceMode !== 'pending' ||
+        mediaProbeReady || !params.parentId || !effectiveScheduleId) return;
     let cancelled = false;
     let redirecting = false;
     const controller = new AbortController();
     async function identifyVideoSource() {
       try {
-const requestedContainer = playbackKind === 'live' ? 'HLS' : 'DASH';
+        const requestedContainer = playbackKind === 'live' ? 'HLS' : 'DASH';
         const qs = new URLSearchParams({
           batchId: params.parentId,
           subjectId: params.subjectId,
-          scheduleId: params.childId,
+          scheduleId: effectiveScheduleId,
           videoContainerType: requestedContainer,
           reqTime: String(Date.now()),
         });
@@ -1400,11 +1485,18 @@ const requestedContainer = playbackKind === 'live' ? 'HLS' : 'DASH';
             }
           : rawJson;
         if (cancelled) return;
-        if (response.status === 401) {
-          setVideoPayload({ success: false, message: payload?.message || "Unauthorized stream access." });
+        if (response.status === 401 || response.status === 403 || payload?.code === 'PW_PLAYBACK_ACCESS_DENIED') {
+          setVideoPayload({
+            success: false,
+            code: payload?.code || 'PW_PLAYBACK_ACCESS_DENIED',
+            message: response.status === 403 || payload?.code === 'PW_PLAYBACK_ACCESS_DENIED'
+              ? "यह लेक्चर अभी प्लेबैक के लिए उपलब्ध नहीं है (Access Denied)।"
+              : (payload?.message || "Unauthorized stream access."),
+          });
+          setPlaybackDeviceMode('DASH');
           return;
         }
-if (response.ok && payload?.success) {
+        if (response.ok && payload?.success) {
           if (Array.isArray(payload?.data?.timeline)) {
             applyTimelineData({ slides: payload.data.timeline });
             recordedSlidesLoadedRef.current = true;
@@ -1452,7 +1544,7 @@ if (response.ok && payload?.success) {
     }
     void identifyVideoSource();
     return () => { cancelled = true; controller.abort(); };
-  }, [params.sourceUrl, params.parentId, params.childId, playbackKind,
+  }, [params.sourceUrl, params.parentId, effectiveScheduleId, scheduleIdChecking, playbackKind,
       playbackDeviceMode, mediaKey, mediaProbeReady, manualDeviceChoice, manualMpdFlow]);
 
   useEffect(() => {
@@ -1571,7 +1663,7 @@ if (response.ok && payload?.success) {
 const qs = new URLSearchParams({
         batchId: params.parentId,
         subjectId: params.subjectId,
-        scheduleId: params.childId,
+        scheduleId: effectiveScheduleId,
         videoContainerType: container,
         reqTime: Date.now().toString(),
       });
@@ -1672,8 +1764,7 @@ const qs = new URLSearchParams({
     setVideoPayload(null);
     void preFetchUrl();
     return () => { cancelled = true; };
-  }, [params.parentId, params.childId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, manualDeviceChoice, manualWaitingForReview]);
-
+  }, [params.parentId, effectiveScheduleId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, manualDeviceChoice, manualWaitingForReview, search]);
   useEffect(() => {
     if (activePanel !== 'timeline' || !activeSlideId) return;
     const el = document.getElementById(`slide-${activeSlideId}`);
@@ -1833,15 +1924,15 @@ const qs = new URLSearchParams({
 
   // Preload Attachments for BOTH Recorded and Live lectures so the 3-dots menu opens instantly.
   const attachmentsLoadedKeyRef = useRef("");
-  useEffect(() => {
-    if (playbackKind === "checking" || !params.parentId || !params.childId) return;
-    const scopeKey = `${params.parentId}:${params.childId}:${params.subjectId}:${scheduleSlug}`;
+useEffect(() => {
+    if (playbackKind === "checking" || scheduleIdChecking || !params.parentId || !effectiveScheduleId) return;
+    const scopeKey = `${params.parentId}:${effectiveScheduleId}:${params.subjectId}:${scheduleSlug}`;
     if (attachmentsLoadedKeyRef.current === scopeKey) return;
     attachmentsLoadedKeyRef.current = scopeKey;
     const controller = new AbortController();
     const qs = new URLSearchParams({
       batchId: params.parentId,
-      scheduleId: params.childId,
+      scheduleId: effectiveScheduleId,
       subjectId: params.subjectId,
       title: params.title,
       scheduleSlug: scheduleSlug,
@@ -1865,13 +1956,13 @@ const qs = new URLSearchParams({
 
   // Keep the authenticated live chat socket running even when Chat/Timeline
   // are closed. This ensures comments arriving while watching video are kept.
-  const liveAuxVisible = chatLiveMode && Boolean(params.parentId && params.childId);
+ const liveAuxVisible = chatLiveMode && Boolean(params.parentId && effectiveScheduleId);
   useEffect(() => {
     setLiveEmojiOptions(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
     if (!liveAuxVisible) return;
     const controller = new AbortController();
     const q = new URLSearchParams({
-      batchId:params.parentId,scheduleId:params.childId
+      batchId:params.parentId,scheduleId:effectiveScheduleId
     });
     void fetch("/api/live-reactions?" + q.toString(),{
       credentials:"include",cache:"no-store",signal:controller.signal
@@ -2022,7 +2113,7 @@ const qs = new URLSearchParams({
     try {
       const q = new URLSearchParams({
         batchId: params.parentId,
-        scheduleId: params.childId
+        scheduleId: effectiveScheduleId
       });
       const response = await fetch("/api/live-poll?" + q.toString(), {
         credentials: "include",
@@ -2066,9 +2157,9 @@ const qs = new URLSearchParams({
     setLiveLeaderboardError("");
     const scope = params.parentId + ":" + params.childId;
     try {
-      const q = new URLSearchParams({
+     const q = new URLSearchParams({
         batchId: params.parentId,
-        scheduleId: params.childId,
+        scheduleId: effectiveScheduleId,
         leaderboard: "1"
       });
       const response = await fetch("/api/live-poll?" + q.toString(), {
@@ -2153,7 +2244,7 @@ const qs = new URLSearchParams({
     let attempts = 0;
     let liveFallbackPending = false;
     let lastFallbackAt = 0;
-    const qs = new URLSearchParams({batchId:params.parentId,scheduleId:params.childId,page:"1",feed:"live"});
+   const qs = new URLSearchParams({batchId:params.parentId,scheduleId:effectiveScheduleId,page:"1",feed:"live"});
     if (params.subjectId) qs.set("subjectId",params.subjectId);
     if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
     setChatLoading(true);
@@ -2423,7 +2514,7 @@ const readPage = async (withCursor: boolean) => {
       const commentsQs = new URLSearchParams({
         batchId: params.parentId,
         subjectId: params.subjectId,
-        scheduleId: params.childId,
+        scheduleId: effectiveScheduleId,
         page: String(nextPage),
         limit: "20",
         reqTime: String(Date.now()),
@@ -2634,12 +2725,12 @@ const readPage = async (withCursor: boolean) => {
     setLoadingAttachments(true);
     try {
       const qs = new URLSearchParams({
-        batchId: params.parentId,
-        scheduleId: params.childId,
-        subjectId: params.subjectId,
-        title: params.title,
-        scheduleSlug: scheduleSlug,
-      });
+      batchId: params.parentId,
+      scheduleId: effectiveScheduleId,
+      subjectId: params.subjectId,
+      title: params.title,
+      scheduleSlug: scheduleSlug,
+    });
       const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
       const json = await res.json();
       if (json.success && Array.isArray(json.items)) setAttachments(json.items);
@@ -2744,7 +2835,7 @@ const readPage = async (withCursor: boolean) => {
            const qs = new URLSearchParams({
               batchId: params.parentId,
               subjectId: params.subjectId,
-              scheduleId: params.childId,
+              scheduleId: effectiveScheduleId,
               videoContainerType: playbackDeviceMode,
               reqTime: String(Date.now()),
             });
@@ -3117,7 +3208,7 @@ if (isKeyRequest) {
       mediaRenewalAbort?.abort();
       void destroyPlayer();
     };
-  }, [params.parentId, params.childId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, manualWaitingForReview]);
+  }, [params.parentId, effectiveScheduleId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, manualWaitingForReview, search]);
 
   useEffect(() => {
     if (isYoutubeVideo) return;
@@ -3734,8 +3825,9 @@ if (isKeyRequest) {
           onPointerCancel={resetVideoPointer}
         >
           {((manualDeviceChoice === 'pending') ||
-            (manualDeviceChoice === null && !manualMpdFlow && playbackKind === 'recorded' &&
-              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !params.childId))) && !isYoutubeVideo && (
+            (manualDeviceChoice === null && !manualMpdFlow && !scheduleIdChecking &&
+              videoPayload?.success !== false && playbackKind === 'recorded' &&
+              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !effectiveScheduleId))) && !isYoutubeVideo && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>{manualDeviceChoice === 'pending' ? 'Manual review complete — Select Playback Device' : 'Select Playback Device'}</h2>
@@ -3953,9 +4045,9 @@ if (isKeyRequest) {
             </div>
           )}
           {!manualWaitingForReview && !isYoutubeVideo &&
-            (playbackKind === 'checking' ||
+            (playbackKind === 'checking' || scheduleIdChecking ||
               (playbackKind === 'recorded' && playbackDeviceMode === 'pending' &&
-                !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && params.childId)) ||
+                !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && effectiveScheduleId)) ||
               (playbackKind === 'live' && playbackDeviceMode === 'pending' &&
                 manualDeviceChoice !== 'pending')) && (
             <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
@@ -5508,40 +5600,6 @@ if (isKeyRequest) {
   );
 }
 
-function validateBatchWatchQuery(search: { get(name: string): string | null; getAll(name: string): string[] }): string | null {
-  if (search.get("type") !== "penpencilvdo" || search.get("vType") !== "BATCHES" || search.get("sourceUrl")) return null;
-  const groups: Array<[string, string[]]> = [
-    ["batch", ["batchId", "parentId"]],
-    ["subject", ["subjectId", "SubjectId"]],
-    ["schedule", ["childId", "scheduleId", "ChildId"]],
-  ];
-  for (const [label, keys] of groups) {
-    const values = keys.flatMap(key => search.getAll(key));
-    if (!values.length || values.some(value => !/^[a-f0-9]{24}$/i.test(value))) return `Missing or invalid ${label} ID.`;
-    if (new Set(values).size !== 1) return `Conflicting ${label} IDs in the Watch URL.`;
-  }
-  if (!search.get("batchId")) return "Missing batch ID.";
-  return null;
-}
-
-function ValidatedWatchPage() {
-  const search = useSearchParams();
-  const issue = validateBatchWatchQuery(search);
-  if (issue) {
-    return (
-      <main style={{ minHeight: "100vh", background: "#111", color: "#fff", display: "grid", placeItems: "center", padding: 24 }}>
-        <section role="alert" style={{ maxWidth: 440, textAlign: "center" }}>
-          <h1>Invalid Watch URL</h1>
-          <p>{issue}</p>
-          <p>Open the lecture again from the Study page.</p>
-          <a href="/study" style={{ color: "#bdb5ff", textDecoration: "underline" }}>Back to Study</a>
-        </section>
-      </main>
-    );
-  }
-  return <WatchVideoInner />;
-}
-
 export default function WatchPage() {
-  return <Suspense fallback={<div style={{background:'#000', height:'100vh'}} />}><ValidatedWatchPage /></Suspense>;
+  return <Suspense fallback={<div style={{background:'#000', height:'100vh'}} />}><WatchVideoInner /></Suspense>;
 }
