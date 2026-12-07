@@ -6,9 +6,9 @@ import { useParams, usePathname, useRouter, useSearchParams } from "next/navigat
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 type Params = Record<string, string | string[]>;
-type TabKey = "chapters" | "study-material" | "digital-books";
+type TabKey = "chapters" | "study-material";
+const DIGITAL_BOOKS_MESSAGE = "Digital Books will be available in a future update.";
 type TopicItem = { id:string; title:string; lectureDone:number; lectureTotal:number; dppDone:number; dppTotal:number; notesTotal:number; raw:any };
-type BookItem = { id:string; bookId:string; title:string; imageUrl:string; url:string; locked:boolean; raw:any };
 type NoticeItem = {
   id:string;
   title:string;
@@ -30,7 +30,6 @@ type CapabilityCacheData = {
   mode:"academic"|"feed";
   topics:TopicItem[];
   materials:TopicItem[];
-  books:BookItem[];
   notices:NoticeItem[];
   noticePage:number;
   noticeNextPage:number;
@@ -40,10 +39,8 @@ type CapabilityCacheData = {
 type CacheRow<T> = { at:number; data:T };
 
 const PAGE_CACHE_TTL = 6 * 60 * 60 * 1000;
-const DIGITAL_BOOK_CACHE_TTL = 24 * 60 * 60 * 1000;
 const NOTICE_CACHE_TTL = 30 * 60 * 1000;
 const topicCache = new Map<string, CacheRow<TopicItem[]>>();
-const bookCache = new Map<string, CacheRow<BookItem[]>>();
 const noticeCache = new Map<string, CacheRow<NoticeCacheData>>();
 const capabilityCache = new Map<string, CacheRow<CapabilityCacheData>>();
 const NOTICE_PAGE_SIZE = 80;
@@ -51,21 +48,15 @@ const LOCAL_CACHE_PREFIX = "pwmax_subject_v16_route_batch_scope";
 const THEME_KEY = "pwmax:theme";
 const LEGACY_THEME_KEY = "pwmax_theme";
 const LOGO_URL = "https://pub-581429fd98da4c1491032a29e4ac9c0e.r2.dev/logos/logo.png";
-const PUBLIC_API_BASE = "api-v2.pwmax.live"; // Existing digital-book list only.
 const SUBJECT_CDN = "https://api-v2.pwmax.live";
 
 function apiRequestUrl(path:string){
   const request = new URL(path, SUBJECT_CDN);
   if(request.origin !== SUBJECT_CDN) throw new Error("Invalid subject API origin");
   const route=request.pathname;
-  if(route==="/api/digital-books"){
-    // The new endpoint supplies availability only, not the book list or access.
-  return SUBJECT_CDN+route+request.search;
-  }
   const target=new URL(route==="/api/batch-subjects"?"/api/batch-details":route,SUBJECT_CDN);
   const keys=route==="/api/batch-subjects"?["batchId"]:
     route==="/api/subject-topics"?["batchId","subjectId","batchTagType"]:
-    route==="/api/digital-books-status"?["batchId","subjectId"]:
     route==="/api/batch-announcements"?["batchId","page","limit"]:null;
   if(!keys) throw new Error("Unsupported subject API");
   for(const key of keys){
@@ -76,7 +67,6 @@ function apiRequestUrl(path:string){
 }
 
 function cacheTtlForKey(key:string){
-  if(key.startsWith("books:")) return DIGITAL_BOOK_CACHE_TTL;
   if(key.startsWith("notices:") || key.startsWith("capability:")) return NOTICE_CACHE_TTL;
   return PAGE_CACHE_TTL;
 }
@@ -219,41 +209,6 @@ function topicCounts(raw:any){
 function normalizeTopic(raw:any,index:number):TopicItem{
   return {id:cleanId(raw)||`topic-${index+1}`,title:firstText(raw?.name,raw?.title,raw?.topic,raw?.tagName,raw?.topicName,raw?.chapterName,raw?.displayName,raw?.label,`Chapter ${index+1}`),...topicCounts(raw),raw};
 }
-function normalizeBook(raw:any,index:number):BookItem{
-  // IMPORTANT: Digital Books API has two IDs:
-  // _id = batch/catalog mapping row, bookId = actual NCERT book used by /api/ncert-chapters.
-  // Always route with bookId first.
-  const bookId=firstText(raw?.bookId,raw?.book_id,raw?.id,raw?._id)||`book-${index+1}`;
-  const imageUrl=firstText(
-    raw?.imageUrl,
-    raw?.coverImageUrl,
-    raw?.coverImage?.fullUrl,
-    raw?.coverImage?.url,
-    raw?.thumbnail,
-    raw?.image,
-    raw?.cover
-  ) || mediaUrl(raw?.coverImage);
-  return {
-    id:bookId,
-    bookId,
-    title:firstText(raw?.name,raw?.title,raw?.bookName,raw?.displayName,`Digital Book ${index+1}`),
-    imageUrl,
-    url:firstText(raw?.url,raw?.bookUrl,raw?.pdfUrl,raw?.fileUrl,raw?.downloadUrl,raw?.onelinkUrl),
-    locked:Boolean(
-      raw?.isLocked===true ||
-      raw?.locked===true ||
-      String(raw?.access||raw?.accessStatus||raw?.status||"").toUpperCase()==="LOCKED" ||
-      (
-        raw?.isPaid===true &&
-        raw?.isPurchased!==true &&
-        raw?.isAccessible!==true &&
-        raw?.hasAccess!==true
-      )
-    ),
-    raw
-  };
-}
-
 function mediaUrl(value:any):string{
   if(!value) return "";
 
@@ -421,26 +376,6 @@ function formatNoticeDate(value:string){
   });
 }
 
-function BookFallbackIcon(){
-  return (
-    <svg
-      width="42"
-      height="42"
-      viewBox="0 0 48 48"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M8 9h13a6 6 0 0 1 6 6v25H14a6 6 0 0 0-6 6z"/>
-      <path d="M40 9H35a8 8 0 0 0-8 8v23h7a6 6 0 0 1 6 6z"/>
-      <path d="M14 16h7M14 22h7"/>
-    </svg>
-  );
-}
-
 function NoticeIcon(){
   return (
     <svg
@@ -464,11 +399,9 @@ function NoticeIcon(){
 async function fetchJson(url:string,signal?:AbortSignal){
   const target=apiRequestUrl(url);
   const request=new URL(url,SUBJECT_CDN);
-  const direct=target.startsWith(SUBJECT_CDN+"/");
   const r=await fetch(target,{credentials:"omit",redirect:"error",cache:"default",signal,headers:{accept:"application/json"}});
   let p:any=null; try{p=await r.json()}catch{}
   if(!r.ok || p?.success===false) throw new Error(firstText(p?.message,p?.error,`Request failed (${r.status})`));
-  if(!direct) return p;
   if(r.headers.get("X-PWMAX-Public-Metadata")!=="1" || p?.success!==true) throw new Error("Invalid public CDN response");
   const batch=request.searchParams.get("batchId");
   const subject=request.searchParams.get("subjectId");
@@ -481,8 +414,6 @@ async function fetchJson(url:string,signal?:AbortSignal){
     if(p.subjectId!==subject || p.batchTagType!==request.searchParams.get("batchTagType") ||
       !Array.isArray(p.items) || p.hasMore===true) throw new Error("CDN topic response mismatch or incomplete list");
   }
-  if(request.pathname==="/api/digital-books-status" &&
-    (p.subjectId!==subject || typeof p.available!=="boolean")) throw new Error("Invalid book availability response");
   return p;
 }
 
@@ -626,26 +557,21 @@ export default function SubjectPage(){
 
   const [topics,setTopics]=useState<TopicItem[]>([]);
   const [materials,setMaterials]=useState<TopicItem[]>([]);
-  const [books,setBooks]=useState<BookItem[]>([]);
-  const [booksStatus,setBooksStatus]=useState<{scope:string;available:boolean}|null>(null);
-  const [booksStatusError,setBooksStatusError]=useState<string>("");
+  const [digitalBooksNotice,setDigitalBooksNotice]=useState(false);
 
   const [loading,setLoading]=useState<Record<TabKey,boolean>>({
     chapters:false,
-    "study-material":false,
-    "digital-books":false
+    "study-material":false
   });
 
   const [loaded,setLoaded]=useState<Record<TabKey,boolean>>({
     chapters:false,
-    "study-material":false,
-    "digital-books":false
+    "study-material":false
   });
 
   const [error,setError]=useState<Record<TabKey,string>>({
     chapters:"",
-    "study-material":"",
-    "digital-books":""
+    "study-material":""
   });
 
   const [notices,setNotices]=useState<NoticeItem[]>([]);
@@ -657,7 +583,7 @@ export default function SubjectPage(){
   const [noticeHasMore,setNoticeHasMore]=useState(false);
   const [noticeLoadingMore,setNoticeLoadingMore]=useState(false);
 
-  const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices"|"books-status"|"academic-detect",AbortController>>>({});
+  const ctrls=useRef<Partial<Record<TabKey|"detect"|"notices"|"academic-detect",AbortController>>>({});
   const lastSubjectScopeRef=useRef("");
   const freshSubjectIdRef=useRef("");
 
@@ -668,22 +594,6 @@ export default function SubjectPage(){
       if(p.error!==undefined)setError(s=>({...s,[k]:p.error!}));
     },
     []
-  );
-
-  const subjectQuery=useCallback(
-    (extra:Record<string,string>)=>{
-      const q=new URLSearchParams({
-        batchId:apiBatchId,
-        subjectSlug,
-        ...extra
-      });
-
-      if(subjectId) q.set("subjectId",subjectId);
-      if(batchSubjectId) q.set("batchSubjectId",batchSubjectId);
-
-      return q;
-    },
-    [apiBatchId,batchSubjectId,subjectId,subjectSlug]
   );
 
   const resolveFreshSubjectId=useCallback(async(signal?:AbortSignal)=>{
@@ -781,15 +691,8 @@ export default function SubjectPage(){
     subjectSlug
   ]);
 
-  const academicCacheKey=useCallback((target:TabKey)=>{
-    const identity=batchSubjectId||subjectId||subjectSlug;
-    const batchScope=`${routeBatchId}|${apiBatchId}`;
-    if(target==="digital-books") return `${batchScope}|${identity}|books-v2`;
-    return `${batchScope}|${identity}|${target==="study-material"?"STUDY_MATERIAL":"UNITS"}`;
-  },[routeBatchId,apiBatchId,batchSubjectId,subjectId,subjectSlug]);
-
   const loadAcademicTab=useCallback(async(target:TabKey,force=false)=>{
-    if(!apiBatchId || !subjectSlug) return [] as Array<TopicItem|BookItem>;
+    if(!apiBatchId || !subjectSlug) return null;
 
     ctrls.current[target]?.abort();
     const ctl=new AbortController();
@@ -797,16 +700,6 @@ export default function SubjectPage(){
     patch(target,{loading:true,loaded:false,error:""});
 
     const requestRows=async(freshSubjectId:string)=>{
-      if(target==="digital-books"){
-        const q=subjectQuery({page:"1",limit:"20"});
-        if(freshSubjectId){
-          q.set("subjectId",freshSubjectId);
-          q.set("batchSubjectId",freshSubjectId);
-        }
-        const payload=await fetchJson(`/api/digital-books?${q}`,ctl.signal);
-        return extractArray(payload).map(normalizeBook) as Array<BookItem>;
-      }
-
       if(!/^[0-9a-f]{24}$/.test(freshSubjectId)) throw new Error("Verified subject ID unavailable");
       const q=new URLSearchParams({batchId:apiBatchId,subjectId:freshSubjectId,batchTagType:target==="study-material"?"STUDY_MATERIAL":"UNITS"});
       const payload=await fetchJson(`/api/subject-topics?${q}`,ctl.signal);
@@ -815,17 +708,15 @@ export default function SubjectPage(){
 
     try{
       // Resolve against the current route batch BEFORE the first academic request.
-      // This prevents stale subject IDs from being reused even when an upstream
-      // fallback would otherwise return misleading/non-empty data.
+      // Reject stale subject IDs rather than requesting another origin or subject.
       const freshSubjectId=freshSubjectIdRef.current || await resolveFreshSubjectId(ctl.signal);
-      if(ctl.signal.aborted) return [];
+      if(ctl.signal.aborted) return null;
       if(!/^[0-9a-f]{24}$/.test(freshSubjectId)) throw new Error("Verified subject ID unavailable");
       const items=await requestRows(freshSubjectId);
 
-      if(ctl.signal.aborted) return [];
+      if(ctl.signal.aborted) return null;
 
-      if(target==="digital-books") setBooks(items as BookItem[]);
-      else if(target==="chapters") setTopics(items as TopicItem[]);
+      if(target==="chapters") setTopics(items as TopicItem[]);
       else setMaterials(items as TopicItem[]);
 
       patch(target,{loading:false,loaded:true,error:""});
@@ -838,7 +729,7 @@ export default function SubjectPage(){
           error:firstText(e?.message,"Could not load")
         });
       }
-      return [];
+      return null;
     }
   },[
     apiBatchId,
@@ -846,7 +737,6 @@ export default function SubjectPage(){
     patch,
     resolveFreshSubjectId,
     subjectId,
-    subjectQuery,
     subjectSlug
   ]);
 
@@ -891,24 +781,6 @@ export default function SubjectPage(){
     }
   },[apiBatchId]);
 
-  const loadBooksStatus=useCallback(async()=>{
-    ctrls.current["books-status"]?.abort();
-    const ctl=new AbortController();
-    ctrls.current["books-status"]=ctl;
-    setBooksStatus(null);
-    setBooksStatusError("");
-    try{
-      const id=freshSubjectIdRef.current || await resolveFreshSubjectId(ctl.signal);
-      if(ctl.signal.aborted) return;
-      if(!/^[0-9a-f]{24}$/.test(id)) throw new Error("Verified subject ID unavailable");
-      const q=new URLSearchParams({batchId:apiBatchId,subjectId:id});
-      const payload=await fetchJson(`/api/digital-books-status?${q}`,ctl.signal);
-      if(!ctl.signal.aborted) setBooksStatus({scope:subjectIdentity,available:payload.available});
-    }catch(e:any){
-      if(!ctl.signal.aborted) setBooksStatusError(firstText(e?.message,"Book availability could not be checked"));
-    }
-  },[apiBatchId,resolveFreshSubjectId,subjectIdentity]);
-
   const detectAndLoad=useCallback(async(force=false)=>{
     if(!apiBatchId || !subjectSlug) return;
     ctrls.current["academic-detect"]?.abort();
@@ -931,19 +803,18 @@ export default function SubjectPage(){
     setMode("academic");
     const chapterItems=await loadAcademicTab("chapters",force);
     if(detectCtl.signal.aborted) return;
-    void loadBooksStatus();
 
     // Resource-only subjects such as Starter Kit can legitimately have no
     // UNITS/chapters while their content lives under STUDY_MATERIAL. In that
     // case open the first real content automatically instead of landing on an
     // empty Chapters tab and making the subject look broken.
-    if(chapterItems.length===0){
+    if(chapterItems?.length===0){
       const materialItems=await loadAcademicTab("study-material",force);
-      if(!detectCtl.signal.aborted && materialItems.length>0){
+      if(!detectCtl.signal.aborted && materialItems && materialItems.length>0){
         setTab("study-material");
       }
     }
-  },[apiBatchId,loadAcademicTab,loadBooksStatus,loadInitialFeed,subjectName,subjectSlug]);
+  },[apiBatchId,loadAcademicTab,loadInitialFeed,subjectName,subjectSlug]);
 
   const retryAcademic=useCallback(
     (target:TabKey)=>loadAcademicTab(target,true),
@@ -956,6 +827,7 @@ export default function SubjectPage(){
   );
 
   const activateTab=useCallback((next:TabKey)=>{
+    setDigitalBooksNotice(false);
     setTab(next);
     if(!loaded[next] && !loading[next]){
       void loadAcademicTab(next,false);
@@ -1015,7 +887,6 @@ export default function SubjectPage(){
         mode:"feed",
         topics:[],
         materials:[],
-        books:[],
         notices:merged,
         noticePage:requestedPage,
         noticeNextPage:nextPage,
@@ -1085,13 +956,11 @@ export default function SubjectPage(){
     setTab("chapters");
     setTopics([]);
     setMaterials([]);
-    setBooks([]);
-    setBooksStatus(null);
-    setBooksStatusError("");
+    setDigitalBooksNotice(false);
     setNotices([]);
-    setLoading({chapters:false,"study-material":false,"digital-books":false});
-    setLoaded({chapters:false,"study-material":false,"digital-books":false});
-    setError({chapters:"","study-material":"","digital-books":""});
+    setLoading({chapters:false,"study-material":false});
+    setLoaded({chapters:false,"study-material":false});
+    setError({chapters:"","study-material":""});
     setNoticeLoading(false);
     setNoticeLoaded(false);
     setNoticeError("");
@@ -1140,59 +1009,6 @@ export default function SubjectPage(){
 
     router.push(
       `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/${encodeURIComponent(item.id)}?${q.toString()}`,
-      {scroll:false}
-    );
-  };
-
-  const openDigitalBook=(book:BookItem)=>{
-    const effectiveSubjectId=firstText(
-      freshSubjectIdRef.current,
-      batchSubjectId,
-      subjectId
-    );
-    if(book.locked){
-      const portal=new URLSearchParams();
-      portal.set("source","locked-digital-book");
-      portal.set("bookName",book.title||"Digital Book");
-      if(book.imageUrl) portal.set("bookImage",book.imageUrl);
-      if(apiBatchId) portal.set("batchId",apiBatchId);
-      if(subjectName) portal.set("subjectName",subjectName);
-      router.push(`/study/books?${portal.toString()}`,{scroll:false});
-      return;
-    }
-    const actualBookId=firstText(book.bookId,book.raw?.bookId,book.raw?.book_id,book.id);
-    if(!actualBookId) return;
-
-    const q=new URLSearchParams();
-    if(apiBatchId) q.set("batchId",apiBatchId);
-    if(effectiveSubjectId){
-      q.set("subjectId",effectiveSubjectId);
-      q.set("batchSubjectId",effectiveSubjectId);
-    }
-    q.set("bookId",actualBookId);
-    if(book.title) q.set("bookName",book.title);
-    if(book.imageUrl) q.set("bookImage",book.imageUrl);
-
-    if(typeof window!=="undefined"){
-      try{
-        window.sessionStorage.setItem(
-          `pwmax:digital-book:${actualBookId}`,
-          JSON.stringify({
-            id:actualBookId,
-            bookId:actualBookId,
-            rowId:firstText(book.raw?._id,book.raw?.id),
-            title:book.title,
-            imageUrl:book.imageUrl,
-            batchId:apiBatchId,
-            subjectId:effectiveSubjectId,
-            subjectSlug
-          })
-        );
-      }catch{}
-    }
-
-    router.push(
-      `/study/batches/${encodeURIComponent(routeBatchId)}/subjects/${encodeURIComponent(subjectSlug)}/digital-books/${encodeURIComponent(actualBookId)}?${q.toString()}`,
       {scroll:false}
     );
   };
@@ -1365,20 +1181,24 @@ export default function SubjectPage(){
                 Study Material
               </button>
 
-              {booksStatus?.scope===subjectIdentity && booksStatus.available===true ? (
-                <button
-                  className={tab==="digital-books"?"active":""}
-                  onClick={()=>activateTab("digital-books")}
-                >Digital Books</button>
-              ) : booksStatusError ? (
-                <button type="button" title={booksStatusError} onClick={()=>void loadBooksStatus()}>Retry book check</button>
-              ) : null}
+              <button
+                type="button"
+                className="digital-books-unavailable"
+                aria-disabled="true"
+                title={DIGITAL_BOOKS_MESSAGE}
+                onClick={()=>setDigitalBooksNotice(true)}
+              >Digital Books</button>
             </div>
 
             <div className="divider"/>
 
-            {tab!=="digital-books" ? (
-              <section className="area">
+            {digitalBooksNotice && (
+              <div className="digital-books-message" role="status">
+                <span>{DIGITAL_BOOKS_MESSAGE}</span>
+                <button type="button" aria-label="Dismiss message" onClick={()=>setDigitalBooksNotice(false)}>×</button>
+              </div>
+            )}
+            <section className="area">
                 {loading[tab] || !loaded[tab] ? (
                   <div className="topic-grid">
                     {Array.from({length:6}).map((_,i)=>(
@@ -1424,65 +1244,6 @@ export default function SubjectPage(){
                   </div>
                 )}
               </section>
-            ) : (
-              <section className="area">
-                {loading["digital-books"] || !loaded["digital-books"] ? (
-                  <div className="book-grid">
-                    {Array.from({length:6}).map((_,i)=>(
-                      <div
-                        className="book-card skeleton-card"
-                        key={i}
-                      >
-                        <div className="sk book"/>
-                        <div className="sk book-title"/>
-                      </div>
-                    ))}
-                  </div>
-                ) : error["digital-books"] ? (
-                  <div className="state">
-                    <strong>Could not load digital books.</strong>
-                    <span>{error["digital-books"]}</span>
-                    <button
-                      onClick={()=>void retryAcademic("digital-books")}
-                    >
-                      Retry
-                    </button>
-                  </div>
-                ) : books.length===0 ? (
-                  <div className="state">
-                    No digital books available yet.
-                  </div>
-                ) : (
-                  <div className="book-grid">
-                    {books.map(book=>(
-                      <button
-                        type="button"
-                        key={book.id}
-                        className="book-card"
-                        onClick={()=>openDigitalBook(book)}
-                      >
-                        <div className="book-cover">
-                          {book.locked?<span className="book-lock-badge" aria-label="Locked">🔒 Locked</span>:null}
-                          {book.imageUrl ? (
-                            <img
-                              src={book.imageUrl}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              fetchPriority="low"
-                            />
-                          ) : (
-                            <BookFallbackIcon/>
-                          )}
-                        </div>
-
-                        <h2>{book.title}</h2>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
           </>
         )}
       </section>
@@ -1745,7 +1506,10 @@ html[data-pw-theme="dark"] .topic-card:hover{border-color:#475569;box-shadow:0 4
   margin-top:14px;
 }
 
-/* Book fallback is also inline SVG, no emoji font fetch/render delay. */
+/* Digital Books is a visible, unavailable feature; clicking only displays a local message. */
+.subject-page .tabs button.digital-books-unavailable{opacity:.55;cursor:not-allowed}
+.digital-books-message{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;margin-top:12px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);color:var(--text);font-size:13px}
+.digital-books-message button{border:0;background:transparent;color:var(--muted);font-size:20px;cursor:pointer}
 .book-cover{
   color:#64748b;
 }
