@@ -463,13 +463,15 @@ function LectureAttachmentActionButton({
   onError: (message: string) => void;
 }) {
   const kind = attachmentResolvedKind(item);
-  const pdfUrl = safeString(item.url);
-  const quizId = safeString(item.testId || item.dppId);
+  const pdfUrl = safeString(item.url || directResourceUrl(item));
+  const quizId = safeString(item.testId || item.dppId || (kind === "dpp_test" ? item.id : ""));
 
+  // 1. DPP Quiz Start — पुराना फ्लो बिल्कुल वैसा ही रखा गया है
   if (kind === "dpp_test") {
     return (
       <button
         type="button"
+        disabled={!quizId}
         onClick={() => {
           if (!quizId) return;
           const params = new URLSearchParams({
@@ -482,13 +484,17 @@ function LectureAttachmentActionButton({
           params.set("testSource", "BATCH_QUIZ");
           if (item.dppId) params.set("dppId", item.dppId);
           if (item.batchSubjectId || panel.subjectId) params.set("batchSubjectId", item.batchSubjectId || panel.subjectId);
-          if (item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId) params.set("subjectId", item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId);
+          if (item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId) {
+            params.set("subjectId", item.sourceSubjectId || panel.sourceSubjectId || panel.subjectId);
+          }
           if (item.chapterId || panel.chapterId) params.set("chapterId", item.chapterId || panel.chapterId || "");
-          try { sessionStorage.setItem(`pwmax:clicked-assessment:v1:${encodeURIComponent(panel.batchId)}:${encodeURIComponent(quizId)}`, String(Date.now())); } catch {}
-          router.push(
-            `/study/tests/${encodeURIComponent(quizId)}?${params.toString()}`,
-            { scroll: false }
-          );
+          try {
+            sessionStorage.setItem(
+              `pwmax:clicked-assessment:v1:${encodeURIComponent(panel.batchId)}:${encodeURIComponent(quizId)}`,
+              String(Date.now())
+            );
+          } catch {}
+          router.push(`/study/tests/${encodeURIComponent(quizId)}?${params.toString()}`, { scroll: false });
         }}
         style={{
           padding: "8px 16px",
@@ -498,7 +504,8 @@ function LectureAttachmentActionButton({
           fontWeight: 600,
           fontSize: "13px",
           border: "none",
-          cursor: "pointer",
+          cursor: quizId ? "pointer" : "not-allowed",
+          opacity: quizId ? 1 : 0.6,
           whiteSpace: "nowrap",
         }}
       >
@@ -507,36 +514,45 @@ function LectureAttachmentActionButton({
     );
   }
 
+  // 2. Class Notes PDF & DPP PDF — सीधे ओपन और डाउनलोड करें
+  const openPdf = () => {
+    if (!pdfUrl) {
+      onError("PDF link उपलब्ध नहीं है।");
+      return;
+    }
+    const opened = viewStudyFile(pdfUrl);
+    if (!opened) {
+      window.open(pdfUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
   return (
     <div className="schedule-pdf-actions" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
       <button
         type="button"
-        title="View PDF"
-        aria-label="View PDF"
+        title={kind === "dpp_pdf" ? "Open DPP PDF" : "Open Class Notes PDF"}
+        aria-label={kind === "dpp_pdf" ? "Open DPP PDF" : "Open Class Notes PDF"}
         disabled={!pdfUrl}
-        onClick={() => {
-          if (!pdfUrl) return;
-          if (!viewStudyFile(pdfUrl)) {
-            window.open(pdfUrl, "_blank", "noopener,noreferrer");
-          }
-        }}
+        onClick={openPdf}
         style={{
-          width: "32px",
           height: "32px",
+          padding: "0 10px",
           flexShrink: 0,
-          padding: 0,
           borderRadius: "8px",
           border: "1px solid #e2e8f0",
           background: "#f8fafc",
           color: "#0f172a",
+          fontWeight: 600,
+          fontSize: "12px",
           display: "inline-flex",
           alignItems: "center",
-          justifyContent: "center",
+          gap: "5px",
           cursor: pdfUrl ? "pointer" : "not-allowed",
           opacity: pdfUrl ? 1 : 0.5,
         }}
       >
         <StudyEyeIcon />
+        <span>Open</span>
       </button>
 
       <button
@@ -547,7 +563,9 @@ function LectureAttachmentActionButton({
         onClick={() => {
           if (!pdfUrl) return;
           void downloadStudyFile(pdfUrl, schedulePdfName(item.title), true).then((ok) => {
-            if (!ok) onError("PDF download failed. The file server may not allow browser downloads.");
+            if (!ok) {
+              window.open(pdfUrl, "_blank", "noopener,noreferrer");
+            }
           });
         }}
         style={{
@@ -676,6 +694,62 @@ function sameLocalDay(a?: string, b?: string) {
 }
 
 function scheduleAttachmentsForLecture(lecture: Lecture, allRows: Lecture[]) {
+  const matched: LectureAttachment[] = [];
+  const raw: any = (lecture as any).raw || {};
+  const data = raw.data || raw; // Schedule details response
+
+  // 1. Class Notes (homeworkIds)
+  if (Array.isArray(data.homeworkIds)) {
+    for (const hw of data.homeworkIds) {
+      for (const att of hw.attachmentIds || []) {
+        if (att.baseUrl && att.key) {
+          matched.push({
+            id: `hw-${att._id || att.key}`,
+            kind: "note",
+            title: att.name || hw.topic || "Class Notes",
+            url: `${att.baseUrl.replace(/\/+$/, "")}/${att.key.replace(/^\/+/, "")}`,
+          });
+        }
+      }
+    }
+  }
+
+  // 2. DPP PDF (dpp.homeworkIds)
+  if (data.dpp && Array.isArray(data.dpp.homeworkIds)) {
+    for (const hw of data.dpp.homeworkIds) {
+      for (const att of hw.attachmentIds || []) {
+        if (att.baseUrl && att.key) {
+          matched.push({
+            id: `dpp-pdf-${att._id || att.key}`,
+            kind: "dpp_pdf",
+            title: att.name || hw.topic || "DPP PDF",
+            url: `${att.baseUrl.replace(/\/+$/, "")}/${att.key.replace(/^\/+/, "")}`,
+          });
+        }
+      }
+    }
+  }
+
+  // 3. DPP Quiz (exerciseIds)
+  if (Array.isArray(data.exerciseIds)) {
+    for (const ex of data.exerciseIds) {
+      const testDetails = ex.content?.[0]?.exerciseId;
+      if (testDetails && testDetails._id) {
+        matched.push({
+          id: `dpp-test-${testDetails._id}`,
+          kind: "dpp_test",
+          title: ex.title || testDetails.name || "DPP Quiz",
+          testId: testDetails._id,
+          dppId: testDetails._id,
+          totalQuestions: testDetails.totalQuestions,
+          totalMarks: testDetails.totalMarks,
+          durationMinutes: testDetails.maxDuration,
+        });
+      }
+    }
+  }
+
+  // 4. Fallback: Check allRows if the API returns them separately
   const lectureIds = scheduleRelationIds(lecture);
   const lectureTopic = normalizedTopicText(lecture.title);
   const sameSubjectVideos = (allRows || []).filter(
@@ -684,8 +758,6 @@ function scheduleAttachmentsForLecture(lecture: Lecture, allRows: Lecture[]) {
       safeString(row.subjectId) === safeString(lecture.subjectId) &&
       sameLocalDay(row.startTime, lecture.startTime)
   );
-
-  const matched: LectureAttachment[] = [];
 
   for (const row of allRows || []) {
     if (row === lecture || lectureResourceKind(row) === "video") continue;
@@ -706,8 +778,6 @@ function scheduleAttachmentsForLecture(lecture: Lecture, allRows: Lecture[]) {
         (lectureTopic.includes(rowTopic) || rowTopic.includes(lectureTopic))
     );
 
-    // If a subject has only one lecture on the selected day, its schedule-level
-    // Notes/DPP/PDF/Test rows can safely be treated as that lecture's resources.
     const singleLectureSubjectFallback =
       subjectMatch && dayMatch && sameSubjectVideos.length === 1;
 
