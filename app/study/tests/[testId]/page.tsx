@@ -6,8 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { reviewReturnKey, saveReviewReturn, takeReviewReturn, type ReviewReturnSnapshot } from "../../../../lib/test-review-return";
 import { consumeAssessmentClick } from "../../../../lib/assessment-launch-intent";
-import { awardAssessmentXp } from "../../../../lib/pwmax-xp";
-import { isConfirmedAssessmentSubmit, isProtectedPreviewReady } from "../../../../lib/testdpp-result-policy";
+import { isProtectedPreviewReady } from "../../../../lib/testdpp-result-policy";
 import SafeHtml from "../../../../components/SafeHtml";
 
 type LocalizedText = Record<string, string>;
@@ -2698,7 +2697,8 @@ export default function UniversalTestPage() {
         // of the answer-ready private Preview after returning from a video.
         const hasAnswers = questions.some((q) => q.correctOptionIds.length > 0);
         const isPreviewReadyPayload = isProtectedPreviewReady(payload);
-        if (returnReviewGrant && isPreviewReadyPayload && hasAnswers) {
+        const authorizedPracticePreview = payload?.practiceOnly === true && payload?.answerKeyReady === true;
+        if (((returnReviewGrant && isPreviewReadyPayload) || authorizedPracticePreview) && hasAnswers) {
           setPreviewReady(true);
           submittedPreviewRef.current = {
             questions,
@@ -2750,8 +2750,7 @@ export default function UniversalTestPage() {
   ]);
 
 
-  // Preview is not warmed in the browser. testdpp.js handles R2 background sync,
-  // while this page waits until Submit before requesting answer-key/review data.
+  // Local completion and Review reuse only the initial authorized Preview.
 
     function closeLocalAttempt() {
     // Close discards only the local UI attempt. Backend R2 cache is unaffected.
@@ -2774,209 +2773,34 @@ export default function UniversalTestPage() {
     router.back();
   }
 
-  // Real PW submit: user answers -> original Submit API -> Preview -> canonical R2 -> result.
+  // Local practice completion only: reuse the already authorized in-memory
+  // Preview. No server submission, XP write or Preview fetch occurs here.
   const submitWithPreview = useCallback(async (reason: "manual" | "timeout") => {
     if (submittedRef.current || submitting) return;
-
-    if (reason === "manual" && typeof window !== "undefined") {
-      const ok = window.confirm("Are you sure you want to submit the test?");
-      if (!ok) return;
-    }
-
+    if (reason === "manual" && typeof window !== "undefined" &&
+        !window.confirm("Finish this attempt locally? It will not be submitted to the server.")) return;
     setSubmitting(true);
-    setResultVerified(false);
-
-    // Student action must always submit to the backend; a cached Preview
-    // is never proof that this student's responses were submitted.
-    setResultMessage("Submitting...");
-
-    let mergedQuestions = state.questions;
-    let verified = false;
-    let message = "";
-
-    try {
-      if (!batchId) throw new Error("batchId missing.");
-      // The backend may repair a missing mapping as part of this explicit POST.
-      // A missing cohort is resolved by the backend on the same POST.
-
-            const questionsResponses = state.questions.map((question) => {
-        const selected = answers[question.id] || [];
-        return {
-          questionId: question.id,
-          timeTaken: 0,
-          attemptTime: 0,
-          status: selected.length > 0 ? "Attempted" : "UnAttempted",
-          markedSolutions: selected,
-        };
-      });
-
-      const lastVisitedQuestionId =
-        state.questions[current]?.id ||
-        state.questions[0]?.id ||
-        "";
-
-      const submitBody: any = {
-        mappingId: state.mappingId,
-        cohortId: resolvedCohortId,
-        batchId,
-        questionsResponses,
-        lastVisitedQuestionId,
-        language: languageLabel(selectedLanguage),
-      };
-
-      if (isDpp && resolvedDppScheduleId) {
-        submitBody.batchScheduleId = resolvedDppScheduleId;
-      }
-
-      const submitParams = new URLSearchParams({
-        batchid: batchId,
-        testid: testId,
-        source: isDpp ? "dpp" : "batch",
-        mode: "review",
-        action: "submit",
-      });
-
-      if (queryTitle) submitParams.set("testname", queryTitle);
-      if (state.mappingId) submitParams.set("mappingId", state.mappingId);
-      if (resolvedCohortId) submitParams.set("cohortId", resolvedCohortId);
-
-      if (isDpp) {
-        submitParams.set("exerciseId", s(search.get("exerciseId")) || testId);
-        if (resolvedDppScheduleId) submitParams.set("batchScheduleId", resolvedDppScheduleId);
-        if (resolvedDppSubjectId) {
-          submitParams.set("subjectId", resolvedDppSubjectId);
-          submitParams.set("batchSubjectId", resolvedDppSubjectId);
-        }
-        if (chapterId) {
-          submitParams.set("chapterId", chapterId);
-          submitParams.set("topicId", chapterId);
-        }
-      }
-
-      submitBody.action = "submit";
-      submitBody.exerciseId = isDpp ? (s(search.get("exerciseId")) || testId) : "";
-      submitBody.subjectId = isDpp ? resolvedDppSubjectId : "";
-
-      // Always send the student's own selected answers to PW once. A shared
-      // CDN question snapshot cannot stand in for an authenticated Submit.
-      // The same POST can return the private R2 Preview and Review proof.
-      let previewData: any = null;
-      // 1 API CALL: Normal submit flow
-      if (isDpp) {
-        submitParams.set("dppId", s(search.get("dppId")));
-        submitParams.set("batchSubjectId", s(search.get("batchSubjectId")));
-        submitParams.set("subjectId", s(search.get("subjectId")));
-      }
-      const preview = await fetchAssessment(submitParams, submitBody);
-      if (!preview.res.ok || !isConfirmedAssessmentSubmit(preview.data)) {
-        throw new Error(
-          s(preview.data?.message) ||
-          `PW submit / stored Preview failed (${preview.res.status || 0}).`
-        );
-      }
-      previewData = preview.data;
-      submittedRef.current = true;
-      setSubmitted(true);
-      setSubmitReason(reason);
-      setResultMessage("Submitted to PW. Checking Preview...");
-
-      const grantedProof = s(previewData?.reviewProof);
-      if (grantedProof) {
-        reviewProofRef.current = grantedProof;
-        try {
-          sessionStorage.setItem("pwmax:review-grant:v1:" + batchId + ":" + testId, grantedProof);
-        } catch {}
-      }
-      const isPreviewReady = isProtectedPreviewReady(previewData);
-      if (isPreviewReady) {
-        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-        const exactPreview = mergePwPreviewExact(
-          state.questions, previewData, globalMarks
-        );
-        mergedQuestions = exactPreview.questions;
-        const hasAnswerKey = mergedQuestions.some((q) => q.correctOptionIds.length > 0);
-        setPreviewReady(hasAnswerKey);
-        verified = hasAnswerKey && hasUsableAnswerKey(mergedQuestions, answers);
-        if (hasAnswerKey) {
-          submittedPreviewRef.current = {
-            questions: mergedQuestions,
-            mappingId: s(previewData?.mappingId) || state.mappingId || "",
-          };
-        }
-                  message = verified
-          ? "Submitted to PW. Questions, answers and solutions verified."
-          : "Submitted to PW. Preview returned but some answers are still unavailable.";
-      } else {
-        submittedPreviewRef.current = null;
-        setPreviewReady(false);
-        message = "Submitted successfully. Preview is being prepared. Tap Retry Preview; no second submission will occur.";
-      }
-    } catch (e: any) {
-      message = s(e?.message) || "Submit failed.";
-
-      if (!submittedRef.current) {
-        setSubmitted(false);
-        setSubmitting(false);
-        setResultMessage(message);
-        return;
-      }
-    }
-
-    const exactResult = resultSummary(mergedQuestions, answers);
-
-    if (verified) {
-            const xpResults = mergedQuestions
-        .filter((question) => (answers[question.id] || []).length > 0 && question.correctOptionIds.length > 0)
-        .map((question) => {
-          const selected = answers[question.id] || [];
-          const isCorrect = 
-            selected.length === question.correctOptionIds.length && 
-            selected.every((id) => question.correctOptionIds.includes(id));
-          return {
-            questionId: question.id,
-            correct: isCorrect,
-          };
-        });
-
-      // XP is independent of Result/Review. Never delay the Result modal
-      // after the one authenticated SUBMIT response is ready.
-      void awardAssessmentXp({
-        contentType: isDpp ? "dpp" : "test",
-        contentId: testId,
-        results: xpResults,
-      }).catch(() => null);
-
-    }
-
-    setState((old) => ({
-      ...old,
-      questions: mergedQuestions,
-    }));
-
-    setResultSnapshot(exactResult);
+    const preview = submittedPreviewRef.current;
+    const canScore = Boolean(preview?.questions.some(q => q.correctOptionIds.length > 0));
+    const mergedQuestions = canScore && preview
+      ? preview.questions
+      : state.questions.map(q => ({
+          ...q, correctOptionIds: [], solutionByLanguage: {}, solutionVideos: [],
+        }));
+    const verified = canScore && hasUsableAnswerKey(mergedQuestions, answers);
+    submittedRef.current = true;
+    setSubmitted(true);
+    setSubmitReason(reason);
+    setPreviewReady(canScore);
+    setState(old => ({ ...old, questions: mergedQuestions }));
+    setResultSnapshot(resultSummary(mergedQuestions, answers));
     setResultVerified(verified);
-    setResultMessage(message);
+    setResultMessage(canScore
+      ? "Completed locally using the available Preview. Not submitted to the server."
+      : "Completed locally. No authorized Preview was available; marks and answer review are unavailable. Not submitted to the server.");
     setResultOpen(true);
     setSubmitting(false);
-  }, [
-    submitting,
-    state.questions,
-    state.instructionsHtml,
-    state.mappingId,
-    testId,
-    batchId,
-    isDpp,
-    queryTitle,
-    previewTestCacheKey,
-    answers,
-    current,
-    selectedLanguage,
-    resolvedCohortId,
-    resolvedDppScheduleId,
-    resolvedDppSubjectId,
-    chapterId,
-    search,
-  ]);
+  }, [submitting, state.questions, answers]);
 
   useEffect(() => {
     if (!isDpp || !ready || submitted) return;
@@ -3078,131 +2902,23 @@ export default function UniversalTestPage() {
     setCurrent((x) => Math.min(state.questions.length - 1, x + 1));
   }
 
-  async function enterReview() {
+  function enterReview() {
     if (!submittedRef.current && !submitted) {
-      setReviewMessage("Submit this assessment before opening its protected Preview.");
+      setReviewMessage("Complete the local attempt first.");
       return;
     }
-    setReviewLoading(true);
+    const preview = submittedPreviewRef.current;
+    if (!preview?.questions.some(q => q.correctOptionIds.length > 0)) {
+      setReviewMessage("No authorized Preview was included in the initial response. No extra request will be made.");
+      return;
+    }
     setReviewMessage("");
-
-    let nextQuestions = state.questions;
-    let mappingId = state.mappingId;
-    const submittedPreview = submittedPreviewRef.current;
-    let loaded = Boolean(submittedPreview?.questions?.some(q => q.correctOptionIds.length > 0)) ||
-      (previewReady && nextQuestions.some((q) => q.correctOptionIds.length > 0));
-
-    try {
-      // Already authorized by the successful SUBMIT POST: show the same
-      // answer+solution payload instantly, no extra GET for Review.
-      if (loaded) {
-        if (submittedPreview) {
-          setState(old => ({
-            ...old, questions: submittedPreview.questions,
-            mappingId: submittedPreview.mappingId || old.mappingId,
-          }));
-        }
-        setResultOpen(false);
-        setReviewMode(true);
-        setReviewLoading(false);
-        return;
-      }
-
-      let previewData = readLongCache(previewTestCacheKey);
-
-      if (previewData == null) {
-        if (!batchId) {
-          throw new Error("batchId missing. Review is storage-only.");
-        }
-
-        const reviewParams = new URLSearchParams({
-          batchid: batchId,
-          testid: testId,
-          source: isDpp ? "dpp" : "batch",
-          mode: "review",
-        });
-        if (queryTitle) reviewParams.set("testname", queryTitle);
-        if (isDpp) {
-          if (resolvedDppSubjectId) {
-            reviewParams.set("subjectId", resolvedDppSubjectId);
-            reviewParams.set("batchSubjectId", resolvedDppSubjectId);
-          }
-          if (resolvedDppScheduleId) {
-            reviewParams.set("batchScheduleId", resolvedDppScheduleId);
-          }
-          if (chapterId) {
-            reviewParams.set("chapterId", chapterId);
-            reviewParams.set("topicId", chapterId);
-          }
-        }
-
-        let grant = reviewProofRef.current;
-        if (!grant) {
-          try { grant = sessionStorage.getItem("pwmax:review-grant:v1:" + batchId + ":" + testId) || ""; } catch {}
-        }
-        if (!grant) throw new Error("Submit this assessment before opening its protected review.");
-        if (isDpp) {
-          reviewParams.set("dppId", s(search.get("dppId")));
-          reviewParams.set("batchSubjectId", s(search.get("batchSubjectId")));
-          reviewParams.set("subjectId", s(search.get("subjectId")));
-        }
-        const preview = await fetchAssessment(reviewParams, undefined, grant);
-
-        if (preview.res.ok && isProtectedPreviewReady(preview.data)) {
-          previewData = preview.data;
-          mappingId = s(preview.data?.mappingId) || mappingId;
-        } else {
-          setReviewMessage(
-            s(preview.data?.message) ||
-            "Preview is not ready yet. Retry without submitting again."
-          );
-        }
-      }
-
-      if (previewData != null) {
-        const globalMarks = globalMarkingFromInstructions(state.instructionsHtml);
-        const exactPreview = mergePwPreviewExact(
-          state.questions,
-          previewData,
-          globalMarks
-        );
-
-        nextQuestions = exactPreview.questions;
-        loaded = isProtectedPreviewReady(previewData) &&
-          nextQuestions.some((q) => q.correctOptionIds.length > 0);
-
-        if (loaded) {
-          writeLongCache(previewTestCacheKey, previewData);
-          if (mappingId) writeLongCache(previewCacheKey(mappingId), previewData);
-        }
-      }
-
-      if (!loaded) {
-        setReviewMessage(
-          "Preview not ready yet. Tap Retry Preview; your test is already submitted and will NOT submit again."
-        );
-      }
-    } catch (e: any) {
-      setReviewMessage(
-        s(e?.message) || "PW Preview answer key could not be loaded for review."
-      );
-    }
-
-    if (loaded) {
-      setPreviewReady(true);
-      setState((old) => ({
-        ...old,
-        questions: nextQuestions,
-        mappingId: mappingId || old.mappingId,
-      }));
-      setResultOpen(false);
-      setReviewMode(true);
-    } else {
-      // Keep the result modal, allowing another proof-gated read-only GET.
-      setResultOpen(true);
-      setReviewMode(false);
-    }
-    setReviewLoading(false);
+    setState(old => ({
+      ...old, questions: preview.questions,
+      mappingId: preview.mappingId || old.mappingId,
+    }));
+    setResultOpen(false);
+    setReviewMode(true);
   }
   useEffect(() => {
     const saved = reviewReturnRef.current;
@@ -3948,7 +3664,7 @@ export default function UniversalTestPage() {
             {resultOpen ? (
         <div className="modal-backdrop" onClick={() => setResultOpen(false)}>
           <div className="result-modal" onClick={(e: any) => e.stopPropagation()}>
-            <div className="result-kicker">TEST SUBMITTED</div>
+            <div className="result-kicker">LOCAL ATTEMPT COMPLETED</div>
             <button type="button" className="result-x" onClick={() => setResultOpen(false)}>×</button>
             <h2>Your Result Summary</h2>
             <p>{submitReason === "timeout" ? "Time completed. " : ""}{resultVerified ? "Your local answers were checked against the Preview answer key. " : ""}{resultMessage || "Your selected answers were evaluated locally using the available answer key."}</p>
@@ -3987,8 +3703,8 @@ export default function UniversalTestPage() {
             ) : null}
 
             {reviewMessage ? <div className="result-note" role="status">{reviewMessage}</div> : null}
-            <button type="button" className="continue-review" onClick={enterReview} disabled={reviewLoading}>
-              {reviewLoading ? "CHECKING PREVIEW..." : previewReady ? "CONTINUE REVIEW" : "RETRY PREVIEW"}
+            <button type="button" className="continue-review" onClick={enterReview} disabled={!previewReady}>
+              {previewReady ? "CONTINUE REVIEW" : "PREVIEW UNAVAILABLE"}
             </button>
           </div>
         </div>
