@@ -1145,21 +1145,6 @@ export default function TopicPage() {
     return (
       <div className="quiz-grid">
         {items.map((item, index) => {
-          const actionLabel = firstText(
-            item?.tag,
-            item?.raw?.resolved?.tag,
-            item?.raw?.row?.dppQuizDetails?.tag
-          ).toUpperCase();
-          const statusText = firstText(
-            item?.testActivityStatus,
-            item?.status,
-            item?.raw?.resolved?.testActivityStatus
-          );
-          const attempted =
-            Boolean(item?.isAttempted) ||
-            /started|resume|reattempt|finished|complete|submitted|attempt/i.test(
-              `${statusText} ${actionLabel}`
-            );
           // UI-only: all DPP quiz buttons say START regardless of progress.
           // openDpp(item) still uses the real attempt status and backend workflow.
           const buttonLabel = "START";
@@ -1170,7 +1155,6 @@ export default function TopicPage() {
             <article className="quiz-card" key={`${firstText(item?.testId, item?.id, item?._id)}-${index}`}>
               <div className="quiz-top">
                 <span className="quiz-icon"><Icon name="chart" size={21}/></span>
-                <span className={`quiz-status ${attempted ? "attempted" : ""}`}>{attempted ? "ATTEMPTED" : firstText(item?.status, "READY")}</span>
               </div>
               <h3>{firstText(item?.title, item?.topic, `DPP ${index + 1}`)}</h3>
               <p>{formatDate(firstText(item?.date, item?.startTime)) ? `Uploaded: ${formatDate(firstText(item?.date, item?.startTime)).replace(/ \d{4}$/, "")}` : "DPP Quiz"}</p>

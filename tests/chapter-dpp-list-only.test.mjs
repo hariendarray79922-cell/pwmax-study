@@ -10,3 +10,10 @@ test("Chapter quiz cards read stats from the VPS DPP list without authenticated 
   assert.match(source,/onClick=\{\(\) => openDpp\(item\)\}/);
   assert.match(source,/Not supplied by DPP list/);
 });
+
+test("DPP quiz cards omit attempt status badges without changing the player launch",()=>{
+  const render=source.slice(source.indexOf("  function renderQuiz("),source.indexOf("  function renderEmpty("));
+  assert.doesNotMatch(render,/ATTEMPTED|READY|quiz-status/);
+  assert.match(render,/const buttonLabel = "START"/);
+  assert.match(render,/onClick=\{\(\) => openDpp\(item\)\}/);
+});
