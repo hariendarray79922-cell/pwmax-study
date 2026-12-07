@@ -563,6 +563,12 @@ function looksLikeQuestion(value: any) {
 }
 
 function rawQuestionArray(payload: any): any[] {
+  // Exact resolver Preview: data.questions contains question wrappers,
+  // while data.sections contains aggregate analytics, not questions.
+  for (const rows of [payload?.data?.questions, payload?.data?.data?.questions, payload?.questions]) {
+    if (Array.isArray(rows) && rows.length && rows.every(row =>
+      looksLikeQuestion(row?.question) || looksLikeQuestion(row))) return rows;
+  }
   const seen = new Set<any>();
 
   function score(arr: any[]) {
@@ -1145,6 +1151,20 @@ function solutionVideosFromQuestion(rawQuestion: any): SolutionVideo[] {
   };
 
   values.forEach(add);
+  // The resolver puts the solution video inside the worked-description row.
+  // Use returned URLs as-is; do not construct or guess protected media URLs.
+  const descriptions = base?.solutionDescription || base?.solutionDescriptions;
+  for (const description of Array.isArray(descriptions) ? descriptions : descriptions ? [descriptions] : []) {
+    const details = description?.videoDetails;
+    // Protected media must keep its existing authorized playback path.
+    if (details?.drmProtected === true) continue;
+    if (details && typeof details === "object") {
+      add({ url: details.videoUrl, title: details.name, id: details._id || details.id });
+    }
+    if (description?.videos && typeof description.videos === "object") {
+      Object.values(description.videos).forEach(add);
+    }
+  }
   return out;
 }
 
@@ -1153,7 +1173,9 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
   // extractor accidentally picked data.sections[] (Physics/Chemistry/Botany/Zoology)
   // instead of data.sections[].questions[]. Prefer the untouched raw upstream payload
   // whenever it contains a stronger real-question set.
-  const topLevelRows = Array.isArray(root?.questions)
+  const topLevelRows = Array.isArray(root?.data?.questions)
+    ? root.data.questions
+    : Array.isArray(root?.questions)
     ? root.questions
     : Array.isArray(root?.data?.q)
     ? root.data.q
@@ -1291,7 +1313,7 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       : [];
 
     const textCandidate = raw?.texts ?? raw?.question ?? raw?.questionText ?? raw?.text ?? raw?.q ?? raw?.title ?? raw?.description ?? raw?.name ?? row?.text ?? row?.q;
-    const id = s(row?._id || row?.id || row?.i || row?.questionId || raw?._id || raw?.id || raw?.i || raw?.questionId || `q-${index + 1}`);
+    const id = s(raw?._id || raw?.id || raw?.i || raw?.questionId || row?._id || row?.id || row?.i || row?.questionId || `q-${index + 1}`);
     if (!id || seen.has(id)) return;
 
     const textByLanguage = localizedMap(textCandidate, htmlValue(row?.text));
@@ -1316,7 +1338,8 @@ function normalizeQuestions(root: any, globalMarks?: { positive?: number; negati
       row?.imageUrl
     );
 
-       const correctIds = resolveCorrectOptionIds(raw, options);
+       const explicitSolutions = Array.isArray(raw?.solutions) && raw.solutions.every((value: unknown) => typeof value === "string" && options.some(option => option.id === value)) ? [...new Set<string>(raw.solutions)] : null;
+    const correctIds = explicitSolutions ?? resolveCorrectOptionIds(raw, options);
     const isMultiSelect = Boolean(
       raw?.isMultiCorrect === true ||
       raw?.multipleCorrect === true ||
@@ -2679,6 +2702,7 @@ export default function UniversalTestPage() {
           title:
             queryTitle ||
             s(item?.n) ||
+            s(item?.test?.name) ||
             s(payload?.title) ||
             (isDpp ? "DPP Quiz" : "Test"),
           instructionsHtml: "",
@@ -2697,7 +2721,22 @@ export default function UniversalTestPage() {
         // of the answer-ready private Preview after returning from a video.
         const hasAnswers = questions.some((q) => q.correctOptionIds.length > 0);
         const isPreviewReadyPayload = isProtectedPreviewReady(payload);
-        const authorizedPracticePreview = payload?.practiceOnly === true && payload?.answerKeyReady === true;
+        // A completed, non-live preview already returned by the configured
+        // backend may be used for local practice scoring. It is not proof of
+        // a new server submission, and never authorizes a protected review GET.
+        const rawPreview = payload?.data;
+        const completedPreviewForPractice = payload?.success === true &&
+          rawPreview?.isLiveAttempt === false &&
+          rawPreview?.test?._id === testId &&
+          Array.isArray(rawPreview?.questions) && rawPreview.questions.length > 0 &&
+          rawPreview.questions.every((row: any) =>
+            row?.yourResult && typeof row.yourResult === "object" &&
+            Array.isArray(row?.question?.options) &&
+            Array.isArray(row?.question?.solutions) && row.question.solutions.length > 0 &&
+            row.question.solutions.every((answer: unknown) =>
+              typeof answer === "string" && row.question.options.some((option: any) => option?._id === answer)));
+        const authorizedPracticePreview = (payload?.practiceOnly === true && payload?.answerKeyReady === true) ||
+          completedPreviewForPractice;
         if (((returnReviewGrant && isPreviewReadyPayload) || authorizedPracticePreview) && hasAnswers) {
           setPreviewReady(true);
           submittedPreviewRef.current = {
