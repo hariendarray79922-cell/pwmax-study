@@ -187,7 +187,7 @@ export function readStudyAttachmentMetadata(batchId: string, subjectId: string, 
 // Study landing page uses the VPS endpoint exclusively. Private attachments
 // without an explicit access grant remain unavailable rather than falling back.
 export function readStudyVpsScheduleAttachments(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
-  return readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true);
+  return readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true, true);
 }
 
 export async function readStudyScheduleAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
@@ -328,7 +328,57 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
   throw new Error("Attachment details unavailable. Open the lecture in your authorized account.");
 }
 
-async function readAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal: AbortSignal | undefined, useSchedulePolicy: boolean) {
+// Raw schedule responses are not an access grant: the current VPS may return
+// upstream account data without the reviewed publication envelope. Recognize
+// empty schedules and resource categories, never copy private titles, links,
+// quiz identifiers or answer data from that anonymous response.
+function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId: string, scheduleId: string) {
+  const detail = payload?.data;
+  if (payload?.success !== true || !detail || detail._id !== scheduleId ||
+      detail.batchId !== batchId || detail.batchSubjectId !== subjectId ||
+      (payload.batchId != null && payload.batchId !== batchId) ||
+      (payload.subjectId != null && payload.subjectId !== subjectId) ||
+      (payload.scheduleId != null && payload.scheduleId !== scheduleId) ||
+      payload.authorized === false || payload.entitled === false ||
+      detail.authorized === false || detail.entitled === false ||
+      detail.restrictedSchedule === true || detail.platformRestricted === true) {
+    throw new Error("Attachment schedule unavailable or restricted.");
+  }
+  const kinds = new Set<"note" | "dpp_pdf" | "dpp_test">();
+  for (const homework of Array.isArray(detail.homeworkIds) ? detail.homeworkIds : []) {
+    if (!homework || typeof homework !== "object" || homework.status !== "Active" ||
+        (homework.batchSubjectId != null && homework.batchSubjectId !== subjectId)) continue;
+    const files = Array.isArray(homework.attachmentIds) ? homework.attachmentIds : [];
+    if (!files.some((file: any) => file && typeof file === "object" && file.status === "Active")) continue;
+    const label = first(homework.type, homework.contentType, homework.topic, homework.name, homework.note);
+    kinds.add(detail.isDPPNotes === true || homework.isDPPNotes === true ||
+      /\bdpp\b|dpp[_-]?pdf/i.test(label) ? "dpp_pdf" : "note");
+  }
+  for (const exercise of [...(Array.isArray(detail.exerciseIds) ? detail.exerciseIds : []),
+    ...(Array.isArray(detail.exercises) ? detail.exercises : []), detail.dpp]) {
+    if (!exercise || typeof exercise !== "object") continue;
+    const quiz = exercise.dppQuizDetails || exercise;
+    if (id(quiz.test?._id) || id(quiz.testId) || id(quiz.dppTestId) ||
+        /^(dpp_quiz|dpp_test)$/i.test(first(quiz.type, quiz.kind))) kinds.add("dpp_test");
+  }
+  const items = Array.from(kinds, kind => ({
+    kind,
+    title: kind === "note" ? "Class Notes — authorized access required" :
+      kind === "dpp_pdf" ? "DPP PDF — authorized access required" :
+      "DPP Quiz — authorized access required",
+    url: undefined as string | undefined,
+    testId: undefined as string | undefined,
+    dppId: undefined as string | undefined,
+  }));
+  if (!items.length && (detail.hasAttachment === true ||
+      (Array.isArray(detail.homeworkIds) && detail.homeworkIds.length > 0) ||
+      (Array.isArray(detail.exerciseIds) && detail.exerciseIds.length > 0))) {
+    throw new Error("Attachments require authorized details. Open this lecture in PW.");
+  }
+  return { success: true, batchId, subjectId, scheduleId, items, count: items.length, metadataOnly: true };
+}
+
+async function readAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal: AbortSignal | undefined, useSchedulePolicy: boolean, allowRawSchedule = false) {
   if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
   const target = new URL(`/v1/batches/${batchId}/subject/${subjectId}/schedule/${scheduleId}/schedule-details`, STUDY_METADATA_ORIGIN);
   target.search = new URLSearchParams({ batchId, subjectId, scheduleId }).toString();
@@ -336,14 +386,38 @@ async function readAttachmentMetadata(batchId: string, subjectId: string, schedu
     credentials: "omit", redirect: "error", cache: "default", signal,
     headers: { accept: "application/json" },
   });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || response.headers.get("X-PWMAX-Public-Metadata") !== "1" ||
-    payload?.success !== true || payload.batchId !== batchId ||
+  let payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.success !== true) throw new Error("Attachment metadata unavailable");
+  const publicMarker = response.headers.get("X-PWMAX-Public-Metadata") === "1";
+  if (allowRawSchedule && !Array.isArray(payload.items) && payload.data) {
+    const detail = payload.data;
+    // A nested reviewed envelope is also accepted, but only with the same
+    // explicit public grant and exact schedule scope as the normalized format.
+    if (publicMarker && Array.isArray(detail.items) && detail._id === scheduleId &&
+        detail.batchId === batchId && detail.batchSubjectId === subjectId &&
+        (payload.batchId == null || payload.batchId === batchId) &&
+        (payload.subjectId == null || payload.subjectId === subjectId) &&
+        (payload.scheduleId == null || payload.scheduleId === scheduleId) &&
+        payload.authorized !== false && payload.entitled !== false &&
+        detail.authorized !== false && detail.entitled !== false &&
+        detail.restrictedSchedule !== true && detail.platformRestricted !== true) {
+      payload = { ...payload, batchId, subjectId, scheduleId, items: detail.items,
+        metadataOnly: payload.metadataOnly === true || detail.metadataOnly === true
+          ? true : payload.metadataOnly === false || detail.metadataOnly === false ? false : true,
+        chapterId: detail.chapterId, batchSubjectId: detail.batchSubjectId,
+        sourceSubjectId: detail.subject?._id };
+    } else {
+      return rawScheduleAttachmentMetadata(payload, batchId, subjectId, scheduleId);
+    }
+  }
+  if (!publicMarker || payload.batchId !== batchId ||
     payload.subjectId !== subjectId || payload.scheduleId !== scheduleId ||
+    payload.authorized === false || payload.entitled === false ||
     !Array.isArray(payload.items)) throw new Error("Attachment metadata unavailable");
   // Batch Details retains exact-resource review. The Study schedule relies on
   // the VPS's explicit public-resource authorization contract.
-  const items = payload.items.filter((row: any) => ["note","dpp_test","dpp_pdf"].includes(row?.kind) && row.available !== false)
+  const items = payload.items.filter((row: any) => ["note","dpp_test","dpp_pdf"].includes(row?.kind) &&
+      row.available !== false && row.authorized !== false && row.entitled !== false)
     .map((row: any) => ({
       kind: row.kind, title: typeof row.title === "string" ? row.title : "",
       totalQuestions: row.totalQuestions, totalMarks: row.totalMarks,
@@ -351,7 +425,7 @@ async function readAttachmentMetadata(batchId: string, subjectId: string, schedu
       chapterId: [row.chapterId, row.tagId, row.batchTagId, payload.chapterId].find(id),
       batchSubjectId: [row.batchSubjectId, payload.batchSubjectId, subjectId].find(id),
       sourceSubjectId: [row.subjectId, payload.sourceSubjectId].find(id),
-      ...(payload.metadataOnly === false
+      ...(payload.metadataOnly === false && row.metadataOnly !== true
         ? (useSchedulePolicy ? schedulePublicAction(row) : approvedPublicAction(row, batchId, subjectId, scheduleId))
         : {}),
     }));
