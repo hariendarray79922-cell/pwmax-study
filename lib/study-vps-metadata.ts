@@ -202,12 +202,73 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
     const payload = await response.json().catch(() => null);
     if (!response.ok || payload?.success !== true || payload?.metadataOnly === true ||
         payload?.authorized === false || payload?.entitled === false ||
-        !Array.isArray(payload?.items) ||
-        Object.entries(scope).some(([key, value]) => payload[key] != null && payload[key] !== value)) {
+        Object.entries(scope).some(([key, value]) => payload[key] != null && payload[key] !== value) ||
+        (payload.returnedScheduleId != null && payload.returnedScheduleId !== scheduleId)) {
       throw new Error("Authorized attachment details unavailable");
     }
 
-    const items: Array<{ kind: string; title: string; url?: string; testId?: string; dppId?: string; chapterId?: string; batchSubjectId?: string; sourceSubjectId?: string; totalQuestions?: number; totalMarks?: number; durationMinutes?: number }> = payload.items.flatMap((row: any) => {
+    // The private backend can return normalized items or the original
+    // schedule data. Never accept a different lecture's nested attachments.
+    const detail = payload.data;
+    const scopedDetail = detail && detail._id === scheduleId &&
+      detail.batchId === batchId && detail.batchSubjectId === subjectId &&
+      detail.authorized !== false && detail.entitled !== false &&
+      detail.metadataOnly !== true && detail.restrictedSchedule !== true;
+    const rows: any[] = Array.isArray(payload.items) ? [...payload.items] : [];
+    if (scopedDetail) {
+      const context = {
+        chapterId: detail.chapterId,
+        batchSubjectId: detail.batchSubjectId,
+        subjectId: detail.subject?._id,
+      };
+      const authorized = payload.authorized === true || payload.entitled === true ||
+        detail.authorized === true || detail.entitled === true;
+      for (const homework of Array.isArray(detail.homeworkIds) ? detail.homeworkIds : []) {
+        if (!homework || typeof homework !== "object" ||
+            (homework.batchSubjectId && homework.batchSubjectId !== subjectId) ||
+            homework.status !== "Active" || homework.authorized === false ||
+            homework.entitled === false) continue;
+        const actions = Array.isArray(homework.actions) ? homework.actions : [];
+        const canOpen = actions.includes("Open") && actions.includes("Download");
+        for (const file of Array.isArray(homework.attachmentIds) ? homework.attachmentIds : []) {
+          if (!file || file.status !== "Active" || file.authorized === false || file.entitled === false) continue;
+          const base = first(file.baseUrl);
+          const key = first(file.key);
+          let url = "";
+          if (base && key && !/^[a-z]+:/i.test(key) && !key.startsWith("//")) {
+            try {
+              const parsed = new URL(key, base.endsWith("/") ? base : base + "/");
+              if (parsed.protocol === "https:" && parsed.hostname === "static.pw.live" &&
+                  !parsed.username && !parsed.password && /\\.pdf$/i.test(parsed.pathname)) url = parsed.href;
+            } catch {}
+          }
+          rows.push({
+            ...context,
+            kind: detail.isDPPNotes === true || homework.isDPPNotes === true ? "dpp_pdf" : "note",
+            title: first(homework.topic, file.name, homework.note, detail.topic),
+            url, authorized: canOpen && (authorized || homework.authorized === true || homework.entitled === true),
+          });
+        }
+      }
+      // Only explicit quiz identifiers and an actual access grant are used;
+      // the schedule ID and content ID are not interchangeable.
+      for (const exercise of [...(Array.isArray(detail.exerciseIds) ? detail.exerciseIds : []),
+        ...(Array.isArray(detail.exercises) ? detail.exercises : [])]) {
+        if (!exercise || typeof exercise !== "object" || exercise.authorized === false || exercise.entitled === false) continue;
+        const quiz = exercise.dppQuizDetails || exercise;
+        rows.push({
+          ...context, kind: "dpp_test",
+          title: first(quiz.test?.name, quiz.title, quiz.topic, detail.topic),
+          testId: [quiz.test?._id, quiz.testId, quiz.dppTestId].find(id),
+          dppId: [quiz.contentId, quiz.dppId, quiz.exerciseId].find(id),
+          totalQuestions: quiz.test?.totalQuestions,
+          totalMarks: quiz.test?.totalMarks,
+          durationMinutes: quiz.test?.maxDuration,
+          authorized: authorized || exercise.authorized === true || exercise.entitled === true,
+        });
+      }
+    }
+    const items: Array<{ kind: string; title: string; url?: string; testId?: string; dppId?: string; chapterId?: string; batchSubjectId?: string; sourceSubjectId?: string; totalQuestions?: number; totalMarks?: number; durationMinutes?: number }> = rows.flatMap((row: any) => {
       const kind = String(row?.kind || row?.type || "").toLowerCase();
       const normalizedKind = kind === "notes" || kind === "class_notes" ? "note" :
         kind === "dpp_quiz" ? "dpp_test" : kind;
@@ -231,7 +292,7 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
       };
       if (normalizedKind === "dpp_test") {
         const testId = [row.testId, row.dppTestId, row.test?._id].find(id);
-        const dppId = [row.dppId, row.exerciseId].find(id);
+        const dppId = [row.dppId, row.contentId, row.exerciseId].find(id);
         return testId && dppId ? [{ ...resource, testId, dppId }] : [];
       }
       const rawUrl = first(row.url, row.pdfUrl, row.fileUrl, row.downloadUrl);
@@ -245,7 +306,12 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
     if (items.length) {
       const unresolved = (publicData?.items || []).filter((row: any) =>
         !items.some((next: any) => next.kind === row.kind && next.title === row.title));
-      const merged = [...items, ...unresolved];
+      const seen = new Set<string>();
+      const merged = [...items, ...unresolved].filter(row => {
+        const key = row.kind + "|" + (row.url || row.dppId || row.testId || row.title);
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      });
       return { success: true, ...scope, items: merged, count: merged.length, metadataOnly: false };
     }
   } catch (error) {
