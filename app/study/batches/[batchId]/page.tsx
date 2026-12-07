@@ -13,7 +13,7 @@ import React, {
   useState,
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
-import { STUDY_RESOURCE_NOTE_ICON, WEEKLY_SCHEDULE_ACTIONS_CSS, WEEKLY_SCHEDULE_BATCH_CSS, WeeklyScheduleActions, weeklyIsNotice } from "../../../../components/WeeklyScheduleCard";
+import { STUDY_RESOURCE_NOTE_ICON, WEEKLY_SCHEDULE_ACTIONS_CSS, WEEKLY_SCHEDULE_BATCH_CSS, WeeklyScheduleActions, weeklyIsNotice, weeklyNoticePrimary, WeeklyNoticeDialog, type WeeklyNotice } from "../../../../components/WeeklyScheduleCard";
 import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../../../components/StudyFileActions";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
@@ -1256,7 +1256,7 @@ function scheduleVisual(item: ClassItem): {
   const exactType = scheduleContentType(item);
 
   // Preserve normal resource navigation; notices are note-like, not lectures.
-  if (exactType === "NOTES" || weeklyIsNotice(exactType, undefined, raw)) {
+  if (exactType === "NOTES" || (!/VIDEO|LECTURE|BULK_SCHEDULE|LIVE/.test(exactType) && weeklyIsNotice(exactType, undefined, raw))) {
     return {
       kind: "notes",
       label: "NOTES",
@@ -8835,6 +8835,7 @@ export default function BatchDetailPage() {
   const [announcementUnread, setAnnouncementUnread] = useState(0);
   const [attachmentPanel, setAttachmentPanel] =
     useState<ScheduleAttachmentPanelState | null>(null);
+  const [weeklyNotice, setWeeklyNotice] = useState<WeeklyNotice | null>(null);
   const [toast, setToast] = useState("");
   const [batchMetaLoading, setBatchMetaLoading] = useState(true);
   const [batchMetaError, setBatchMetaError] = useState("");
@@ -10011,7 +10012,21 @@ export default function BatchDetailPage() {
       return;
     }
 
-    // Notes and DPP PDFs: Worker returns direct url/pdfUrl/fileUrl.
+    // Notice's primary content is separate from the VPS attachment panel.
+    if (weeklyIsNotice(exactType, undefined, item.raw)) {
+      const primary = weeklyNoticePrimary(item.raw);
+      if (primary.url) {
+        if (!viewStudyFile(primary.url)) window.open(primary.url, "_blank", "noopener,noreferrer");
+      } else if (primary.body) {
+        setWeeklyNotice({ title: item.title, body: primary.body });
+      } else {
+        setToast("Notice content is not available yet.");
+        window.setTimeout(() => setToast(""), 2600);
+      }
+      return;
+    }
+
+    // Notes and DPP PDFs: preserve the existing direct resource action.
     if (
       exactType === "NOTES" ||
       exactType === "DPP_PDF" ||
@@ -11011,6 +11026,7 @@ export default function BatchDetailPage() {
         <Header openMenu={() => setSideOpen(true)} />
         {toast ? <div className="toast">{toast}</div> : null}
 
+        {weeklyNotice ? <WeeklyNoticeDialog notice={weeklyNotice} onClose={() => setWeeklyNotice(null)}/> : null}
         {attachmentPanel ? (
           <div
             className="attachment-overlay"

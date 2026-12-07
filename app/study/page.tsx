@@ -4,7 +4,7 @@ import { buildStudyWatchQuery, lectureVideoDetailsId, lectureLockFlag } from "..
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import "./study.css";
-import { STUDY_RESOURCE_NOTE_ICON, WEEKLY_SCHEDULE_ACTIONS_CSS, WeeklyScheduleActions, weeklyIsNotice } from "../../components/WeeklyScheduleCard";
+import { STUDY_RESOURCE_NOTE_ICON, WEEKLY_SCHEDULE_ACTIONS_CSS, WeeklyScheduleActions, weeklyIsNotice, weeklyNoticePrimary, WeeklyNoticeDialog, type WeeklyNotice } from "../../components/WeeklyScheduleCard";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -2505,6 +2505,7 @@ export default function StudyPage() {
   const [scheduleMessage, setScheduleMessage] = useState("");
   const [attachmentPanel, setAttachmentPanel] =
     useState<AttachmentPanelState | null>(null);
+  const [weeklyNotice, setWeeklyNotice] = useState<WeeklyNotice | null>(null);
   const [announcementPanel, setAnnouncementPanel] = useState<StudyAnnouncementPanel>({ open: false, loading: false, loadingMore: false, items: [], visibleCount: 20, error: "", page: 1, hasMore: false });
   const [announcementBatchId, setAnnouncementBatchId] = useState("");
   const [announcementDetail, setAnnouncementDetail] = useState<StudyAnnouncement | null>(null);
@@ -3093,6 +3094,13 @@ export default function StudyPage() {
     const sid = scheduleId(selectedBatch);
     const batchId = lecture.batchId || sid;
 
+    if (kind !== "video" && weeklyIsNotice(lectureContentKey(lecture), lecture.subjectName, lecture.raw)) {
+      const primary = weeklyNoticePrimary(lecture.raw || lecture);
+      if (primary.url) openDirectUrl(primary.url);
+      else if (primary.body) setWeeklyNotice({ title: lecture.title, body: primary.body });
+      else showToast("Notice content is not available yet.");
+      return;
+    }
     if (kind === "note" || kind === "dpp_pdf" || kind === "file") {
       openDirectUrl(lectureDirectUrl(lecture));
       return;
@@ -3336,6 +3344,7 @@ export default function StudyPage() {
         </div>
       )}
 
+      {weeklyNotice ? <WeeklyNoticeDialog notice={weeklyNotice} onClose={() => setWeeklyNotice(null)}/> : null}
       {attachmentPanel ? (
         <div
           className="attachment-overlay"
