@@ -9851,8 +9851,8 @@ export default function BatchDetailPage() {
     const raw: any = item.raw || {};
     const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw?.raw || raw;
     const scheduleRowId = validAttachmentId(
-      raw?.scheduleId, raw?.batchScheduleId, raw?._id, raw?.id,
-      detail?.scheduleId, detail?.batchScheduleId, detail?._id, detail?.id
+      item.scheduleId, raw?.scheduleId, raw?.batchScheduleId,
+      detail?.scheduleId, detail?.batchScheduleId, raw?._id, detail?._id
     );
     const batchId = validAttachmentId(apiBatchId);
 
