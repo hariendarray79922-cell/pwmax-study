@@ -92,7 +92,6 @@ html[data-pw-theme="dark"] .empty-schedule{background:#1f2937;color:#e5e7eb}
 @keyframes tgPop{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 
 
-@media(max-width:700px){.ai-guru-float{right:12px;bottom:12px;width:52px;height:52px}}
 .pw-mobile-overlay{display:none}
 .date-field{position:relative;width:224px;min-width:224px;height:64px}
 .date-left{display:flex;align-items:center;gap:12px;min-width:0}
@@ -176,7 +175,6 @@ html[data-pw-theme="dark"] .empty-schedule{background:#1f2937;color:#e5e7eb}
 .pw-profile-menu{width:230px!important;padding:14px!important}
 .pw-profile-menu b{display:block;color:var(--text);font-size:14px}
 .pw-profile-menu small{display:block;margin:5px 0 10px;color:var(--muted);font-size:12px}
-.ai-guru-float{box-shadow:0 14px 34px rgba(37,99,235,.25)!important}
 
 html[data-pw-theme="dark"] .community{
   background:linear-gradient(135deg,#132238,#111827)!important;
