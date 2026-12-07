@@ -184,6 +184,12 @@ export function readStudyAttachmentMetadata(batchId: string, subjectId: string, 
 
 // The anonymous metadata endpoint does not grant access to a protected file.
 // When necessary, use the same authenticated schedule-details route as Watch.
+// Study landing page uses the VPS endpoint exclusively. Private attachments
+// without an explicit access grant remain unavailable rather than falling back.
+export function readStudyVpsScheduleAttachments(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
+  return readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true);
+}
+
 export async function readStudyScheduleAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
   if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
   const scope = { batchId, subjectId, scheduleId };
