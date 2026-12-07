@@ -3,7 +3,7 @@
 import { buildStudyWatchQuery, lectureVideoDetailsId, lectureLockFlag } from "../../../../lib/study-watch-url";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
-import { vpsBatchMetadata, readStudyScheduleAttachmentMetadata, studyTeacherImage } from "../../../../lib/study-vps-metadata";
+import { vpsBatchMetadata, readStudyVpsScheduleAttachments, studyTeacherImage } from "../../../../lib/study-vps-metadata";
 
 import React, {
   useCallback,
@@ -9934,8 +9934,29 @@ export default function BatchDetailPage() {
       }
       if (!subjectId) throw new Error("Subject ID is missing or ambiguous in CDN metadata. Please retry the class list.");
 
-      const payload = await readStudyScheduleAttachmentMetadata(batchId, subjectId, scheduleRowId, controller.signal);
-      const items = normalizeScheduleDetailAttachments(payload);
+      // Use the same VPS schedule-details contract as the Study Page.
+      // The helper validates resource scope and explicit publication grants;
+      // metadata-only rows must not acquire PDF URLs or test IDs here.
+      const payload = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleRowId, controller.signal);
+      const seen = new Set<string>();
+      const positive = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+      const items: ScheduleDetailAttachment[] = payload.items.flatMap((row: any, index: number) => {
+        if (!["note", "dpp_pdf", "dpp_test"].includes(row.kind)) return [];
+        const kind = row.kind as ScheduleDetailAttachment["kind"];
+        const title = firstText(row.title, kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
+        const url = row.url;
+        const testId = row.testId;
+        const dppId = row.dppId;
+        const identity = kind + "|" + (url || testId || dppId || title.toLowerCase());
+        if (seen.has(identity)) return [];
+        seen.add(identity);
+        return [{
+          id: "attachment-" + index, kind, title, url, testId, dppId,
+          chapterId: row.chapterId, batchSubjectId: row.batchSubjectId, sourceSubjectId: row.sourceSubjectId,
+          totalQuestions: positive(row.totalQuestions), totalMarks: positive(row.totalMarks),
+          durationMinutes: positive(row.durationMinutes),
+        }];
+      });
 
       setAttachmentPanel(current => current?.key === key ? {
         ...current, subjectId, loading: false, items,
