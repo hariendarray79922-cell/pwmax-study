@@ -17,3 +17,8 @@ test("DPP quiz cards omit attempt status badges without changing the player laun
   assert.match(render,/const buttonLabel = "START"/);
   assert.match(render,/onClick=\{\(\) => openDpp\(item\)\}/);
 });
+
+test("Chapter list requests respect server cache policy",()=>{
+  assert.match(source,/credentials: "omit",\s*(?:\/\/[^\n]*\n\s*)?cache: "default"/);
+  assert.doesNotMatch(source,/cache: "no-cache"/);
+});

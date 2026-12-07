@@ -751,7 +751,8 @@ export default function TopicPage() {
         `${PUBLIC_API_BASE}${endpoint}?${query.toString()}`,
         {
           credentials: "omit",
-          cache: "no-cache",
+          // Respect response cache policy; avoid bypassing the VPS internal cache.
+          cache: "default",
           signal: controller.signal,
         }
       );
