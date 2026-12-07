@@ -9,10 +9,13 @@ assert.ok(start > 0 && end > start, "renewal block missing");
 const renewal = source.slice(start,end);
 
 test("autorenewal requests same lecture, mode and fresh reqTime with session cookies", () => {
-  assert.match(renewal,/type: 'BATCHES'/);
+  assert.match(renewal,/fetch\('https:\/\/api-v2\.pwmax\.live\/api\/resolver\?'\s*\+\s*qs\.toString\(\)/);
   assert.match(renewal,/videoContainerType: playbackDeviceMode/);
-  assert.match(renewal,/parentId: params.parentId/);
-  assert.match(renewal,/childId: params.childId/);
+  assert.match(renewal,/batchId: params.parentId/);
+  assert.match(renewal,/subjectId: params.subjectId/);
+  assert.match(renewal,/scheduleId: effectiveScheduleId/);
+  assert.match(source,/const effectiveScheduleId = resolvedScheduleId \|\| params\.childId/);
+  assert.match(renewal,/signal: mediaRenewalAbort\.signal/);
   assert.match(renewal,/reqTime: String\(Date.now\(\)\)/);
   assert.match(renewal,/playbackKind === 'live'/);
   assert.match(renewal,/credentials: 'include'/);

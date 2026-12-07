@@ -46,11 +46,12 @@ test("View All Subjects opens the normal batch route, not embedded classes-only 
   assert.match(scope,/writeSelected\(batch\)/);
   assert.doesNotMatch(scope,/openBatchFocus\("subjects"\)|setShowBatchDetail\(true\)/);
 });
-test("Full batch detail starts on Description and retains Classes, Tests and Infinity",()=>{
+test("Full batch detail starts on Description, retains Classes and Tests, and shows disabled Infinity",()=>{
   assert.match(batch,/const focusedTab: TabKey = embeddedFocus === "tests" \? "tests" : embeddedFocus === "subjects" \? "classes" : "description"/);
   assert.match(batch,/type TabKey = "description" \| "classes" \| "tests" \| "infinity"/);
   assert.match(batch,/openTab\("description"\)|description/);
-  assert.match(batch,/openTab\("infinity"\)|infinityUnavailable/);
+  assert.match(batch,/<button\s+type="button"\s+className="batch-tab batch-tab-disabled"\s+disabled\s+aria-disabled="true"\s+title="Infinity Learning is temporarily unavailable"\s*>\s*♾️ Infinity Learning\s*<\/button>/);
+  assert.doesNotMatch(batch,/openTab\("infinity"\)/);
 });
 test("Tracker and Test Series remain Coming Soon with no third party embed",()=>{
  assert.match(tracker,/title="PWMAX Tracker"/);
