@@ -268,7 +268,8 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
         });
       }
     }
-    const items: Array<{ kind: string; title: string; url?: string; testId?: string; dppId?: string; chapterId?: string; batchSubjectId?: string; sourceSubjectId?: string; totalQuestions?: number; totalMarks?: number; durationMinutes?: number }> = rows.flatMap((row: any) => {
+    type AttachmentRow = { kind: string; title: string; url?: string; testId?: string; dppId?: string; chapterId?: string; batchSubjectId?: string; sourceSubjectId?: string; totalQuestions?: number; totalMarks?: number; durationMinutes?: number };
+    const items = rows.flatMap<AttachmentRow>((row: any): AttachmentRow[] => {
       const kind = String(row?.kind || row?.type || "").toLowerCase();
       const normalizedKind = kind === "notes" || kind === "class_notes" ? "note" :
         kind === "dpp_quiz" ? "dpp_test" : kind;
