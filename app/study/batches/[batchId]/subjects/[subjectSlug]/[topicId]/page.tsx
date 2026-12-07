@@ -549,7 +549,10 @@ function normalizeTopicItems(rows: ContentItem[], tab: TabKey, subjectFallback: 
         title: firstText(item.title, test.name, test.title, title),
         testId: topicIdValue(item.testId, item.dppTestId, item.raw?.resolved?.testId, quiz.testId, test, item.test, quiz, item._id, item.id),
         exerciseId: topicIdValue(item.exerciseId, item.raw?.resolved?.exerciseId, quiz.exerciseId),
-        dppId: topicIdValue(item.dppId, item.raw?.resolved?.dppId, quiz.dppId, item.exerciseId, quiz.exerciseId),
+        dppId: topicIdValue(item.dppId, item.raw?.resolved?.dppId, quiz.dppId, ...records.map(r => r.dppId), item.exerciseId, quiz.exerciseId),
+        batchSubjectId: topicIdValue(item.batchSubjectId, item.raw?.resolved?.batchSubjectId, quiz.batchSubjectId, ...records.map(r => r.batchSubjectId), subjectFallback),
+        sourceSubjectId: topicIdValue(item.sourceSubjectId, item.raw?.resolved?.subjectId, quiz.subjectId, ...records.map(r => r.subjectId), subjectId),
+        chapterId: topicIdValue(item.chapterId, quiz.chapterId, ...records.map(r => r.chapterId), ...records.map(r => r.tagId)),
         mappingId: topicIdValue(item.mappingId, item.testStudentMappingId, item.raw?.resolved?.mappingId, mapping),
         batchScheduleId: topicIdValue(item.batchScheduleId, item.scheduleId, item.raw?.resolved?.batchScheduleId, quiz.scheduleId, quiz.batchScheduleId),
         cohortId: topicIdValue(item.cohortId, item.raw?.resolved?.cohortId, quiz.cohortId),
@@ -1097,11 +1100,8 @@ export default function TopicPage() {
       return;
     }
 
-    const resolvedSubjectId = firstText(
-      item?.subjectId,
-      item?.raw?.resolved?.subjectId,
-      querySubjectId
-    );
+    const resolvedBatchSubjectId = topicIdValue(item.batchSubjectId, item.raw?.resolved?.batchSubjectId, searchParams.get("batchSubjectId"), querySubjectId, item.subjectId);
+    const resolvedSubjectId = topicIdValue(item.sourceSubjectId, item.raw?.resolved?.subjectId, item.subjectId, searchParams.get("subjectId"), resolvedBatchSubjectId);
 
     const query = new URLSearchParams({
       batchId: apiBatchId,
@@ -1112,9 +1112,9 @@ export default function TopicPage() {
         testId
       ),
       subjectId: resolvedSubjectId,
-      batchSubjectId: resolvedSubjectId,
+      batchSubjectId: resolvedBatchSubjectId,
       topicId,
-      chapterId: topicId,
+      chapterId: topicIdValue(item.chapterId, topicId),
       source: "dpp",
       testSource: "BATCH_QUIZ",
       mode: "dpp",
@@ -1126,7 +1126,7 @@ export default function TopicPage() {
       item?.raw?.resolved?.mappingId,
       item?.raw?.row?.dppQuizDetails?.testStudentMapping?._id
     );
-    const batchScheduleId = firstText(
+    const batchScheduleId = topicIdValue(
       item?.batchScheduleId,
       item?.scheduleId,
       item?.raw?.resolved?.batchScheduleId,
@@ -1156,7 +1156,13 @@ export default function TopicPage() {
     );
 
     const dppId = topicIdValue(item.dppId, item.raw?.resolved?.dppId, item.exerciseId);
-    if (dppId) query.set("dppId", dppId);
+    // Match the shared player\'s six-field /api/dpp-resolve contract.
+    if (![apiBatchId, dppId, resolvedBatchSubjectId, query.get("chapterId"), batchScheduleId, resolvedSubjectId].every(value => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value))) {
+      setToast("DPP resolver IDs are missing. Please refresh the DPP list.");
+      window.setTimeout(() => setToast(""), 3000);
+      return;
+    }
+    query.set("dppId", dppId);
     if (mappingId) query.set("mappingId", mappingId);
     if (batchScheduleId) query.set("batchScheduleId", batchScheduleId);
     if (cohortId) query.set("cohortId", cohortId);
@@ -1172,8 +1178,8 @@ export default function TopicPage() {
 
     if (title) query.set("title", title);
 
-    // This START card click is the explicit user gesture: let the test page
-    // start/resume automatically only if the initial read says it needs POST.
+    // START opens the shared player using the exact resolver identifiers.
+    // Local completion does not submit to the upstream service.
     try { markAssessmentClick(sessionStorage, apiBatchId, testId); } catch {}
     router.push(
       `/study/tests/${encodeURIComponent(testId)}?${query.toString()}`,
