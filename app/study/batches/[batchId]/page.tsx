@@ -14,7 +14,6 @@ import React, {
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
 import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../../../components/StudyFileActions";
-import InfinityLearningPanel from "../../../../components/InfinityLearningPanel";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import SafeHtml from "../../../../components/SafeHtml";
@@ -638,10 +637,6 @@ function detailCacheTtl(path: string) {
     return CACHE_30_MIN_MS;
   }
 
-  if (lower.includes("/api/infinity-learning")) {
-    return CACHE_24_HOURS_MS;
-  }
-
   if (lower.includes("/api/schedule-details")) {
     // Attachment fallback is stable enough to avoid repeat Worker calls.
     return CACHE_2_HOURS_MS;
@@ -846,6 +841,35 @@ function preloadBatchDetailImages(items: ClassItem[]) {
   }
 }
 
+// Only accept known public image CDN URLs; never proxy images via the Worker.
+function batchMetadataImageObject(value: any): string {
+  if (!value || typeof value !== "object") return "";
+  const direct = vpsMetadataImage(value.url);
+  if (direct) return direct;
+  const base = typeof value.baseUrl === "string" ? value.baseUrl : "";
+  const key = typeof value.key === "string" ? value.key : "";
+  if (!base || !key || key.startsWith("/") || key.includes("..") || /[?#\\]/.test(key)) return "";
+  try {
+    const root = new URL(base);
+    if (root.protocol !== "https:" || !["static.pw.live", "d2bps9p1kiy4ka.cloudfront.net"].includes(root.hostname) ||
+        root.username || root.password || root.search || root.hash) return "";
+    return vpsMetadataImage(new URL(key, root.href.endsWith("/") ? root.href : root.href + "/").href);
+  } catch { return ""; }
+}
+
+function batchTeacherImage(item: ClassItem, subjects: any[]): string {
+  // Reuse Study's batch-scoped teacher ID/name matching. Normalize only images.
+  const imageSubjects = subjects.map(subject => ({
+    ...subject,
+    teacherIds: Array.isArray(subject?.teacherIds) ? subject.teacherIds.map((teacher: any) =>
+      teacher && typeof teacher === "object" ? {
+        ...teacher,
+        imageUrl: vpsMetadataImage(teacher.imageUrl) || batchMetadataImageObject(teacher.imageId),
+      } : teacher) : [],
+  }));
+  return studyTeacherImage(item, imageSubjects) || vpsMetadataImage(item.teacherImageUrl);
+}
+
 function normalizeSubject(raw: any, index: number): Subject {
   const name = firstText(
     raw?.name,
@@ -880,8 +904,9 @@ function normalizeSubject(raw: any, index: number): Subject {
     name,
     slug: firstText(raw?.slug, raw?.subjectSlug),
     imageUrl: firstText(
-      raw?.imageUrl,
-      raw?.image?.url,
+      vpsMetadataImage(raw?.imageUrl),
+      batchMetadataImageObject(raw?.imageId),
+      vpsMetadataImage(raw?.image?.url),
       typeof raw?.image === "string" ? raw.image : "",
       raw?.thumbnail?.url,
       typeof raw?.thumbnail === "string" ? raw.thumbnail : "",
@@ -1107,9 +1132,9 @@ function classTeacherId(item: ClassItem) {
 }
 
 function classTeacherImageSrc(item: ClassItem, batchId: string) {
-  if (item.teacherImageUrl) return item.teacherImageUrl;
+  if (vpsMetadataImage(item.teacherImageUrl)) return vpsMetadataImage(item.teacherImageUrl);
   const subjects = vpsBatchMetadata.get(batchId)?.payload?.data?.subjects || [];
-  return studyTeacherImage(item, subjects);
+  return batchTeacherImage(item, subjects);
 }
 
 type ScheduleVisualKind =
@@ -7981,6 +8006,29 @@ html[data-pw-theme="dark"] .test-action.secondary{
 .class-card.class-card-cancelled{cursor:not-allowed!important}
 .status.cancelled{background:#fee2e2!important;color:#991b1b!important}
 
+/* Study Page card parity — scoped to Batch schedule. */
+.batch-tab.batch-tab-disabled{opacity:.46!important;cursor:not-allowed!important;pointer-events:none}
+.today-scroll{gap:16px!important;padding:10px 8px 12px!important}
+.today-scroll .class-card{width:220px!important;min-width:220px!important;max-width:220px!important;flex:0 0 220px!important;height:207px!important;min-height:207px!important;max-height:207px!important;padding:8px!important;border:1px solid #d8dee8!important;border-radius:6px!important;background:#fff!important;box-shadow:none!important;overflow:hidden!important}
+.today-scroll .class-card:hover{transform:translateY(-1px)!important;border-color:#c7d0dc!important;box-shadow:0 5px 14px rgba(15,23,42,.07)!important}
+.today-scroll .class-image{position:relative!important;width:100%!important;height:112px!important;min-height:112px!important;overflow:hidden!important;border:0!important;border-radius:2px 2px 0 0!important;background:radial-gradient(circle at 12% 18%,rgba(148,163,184,.25) 0 6px,transparent 6.5px),radial-gradient(circle at 31% 28%,rgba(148,163,184,.17) 0 5px,transparent 5.5px),radial-gradient(circle at 78% 20%,rgba(148,163,184,.18) 0 7px,transparent 7.5px),radial-gradient(circle at 92% 38%,rgba(148,163,184,.14) 0 5px,transparent 5.5px),linear-gradient(145deg,#eeeeee,#e5e7eb)!important}
+.today-scroll .class-image-video img{position:absolute!important;inset:0!important;z-index:1!important;width:100%!important;height:100%!important;display:block!important;object-fit:contain!important;object-position:center bottom!important;filter:none!important}
+.today-scroll .class-image .class-teacher{position:absolute!important;left:0!important;right:0!important;bottom:0!important;z-index:5!important;width:100%!important;height:28px!important;min-height:28px!important;margin:0!important;padding:5px 8px!important;display:flex!important;align-items:center!important;justify-content:center!important;border:0!important;border-radius:0!important;background:#101820!important;color:#fff!important;font-size:13px!important;line-height:18px!important;font-weight:500!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;box-shadow:none!important}
+.today-scroll .class-body{padding:0!important}
+.today-scroll .class-meta{min-height:36px!important;height:36px!important;margin:0!important;padding:7px 0 6px!important;gap:8px!important;border-bottom:1px solid #dfe5ec!important}
+.today-scroll .status{min-height:24px!important;padding:5px 9px!important;border-radius:5px!important;font-size:11px!important;line-height:1!important;font-weight:600!important}
+.today-scroll .class-time{color:#64748b!important;font-size:10.5px!important;font-weight:500!important;white-space:nowrap!important}
+.today-scroll .class-title{width:100%!important;height:31px!important;min-height:31px!important;margin:6px 0 0!important;padding:0!important;display:block!important;color:#111827!important;font-size:13.5px!important;line-height:19px!important;font-weight:600!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;-webkit-line-clamp:unset!important}
+.today-scroll .attachment-trigger{top:8px!important;right:8px!important;width:32px!important;height:32px!important;border-radius:9px!important;background:rgba(255,255,255,.92)!important;color:#111827!important;box-shadow:0 3px 10px rgba(15,23,42,.09)!important}
+html[data-pw-theme="dark"] .today-scroll .class-card{background:#0c121a!important;border-color:#34404d!important}
+html[data-pw-theme="dark"] .today-scroll .class-image{background:radial-gradient(circle at 12% 18%,rgba(107,114,128,.24) 0 6px,transparent 6.5px),radial-gradient(circle at 31% 28%,rgba(107,114,128,.17) 0 5px,transparent 5.5px),radial-gradient(circle at 78% 20%,rgba(107,114,128,.18) 0 7px,transparent 7.5px),linear-gradient(145deg,#e8e8e8,#dfe3e7)!important}
+html[data-pw-theme="dark"] .today-scroll .class-image .class-teacher{background:#f8fafc!important;color:#020617!important}
+html[data-pw-theme="dark"] .today-scroll .class-meta{border-bottom-color:#34404d!important}
+html[data-pw-theme="dark"] .today-scroll .class-time{color:#9db0c6!important}
+html[data-pw-theme="dark"] .today-scroll .class-title{color:#f8fafc!important}
+@media(max-width:900px){.today-scroll .class-card{width:200px!important;min-width:200px!important;max-width:200px!important;flex-basis:200px!important;height:198px!important;min-height:198px!important;max-height:198px!important}.today-scroll .class-image{height:106px!important;min-height:106px!important}.today-scroll .class-image .class-teacher{height:27px!important;min-height:27px!important;font-size:12.5px!important}}
+@media(max-width:560px){.today-scroll .class-card{width:188px!important;min-width:188px!important;max-width:188px!important;flex-basis:188px!important;height:194px!important;min-height:194px!important;max-height:194px!important}.today-scroll .class-image{height:102px!important;min-height:102px!important}}
+
 `;
 
 function Sidebar({ open, close }: { open: boolean; close: () => void }) {
@@ -9124,7 +9172,7 @@ export default function BatchDetailPage() {
   }, []);
 
   const loadTab = useCallback(async (tab: TabKey, force = false, bypassCache = force) => {
-    if (!routeId || !apiBatchId) return;
+    if (tab === "infinity" || !routeId || !apiBatchId) return;
     const currentState = loadStateRef.current[tab];
     if (!force && (currentState.loading || currentState.loaded)) return;
 
@@ -9205,7 +9253,7 @@ export default function BatchDetailPage() {
         const imageSubjects = vpsBatchMetadata.get(apiBatchId)?.payload?.data?.subjects || [];
         const normalizedClasses = classRows.map(normalizeClass).map(item => ({
           ...item,
-          teacherImageUrl: studyTeacherImage(item, imageSubjects),
+          teacherImageUrl: batchTeacherImage(item, imageSubjects),
         }));
         const displayClasses = removeScheduleAttachmentDuplicates(normalizedClasses);
 
@@ -9272,8 +9320,7 @@ export default function BatchDetailPage() {
         setTests(extractArray(payload, ["tests"]).map(normalizeTest));
       }
 
-      // Infinity has its own scoped tree API, loaded lazily when the tab opens.
-      // Never fetch the old batch-level /api/infinity-learning route here.
+      // Infinity Learning is temporarily disabled; no catalogue requests.
 
       if (tab === "announcements") {
         const requestedPage = 1;
@@ -9609,8 +9656,8 @@ export default function BatchDetailPage() {
   }
 
   function openTab(tab: TabKey) {
-    setActiveTab(tab);
     if (tab === "infinity") return;
+    setActiveTab(tab);
 
     if (tab === "classes" || tab === "tests") {
       void loadTab(tab, true, false);
@@ -10243,7 +10290,7 @@ export default function BatchDetailPage() {
       <div className="content-grid">
         {embeddedFocus !== "subjects" ? (
         <section className="content-card">
-          <h3 className="section-heading">Today&apos;s Class</h3>
+          <h3 className="section-heading">Weekly Schedule</h3>
           {state.error || scheduleError ? (
             <div className="error-box" role="alert">
               <span>{state.error || scheduleError}</span>
@@ -10268,7 +10315,7 @@ export default function BatchDetailPage() {
               className="today-scroll"
               ref={todayScrollRef}
               role="region"
-              aria-label="Today's schedule. Drag or scroll horizontally to view more."
+              aria-label="Weekly schedule. Drag or scroll horizontally to view more."
               tabIndex={0}
               onPointerDown={beginTodayScrollDrag}
               onPointerMove={moveTodayScrollDrag}
@@ -10781,10 +10828,6 @@ export default function BatchDetailPage() {
         </section>
       </div>
     );
-  }
-
-  function renderInfinity() {
-    return <InfinityLearningPanel batchId={routeId || apiBatchId} batchName={batch.name || "Khazana Program"} />;
   }
 
   async function loadMoreAnnouncements() {
@@ -11364,9 +11407,11 @@ export default function BatchDetailPage() {
                         <button className={activeTab === "classes" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("classes")}>🎁 All Classes</button>
                         <button className={activeTab === "tests" ? "batch-tab active" : "batch-tab"} onClick={() => openTab("tests")}>📝 Tests</button>
                         <button
-                          className={activeTab === "infinity" ? "batch-tab active" : "batch-tab"}
-                          onClick={() => openTab("infinity")}
-                          title="Open Infinity Learning"
+                          type="button"
+                          className="batch-tab batch-tab-disabled"
+                          disabled
+                          aria-disabled="true"
+                          title="Infinity Learning is temporarily unavailable"
                         >
                           ♾️ Infinity Learning
                         </button>
@@ -11403,7 +11448,6 @@ export default function BatchDetailPage() {
               {activeTab === "classes" ? renderClasses() : null}
               {activeTab === "description" ? renderDescription() : null}
               {activeTab === "tests" ? renderTests() : null}
-              {activeTab === "infinity" ? renderInfinity() : null}
             </>
           )}
         </main>
