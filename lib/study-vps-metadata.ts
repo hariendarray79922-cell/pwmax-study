@@ -330,9 +330,9 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
 
 // Raw schedule responses are not an access grant: the current VPS may return
 // upstream account data without the reviewed publication envelope. Recognize
-// empty schedules and resource categories, never copy private titles, links,
-// quiz identifiers or answer data from that anonymous response.
-function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId: string, scheduleId: string) {
+// empty schedules and resource categories. Only explicitly reviewed public
+// resources can become actionable; never copy private links or answer data.
+function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId: string, scheduleId: string, publicMarker: boolean) {
   const detail = payload?.data;
   if (payload?.success !== true || !detail || detail._id !== scheduleId ||
       detail.batchId !== batchId || detail.batchSubjectId !== subjectId ||
@@ -344,38 +344,89 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
       detail.restrictedSchedule === true || detail.platformRestricted === true) {
     throw new Error("Attachment schedule unavailable or restricted.");
   }
-  const kinds = new Set<"note" | "dpp_pdf" | "dpp_test">();
+  type RawKind = "note" | "dpp_pdf" | "dpp_test";
+  type RawItem = {
+    kind: RawKind; title: string; url?: string; testId?: string; dppId?: string;
+    chapterId?: string; batchSubjectId?: string; sourceSubjectId?: string;
+    totalQuestions?: number; totalMarks?: number; durationMinutes?: number;
+  };
+  const kinds = new Set<RawKind>();
+  const items: RawItem[] = [];
+  // The raw schema can contain account-only material. Only a reviewed public
+  // envelope AND explicit per-resource availability can enable an action.
+  const publicEnvelope = publicMarker &&
+    (payload.metadataOnly === false || detail.metadataOnly === false) &&
+    payload.metadataOnly !== true && detail.metadataOnly !== true;
+  const denied = (row: any) => row?.authorized === false || row?.entitled === false ||
+    row?.available === false || row?.metadataOnly === true || row?.restricted === true ||
+    row?.restrictedSchedule === true || row?.platformRestricted === true;
+  const context = {
+    chapterId: [detail.chapterId, detail.chapter?._id].find(id),
+    batchSubjectId: subjectId,
+    sourceSubjectId: [detail.subject?._id, detail.subjectId].find(id),
+  };
   for (const homework of Array.isArray(detail.homeworkIds) ? detail.homeworkIds : []) {
     if (!homework || typeof homework !== "object" || homework.status !== "Active" ||
         (homework.batchSubjectId != null && homework.batchSubjectId !== subjectId)) continue;
-    const files = Array.isArray(homework.attachmentIds) ? homework.attachmentIds : [];
-    if (!files.some((file: any) => file && typeof file === "object" && file.status === "Active")) continue;
-    const label = first(homework.type, homework.contentType, homework.topic, homework.name, homework.note);
-    kinds.add(detail.isDPPNotes === true || homework.isDPPNotes === true ||
-      /\bdpp\b|dpp[_-]?pdf/i.test(label) ? "dpp_pdf" : "note");
+    for (const file of Array.isArray(homework.attachmentIds) ? homework.attachmentIds : []) {
+      if (!file || typeof file !== "object" || file.status !== "Active") continue;
+      const label = first(homework.type, homework.contentType, homework.topic, homework.name, homework.note, file.name);
+      const kind: RawKind = detail.isDPPNotes === true || homework.isDPPNotes === true ||
+        /\bdpp\b|dpp[_-]?pdf/i.test(label) ? "dpp_pdf" : "note";
+      kinds.add(kind);
+      if (!publicEnvelope || denied(homework) || denied(file) || file.available !== true) continue;
+      const actions = Array.isArray(homework.actions) ? homework.actions : [];
+      if (!actions.includes("Open") || !actions.includes("Download")) continue;
+      let candidate = first(file.url, file.pdfUrl, file.fileUrl);
+      const base = first(file.baseUrl), key = first(file.key);
+      if (!candidate && base && key && !/^[a-z]+:/i.test(key) && !key.startsWith("//")) {
+        try { candidate = new URL(key, base.endsWith("/") ? base : base + "/").href; } catch {}
+      }
+      const action = schedulePublicAction({ kind, available: true, url: candidate });
+      if (action.url) items.push({
+        ...context, kind, title: first(homework.topic, file.name, homework.note) ||
+          (kind === "note" ? "Class Notes" : "DPP PDF"),
+        url: action.url,
+      });
+    }
   }
   for (const exercise of [...(Array.isArray(detail.exerciseIds) ? detail.exerciseIds : []),
     ...(Array.isArray(detail.exercises) ? detail.exercises : []), detail.dpp]) {
     if (!exercise || typeof exercise !== "object") continue;
     const quiz = exercise.dppQuizDetails || exercise;
-    if (id(quiz.test?._id) || id(quiz.testId) || id(quiz.dppTestId) ||
-        /^(dpp_quiz|dpp_test)$/i.test(first(quiz.type, quiz.kind))) kinds.add("dpp_test");
+    const testId = [quiz.test?._id, quiz.testId, quiz.dppTestId].find(id);
+    const dppId = [quiz.contentId, quiz.dppId, quiz.exerciseId].find(id);
+    if (testId || /^(dpp_quiz|dpp_test)$/i.test(first(quiz.type, quiz.kind))) kinds.add("dpp_test");
+    if (!publicEnvelope || denied(exercise) || denied(quiz) || denied(quiz.test) ||
+        quiz.available !== true || !testId || !dppId || !context.chapterId || !context.sourceSubjectId) continue;
+    if (exercise.batchSubjectId != null && exercise.batchSubjectId !== subjectId) continue;
+    if (quiz.scheduleId != null && quiz.scheduleId !== scheduleId) continue;
+    items.push({ ...context, kind: "dpp_test", title: first(quiz.test?.name, quiz.title, quiz.topic) || "DPP Quiz",
+      testId, dppId, totalQuestions: quiz.test?.totalQuestions,
+      totalMarks: quiz.test?.totalMarks, durationMinutes: quiz.test?.maxDuration });
   }
-  const items = Array.from(kinds, kind => ({
-    kind,
-    title: kind === "note" ? "Class Notes — authorized access required" :
+  // Unapproved rows are generic only; never turn raw account metadata into
+  // executable PDF links or quiz identifiers without publication authorization.
+  for (const kind of kinds) {
+    if (items.some(row => row.kind === kind)) continue;
+    items.push({ kind, title: kind === "note" ? "Class Notes — authorized access required" :
       kind === "dpp_pdf" ? "DPP PDF — authorized access required" :
-      "DPP Quiz — authorized access required",
-    url: undefined as string | undefined,
-    testId: undefined as string | undefined,
-    dppId: undefined as string | undefined,
-  }));
+      "DPP Quiz — authorized access required" });
+  }
+  const seen = new Set<string>();
+  const unique = items.filter(row => {
+    const key = row.kind + "|" + (row.url || row.dppId || row.title);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (!items.length && (detail.hasAttachment === true ||
       (Array.isArray(detail.homeworkIds) && detail.homeworkIds.length > 0) ||
       (Array.isArray(detail.exerciseIds) && detail.exerciseIds.length > 0))) {
     throw new Error("Attachments require authorized details. Open this lecture in PW.");
   }
-  return { success: true, batchId, subjectId, scheduleId, items, count: items.length, metadataOnly: true };
+  return { success: true, batchId, subjectId, scheduleId, items: unique, count: unique.length,
+    metadataOnly: !unique.some(row => row.url || (row.testId && row.dppId)) };
 }
 
 async function readAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal: AbortSignal | undefined, useSchedulePolicy: boolean, allowRawSchedule = false) {
@@ -407,7 +458,7 @@ async function readAttachmentMetadata(batchId: string, subjectId: string, schedu
         chapterId: detail.chapterId, batchSubjectId: detail.batchSubjectId,
         sourceSubjectId: detail.subject?._id };
     } else {
-      return rawScheduleAttachmentMetadata(payload, batchId, subjectId, scheduleId);
+      return rawScheduleAttachmentMetadata(payload, batchId, subjectId, scheduleId, publicMarker);
     }
   }
   if (!publicMarker || payload.batchId !== batchId ||
