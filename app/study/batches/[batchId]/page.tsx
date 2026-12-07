@@ -13,6 +13,7 @@ import React, {
   useState,
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
+import { weeklyResourceKind } from "../../../../lib/weekly-resource-kind";
 import { STUDY_RESOURCE_NOTE_ICON, WEEKLY_SCHEDULE_ACTIONS_CSS, WEEKLY_SCHEDULE_BATCH_CSS, WeeklyScheduleActions, weeklyIsNotice, weeklyNoticePrimary, WeeklyNoticeDialog, type WeeklyNotice } from "../../../../components/WeeklyScheduleCard";
 import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../../../components/StudyFileActions";
 import Link from "next/link";
@@ -1244,155 +1245,12 @@ function scheduleVisual(item: ClassItem): {
   icon: string;
   isVideo: boolean;
 } {
-  const raw: any = item.raw || {};
-  const detail =
-    raw?.data ||
-    raw?.schedule ||
-    raw?.scheduleDetails ||
-    raw?.raw ||
-    raw ||
-    {};
-
-  const exactType = scheduleContentType(item);
-
-  // Preserve normal resource navigation; notices are note-like, not lectures.
-  if (exactType === "NOTES" || (!/VIDEO|LECTURE|BULK_SCHEDULE|LIVE/.test(exactType) && weeklyIsNotice(exactType, undefined, raw))) {
-    return {
-      kind: "notes",
-      label: "NOTES",
-      icon: "book",
-      isVideo: false,
-    };
-  }
-
-  if (exactType === "DPP_PDF") {
-    return {
-      kind: "dpp",
-      label: "DPP",
-      icon: "test",
-      isVideo: false,
-    };
-  }
-
-  if (
-    exactType === "DPP_QUIZ" ||
-    exactType === "TEST" ||
-    exactType === "QUIZ"
-  ) {
-    return {
-      kind: exactType === "DPP_QUIZ" ? "dpp" : "test",
-      label: exactType === "DPP_QUIZ" ? "DPP" : "TEST",
-      icon: "test",
-      isVideo: false,
-    };
-  }
-
-  if (
-    exactType === "DPP_VIDEOS" ||
-    exactType === "LECTURES" ||
-    exactType === "VIDEO" ||
-    exactType === "VIDEOS"
-  ) {
-    return {
-      kind: "class",
-      label: exactType === "DPP_VIDEOS" ? "DPP VIDEO" : "CLASS",
-      icon: "study",
-      isVideo: true,
-    };
-  }
-
-  const haystack = [
-    exactType,
-    raw?.category,
-    raw?.tag,
-    raw?.content?.type,
-    detail?.category,
-    detail?.tag,
-    detail?.content?.type,
-    raw?.noteTitle,
-    detail?.noteTitle,
-    raw?.testName,
-    detail?.testName,
-    item.title,
-  ]
-    .filter(Boolean)
-    .map((value) => String(value).toLowerCase())
-    .join(" ");
-
-  const hasVideoIdentity = Boolean(
-    raw?.videoId ||
-      raw?.videoDetails ||
-      raw?.videoUrl ||
-      raw?.video_url ||
-      detail?.videoId ||
-      detail?.videoDetails ||
-      detail?.videoUrl ||
-      detail?.video_url
-  );
-
-  if (
-    /\bdpp\b|daily\s*practice|practice\s*problem/.test(haystack)
-  ) {
-    const dppVideo =
-      /video/.test(haystack) && hasVideoIdentity;
-
-    return {
-      kind: "dpp",
-      label: dppVideo ? "DPP VIDEO" : "DPP",
-      icon: "test",
-      isVideo: dppVideo,
-    };
-  }
-
-  if (
-    /\bnote\b|\bnotes\b|\bpdf\b|document|handout/.test(haystack)
-  ) {
-    return {
-      kind: "notes",
-      label: "NOTES",
-      icon: "book",
-      isVideo: false,
-    };
-  }
-
-  if (/\btest\b|\bquiz\b|mock/.test(haystack)) {
-    return {
-      kind: "test",
-      label: "TEST",
-      icon: "test",
-      isVideo: false,
-    };
-  }
-
-  if (/assignment|homework|worksheet/.test(haystack)) {
-    return {
-      kind: "assignment",
-      label: "ASSIGNMENT",
-      icon: "test",
-      isVideo: false,
-    };
-  }
-
-  if (
-    hasVideoIdentity ||
-    /video|lecture|live\s*class|recorded\s*class|\bclass\b/.test(
-      haystack
-    )
-  ) {
-    return {
-      kind: "class",
-      label: "CLASS",
-      icon: "study",
-      isVideo: true,
-    };
-  }
-
-  return {
-    kind: "material",
-    label: "MATERIAL",
-    icon: "book",
-    isVideo: false,
-  };
+  const kind = weeklyResourceKind(item);
+  if (kind === "video") return { kind: "class", label: "CLASS", icon: "study", isVideo: true };
+  if (kind === "note") return { kind: "notes", label: "NOTES", icon: "book", isVideo: false };
+  if (kind === "dpp_pdf") return { kind: "dpp", label: "DPP PDF", icon: "test", isVideo: false };
+  if (kind === "dpp_test") return { kind: "test", label: "DPP QUIZ", icon: "test", isVideo: false };
+  return { kind: "material", label: "MATERIAL", icon: "book", isVideo: false };
 }
 
 function extractPwHomeworkPdfs(src: any): Array<{ title: string; url: string }> {
@@ -9949,7 +9807,7 @@ export default function BatchDetailPage() {
         const url = row.url;
         const testId = row.testId;
         const dppId = row.dppId;
-        const identity = kind + "|" + (url || testId || dppId || title.toLowerCase());
+        const identity = kind + "|" + (url || testId || dppId || "metadata-row-" + index);
         if (seen.has(identity)) return [];
         seen.add(identity);
         return [{
@@ -10028,9 +9886,9 @@ export default function BatchDetailPage() {
 
     // Notes and DPP PDFs: preserve the existing direct resource action.
     if (
-      exactType === "NOTES" ||
-      exactType === "DPP_PDF" ||
-      visual.kind === "notes"
+      weeklyResourceKind(item) === "note" ||
+      weeklyResourceKind(item) === "dpp_pdf" ||
+      weeklyResourceKind(item) === "file"
     ) {
       const noteUrl = scheduleDirectUrl(item);
 
@@ -10050,11 +9908,7 @@ export default function BatchDetailPage() {
 
     // DPP quiz / schedule test goes to the same test page used by Tests tab.
     if (
-      exactType === "DPP_QUIZ" ||
-      exactType === "TEST" ||
-      exactType === "QUIZ" ||
-      visual.kind === "test" ||
-      visual.kind === "dpp"
+      weeklyResourceKind(item) === "dpp_test"
     ) {
       const testId = scheduleTestId(item);
 
@@ -10063,7 +9917,7 @@ export default function BatchDetailPage() {
           batchId: apiBatchId,
           testId,
         });
-        if (exactType === "DPP_QUIZ" || visual.kind === "dpp") {
+        if (exactType === "DPP_QUIZ" || exactType === "DPP_TEST") {
           const raw: any = item.raw || {};
           const detail = raw?.data || raw?.schedule || raw?.scheduleDetails || raw?.raw || raw;
           const quiz = detail?.dppQuizDetails || raw?.dppQuizDetails || {};
@@ -10370,9 +10224,10 @@ export default function BatchDetailPage() {
                 const status = classStatus(item);
                 const cancelled = status === "cancelled";
                 const visual = scheduleVisual(item);
-                const notice = !visual.isVideo && weeklyIsNotice(scheduleContentType(item), undefined, item.raw);
-                const label = notice ? "View Notice" : visual.kind === "notes" ? "View Note" : visual.kind === "test" || scheduleContentType(item) === "DPP_QUIZ" ? "View Quiz" : visual.kind === "dpp" ? "View PDF" : "View File";
-                const resourceLabel = visual.kind === "notes" ? "Notes" : visual.kind === "test" || scheduleContentType(item) === "DPP_QUIZ" ? "DPP Quiz" : visual.kind === "dpp" ? "DPP PDF" : "Study Material";
+                const resourceKind = weeklyResourceKind(item);
+                const notice = resourceKind !== "video" && weeklyIsNotice(scheduleContentType(item), undefined, item.raw);
+                const label = notice ? "View Notice" : resourceKind === "note" ? "View Note" : resourceKind === "dpp_pdf" ? "View PDF" : resourceKind === "dpp_test" ? "View Quiz" : "View File";
+                const resourceLabel = resourceKind === "note" ? "Notes" : resourceKind === "dpp_test" ? "DPP Quiz" : resourceKind === "dpp_pdf" ? "DPP PDF" : "Study Material";
                 return (
                   <article
                     role="button"

@@ -4,6 +4,7 @@ import { buildStudyWatchQuery, lectureVideoDetailsId, lectureLockFlag } from "..
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import "./study.css";
+import { weeklyResourceKind } from "../../lib/weekly-resource-kind";
 import { STUDY_RESOURCE_NOTE_ICON, WEEKLY_SCHEDULE_ACTIONS_CSS, WeeklyScheduleActions, weeklyIsNotice, weeklyNoticePrimary, WeeklyNoticeDialog, type WeeklyNotice } from "../../components/WeeklyScheduleCard";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -908,36 +909,7 @@ function lectureTestId(lecture: Lecture) {
 }
 
 function lectureResourceKind(lecture: Lecture) {
-  const type = lectureContentKey(lecture);
-  const title = safeString(lecture.title).toLowerCase();
-
-  const explicitVideo =
-    type.includes("video") ||
-    type.includes("lecture") ||
-    type.includes("bulk_schedule") ||
-    type.includes("live");
-
-  if (explicitVideo) return "video";
-  if (weeklyIsNotice(type, lecture.subjectName, lecture.raw)) return "note";
-
-  // PDF classification before quiz/test classification.
-  if (type.includes("dpp") && type.includes("pdf")) return "dpp_pdf";
-
-  if (type.includes("notes") || type === "note" || title.includes("notes")) {
-    return "note";
-  }
-
-  if (type.includes("pdf")) return type.includes("dpp") ? "dpp_pdf" : "file";
-
-  if (
-    type.includes("dpp") &&
-    (type.includes("quiz") || type.includes("test"))
-  ) {
-    return "dpp_test";
-  }
-
-  if (type.includes("test") || type.includes("quiz")) return "dpp_test";
-  return "video";
+  return weeklyResourceKind(lecture);
 }
 
 function subjectPathCandidatesForLecture(lecture: Lecture) {
@@ -3253,7 +3225,7 @@ export default function StudyPage() {
       const items: LectureAttachment[] = data.items.flatMap((row: any, index: number) => {
         const kind = row.kind as LectureAttachment["kind"];
         const title = safeString(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
-        const identity = kind + "|" + (row.url || row.testId || row.dppId || title.toLowerCase());
+        const identity = kind + "|" + (row.url || row.testId || row.dppId || "metadata-row-" + index);
         if (seen.has(identity)) return [];
         seen.add(identity);
         return [{

@@ -351,6 +351,7 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
     totalQuestions?: number; totalMarks?: number; durationMinutes?: number;
   };
   const kinds = new Set<RawKind>();
+  const publicMetadataCounts = new Map<RawKind, number>();
   const items: RawItem[] = [];
   // The raw schema can contain account-only material. Only a reviewed public
   // envelope AND explicit per-resource availability can enable an action.
@@ -374,6 +375,11 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
       const kind: RawKind = detail.isDPPNotes === true || homework.isDPPNotes === true ||
         /\bdpp\b|dpp[_-]?pdf/i.test(label) ? "dpp_pdf" : "note";
       kinds.add(kind);
+      if (publicMarker && (payload.metadataOnly === true || detail.metadataOnly === true) &&
+          !denied(homework) && file.authorized !== false && file.entitled !== false &&
+          file.restricted !== true && file.platformRestricted !== true) {
+        publicMetadataCounts.set(kind, (publicMetadataCounts.get(kind) || 0) + 1);
+      }
       if (!publicEnvelope || denied(homework) || denied(file) || file.available !== true) continue;
       const actions = Array.isArray(homework.actions) ? homework.actions : [];
       if (!actions.includes("Open") || !actions.includes("Download")) continue;
@@ -384,7 +390,7 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
       }
       const action = schedulePublicAction({ kind, available: true, url: candidate });
       if (action.url) items.push({
-        ...context, kind, title: first(homework.topic, file.name, homework.note) ||
+        ...context, kind, title: first(file.name, homework.topic, homework.note) ||
           (kind === "note" ? "Class Notes" : "DPP PDF"),
         url: action.url,
       });
@@ -409,9 +415,11 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
   // executable PDF links or quiz identifiers without publication authorization.
   for (const kind of kinds) {
     if (items.some(row => row.kind === kind)) continue;
-    items.push({ kind, title: kind === "note" ? "Class Notes — authorized access required" :
-      kind === "dpp_pdf" ? "DPP PDF — authorized access required" :
-      "DPP Quiz — authorized access required" });
+    const label = kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz";
+    const count = publicMetadataCounts.get(kind) || 1;
+    for (let index = 0; index < count; index++) {
+      items.push({ kind, title: label + (count > 1 ? " " + (index + 1) : "") + " — authorized access required" });
+    }
   }
   const seen = new Set<string>();
   const unique = items.filter(row => {
