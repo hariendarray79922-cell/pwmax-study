@@ -3,7 +3,7 @@
 import { buildStudyWatchQuery, lectureVideoDetailsId, lectureLockFlag } from "../../../../lib/study-watch-url";
 
 import { useEmbeddedBatchId } from "../../../../lib/embedded-batch-context";
-import { vpsBatchMetadata, readStudyVpsScheduleAttachments, studyTeacherImage } from "../../../../lib/study-vps-metadata";
+import { vpsBatchMetadata, readStudyScheduleAttachmentMetadata, studyTeacherImage } from "../../../../lib/study-vps-metadata";
 
 import React, {
   useCallback,
@@ -9794,10 +9794,9 @@ export default function BatchDetailPage() {
       }
       if (!subjectId) throw new Error("Subject ID is missing or ambiguous in CDN metadata. Please retry the class list.");
 
-      // Use the same VPS schedule-details contract as the Study Page.
-      // The helper validates resource scope and explicit publication grants;
-      // metadata-only rows must not acquire PDF URLs or test IDs here.
-      const payload = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleRowId, controller.signal);
+      // Same public VPS and authenticated per-resource attachment contract as Study.
+      // Unverified metadata alone cannot enable a PDF or quiz.
+      const payload = await readStudyScheduleAttachmentMetadata(batchId, subjectId, scheduleRowId, controller.signal);
       const seen = new Set<string>();
       const positive = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
       const items: ScheduleDetailAttachment[] = payload.items.flatMap((row: any, index: number) => {

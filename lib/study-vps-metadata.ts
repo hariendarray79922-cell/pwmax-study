@@ -193,7 +193,7 @@ export function readStudyVpsScheduleAttachments(batchId: string, subjectId: stri
 export async function readStudyScheduleAttachmentMetadata(batchId: string, subjectId: string, scheduleId: string, signal?: AbortSignal) {
   if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
   const scope = { batchId, subjectId, scheduleId };
-  const publicData = await readAttachmentMetadata(batchId, subjectId, scheduleId, signal, true).catch(() => null);
+  const publicData = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, signal).catch(() => null);
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   if (publicData?.items.length && publicData.items.every((row: any) => row.url || row.testId)) return publicData;
 
@@ -209,7 +209,8 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
     if (!response.ok || payload?.success !== true || payload?.metadataOnly === true ||
         payload?.authorized === false || payload?.entitled === false ||
         Object.entries(scope).some(([key, value]) => payload[key] != null && payload[key] !== value) ||
-        (payload.returnedScheduleId != null && payload.returnedScheduleId !== scheduleId)) {
+        (payload.returnedScheduleId != null && payload.returnedScheduleId !== scheduleId) ||
+        payload.restrictedSchedule === true || payload.platformRestricted === true) {
       throw new Error("Authorized attachment details unavailable");
     }
 
@@ -219,8 +220,12 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
     const scopedDetail = detail && detail._id === scheduleId &&
       detail.batchId === batchId && detail.batchSubjectId === subjectId &&
       detail.authorized !== false && detail.entitled !== false &&
-      detail.metadataOnly !== true && detail.restrictedSchedule !== true;
-    const rows: any[] = Array.isArray(payload.items) ? [...payload.items] : [];
+      detail.metadataOnly !== true && detail.restrictedSchedule !== true && detail.platformRestricted !== true;
+    const scopedEnvelope = Object.entries(scope).every(([key, value]) => payload[key] === value);
+    if (!scopedDetail && !scopedEnvelope) throw new Error("Attachment response scope is unverified");
+    if (detail && (detail.authorized === false || detail.entitled === false || detail.metadataOnly === true ||
+        detail.restrictedSchedule === true || detail.platformRestricted === true)) throw new Error("Attachment access denied");
+    const rows: any[] = scopedEnvelope && Array.isArray(payload.items) ? [...payload.items] : [];
     if (scopedDetail) {
       const context = {
         chapterId: detail.chapterId,
@@ -233,11 +238,13 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
         if (!homework || typeof homework !== "object" ||
             (homework.batchSubjectId && homework.batchSubjectId !== subjectId) ||
             homework.status !== "Active" || homework.authorized === false ||
-            homework.entitled === false) continue;
+            homework.entitled === false || homework.metadataOnly === true || homework.available === false ||
+            homework.restricted === true || homework.platformRestricted === true) continue;
         const actions = Array.isArray(homework.actions) ? homework.actions : [];
         const canOpen = actions.includes("Open") && actions.includes("Download");
         for (const file of Array.isArray(homework.attachmentIds) ? homework.attachmentIds : []) {
-          if (!file || file.status !== "Active" || file.authorized === false || file.entitled === false) continue;
+          if (!file || file.status !== "Active" || file.authorized === false || file.entitled === false ||
+              file.metadataOnly === true || file.available === false || file.restricted === true || file.platformRestricted === true) continue;
           const base = first(file.baseUrl);
           const key = first(file.key);
           let url = "";
@@ -245,13 +252,13 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
             try {
               const parsed = new URL(key, base.endsWith("/") ? base : base + "/");
               if (parsed.protocol === "https:" && parsed.hostname === "static.pw.live" &&
-                  !parsed.username && !parsed.password && /\\.pdf$/i.test(parsed.pathname)) url = parsed.href;
+                  !parsed.username && !parsed.password && /\.pdf$/i.test(parsed.pathname)) url = parsed.href;
             } catch {}
           }
           rows.push({
             ...context,
             kind: detail.isDPPNotes === true || homework.isDPPNotes === true ? "dpp_pdf" : "note",
-            title: first(homework.topic, file.name, homework.note, detail.topic),
+            title: first(file.name, homework.topic, homework.note, detail.topic),
             url, authorized: canOpen && (authorized || homework.authorized === true || homework.entitled === true),
           });
         }
@@ -281,7 +288,11 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
         kind === "dpp_quiz" ? "dpp_test" : kind;
       if (!["note", "dpp_pdf", "dpp_test"].includes(normalizedKind) ||
           row.available === false || row.authorized === false || row.entitled === false ||
-          row.metadataOnly === true) return [];
+          row.metadataOnly === true || row.restricted === true || row.platformRestricted === true ||
+          row.restrictedSchedule === true ||
+          (row.batchId != null && row.batchId !== batchId) ||
+          (row.batchSubjectId != null && row.batchSubjectId !== subjectId) ||
+          (row.scheduleId != null && row.scheduleId !== scheduleId)) return [];
       // Require an explicit action grant from the authenticated backend.
       const allowed = row.authorized === true || row.entitled === true ||
         payload.authorized === true || payload.entitled === true ||
@@ -311,8 +322,15 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
       } catch { return []; }
     });
     if (items.length) {
-      const unresolved = (publicData?.items || []).filter((row: any) =>
-        !items.some((next: any) => next.kind === row.kind && next.title === row.title));
+      const unresolved = (publicData?.items || []).filter((row: any) => {
+        if (!row.url && !row.testId && !row.dppId) {
+          // Generic placeholders are replaced once that resource category has
+          // actual authorized entries. Do not display a fake duplicate.
+          return !items.some((next: any) => next.kind === row.kind);
+        }
+        return !items.some((next: any) => next.kind === row.kind &&
+          (row.url ? next.url === row.url : row.testId ? next.testId === row.testId : next.dppId === row.dppId));
+      });
       const seen = new Set<string>();
       const merged = [...items, ...unresolved].filter(row => {
         const key = row.kind + "|" + (row.url || row.dppId || row.testId || row.title);
