@@ -13,6 +13,7 @@ import React, {
   useState,
 } from "react";
 import StudySidebar from "../../../../components/StudySidebar";
+import { STUDY_RESOURCE_NOTE_ICON, WEEKLY_SCHEDULE_ACTIONS_CSS, WEEKLY_SCHEDULE_BATCH_CSS, WeeklyScheduleActions, weeklyIsNotice } from "../../../../components/WeeklyScheduleCard";
 import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../../../components/StudyFileActions";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
@@ -1254,8 +1255,8 @@ function scheduleVisual(item: ClassItem): {
 
   const exactType = scheduleContentType(item);
 
-  // Worker already exposes these canonical content types.
-  if (exactType === "NOTES") {
+  // Preserve normal resource navigation; notices are note-like, not lectures.
+  if (exactType === "NOTES" || weeklyIsNotice(exactType, undefined, raw)) {
     return {
       kind: "notes",
       label: "NOTES",
@@ -9960,7 +9961,7 @@ export default function BatchDetailPage() {
 
       setAttachmentPanel(current => current?.key === key ? {
         ...current, subjectId, loading: false, items,
-        error: items.length ? "" : "No Notes PDF, DPP PDF or DPP Quiz is available for this class yet.",
+        error: items.length ? "" : "No attachment is available for this item yet.",
       } : current);
     } catch (error: any) {
       setAttachmentPanel(current => current?.key === key ? {
@@ -10310,8 +10311,9 @@ export default function BatchDetailPage() {
     return (
       <div className="content-grid">
         {embeddedFocus !== "subjects" ? (
-        <section className="content-card">
+        <section className="content-card pw-batch-weekly">
           <h3 className="section-heading">Weekly Schedule</h3>
+          <style>{WEEKLY_SCHEDULE_BATCH_CSS + WEEKLY_SCHEDULE_ACTIONS_CSS}</style>
           {state.error || scheduleError ? (
             <div className="error-box" role="alert">
               <span>{state.error || scheduleError}</span>
@@ -10333,7 +10335,7 @@ export default function BatchDetailPage() {
             <div className="empty-box">Classes not Scheduled yet</div>
           ) : (
             <div
-              className="today-scroll"
+              className="lecture-row"
               ref={todayScrollRef}
               role="region"
               aria-label="Weekly schedule. Drag or scroll horizontally to view more."
@@ -10353,165 +10355,41 @@ export default function BatchDetailPage() {
                 const status = classStatus(item);
                 const cancelled = status === "cancelled";
                 const visual = scheduleVisual(item);
-                const showAttachmentTrigger =
-                  visual.isVideo;
-
+                const notice = !visual.isVideo && weeklyIsNotice(scheduleContentType(item), undefined, item.raw);
+                const label = notice ? "View Notice" : visual.kind === "notes" ? "View Note" : visual.kind === "test" || scheduleContentType(item) === "DPP_QUIZ" ? "View Quiz" : visual.kind === "dpp" ? "View PDF" : "View File";
+                const resourceLabel = visual.kind === "notes" ? "Notes" : visual.kind === "test" || scheduleContentType(item) === "DPP_QUIZ" ? "DPP Quiz" : visual.kind === "dpp" ? "DPP PDF" : "Study Material";
                 return (
                   <article
                     role="button"
                     tabIndex={cancelled ? -1 : 0}
                     aria-disabled={cancelled || undefined}
-                    className={`class-card schedule-${visual.kind}${cancelled ? " class-card-cancelled" : ""}`}
+                    className={`lecture-card pw-weekly-action-card${cancelled ? " lecture-card-cancelled" : ""}`}
                     key={`${item.id}-${index}`}
                     onClick={() => openClass(item)}
-                    onKeyDown={(event) => {
-                      const target = event.target as HTMLElement;
-
-                      if (
-                        target.closest(".class-attachment-btn, .attachment-trigger")
-                      ) {
-                        return;
-                      }
-
-                      if (
-                        event.key === "Enter" ||
-                        event.key === " "
-                      ) {
-                        event.preventDefault();
-                        openClass(item);
-                      }
+                    onKeyDown={event => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openClass(item); }
                     }}
                   >
-                    {showAttachmentTrigger ? (
-                      <button
-                        type="button"
-                        className="attachment-trigger"
-                        disabled={cancelled}
-                        aria-label={`Attachments for ${item.title}`}
-                        title={cancelled ? "Class cancelled" : "Attachments"}
-                        onClick={(event) =>
-                          void openClassAttachments(
-                            event,
-                            item
-                          )
-                        }
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="m20.5 11.5-8.1 8.1a5 5 0 0 1-7.1-7.1l9-9a3.5 3.5 0 0 1 5 5l-9.1 9.1a2 2 0 0 1-2.8-2.8l8.4-8.4" />
-                        </svg>
-                      </button>
-                    ) : null}
-
-                    <div
-                      className={`class-image ${
-                        visual.isVideo
-                          ? "class-image-video"
-                          : "class-image-resource"
-                      }`}
-                    >
-                      {visual.isVideo ? (
-                        <>
-                          {classTeacherImageSrc(item, apiBatchId) ? (
-                            <img
-                              src={classTeacherImageSrc(item, apiBatchId)}
-                              alt={item.teacherName || "Teacher"}
-                              loading={
-                                index < 6 ? "eager" : "lazy"
-                              }
-                              decoding="async"
-                              fetchPriority={
-                                index < 6 ? "high" : "auto"
-                              }
-                              onError={(event) => {
-                                const image = event.currentTarget;
-                                const fallback = vpsMetadataImage(item.teacherImageUrl);
-                                if (fallback && fallback !== image.src && image.dataset.fallbackUsed !== "1") {
-                                  image.dataset.fallbackUsed = "1";
-                                  image.src = fallback;
-                                  return;
-                                }
-                                image.style.display = "none";
-                              }}
-                            />
-                          ) : (
-                            <span className="class-avatar">
-                              {(item.teacherName || "PW")
-                                .slice(0, 1)
-                                .toUpperCase()}
-                            </span>
-                          )}
-
-                          <span className="class-teacher">
-                            {item.teacherName || "PW Faculty"}
-                          </span>
-                        </>
-                      ) : (
-                        <div
-                          className={`schedule-resource-visual ${visual.kind}`}
-                        >
-                          <span className="schedule-resource-icon">
-                            <Icon
-                              name={visual.icon}
-                              size={31}
-                            />
-                          </span>
-
-                          <strong>{visual.label}</strong>
-                        </div>
-                      )}
+                    <div className={`teacher-img ${!visual.isVideo ? "resource-card-media" : ""}`}>
+                      {!visual.isVideo ? (
+                        <div className="resource-card-icon-wrap" aria-hidden="true"><img className="resource-card-icon" src={STUDY_RESOURCE_NOTE_ICON} alt=""/></div>
+                      ) : classTeacherImageSrc(item, apiBatchId) ? (
+                        <img src={classTeacherImageSrc(item, apiBatchId)} alt={item.teacherName || "PW Faculty"} loading="eager" decoding="async" fetchPriority={index < 8 ? "high" : "auto"} onError={event => {
+                          const image = event.currentTarget;
+                          const fallback = vpsMetadataImage(item.teacherImageUrl);
+                          if (fallback && fallback !== image.src && image.dataset.fallbackUsed !== "1") { image.dataset.fallbackUsed = "1"; image.src = fallback; return; }
+                          image.style.display = "none";
+                        }}/>
+                      ) : null}
+                      <b className="teacher-name" title={visual.isVideo ? item.teacherName || "PW Faculty" : resourceLabel}>{visual.isVideo ? item.teacherName || "PW Faculty" : resourceLabel}</b>
                     </div>
-
-                    <div className="class-body">
-                      <div className="class-meta">
-                        {visual.isVideo ? (
-                          <>
-                            <span className={`status ${status}`}>
-                              {status.toUpperCase()}
-                            </span>
-
-                            {visual.label === "DPP VIDEO" ? (
-                              <span className="schedule-mini-type dpp">
-                                DPP
-                              </span>
-                            ) : null}
-                          </>
-                        ) : (
-                          <span
-                            className={`status resource-status ${visual.kind}`}
-                          >
-                            {visual.label}
-                          </span>
-                        )}
-
-                        {item.startTime ? (
-                          <span className="class-time">
-                            <Icon name="clock" size={12} />
-                            {formatTime(item.startTime)}
-                          </span>
-                        ) : (
-                          <span className="class-time resource-ready">
-                            Available
-                          </span>
-                        )}
-                      </div>
-
-                      <div
-                        className="class-title"
-                        title={item.title}
-                      >
-                        {item.title}
-                      </div>
-
-
+                    <div className="meta-row">
+                      <span className={`status-tag ${cancelled ? "cancelled" : status}`}>{status.toUpperCase()}</span>
+                      <small>◷ {item.startTime ? formatTime(item.startTime) : "Available"}</small>
                     </div>
+                    <p className="lecture-topic" title={item.title}>{item.title}</p>
+                    <WeeklyScheduleActions title={item.title} disabled={cancelled} label={visual.isVideo ? undefined : label} onView={() => openClass(item)} onAttachments={event => void openClassAttachments(event, item)}/>
                   </article>
                 );
               })}
