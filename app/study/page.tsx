@@ -3135,9 +3135,11 @@ export default function StudyPage() {
 
     const sid = scheduleId(selectedBatch);
     const batchId = safeString(lecture.batchId || sid);
-    const scheduleRowId = safeString(
-      (lecture as any).scheduleId || lecture.id || lecture.childId
-    );
+    const attachmentRaw = lecture.raw || {};
+    const attachmentDetail = attachmentRaw.data || attachmentRaw.schedule || attachmentRaw.scheduleDetails || attachmentRaw;
+    const scheduleRowId = [lecture.scheduleId, attachmentRaw.scheduleId, attachmentRaw.batchScheduleId,
+      attachmentDetail.scheduleId, attachmentDetail.batchScheduleId, attachmentRaw._id, attachmentDetail._id]
+      .find(v => typeof v === "string" && /^[a-f0-9]{24}$/i.test(v)) || "";
 
     if (![batchId, scheduleRowId].every(v => /^[0-9a-f]{24}$/.test(v))) {
       showToast("Attachment details ID missing.");
