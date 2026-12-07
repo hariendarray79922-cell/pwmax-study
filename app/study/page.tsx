@@ -13,7 +13,7 @@ import { fetchXpProfile, logoutAndClearPwmax } from "../../lib/pwmax-xp";
 import { EmbeddedBatchProvider } from "../../lib/embedded-batch-context";
 import StudySidebar from "../../components/StudySidebar";
 import StudyAttachmentActions from "../../components/StudyAttachmentActions";
-import { readStudyBatchMetadata, studySubjectId, studyTeacherImage, readStudyScheduleAttachmentMetadata } from "../../lib/study-vps-metadata";
+import { readStudyBatchMetadata, studySubjectId, studyTeacherImage, readStudyVpsScheduleAttachments } from "../../lib/study-vps-metadata";
 import { StudyEyeIcon, StudyDownloadIcon, downloadStudyFile, viewStudyFile } from "../../components/StudyFileActions";
 
 
@@ -3219,7 +3219,7 @@ export default function StudyPage() {
       const metadata = await readStudyBatchMetadata(batchId);
       const subjectId = studySubjectId(lecture, metadata.data.subjects);
       if (!subjectId) throw new Error("Subject mapping missing or ambiguous");
-      const data = await readStudyScheduleAttachmentMetadata(batchId, subjectId, scheduleRowId);
+      const data = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleRowId);
       const positive = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
       const seen = new Set<string>();
       const items: LectureAttachment[] = data.items.flatMap((row: any, index: number) => {

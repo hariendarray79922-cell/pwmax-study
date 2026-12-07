@@ -58,3 +58,13 @@ test("Tracker and Test Series remain Coming Soon with no third party embed",()=>
  assert.match(tests,/title="Test Series"/);
  assert.doesNotMatch(tests,/<iframe/);
 });
+
+test("Study and Batch attachments use the VPS-only handler without private API fallback",()=>{
+  for(const source of [study,batch]){
+    assert.match(source,/import\s*\{[^}]*\breadStudyVpsScheduleAttachments\b[^}]*\}\s*from\s*["'][^"']*study-vps-metadata["']/);
+    assert.match(source,/await readStudyVpsScheduleAttachments\(batchId, subjectId, scheduleRowId(?:, controller\.signal)?\)/);
+    assert.doesNotMatch(source,/\breadStudyScheduleAttachmentMetadata\b/);
+  }
+  const metadata=file("lib/study-vps-metadata.ts");
+  assert.match(metadata,/export function readStudyVpsScheduleAttachments\([^\n]*\)\s*\{\s*return readAttachmentMetadata\(batchId, subjectId, scheduleId, signal, true, true\);\s*\}/);
+});
