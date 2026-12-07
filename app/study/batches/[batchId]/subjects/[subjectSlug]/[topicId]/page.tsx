@@ -549,7 +549,8 @@ function normalizeTopicItems(rows: ContentItem[], tab: TabKey, subjectFallback: 
         title: firstText(item.title, test.name, test.title, title),
         testId: topicIdValue(item.testId, item.dppTestId, item.raw?.resolved?.testId, quiz.testId, test, item.test, quiz, item._id, item.id),
         exerciseId: topicIdValue(item.exerciseId, item.raw?.resolved?.exerciseId, quiz.exerciseId),
-        dppId: topicIdValue(item.dppId, item.raw?.resolved?.dppId, quiz.dppId, ...records.map(r => r.dppId), item.exerciseId, quiz.exerciseId),
+        // The DPP list supplies contentId (exercise), distinct from test._id and scheduleId.
+        dppId: topicIdValue(item.dppId, item.raw?.resolved?.dppId, quiz.dppId, quiz.contentId, ...records.flatMap(r => [r.dppId, r.dppQuizDetails?.contentId]), item.exerciseId, quiz.exerciseId),
         batchSubjectId: topicIdValue(item.batchSubjectId, item.raw?.resolved?.batchSubjectId, quiz.batchSubjectId, ...records.map(r => r.batchSubjectId), subjectFallback),
         sourceSubjectId: topicIdValue(item.sourceSubjectId, item.raw?.resolved?.subjectId, quiz.subjectId, ...records.map(r => r.subjectId), subjectId),
         chapterId: topicIdValue(item.chapterId, quiz.chapterId, ...records.map(r => r.chapterId), ...records.map(r => r.tagId)),
@@ -1155,7 +1156,7 @@ export default function TopicPage() {
       "DPP Quiz"
     );
 
-    const dppId = topicIdValue(item.dppId, item.raw?.resolved?.dppId, item.exerciseId);
+    const dppId = topicIdValue(item.dppId, item.raw?.resolved?.dppId, item.dppQuizDetails?.contentId, item.raw?.row?.dppQuizDetails?.contentId, item.exerciseId);
     // Match the shared player\'s six-field /api/dpp-resolve contract.
     if (![apiBatchId, dppId, resolvedBatchSubjectId, query.get("chapterId"), batchScheduleId, resolvedSubjectId].every(value => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value))) {
       setToast("DPP resolver IDs are missing. Please refresh the DPP list.");
@@ -1163,6 +1164,7 @@ export default function TopicPage() {
       return;
     }
     query.set("dppId", dppId);
+    query.set("exerciseId", dppId);
     if (mappingId) query.set("mappingId", mappingId);
     if (batchScheduleId) query.set("batchScheduleId", batchScheduleId);
     if (cohortId) query.set("cohortId", cohortId);
