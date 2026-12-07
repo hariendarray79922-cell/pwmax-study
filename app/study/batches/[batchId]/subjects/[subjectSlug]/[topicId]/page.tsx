@@ -33,8 +33,6 @@ const TAB_CACHE_REVALIDATE_MS = 6 * 60 * 60 * 1000;
 const CACHE_PREFIX = "pwmax_topic_tab_v8_vps_contract";
 // VPS topic API: chapter IDs are tagId for contents and chapterId for quizzes.
 const PUBLIC_API_BASE = "https://api-v2.pwmax.live";
-const DPP_META_CACHE_PREFIX = "pwmax_dpp_meta_v1";
-const DPP_META_CACHE_TTL = 90 * 24 * 60 * 60 * 1000;
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "LECTURES", label: "Lectures" },
@@ -158,33 +156,6 @@ function mergeLatestWithCached(
 }
 
 type DppMeta = { questions: number; marks: number };
-
-function dppMetaKey(testId: string) {
-  return `${DPP_META_CACHE_PREFIX}:${testId}`;
-}
-
-function readDppMeta(testId: string): DppMeta | null {
-  if (typeof window === "undefined" || !testId) return null;
-  try {
-    const raw = localStorage.getItem(dppMetaKey(testId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || Date.now() - Number(parsed.at || 0) > DPP_META_CACHE_TTL) return null;
-    return {
-      questions: Math.max(0, Number(parsed?.data?.questions || 0)),
-      marks: Math.max(0, Number(parsed?.data?.marks || 0)),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeDppMeta(testId: string, data: DppMeta) {
-  if (typeof window === "undefined" || !testId) return;
-  try {
-    localStorage.setItem(dppMetaKey(testId), JSON.stringify({ at: Date.now(), data }));
-  } catch {}
-}
 
 function numericValue(value: any) {
   if (Array.isArray(value)) return value.length;
@@ -544,9 +515,12 @@ function normalizeTopicItems(rows: ContentItem[], tab: TabKey, subjectFallback: 
     if (tab === "DPP_QUIZ") {
       const test = quiz.test || quiz.testDetails || {};
       const mapping = quiz.testStudentMapping || item.testStudentMapping || {};
+      const stats = extractDppStats(item);
       return [{
         ...base,
         title: firstText(item.title, test.name, test.title, title),
+        totalQuestions: stats.questions,
+        totalMarks: stats.marks,
         testId: topicIdValue(item.testId, item.dppTestId, item.raw?.resolved?.testId, quiz.testId, test, item.test, quiz, item._id, item.id),
         exerciseId: topicIdValue(item.exerciseId, item.raw?.resolved?.exerciseId, quiz.exerciseId),
         // The DPP list supplies contentId (exercise), distinct from test._id and scheduleId.
@@ -693,81 +667,6 @@ export default function TopicPage() {
     setStates((current) => ({ ...current, [tab]: { ...current[tab], ...patch } }));
   }, []);
 
-  const enrichDppStats = useCallback(async (items: ContentItem[]) => {
-    const missing = items.filter((item) => {
-      const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
-      return testId && (Number(item?.totalQuestions || 0) <= 0 || Number(item?.totalMarks || 0) <= 0);
-    });
-    if (!missing.length) return;
-
-    const resolved = new Map<string, DppMeta>();
-    const networkQueue: ContentItem[] = [];
-
-    for (const item of missing) {
-      const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
-      const local = extractDppStats(item?.raw || item);
-      if (local.questions > 0 || local.marks > 0) {
-        resolved.set(testId, local);
-        writeDppMeta(testId, local);
-        continue;
-      }
-      const cached = readDppMeta(testId);
-      if (cached && (cached.questions > 0 || cached.marks > 0)) resolved.set(testId, cached);
-      else networkQueue.push(item);
-    }
-
-    const applyResolved = () => {
-      if (!resolved.size) return;
-      setStates((current) => {
-        const previous = current.DPP_QUIZ;
-        const nextItems = previous.items.map((item) => {
-          const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
-          const meta = resolved.get(testId);
-          if (!meta) return item;
-          return {
-            ...item,
-            totalQuestions: Number(item?.totalQuestions || 0) > 0 ? Number(item.totalQuestions) : meta.questions,
-            totalMarks: Number(item?.totalMarks || 0) > 0 ? Number(item.totalMarks) : meta.marks,
-            _statsSource: "test-instructions",
-          };
-        });
-        const nextState = { ...previous, items: nextItems };
-        writeTabCache(cacheKey(identity, "DPP_QUIZ"), nextState);
-        return { ...current, DPP_QUIZ: nextState };
-      });
-    };
-
-    applyResolved();
-
-    for (let start = 0; start < networkQueue.length; start += 3) {
-      const group = networkQueue.slice(start, start + 3);
-      await Promise.all(group.map(async (item) => {
-        const testId = firstText(item?.testId, item?.dppTestId, item?.id, item?._id, item?.exerciseId);
-        if (!testId) return;
-        const query = new URLSearchParams({ batchId: apiBatchId, testId, source: "dpp" });
-        const subjectId = firstText(item?.subjectId, querySubjectId);
-        if (subjectId) query.set("subjectId", subjectId);
-        if (item?.exerciseId) query.set("exerciseId", String(item.exerciseId));
-        if (item?.batchScheduleId || item?.scheduleId) query.set("batchScheduleId", firstText(item?.batchScheduleId, item?.scheduleId));
-
-        try {
-          const response = await fetch(`/api/test-instructions?${query.toString()}`, {
-            credentials: "include",
-            cache: "no-store",
-          });
-          const payload = await response.json().catch(() => null);
-          if (!response.ok || !payload) return;
-          const meta = extractDppStats(payload);
-          if (meta.questions > 0 || meta.marks > 0) {
-            resolved.set(testId, meta);
-            writeDppMeta(testId, meta);
-          }
-        } catch {}
-      }));
-      applyResolved();
-    }
-  }, [apiBatchId, identity, querySubjectId]);
-
   const loadTab = useCallback(async (
     tab: TabKey,
     page = 1,
@@ -789,10 +688,6 @@ export default function TopicPage() {
         loaded: true,
         error: "",
       });
-
-      if (tab === "DPP_QUIZ" && cachedState.items?.length) {
-        void enrichDppStats(cachedState.items);
-      }
 
       if (!topicName) {
         const derived = deriveTopicTitle(cachedState.items || []);
@@ -941,10 +836,6 @@ export default function TopicPage() {
         };
       });
 
-      if (tab === "DPP_QUIZ" && incoming.length) {
-        void enrichDppStats(incoming);
-      }
-
       if (!topicName) {
         const derived = deriveTopicTitle(incoming);
         if (derived) setTopicName(derived);
@@ -977,7 +868,6 @@ export default function TopicPage() {
     }
   }, [
     apiBatchId,
-    enrichDppStats,
     identity,
     patchTab,
     querySubjectId,
@@ -1273,9 +1163,9 @@ export default function TopicPage() {
           // UI-only: all DPP quiz buttons say START regardless of progress.
           // openDpp(item) still uses the real attempt status and backend workflow.
           const buttonLabel = "START";
-          const localStats = extractDppStats(item?.raw || item);
-          const questions = Number(item?.totalQuestions || localStats.questions || 0);
-          const marks = Number(item?.totalMarks || localStats.marks || 0);
+          // Counts are derived only from the VPS DPP list response.
+          const questions = numericValue(item?.totalQuestions);
+          const marks = numericValue(item?.totalMarks);
           return (
             <article className="quiz-card" key={`${firstText(item?.testId, item?.id, item?._id)}-${index}`}>
               <div className="quiz-top">
@@ -1285,8 +1175,8 @@ export default function TopicPage() {
               <h3>{firstText(item?.title, item?.topic, `DPP ${index + 1}`)}</h3>
               <p>{formatDate(firstText(item?.date, item?.startTime)) ? `Uploaded: ${formatDate(firstText(item?.date, item?.startTime)).replace(/ \d{4}$/, "")}` : "DPP Quiz"}</p>
               <div className="quiz-stats">
-                <div><small>QUESTIONS</small><strong>{questions > 0 ? questions : <span className="stat-pending">…</span>}</strong></div>
-                <div><small>MARKS</small><strong className="green">{marks > 0 ? marks : <span className="stat-pending">…</span>}</strong></div>
+                <div><small>QUESTIONS</small><strong>{questions > 0 ? questions : <span className="stat-pending" title="Not supplied by DPP list">—</span>}</strong></div>
+                <div><small>MARKS</small><strong className="green">{marks > 0 ? marks : <span className="stat-pending" title="Not supplied by DPP list">—</span>}</strong></div>
               </div>
               <button className="start-dpp" type="button" onClick={() => openDpp(item)}><Icon name="play" size={17}/>{buttonLabel}</button>
             </article>

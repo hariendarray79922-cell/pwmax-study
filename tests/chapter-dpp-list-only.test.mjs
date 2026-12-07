@@ -1,0 +1,12 @@
+import {readFileSync} from "node:fs";
+import {test} from "node:test";
+import assert from "node:assert/strict";
+const source=readFileSync(new URL("../app/study/batches/[batchId]/subjects/[subjectSlug]/[topicId]/page.tsx",import.meta.url),"utf8");
+test("Chapter quiz cards read stats from the VPS DPP list without authenticated enrichment",()=>{
+  assert.match(source,/const endpoint = isQuiz \? "\/api\/dpp-list" : "\/api\/topic-contents"/);
+  assert.doesNotMatch(source,/\/api\/test-instructions|enrichDppStats|readDppMeta|writeDppMeta|DPP_META_CACHE/);
+  assert.match(source,/const stats = extractDppStats\(item\)/);
+  assert.match(source,/totalQuestions: stats.questions,\s*totalMarks: stats.marks/);
+  assert.match(source,/onClick=\{\(\) => openDpp\(item\)\}/);
+  assert.match(source,/Not supplied by DPP list/);
+});
