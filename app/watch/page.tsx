@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { readStudyBatchMetadata, studySubjectId, readStudyVpsScheduleAttachments } from "../../lib/study-vps-metadata";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
@@ -442,6 +443,7 @@ function WatchVideoInner() {
   const [slides, setSlides] = useState<Slide[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
   const [scheduleSlug, setScheduleSlug] = useState(""); 
   const [liveReactionCounts, setLiveReactionCounts] = useState<Record<string, number>>({});
   const [slidePopup, setSlidePopup] = useState<Slide | null>(null);
@@ -1957,36 +1959,51 @@ const qs = new URLSearchParams({
   }, []);
 
 
-  // Preload Attachments for BOTH Recorded and Live lectures so the 3-dots menu opens instantly.
-  const attachmentsLoadedKeyRef = useRef("");
-useEffect(() => {
-    if (playbackKind === "checking" || scheduleIdChecking || !params.parentId || !effectiveScheduleId) return;
-    const scopeKey = `${params.parentId}:${effectiveScheduleId}:${params.subjectId}:${scheduleSlug}`;
-    if (attachmentsLoadedKeyRef.current === scopeKey) return;
-    attachmentsLoadedKeyRef.current = scopeKey;
+  // Fetch only when the attachment tab is opened, using Study's reviewed
+  // public metadata contract. Never fall back to a private schedule response.
+  useEffect(() => {
+    setAttachments([]);
+    setAttachmentError("");
+    setLoadingAttachments(false);
+    if (activePanel !== "attachments" || scheduleIdChecking) return;
+    const batchId = params.parentId;
+    const scheduleId = effectiveScheduleId;
+    const sourceSubjectId = params.subjectId;
+    const validId = (value: string) => /^[0-9a-f]{24}$/.test(value);
+    if (!validId(batchId) || !validId(scheduleId) || !validId(sourceSubjectId)) {
+      setAttachmentError("Attachment details ID missing.");
+      return;
+    }
     const controller = new AbortController();
-    const qs = new URLSearchParams({
-      batchId: params.parentId,
-      scheduleId: effectiveScheduleId,
-      subjectId: params.subjectId,
-      title: params.title,
-      scheduleSlug: scheduleSlug,
-    });
-    void fetch(`/api/schedule-details?${qs.toString()}`, {
-      credentials: "include",
-      signal: controller.signal,
-    })
-      .then(r => (r.ok ? r.json().catch(() => null) : null))
-      .then(json => {
-        if (!controller.signal.aborted && json?.success && Array.isArray(json.items)) {
-          setAttachments(json.items);
+    setLoadingAttachments(true);
+    void (async () => {
+      try {
+        const metadata = await readStudyBatchMetadata(batchId, controller.signal);
+        const subjectId = studySubjectId({ subjectId: sourceSubjectId }, metadata.data.subjects);
+        if (!subjectId) throw new Error("Subject mapping missing or ambiguous.");
+        const data = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, controller.signal);
+        if (controller.signal.aborted) return;
+        const seen = new Set<string>();
+        const items: Attachment[] = data.items.flatMap((row: any, index: number) => {
+          const kind = String(row.kind);
+          const title = s(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
+          const url = typeof row.url === "string" && (kind === "note" || kind === "dpp_pdf") ? row.url : "";
+          const identity = kind + "|" + (url || row.testId || title);
+          if (seen.has(identity)) return [];
+          seen.add(identity);
+          return [{ id: "attachment-" + index, kind, title, url }];
+        });
+        setAttachments(items);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setAttachmentError(error instanceof Error ? error.message : "Attachment metadata unavailable.");
         }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) attachmentsLoadedKeyRef.current = "";
-      });
+      } finally {
+        if (!controller.signal.aborted) setLoadingAttachments(false);
+      }
+    })();
     return () => controller.abort();
-  }, [playbackKind, params.parentId, params.childId, params.subjectId, params.title, scheduleSlug]);
+  }, [activePanel, scheduleIdChecking, params.parentId, params.subjectId, effectiveScheduleId]);
 
 
   // Keep the authenticated live chat socket running even when Chat/Timeline
@@ -2753,27 +2770,8 @@ const readPage = async (withCursor: boolean) => {
     }
   }, [chatMessages, activePanel]);
 
-  const fetchAttachments = async () => {
-    if (activePanel === 'attachments') { setActivePanel('none'); return; }
-    setActivePanel('attachments');
-    if (attachments.length > 0) return;
-    setLoadingAttachments(true);
-    try {
-      const qs = new URLSearchParams({
-      batchId: params.parentId,
-      scheduleId: effectiveScheduleId,
-      subjectId: params.subjectId,
-      title: params.title,
-      scheduleSlug: scheduleSlug,
-    });
-      const res = await fetch(`/api/schedule-details?${qs.toString()}`, { credentials: 'include' });
-      const json = await res.json();
-      if (json.success && Array.isArray(json.items)) setAttachments(json.items);
-      else setAttachments([]);
-    } catch {
-      setAttachments([]);
-    }
-    setLoadingAttachments(false);
+  const fetchAttachments = () => {
+    setActivePanel(current => current === "attachments" ? "none" : "attachments");
   };
 
   const destroyPlayer = useCallback(async () => {
@@ -3837,6 +3835,7 @@ if (isKeyRequest) {
 
   const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
     e.preventDefault();
+    if (!att.url) return;
     // @ts-ignore
     if (window.AndroidBridge && window.AndroidBridge.openPdf) { window.AndroidBridge.openPdf(att.url, att.title); } 
     else { window.open(att.url, "_blank", "noopener,noreferrer"); }
@@ -4633,10 +4632,12 @@ if (isKeyRequest) {
               <div className="panel-body attachments-body">
                 {loadingAttachments ? (
                   <div className="spinner-center"><div className="goal-goal-spinner" style={{width:'30px', height:'30px', borderWidth:'3px'}}/></div>
+                ) : attachmentError ? (
+                  <p role="alert" style={{padding: '20px', color: '#666', textAlign: 'center'}}>{attachmentError}</p>
                 ) : attachments.length === 0 ? (
                   <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No attachments found.</p>
                 ) : (
-                  attachments.map(att => (
+                  attachments.map(att => att.url ? (
                     <a key={att.id} href={att.url} onClick={(e) => handleOpenPdf(e, att)} className="attachment-card">
                       <div className="att-icon">📄</div>
                       <div className="att-info">
@@ -4644,6 +4645,14 @@ if (isKeyRequest) {
                         <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()}</div>
                       </div>
                     </a>
+                  ) : (
+                    <div key={att.id} className="attachment-card" aria-disabled="true">
+                      <div className="att-icon">📄</div>
+                      <div className="att-info">
+                        <div className="att-title">{att.title}</div>
+                        <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()} · Open in authorized account</div>
+                      </div>
+                    </div>
                   ))
                 )}
               </div>
