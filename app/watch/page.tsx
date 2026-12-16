@@ -3834,11 +3834,17 @@ if (isKeyRequest) {
                 !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && effectiveScheduleId)) ||
               (playbackKind === 'live' && playbackDeviceMode === 'pending' &&
                 manualDeviceChoice !== 'pending')) && (
-            <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
+            <div className="spinner-overlay" role="status">
+              <div className="goal-goal-spinner" />
+              <span>Loading…</span>
+            </div>
           )}
 
           {(loading || isBuffering) && playbackDeviceMode !== 'pending' && !isYoutubeVideo && (
-            <div className="spinner-overlay"><div className="goal-goal-spinner" /></div>
+            <div className="spinner-overlay" role="status">
+              <div className="goal-goal-spinner" />
+              <span>Loading…</span>
+            </div>
           )}
 
           {error && playbackDeviceMode !== 'pending' && !isYoutubeVideo && (
@@ -3874,11 +3880,12 @@ if (isKeyRequest) {
           >
 
             <div className="top-bar">
-              <button className="back-btn" onClick={handleBackBtn}>
+              <button aria-label="Back" className="back-btn" onClick={handleBackBtn}>
                  <svg viewBox="0 0 24 24" strokeWidth="2.5" stroke="currentColor" fill="none" style={{width:'28px', height:'28px'}}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
                  </svg>
               </button>
+              <span className="lecture-title" title={params.title}>{params.title}</span>
               
               <div style={{display:'flex', gap:'10px', alignItems:'center'}}>
                 {!isLiveStream && !loading && !isYoutubeVideo && (
@@ -3886,7 +3893,7 @@ if (isKeyRequest) {
                       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                    </button>
                 )}
-                <button className="ctrl-btn dot-menu" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
+                <button className="ctrl-btn dot-menu" aria-label="Attachments" title="Attachments" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                    <PwWatchControlIcon name="threeDots" />
                 </button>
                 {isYoutubeVideo && (
@@ -3926,9 +3933,10 @@ if (isKeyRequest) {
                       </div>
                     )
                   ) : (
-                    <span className="time-display">{formatTime(displayCurrent)} / {formatTime(displayDuration)}</span>
+                    <span className="time-display">{formatTime(displayCurrent)}</span>
                   )}
-                  <button className="speed-pill" onClick={cycleSpeed}>{rate}x</button>
+                  <button className="speed-pill" onClick={cycleSpeed} title="Change speed">{rate}x</button>
+                  {!isLiveStream && <span className="time-display duration">{formatTime(displayDuration)}</span>}
                 </div>
 
                 <div
@@ -3989,7 +3997,7 @@ if (isKeyRequest) {
                       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
                     </button>
 
-                    <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#7a63ff' : 'white'}}>
+                    <button className="ctrl-btn" aria-label="Timeline" title="Timeline" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#7a63ff' : 'white'}}>
                       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
                     </button>
 
@@ -4045,7 +4053,7 @@ if (isKeyRequest) {
         </div>
 
         {activePanel !== 'none' && (
-          <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel'}>
+          <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel resource-panel'}>
             <div className="panel-head">
                <span>
                  {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
@@ -4358,10 +4366,23 @@ if (isKeyRequest) {
               </>
             )}
 
+            {(activePanel === 'timeline' || activePanel === 'attachments') && (
+              <div className="resource-switch" role="group" aria-label="Lecture resources">
+                <button type="button" aria-pressed={activePanel === 'timeline'} onClick={() => setActivePanel('timeline')}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4"/></svg>
+                  Timeline
+                </button>
+                <button type="button" aria-pressed={activePanel === 'attachments'} onClick={() => setActivePanel('attachments')}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l9-9"/></svg>
+                  Attachments
+                </button>
+              </div>
+            )}
+
             {activePanel === 'timeline' && (
               <div className="panel-body timeline-body">
                 {slides.length === 0 ? (
-                  <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No slides available yet.</p>
+                  <p style={{padding: '20px', color: '#aaaab6', textAlign: 'center'}}>No slides available yet.</p>
                 ) : (
                   slides.map((slide) => (
                     <div 
@@ -4383,9 +4404,9 @@ if (isKeyRequest) {
                 {loadingAttachments ? (
                   <div className="spinner-center"><div className="goal-goal-spinner" style={{width:'30px', height:'30px', borderWidth:'3px'}}/></div>
                 ) : attachmentError ? (
-                  <p role="alert" style={{padding: '20px', color: '#666', textAlign: 'center'}}>{attachmentError}</p>
+                  <p role="alert" style={{padding: '20px', color: '#aaaab6', textAlign: 'center'}}>{attachmentError}</p>
                 ) : attachments.length === 0 ? (
-                  <p style={{padding: '20px', color: '#666', textAlign: 'center'}}>No attachments found.</p>
+                  <p style={{padding: '20px', color: '#aaaab6', textAlign: 'center'}}>No attachments found.</p>
                 ) : (
                   attachments.map(att => att.url ? (
                     <a key={att.id} href={att.url} onClick={(e) => handleOpenPdf(e, att)} className="attachment-card">
@@ -4507,6 +4528,17 @@ if (isKeyRequest) {
            intercepted its red Play button even though the player had loaded. */
         .controls-overlay.youtube-overlay,
         .controls-overlay.youtube-overlay.visible { display: none; pointer-events: none; background: transparent; }
+        .lecture-title {
+          flex:1; min-width:0; margin:0 12px 0 4px; overflow:hidden;
+          white-space:nowrap; text-overflow:ellipsis; font-size:14px;
+          font-weight:600; color:white; text-shadow:0 1px 4px #000;
+        }
+        .top-bar > button, .top-bar > div { flex-shrink:0; }
+        .spinner-overlay[role="status"] { gap:12px; color:#d0d0da; font-size:13px; }
+        .spinner-overlay .goal-goal-spinner { border-color:#5254ff; border-bottom-color:transparent; }
+        .time-row-above .duration { margin-left:auto; padding-right:5px; }
+        .time-row-above .speed-pill { background:#5147db; border-radius:5px; font-weight:600; }
+        .time-row-above .speed-pill:hover { background:#665ef0; }
         .top-bar { padding: 20px; display: flex; justify-content: space-between; align-items: center; }
         .back-btn { background: transparent; border: none; color: white; width: 40px; height: 40px; cursor: pointer; display:flex; align-items:center; justify-content:center; z-index: 50;}
         .back-btn:hover { background: rgba(255,255,255,0.2); border-radius: 50%;}
@@ -5123,6 +5155,36 @@ if (isKeyRequest) {
         .reaction-float-you { background:#efe9ff; color:#6b52df; border-radius:10px; padding:2px 7px; font-size:10px; font-weight:700; box-shadow:0 1px 4px rgba(0,0,0,.08); }
         @keyframes pwReactionFloat { 0%{opacity:0;transform:translateY(18px) scale(.75)} 12%{opacity:1;transform:translateY(0) scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-185px) scale(1.08)} }
 
+        .side-panel.resource-panel { background:#050506; color:#fafafa; border-color:#262632; }
+        .resource-panel .panel-head {
+          background:#111119; border-color:#282833; padding:10px 16px;
+          font-size:14px; text-transform:uppercase; letter-spacing:.04em;
+        }
+        .resource-panel .panel-close-button { color:#cccbd7; }
+        .resource-panel .panel-close-button:hover { background:#30303d; }
+        .resource-switch {
+          display:flex; flex:none; gap:4px; margin:12px; padding:4px;
+          border-radius:12px; background:#13131b; border:1px solid #292936;
+        }
+        .resource-switch button {
+          flex:1; display:flex; align-items:center; justify-content:center; gap:6px;
+          padding:0 3px; min-height:36px; background:transparent; color:#cccbd7;
+          border:none; border-radius:8px; cursor:pointer; font-size:12px; font-weight:600;
+        }
+        .resource-switch svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; }
+        .resource-switch button:hover { background:#282834; }
+        .resource-switch button[aria-pressed="true"] { background:#5046df; color:white; }
+        .resource-switch button:focus-visible { outline:2px solid white; }
+        .resource-panel .panel-body { min-height:0; background:#050506; }
+        .resource-panel .attachment-card { color:white; background:#181820; border-color:#30303b; }
+        .resource-panel a.attachment-card:hover { background:#252536; }
+        .resource-panel .att-info { min-width:0; overflow-wrap:anywhere; }
+        .resource-panel .att-kind { color:#b9b8cd; }
+        @media (max-height:450px) and (orientation:landscape) {
+          .resource-switch { margin:4px; }
+          .resource-switch svg { display:none; }
+          .resource-switch button { font-size:11px; }
+        }
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
         .slide-card:hover { transform: scale(1.02); border-color: #7a63ff; }
