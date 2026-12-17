@@ -43,3 +43,12 @@ test("loading and failure keep Back and Retry accessible before device selection
   assert.match(watch, /onRetry=\{\(\) => setAttempt/);
   assert.doesNotMatch(watch, /window\.location\.reload\(/);
 });
+
+test("Watch separates PDF view, download and DPP start", () => {
+  assert.match(watch, /<StudyEyeIcon/);
+  assert.match(watch, /<StudyDownloadIcon/);
+  assert.match(watch, /viewStudyFile\(item.url\)/);
+  assert.match(watch, /downloadStudyFile\(item.url, name, !nativeDownload\)/);
+  assert.match(watch, /markAssessmentClick\(sessionStorage, batchId, item.testId\)/);
+  assert.match(watch, /onClick=\{\(\) => startDpp\(att\)\}>Start/);
+});

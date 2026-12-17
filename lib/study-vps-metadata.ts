@@ -352,10 +352,13 @@ export async function readStudyScheduleAttachmentMetadata(batchId: string, subje
 // resources can become actionable; never copy private links or answer data.
 function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId: string, scheduleId: string, publicMarker: boolean) {
   const detail = payload?.data;
+  // A cold Watch link can carry the source subject ID instead of the batch subject.
+  const batchSubjectId = detail?.batchSubjectId;
   if (payload?.success !== true || !detail || detail._id !== scheduleId ||
-      detail.batchId !== batchId || detail.batchSubjectId !== subjectId ||
+      detail.batchId !== batchId || !id(batchSubjectId) ||
+      (batchSubjectId !== subjectId && detail.subject?._id !== subjectId) ||
       (payload.batchId != null && payload.batchId !== batchId) ||
-      (payload.subjectId != null && payload.subjectId !== subjectId) ||
+      (payload.subjectId != null && payload.subjectId !== subjectId && payload.subjectId !== batchSubjectId) ||
       (payload.scheduleId != null && payload.scheduleId !== scheduleId) ||
       payload.authorized === false || payload.entitled === false ||
       detail.authorized === false || detail.entitled === false ||
@@ -372,7 +375,7 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
   const publicMetadataCounts = new Map<RawKind, number>();
   const items: RawItem[] = [];
   // The raw schema can contain account-only material. Only a reviewed public
-  // envelope AND explicit per-resource availability can enable an action.
+  // envelope and permitted file actions or a quiz grant can enable a link.
   const publicEnvelope = publicMarker &&
     (payload.metadataOnly === false || detail.metadataOnly === false) &&
     payload.metadataOnly !== true && detail.metadataOnly !== true;
@@ -381,16 +384,20 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
     row?.restrictedSchedule === true || row?.platformRestricted === true;
   const context = {
     chapterId: [detail.chapterId, detail.chapter?._id].find(id),
-    batchSubjectId: subjectId,
+    batchSubjectId,
     sourceSubjectId: [detail.subject?._id, detail.subjectId].find(id),
   };
-  for (const homework of Array.isArray(detail.homeworkIds) ? detail.homeworkIds : []) {
+  const dpp = !denied(detail.dpp) && (!detail.dpp?.batchSubjectId || detail.dpp.batchSubjectId === batchSubjectId) &&
+    (!detail.dpp?.batchId || detail.dpp.batchId === batchId) ? detail.dpp : null;
+  const rows = (value: unknown): any[] => Array.isArray(value) ? value : [];
+  const dppHomework = rows(dpp?.homeworkIds);
+  for (const homework of [...rows(detail.homeworkIds), ...dppHomework]) {
     if (!homework || typeof homework !== "object" || homework.status !== "Active" ||
-        (homework.batchSubjectId != null && homework.batchSubjectId !== subjectId)) continue;
+        (homework.batchSubjectId != null && homework.batchSubjectId !== batchSubjectId)) continue;
     for (const file of Array.isArray(homework.attachmentIds) ? homework.attachmentIds : []) {
       if (!file || typeof file !== "object" || file.status !== "Active") continue;
-      const label = first(homework.type, homework.contentType, homework.topic, homework.name, homework.note, file.name);
-      const kind: RawKind = detail.isDPPNotes === true || homework.isDPPNotes === true ||
+      const label = [homework.type, homework.contentType, homework.topic, homework.name, homework.note, file.name].join(" ").replace(/\bno\s+dpp\b/gi, "");
+      const kind: RawKind = dppHomework.includes(homework) || detail.isDPPNotes === true || homework.isDPPNotes === true ||
         /\bdpp\b|dpp[_-]?pdf/i.test(label) ? "dpp_pdf" : "note";
       kinds.add(kind);
       if (publicMarker && (payload.metadataOnly === true || detail.metadataOnly === true) &&
@@ -398,10 +405,15 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
           file.restricted !== true && file.platformRestricted !== true) {
         publicMetadataCounts.set(kind, (publicMetadataCounts.get(kind) || 0) + 1);
       }
-      if (!publicEnvelope || denied(homework) || denied(file) || file.available !== true) continue;
+      if (!publicEnvelope || denied(detail) || denied(payload) || denied(homework) || denied(file)) continue;
+      // Legacy active documents advertise permitted actions on the parent homework.
+      // An explicit denial always wins over those actions.
+      const legacyDocument = file.available == null && file.type === "document" &&
+        homework.batchSubjectId === batchSubjectId && file.baseUrl && file.key;
+      if (file.available !== true && !legacyDocument) continue;
       const actions = Array.isArray(homework.actions) ? homework.actions : [];
       if (!actions.includes("Open") || !actions.includes("Download")) continue;
-      let candidate = first(file.url, file.pdfUrl, file.fileUrl);
+      let candidate = file.available === true ? first(file.url, file.pdfUrl, file.fileUrl) : "";
       const base = first(file.baseUrl), key = first(file.key);
       if (!candidate && base && key && !/^[a-z]+:/i.test(key) && !key.startsWith("//")) {
         try { candidate = new URL(key, base.endsWith("/") ? base : base + "/").href; } catch {}
@@ -414,20 +426,34 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
       });
     }
   }
-  for (const exercise of [...(Array.isArray(detail.exerciseIds) ? detail.exerciseIds : []),
-    ...(Array.isArray(detail.exercises) ? detail.exercises : []), detail.dpp]) {
+  const exercises = [...rows(detail.exerciseIds), ...rows(detail.exercises),
+    ...rows(dpp?.exerciseIds), ...rows(dpp?.exercises), dpp];
+  for (const exercise of exercises) {
     if (!exercise || typeof exercise !== "object") continue;
-    const quiz = exercise.dppQuizDetails || exercise;
-    const testId = [quiz.test?._id, quiz.testId, quiz.dppTestId].find(id);
-    const dppId = [quiz.contentId, quiz.dppId, quiz.exerciseId].find(id);
-    if (testId || /^(dpp_quiz|dpp_test)$/i.test(first(quiz.type, quiz.kind))) kinds.add("dpp_test");
-    if (!publicEnvelope || denied(exercise) || denied(quiz) || denied(quiz.test) ||
-        quiz.available !== true || !testId || !dppId || !context.chapterId || !context.sourceSubjectId) continue;
-    if (exercise.batchSubjectId != null && exercise.batchSubjectId !== subjectId) continue;
-    if (quiz.scheduleId != null && quiz.scheduleId !== scheduleId) continue;
-    items.push({ ...context, kind: "dpp_test", title: first(quiz.test?.name, quiz.title, quiz.topic) || "DPP Quiz",
-      testId, dppId, totalQuestions: quiz.test?.totalQuestions,
-      totalMarks: quiz.test?.totalMarks, durationMinutes: quiz.test?.maxDuration });
+    const entries = rows(exercise.content).filter(part => part?.exerciseId && typeof part.exerciseId === "object");
+    for (const part of entries.length ? entries : [null]) {
+      const quiz = part?.dppQuizDetails || exercise.dppQuizDetails || exercise;
+      const test = part?.exerciseId || quiz.test;
+      const testId = [test?._id, quiz.testId, quiz.dppTestId].find(id);
+      const dppId = [part?.dppId, part?.contentId, quiz.contentId, quiz.dppId, quiz.exerciseId,
+        exercise.dppId, exercise.contentId, part?.exerciseId?._id].find(id);
+      if (testId || /^(dpp_quiz|dpp_test)$/i.test(first(quiz.type, quiz.kind))) kinds.add("dpp_test");
+      const chain = [exercise, part, quiz, test].filter(Boolean);
+      if (!publicEnvelope || denied(payload) || denied(detail) || chain.some(denied) ||
+          chain.some(row => (row.batchId != null && row.batchId !== batchId) ||
+            (row.batchSubjectId != null && row.batchSubjectId !== batchSubjectId) ||
+            (row.scheduleId != null && row.scheduleId !== scheduleId) ||
+            (row.status && /^(inactive|deleted|disabled)$/i.test(row.status)))) continue;
+      const canStart = chain.some(row => row.available === true || row.authorized === true ||
+        row.entitled === true || rows(row.actions).includes("Start"));
+      const chapterId = [quiz.chapterId, exercise.chapterId, context.chapterId].find(id);
+      const sourceSubjectId = [context.sourceSubjectId, quiz.subjectId, exercise.subjectId].find(id);
+      if (!canStart || !testId || !dppId || !chapterId || !sourceSubjectId) continue;
+      items.push({ batchSubjectId, chapterId, sourceSubjectId, kind: "dpp_test",
+        title: first(test?.name, quiz.title, exercise.title, quiz.topic) || "DPP Quiz",
+        testId, dppId, totalQuestions: test?.totalQuestions,
+        totalMarks: test?.totalMarks, durationMinutes: test?.maxDuration });
+    }
   }
   // Unapproved rows are generic only; never turn raw account metadata into
   // executable PDF links or quiz identifiers without publication authorization.
@@ -446,11 +472,6 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
     seen.add(key);
     return true;
   });
-  if (!items.length && (detail.hasAttachment === true ||
-      (Array.isArray(detail.homeworkIds) && detail.homeworkIds.length > 0) ||
-      (Array.isArray(detail.exerciseIds) && detail.exerciseIds.length > 0))) {
-    throw new Error("Attachments require authorized details. Open this lecture in PW.");
-  }
   return { success: true, batchId, subjectId, scheduleId, items: unique, count: unique.length,
     metadataOnly: !unique.some(row => row.url || (row.testId && row.dppId)) };
 }

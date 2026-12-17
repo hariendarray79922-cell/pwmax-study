@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { readStudyVpsScheduleAttachments, studySubjectId, vpsBatchMetadata } from "../../lib/study-vps-metadata";
+import { StudyEyeIcon, StudyDownloadIcon, viewStudyFile, downloadStudyFile } from "../../components/StudyFileActions";
 import { markAssessmentClick } from "../../lib/assessment-launch-intent";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
@@ -267,6 +268,8 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
 
   const [activePanel, setActivePanel] = useState<'none' | 'timeline' | 'attachments' | 'comments' | 'polls'>('none');
   const [fileStatus, setFileStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [fileMessage, setFileMessage] = useState("");
+  const [downloading, setDownloading] = useState("");
   const [fileAttempt, setFileAttempt] = useState(0);
   const [comments, setComments] = useState<Array<{user:string; text:string}>>([]);
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
@@ -1296,6 +1299,7 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
     }
     const controller = new AbortController();
     const { signal } = controller;
+    setFileMessage("");
     setFileStatus("loading");
     setAttachments([]);
     void readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, signal).then(data => {
@@ -1303,11 +1307,16 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
       const seen = new Set<string>();
       const items: Attachment[] = data.items.flatMap((row: any, index: number) => {
         const kind = row.kind;
+        if (kind === "dpp_test") {
+          const required = [batchId, row.testId, row.dppId, scheduleId, row.batchSubjectId || subjectId,
+            row.sourceSubjectId || params.subjectId, row.chapterId || search.get("chapterId")];
+          if (!required.every(value => /^[a-f0-9]{24}$/i.test(s(value)))) return [];
+        } else if (!row.url) return [];
         const title = s(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
         const id = kind + "|" + (row.url || row.testId || row.dppId || index);
         if (seen.has(id)) return [];
         seen.add(id);
-        return [{ ...row, id, title }];
+        return [{ ...row, id, title, chapterId:row.chapterId || search.get("chapterId") || undefined }];
       });
       setAttachments(items);
       setFileStatus("ready");
@@ -1315,10 +1324,9 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
       if (!signal.aborted) setFileStatus("error");
     });
     return () => controller.abort();
-  }, [activePanel, batchId, subjectId, scheduleId, fileAttempt]);
+  }, [activePanel, batchId, subjectId, params.subjectId, scheduleId, fileAttempt, search]);
 
-  function attachmentHref(item: Attachment) {
-    if (item.kind !== "dpp_test") return item.url;
+  function startDpp(item: Attachment) {
     if (!item.testId || !item.dppId) return;
     const query = new URLSearchParams({
       batchId, testId:item.testId, exerciseId:item.dppId, dppId:item.dppId,
@@ -1327,7 +1335,10 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
       subjectId:item.sourceSubjectId || params.subjectId || subjectId,
     });
     if (item.chapterId) query.set("chapterId", item.chapterId);
-    return "/study/tests/" + encodeURIComponent(item.testId) + "?" + query.toString();
+    try { markAssessmentClick(sessionStorage, batchId, item.testId); } catch {}
+    videoRef.current?.pause();
+    try { youtubePlayerRef.current?.pauseVideo?.(); } catch {}
+    router.push("/study/tests/" + encodeURIComponent(item.testId) + "?" + query.toString(), {scroll:false});
   }
 
   const toggleAttachments = () => {
@@ -2304,13 +2315,34 @@ if (isKeyRequest) {
     else { alert("Downloading will start inside the App!"); }
   };
 
-  const handleOpenPdf = (e: React.MouseEvent, att: Attachment) => {
-    e.preventDefault();
-    if (!att.url) return;
-    // @ts-ignore
-    if (window.AndroidBridge && window.AndroidBridge.openPdf) { window.AndroidBridge.openPdf(att.url, att.title); } 
-    else { window.open(att.url, "_blank", "noopener,noreferrer"); }
-  };
+  function viewPdf(item: Attachment) {
+    if (!item.url) return;
+    setFileMessage("");
+    const bridge = (window as Window & { AndroidBridge?: { openPdf?: (url:string, title:string) => void } }).AndroidBridge;
+    try {
+      if (bridge?.openPdf) return bridge.openPdf(item.url, item.title);
+      if (viewStudyFile(item.url)) return;
+    } catch {}
+    setFileMessage("Could not open this PDF.");
+  }
+
+  async function savePdf(item: Attachment) {
+    if (!item.url || downloading) return;
+    setDownloading(item.id);
+    setFileMessage("");
+    const name = /\.pdf$/i.test(item.title) ? item.title : item.title + ".pdf";
+    try {
+      // Android WebView delegates actual HTTPS file downloads to the APK.
+      const nativeDownload = /Android/i.test(navigator.userAgent) && /\bwv\b/i.test(navigator.userAgent);
+      if (!await downloadStudyFile(item.url, name, !nativeDownload)) {
+        setFileMessage("Download failed. Try again or use View to save the PDF.");
+      }
+    } catch {
+      setFileMessage("Could not download this PDF. Try again.");
+    } finally {
+      setDownloading("");
+    }
+  }
 
   const missingIds = !params.sourceUrl && (!params.parentId || !effectiveScheduleId);
   const choosingDevice = !isYoutubeVideo && !error && !missingIds && !params.sourceUrl &&
@@ -2885,31 +2917,35 @@ if (isKeyRequest) {
                     <button type="button" onClick={() => setFileAttempt(n => n + 1)}>Retry</button>
                   </div>
                 ) : fileStatus !== "ready" ? (
-                  <p className="file-message" role="status">Loading attachments…</p>
+                  <div className="file-message file-loading" role="status">
+                    <div className="goal-goal-spinner" aria-hidden="true" />Loading attachments…
+                  </div>
                 ) : attachments.length === 0 ? (
-                  <p className="file-message">No attachments for this lecture yet.</p>
-                ) : attachments.map(att => {
-                  const href = attachmentHref(att);
-                  const details = (
-                    <>
-                      <div className="att-icon" aria-hidden="true">{att.kind === "dpp_test" ? "📝" : "📄"}</div>
-                      <div className="att-info">
-                        <div className="att-title">{att.title}</div>
-                        <div className="att-kind">{!href ? "Access required" : att.kind === "dpp_test" ? "Start DPP Quiz" : att.kind === "note" ? "Class Notes" : "DPP PDF"}</div>
+                  <p className="file-message">No attachments available.</p>
+                ) : attachments.map(att => (
+                  <article key={att.id} className="attachment-card">
+                    <div className="att-info">
+                      <div className="att-kind">{att.kind === "dpp_test" ? "DPP Quiz" : att.kind === "dpp_pdf" ? "DPP PDF" : "Class Notes"}</div>
+                      <div className="att-title">{att.title}</div>
+                    </div>
+                    {att.kind === "dpp_test" ? (
+                      <button className="start-dpp" type="button" aria-label={"Start " + att.title}
+                        onClick={() => startDpp(att)}>Start</button>
+                    ) : (
+                      <div className="pdf-buttons">
+                        <button type="button" title="View PDF" aria-label={"View " + att.title} onClick={() => viewPdf(att)}>
+                          <StudyEyeIcon />
+                        </button>
+                        <button type="button" title="Download PDF" aria-label={"Download " + att.title}
+                          disabled={Boolean(downloading)} aria-busy={downloading === att.id}
+                          onClick={() => void savePdf(att)}>
+                          {downloading === att.id ? <span role="status">…</span> : <StudyDownloadIcon />}
+                        </button>
                       </div>
-                    </>
-                  );
-                  if (!href) return <div key={att.id} className="attachment-card" aria-disabled="true">{details}</div>;
-                  return (
-                    <a key={att.id} href={href} className="attachment-card" onClick={event => {
-                      if (att.kind !== "dpp_test") return handleOpenPdf(event, att);
-                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      try { markAssessmentClick(sessionStorage, batchId, att.testId!); } catch {}
-                      router.push(href, { scroll:false });
-                    }}>{details}</a>
-                  );
-                })}
+                    )}
+                  </article>
+                ))}
+                {fileMessage && <p className="file-message" role="alert">{fileMessage}</p>}
               </div>
             )}
 
@@ -3094,7 +3130,21 @@ if (isKeyRequest) {
         .ask-ai:disabled { cursor:default; opacity:1; -webkit-text-fill-color:currentColor; }
         .file-message { padding:18px; color:#c5c4d0; text-align:center; }
         .file-message button { padding:8px 16px; border:none; border-radius:8px; cursor:pointer; }
-        .attachment-card[aria-disabled="true"] { opacity:.7; }
+        .file-loading { display:grid; justify-items:center; gap:14px; font-size:14px; }
+        .file-loading .goal-goal-spinner { height:26px; width:26px; border-width:3px; }
+        .pdf-buttons { display:flex; flex:none; gap:6px; }
+        .attachment-card button {
+          display:inline-flex; justify-content:center; align-items:center; border-radius:10px;
+          background:#272735; border:1px solid #414154; color:#eeeefe; cursor:pointer;
+          width:38px; height:38px; padding:0;
+        }
+        .attachment-card button:hover { background:#42398e; }
+        .attachment-card button:disabled { opacity:.65; cursor:wait; }
+        .attachment-card button:focus-visible { outline:2px solid #b9afff; outline-offset:2px; }
+        .attachment-card .start-dpp { width:auto; padding:0 16px; font-weight:600; background:#5548e5; }
+        @media (orientation:landscape) and (max-width:640px) {
+          .attachments-body .attachment-card { flex-direction:column; align-items:flex-start; }
+        }
         .comments-body article { border-bottom:1px solid #30303b; margin-bottom:12px; }
         .comments-body strong { color:#bdb7ff; }
         .resource-switch:has(button:nth-child(3)) { flex-wrap:wrap; }
@@ -3130,7 +3180,6 @@ if (isKeyRequest) {
         .resource-switch button:focus-visible { outline:2px solid white; }
         .resource-panel .panel-body { min-height:0; background:#050506; }
         .resource-panel .attachment-card { color:white; background:#181820; border-color:#30303b; }
-        .resource-panel a.attachment-card:hover { background:#252536; }
         .resource-panel .att-info { min-width:0; overflow-wrap:anywhere; }
         .resource-panel .att-kind { color:#b9b8cd; }
         @media (max-height:450px) and (orientation:landscape) {
@@ -3146,12 +3195,10 @@ if (isKeyRequest) {
         .slide-img { width: 100%; height: 100%; object-fit: cover; display: block; }
         .slide-badge { position: absolute; bottom: 0; left: 0; background: #7a63ff; color: white; padding: 4px 10px; font-size: 11px; font-weight: bold; border-top-right-radius: 8px; z-index: 2; transition: background 0.3s;}
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
-        .attachment-card { display: flex; align-items: center; gap: 15px; padding: 15px; background: #fff; border: 1px solid #eee; border-radius: 8px; text-decoration: none; color: #333; transition: background 0.2s;}
-        .attachment-card:hover { background: #f9f9f9; }
-        .att-icon { font-size: 24px; }
+        .attachment-card { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:14px 12px; border:1px solid; border-radius:12px; }
         .att-info { display: flex; flex-direction: column; gap: 4px; }
         .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
-        .att-kind { font-size: 11px; color: #888; font-weight: bold;}
+        .att-kind { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
 
         .device-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
         .device-modal { max-height:90dvh; overflow:auto; box-sizing:border-box; background: #1c1c1e; padding: 25px; border-radius: 16px; width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
