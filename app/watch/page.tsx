@@ -8,7 +8,7 @@ import { markAssessmentClick } from "../../lib/assessment-launch-intent";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
-import { mediaExpiryMs, msUntilRenewal, canAdoptRenewedMedia, rewriteMediaRequestForRenewal } from "../../lib/playback-authorization-renewal.mjs";
+import { resolverMediaUrl, mediaExpiryMs, msUntilRenewal, canAdoptRenewedMedia, rewriteMediaRequestForRenewal } from "../../lib/playback-authorization-renewal.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
 import PwWatchControlIcon from "./PwWatchControlIcon";
@@ -1133,7 +1133,9 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
     const controller = new AbortController();
     async function requestContainer(container: 'DASH' | 'HLS') {
       const cached = signedDashProbeRef.current;
-      if (container === 'DASH' && cached && cached.key === mediaKey && Date.now() - cached.at < 30_000) {
+      const cachedExpiry = mediaExpiryMs(cached?.payload);
+      if (container === 'DASH' && cached && cached.key === mediaKey && Date.now() - cached.at < 30_000 &&
+          (!cachedExpiry || msUntilRenewal(cachedExpiry) !== 0)) {
         signedDashProbeRef.current = null;
         return cached.payload;
       }
@@ -1383,6 +1385,12 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
     let cancelled = false;
     let mediaRenewalTimer: ReturnType<typeof setTimeout> | null = null;
     let mediaRenewalAbort: AbortController | null = null;
+    let removeResumeListeners: (() => void) | undefined;
+    function stopRenewal() {
+      if (mediaRenewalTimer) clearTimeout(mediaRenewalTimer);
+      mediaRenewalAbort?.abort();
+      removeResumeListeners?.();
+    }
     async function boot() {
       setLoading(true); setIsBuffering(false); setError("");
       if (!params.sourceUrl && (!params.parentId || !params.childId)) { setError("Missing URL parameters."); setLoading(false); return; }
@@ -1404,7 +1412,7 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
         // and causes Shaka NETWORK.BAD_HTTP_STATUS (1001).
         let proxyUrl = String(videoPayload.data.url || "");
 
-        // Re-authorize the SAME verified lecture 45s before CDN expiry.
+        // Re-authorize the same lecture 10 seconds before CDN expiry.
         // Do not setVideoPayload, seek, reload or destroy the current Shaka player:
         // next manifest/segment requests use the latest provider-issued grant.
         let renewedMediaRoot = proxyUrl;
@@ -1418,37 +1426,33 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
         const mayRenewMedia = !params.sourceUrl &&
           Boolean(params.parentId && params.childId) &&
           (playbackDeviceMode === 'DASH' || playbackDeviceMode === 'HLS') &&
-          (videoPayload?.data?.deliveryMode === 'proxy' ||
-            videoPayload?.data?.deliveryMode === 'direct') &&
+          (videoPayload?.getVideoURL?.signed?.url === proxyUrl ||
+            videoPayload?.data?.deliveryMode === 'proxy' || videoPayload?.data?.deliveryMode === 'direct') &&
           videoPayload?.data?.ownedMedia !== true &&
           currentExpiryMs > 0;
 
         const scheduleMediaRenewal = (backoffMs = 0) => {
-          if (cancelled || renewalStopped || !mayRenewMedia) return;
+          if (cancelled || renewalStopped || !mayRenewMedia || renewalInFlight) return;
           if (mediaRenewalTimer) clearTimeout(mediaRenewalTimer);
-          if (Date.now() >= currentExpiryMs) {
-            // Never keep sending requests after authorization has expired.
-            renewalStopped = true;
-            return;
-          }
           const due = msUntilRenewal(currentExpiryMs);
           if (due === null) return;
           mediaRenewalTimer = setTimeout(() => {
             mediaRenewalTimer = null;
             void renewMediaAuthorization();
-          }, Math.max(due, backoffMs));
+          }, Math.min(2_147_483_647, Math.max(due, backoffMs)));
         };
 
         const renewMediaAuthorization = async () => {
           if (!mayRenewMedia || cancelled || renewalStopped || renewalInFlight) return;
-          if (Date.now() >= currentExpiryMs) {
-            renewalStopped = true;
-            return;
-          }
+          // A suspended tab may wake after the deadline. Request fresh
+          // authorization from the resolver, never extend the old grant.
+          if (msUntilRenewal(currentExpiryMs) !== 0) return scheduleMediaRenewal();
           renewalInFlight = true;
           mediaRenewalAbort = new AbortController();
+          const abort = mediaRenewalAbort;
+          const timeout = setTimeout(() => abort.abort(), 6000);
           try {
-           const qs = new URLSearchParams({
+            const qs = new URLSearchParams({
               batchId: params.parentId,
               subjectId: params.subjectId,
               scheduleId: effectiveScheduleId,
@@ -1456,6 +1460,7 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
               reqTime: String(Date.now()),
             });
             if (playbackKind === 'live') qs.set('liveMode', '1');
+            if (playbackDeviceMode === 'DASH' && search.get('dashProbe') === '1') qs.set('dashProbe', '1');
             const response = await fetch('https://api-v2.pwmax.live/api/resolver?' + qs.toString(), {
               credentials: 'include',
               cache: 'no-store',
@@ -1472,8 +1477,12 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
             if (!response.ok) throw new Error('Renewal endpoint unavailable');
             const nextPayload = await response.json().catch(() => null);
             if (cancelled) return;
-            const nextRoot = typeof nextPayload?.data?.url === 'string'
-              ? nextPayload.data.url : '';
+            if (nextPayload?.code === "PW_PLAYBACK_ACCESS_DENIED" ||
+                nextPayload?.authorized === false || nextPayload?.entitled === false) {
+              renewalStopped = true;
+              return;
+            }
+            const nextRoot = resolverMediaUrl(nextPayload);
             const nextExpiry = mediaExpiryMs(nextPayload);
             if (!nextPayload?.success || !canAdoptRenewedMedia(
               renewedMediaRoot, nextRoot, currentExpiryMs, nextExpiry
@@ -1486,19 +1495,20 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
             currentExpiryMs = nextExpiry;
             renewalFailures = 0;
             console.info('[PWMAX] Signed media authorization renewed without player reload');
-          } catch (err) {
-            if (!cancelled && !(err instanceof DOMException && err.name === 'AbortError')) {
+          } catch {
+            if (!cancelled) {
               renewalFailures += 1;
               console.warn('[PWMAX] Authorized media renewal not yet available');
             }
           } finally {
+            clearTimeout(timeout);
             mediaRenewalAbort = null;
             renewalInFlight = false;
             if (!cancelled && !renewalStopped) {
-              // Transient failure: bounded backoff; no tight loops near expiry.
-              scheduleMediaRenewal(renewalFailures
-                ? Math.min(30_000, 5_000 * 2 ** Math.min(renewalFailures, 3))
-                : 0);
+              // A cached resolver response can still carry the old deadline.
+              // Retry within the remaining ten seconds, then stop on failure.
+              if (renewalFailures >= 4) renewalStopped = true;
+              else scheduleMediaRenewal(renewalFailures ? 1000 * 2 ** (renewalFailures - 1) : 0);
             }
           }
         };
@@ -1528,6 +1538,8 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
         previousMediaRoots[0] = proxyUrl;
 
         if (cancelled) return;
+        // Start the countdown even when the player script or manifest loads slowly.
+        scheduleMediaRenewal();
         const shaka: any = await loadShakaFromCdn();
         if (cancelled) return;
         shaka.polyfill.installAll();
@@ -1608,7 +1620,9 @@ if (isKeyRequest) {
             // DASH through VPS: replace the encoded /stream/<grant>/ prefix.
             // HLS direct: replace only stale CloudFront query credentials.
             // Neither path changes Shaka's loaded presentation or playhead.
-            if (renewedMediaRoot !== proxyUrl && Array.isArray(request.uris)) {
+            const requestType = shaka.net.NetworkingEngine.RequestType;
+            if ((type === requestType.MANIFEST || type === requestType.SEGMENT) &&
+                renewedMediaRoot !== proxyUrl && Array.isArray(request.uris)) {
               request.uris = request.uris.map((uri: string) => {
                 for (const earlierRoot of previousMediaRoots) {
                   if (earlierRoot === renewedMediaRoot) continue;
@@ -1665,11 +1679,12 @@ if (isKeyRequest) {
                 liveSync: false,
               }
             : {
-                jumpLargeGaps: true,
-                bufferingGoal: 15,
-                rebufferingGoal: 0.1,
+                // Give slow recorded segments room to finish (Shaka 1003).
+                retryParameters: { timeout: 30000, stallTimeout: 20000, connectionTimeout: 15000, maxAttempts: 3 },
+                bufferingGoal: 20,
+                rebufferingGoal: 0.5,
                 bufferBehind: 30,
-                lowLatencyMode: true,
+                lowLatencyMode: false,
               },
           manifest: {
             ...(playbackKind === 'live' && playbackDeviceMode === 'DASH'
@@ -1712,7 +1727,18 @@ if (isKeyRequest) {
         if (cancelled) return;
         await player.load(proxyUrl);
         if (cancelled) return;
-        scheduleMediaRenewal();
+        if (!renewalFailures) scheduleMediaRenewal();
+        if (mayRenewMedia) {
+          const resume = () => {
+            if (!document.hidden && !renewalInFlight && !renewalFailures) scheduleMediaRenewal();
+          };
+          document.addEventListener("visibilitychange", resume);
+          window.addEventListener("pageshow", resume);
+          removeResumeListeners = () => {
+            document.removeEventListener("visibilitychange", resume);
+            window.removeEventListener("pageshow", resume);
+          };
+        }
 
         const shakaReportsLive = Boolean(player.isLive());
         const authenticatedScheduledHlsLive =
@@ -1801,6 +1827,8 @@ if (isKeyRequest) {
         }
       } catch (e: any) {
         if (cancelled) return;
+        cancelled = true;
+        stopRenewal();
         const code = Number(e?.code || e?.detail?.code || 0);
         const httpStatus = Number(e?.data?.[1] || e?.detail?.data?.[1] || 0);
         if (code === 1001 && httpStatus) {
@@ -1814,8 +1842,7 @@ if (isKeyRequest) {
     void boot();
     return () => {
       cancelled = true;
-      if (mediaRenewalTimer) clearTimeout(mediaRenewalTimer);
-      mediaRenewalAbort?.abort();
+      stopRenewal();
       if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
       void destroyPlayer();
     };
