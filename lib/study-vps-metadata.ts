@@ -487,7 +487,10 @@ async function readAttachmentMetadata(batchId: string, subjectId: string, schedu
   const target = new URL(`/v1/batches/${batchId}/subject/${subjectId}/schedule/${scheduleId}/schedule-details`, STUDY_METADATA_ORIGIN);
   target.search = new URLSearchParams({ batchId, subjectId, scheduleId }).toString();
   const response = await fetch(target.href, {
-    credentials: "omit", redirect: "error", cache: "default", signal,
+    // Leave the browser's default cache behavior implicit. The Worker
+    // must recheck download permission and does not accept cache: "default".
+    credentials: "omit", redirect: "error", signal,
+    ...(typeof window === "undefined" ? { cache: "no-store" as const } : {}),
     headers: { accept: "application/json" },
   });
   let payload = await response.json().catch(() => null);
