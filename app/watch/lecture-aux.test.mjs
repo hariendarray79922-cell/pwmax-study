@@ -82,8 +82,8 @@ test("Watch picture gestures and keyboard use the same bounded seek as the toolb
 
 test("Watch downloads only serve schedule-approved PDFs from the fixed static origin", () => {
   const route = readFileSync(new URL("./download/route.ts", import.meta.url), "utf8");
-  assert.match(route, /readStudyVpsScheduleAttachments\(batchId, subjectId, scheduleId, request.signal\)/);
+  assert.match(route, /readStudyVpsScheduleAttachments\(batchId, subjectId, scheduleId\)/);
   assert.match(route, /row.url === "https:\/\/static\.pw\.live" \+ path/);
-  assert.match(route, /fetch\(file.url,[\s\S]*credentials: "omit", redirect: "error"/);
+  assert.match(route, /fetch\(file.url,[\s\S]*credentials: "omit", redirect: "manual"/);
   assert.match(route, /"Content-Disposition": "attachment;/);
 });

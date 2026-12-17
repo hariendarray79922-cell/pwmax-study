@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   if (![batchId, subjectId, scheduleId].every(id => /^[0-9a-f]{24}$/.test(id)) ||
       !/^\/[^?#]+\.pdf$/i.test(path)) return fail(400);
 
-  const schedule = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, request.signal)
+  const schedule = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId)
     .catch(error => {
       if (error?.status === 401 || error?.status === 403) return fail(403);
       if (error?.status === 404) return fail(404);
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     if (!file?.url) return fail(404);
 
     const pdf = await fetch(file.url, {
-      credentials: "omit", redirect: "error", signal: request.signal,
+      credentials: "omit", redirect: "manual",
       headers: { accept: "application/pdf, application/octet-stream", referer: "https://study.pwmax.live/watch" },
     });
     const type = pdf.headers.get("content-type")?.split(";")[0].trim().toLowerCase();

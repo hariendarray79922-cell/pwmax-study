@@ -494,7 +494,9 @@ async function readAttachmentMetadata(batchId: string, subjectId: string, schedu
     headers.set("referer", "https://study.pwmax.live/watch");
   }
   const response = await fetch(target.href, {
-    credentials: "omit", redirect: "error", signal, headers,
+    // Workers support manual redirects. Reject 3xx below instead of
+    // following an unreviewed location, including on the server.
+    credentials: "omit", redirect: typeof window === "undefined" ? "manual" : "error", signal, headers,
   });
   let payload = await response.json().catch(() => null);
   if (!response.ok || payload?.success !== true) {
