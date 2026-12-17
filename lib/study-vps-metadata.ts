@@ -486,15 +486,20 @@ async function readAttachmentMetadata(batchId: string, subjectId: string, schedu
   if (![batchId, subjectId, scheduleId].every(id)) throw new Error("Attachment IDs unavailable");
   const target = new URL(`/v1/batches/${batchId}/subject/${subjectId}/schedule/${scheduleId}/schedule-details`, STUDY_METADATA_ORIGIN);
   target.search = new URLSearchParams({ batchId, subjectId, scheduleId }).toString();
+  const headers = new Headers({ accept: "application/json" });
+  // The server-side Watch download runs on the Study origin. Match the
+  // Study proxy's public metadata request without forwarding user headers.
+  if (typeof window === "undefined") {
+    headers.set("origin", "https://study.pwmax.live");
+    headers.set("referer", "https://study.pwmax.live/watch");
+  }
   const response = await fetch(target.href, {
-    // Leave the browser's default cache behavior implicit. The Worker
-    // must recheck download permission and does not accept cache: "default".
-    credentials: "omit", redirect: "error", signal,
-    ...(typeof window === "undefined" ? { cache: "no-store" as const } : {}),
-    headers: { accept: "application/json" },
+    credentials: "omit", redirect: "error", signal, headers,
   });
   let payload = await response.json().catch(() => null);
-  if (!response.ok || payload?.success !== true) throw new Error("Attachment metadata unavailable");
+  if (!response.ok || payload?.success !== true) {
+    throw Object.assign(new Error("Attachment metadata unavailable"), { status: response.status });
+  }
   const publicMarker = response.headers.get("X-PWMAX-Public-Metadata") === "1";
   if (allowRawSchedule && !Array.isArray(payload.items) && payload.data) {
     const detail = payload.data;

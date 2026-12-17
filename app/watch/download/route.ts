@@ -16,15 +16,21 @@ export async function GET(request: Request) {
       !/^\/[^?#]+\.pdf$/i.test(path)) return fail(400);
 
   const schedule = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, request.signal)
-    .catch(() => null);
-  if (!schedule) return fail(503);
+    .catch(error => {
+      if (error?.status === 401 || error?.status === 403) return fail(403);
+      if (error?.status === 404) return fail(404);
+      if (error?.status === 429) return fail(429);
+      return fail(error instanceof TypeError ? 502 : 503);
+    });
+  if (schedule instanceof Response) return schedule;
   try {
     const file = schedule.items.find((row: { kind: string; url?: string }) =>
       (row.kind === "note" || row.kind === "dpp_pdf") && row.url === "https://static.pw.live" + path);
     if (!file?.url) return fail(404);
 
     const pdf = await fetch(file.url, {
-      credentials: "omit", redirect: "error", cache: "no-store", signal: request.signal,
+      credentials: "omit", redirect: "error", signal: request.signal,
+      headers: { accept: "application/pdf, application/octet-stream", referer: "https://study.pwmax.live/watch" },
     });
     const type = pdf.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (pdf.status !== 200 || !pdf.body) {
@@ -44,6 +50,6 @@ export async function GET(request: Request) {
       "X-Content-Type-Options": "nosniff",
     } });
   } catch {
-    return fail(502);
+    return fail(424);
   }
 }
