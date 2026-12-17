@@ -380,7 +380,7 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
     (payload.metadataOnly === false || detail.metadataOnly === false) &&
     payload.metadataOnly !== true && detail.metadataOnly !== true;
   const denied = (row: any) => row?.authorized === false || row?.entitled === false ||
-    row?.available === false || row?.metadataOnly === true || row?.restricted === true ||
+    row?.available === false || row?.metadataOnly === true || row?.restricted === true || row?.restrictContent === true ||
     row?.restrictedSchedule === true || row?.platformRestricted === true;
   const context = {
     chapterId: [detail.chapterId, detail.chapter?._id].find(id),
@@ -408,7 +408,7 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
       if (!publicEnvelope || denied(detail) || denied(payload) || denied(homework) || denied(file)) continue;
       // Legacy active documents advertise permitted actions on the parent homework.
       // An explicit denial always wins over those actions.
-      const legacyDocument = file.available == null && file.type === "document" &&
+      const legacyDocument = file.available == null && (file.type === "document" || file.type === "ADMIN") &&
         homework.batchSubjectId === batchSubjectId && file.baseUrl && file.key;
       if (file.available !== true && !legacyDocument) continue;
       const actions = Array.isArray(homework.actions) ? homework.actions : [];
@@ -435,8 +435,12 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
       const quiz = part?.dppQuizDetails || exercise.dppQuizDetails || exercise;
       const test = part?.exerciseId || quiz.test;
       const testId = [test?._id, quiz.testId, quiz.dppTestId].find(id);
+      // Schedule Exercise._id is the content identifier. The embedded
+      // exerciseId._id identifies the test; content[]._id is just the row ID.
+      const scheduleExercise = exercise.type === "Exercise" && exercise.status === "Active" &&
+        id(exercise._id) && id(part?.exerciseId?._id);
       const dppId = [part?.dppId, part?.contentId, quiz.contentId, quiz.dppId, quiz.exerciseId,
-        exercise.dppId, exercise.contentId, part?.exerciseId?._id].find(id);
+        exercise.dppId, exercise.contentId, scheduleExercise ? exercise._id : undefined].find(id);
       if (testId || /^(dpp_quiz|dpp_test)$/i.test(first(quiz.type, quiz.kind))) kinds.add("dpp_test");
       const chain = [exercise, part, quiz, test].filter(Boolean);
       if (!publicEnvelope || denied(payload) || denied(detail) || chain.some(denied) ||
@@ -444,7 +448,9 @@ function rawScheduleAttachmentMetadata(payload: any, batchId: string, subjectId:
             (row.batchSubjectId != null && row.batchSubjectId !== batchSubjectId) ||
             (row.scheduleId != null && row.scheduleId !== scheduleId) ||
             (row.status && /^(inactive|deleted|disabled)$/i.test(row.status)))) continue;
-      const canStart = chain.some(row => row.available === true || row.authorized === true ||
+      const canOpenExercise = scheduleExercise && exercise.restrictContent === false &&
+        rows(exercise.actions).includes("Open");
+      const canStart = canOpenExercise || chain.some(row => row.available === true || row.authorized === true ||
         row.entitled === true || rows(row.actions).includes("Start"));
       const chapterId = [quiz.chapterId, exercise.chapterId, context.chapterId].find(id);
       const sourceSubjectId = [context.sourceSubjectId, quiz.subjectId, exercise.subjectId].find(id);

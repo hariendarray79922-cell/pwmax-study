@@ -52,3 +52,19 @@ test("Watch separates PDF view, download and DPP start", () => {
   assert.match(watch, /markAssessmentClick\(sessionStorage, batchId, item.testId\)/);
   assert.match(watch, /onClick=\{\(\) => startDpp\(att\)\}>Start/);
 });
+
+test("resource tabs only display Timeline and Attachments", () => {
+  const tabs = watch.slice(watch.indexOf('className="resource-switch"'),watch.indexOf('className="panel-body timeline-body"'));
+  assert.equal(tabs.match(/<button/g)?.length,2);
+  assert.match(tabs,/Timeline/);
+  assert.match(tabs,/Attachments/);
+  assert.doesNotMatch(watch,/setComments|comments-body|setActivePanel\(["']comments/);
+});
+
+test("Watch DPP launch includes the topic player mode and context", () => {
+  const launch = watch.slice(watch.indexOf("function startDpp("),watch.indexOf("const toggleAttachments"));
+  assert.match(launch,/mode:"dpp", cohortId:batchId, title:item.title/);
+  assert.match(launch,/topicId:item.chapterId, chapterId:item.chapterId/);
+  assert.match(launch,/exerciseId:item.dppId, dppId:item.dppId/);
+  assert.match(launch,/router.push\("\/study\/tests\/" \+ encodeURIComponent\(item.testId\)/);
+});

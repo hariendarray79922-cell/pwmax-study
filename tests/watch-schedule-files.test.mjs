@@ -58,3 +58,53 @@ for (const scenario of ["unmarked","metadata only","denied","wrong host","no dow
 test("rejects schedule from a different subject",async t=>{
   await assert.rejects(read(t,{homeworkIds:[homework()]},{subject:"2".repeat(24)}));
 });
+
+function adminFile(name) {
+  const hw = homework(name);
+  hw.attachmentIds[0].type = "ADMIN";
+  hw.attachmentIds[0].key = "org/ADMIN/" + name;
+  return hw;
+}
+
+function quizExercise() {
+  return {
+    _id:dppId, type:"Exercise", status:"Active", restrictContent:false,
+    actions:["Open","Download","Print"], subjectId:"", chapterId:"",
+    content:[{_id:"3".repeat(24),exerciseId:{
+      _id:testId, name:"DPP 01", totalQuestions:16, totalMarks:64, maxDuration:16
+    }}]
+  };
+}
+
+test("an active schedule can supply two ADMIN PDFs and a separate quiz", async t => {
+  const items = await read(t, {
+    homeworkIds:[adminFile("notes.pdf")],
+    dpp:{_id:"4".repeat(24),homeworkIds:[adminFile("practice.pdf")]},
+    exerciseIds:[quizExercise()]
+  });
+  assert.deepEqual(items.map(item=>item.kind),["note","dpp_pdf","dpp_test"]);
+  assert.equal(items[0].url,"https://static.pw.live/org/ADMIN/notes.pdf");
+  assert.equal(items[1].url,"https://static.pw.live/org/ADMIN/practice.pdf");
+  const q = items[2];
+  assert.deepEqual([q.testId,q.dppId,q.sourceSubjectId,q.batchSubjectId,q.chapterId],
+    [testId,dppId,sourceId,batchSubjectId,chapterId]);
+  assert.deepEqual([q.totalQuestions,q.totalMarks,q.durationMinutes],[16,64,16]);
+});
+
+test("explicit DPP content ID wins over schedule fallbacks", async t => {
+  const ex = quizExercise();
+  ex.content[0].contentId = "9".repeat(24);
+  const items = await read(t,{exerciseIds:[ex]});
+  assert.equal(items[0].dppId,ex.content[0].contentId);
+});
+
+for (const patch of [{restrictContent:true},{available:false},{status:"Inactive"},{actions:[]}]) {
+  test("exercise action respects " + JSON.stringify(patch), async t => {
+    const items = await read(t,{exerciseIds:[{...quizExercise(),...patch}]});
+    assert.ok(items.every(item=>!item.testId && !item.dppId));
+  });
+}
+test("an unmarked raw response does not publish ADMIN files or quiz links", async t=>{
+  const items = await read(t,{homeworkIds:[adminFile("notes.pdf")], exerciseIds:[quizExercise()]},{marker:false});
+  assert.ok(items.every(item=>!item.url && !item.testId && !item.dppId));
+});

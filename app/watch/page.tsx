@@ -22,6 +22,7 @@ type Attachment = {
   id: string; title: string; kind: "note" | "dpp_pdf" | "dpp_test";
   url?: string; testId?: string; dppId?: string; chapterId?: string;
   batchSubjectId?: string; sourceSubjectId?: string;
+  totalQuestions?: number; totalMarks?: number; durationMinutes?: number;
 };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
@@ -266,12 +267,12 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  const [activePanel, setActivePanel] = useState<'none' | 'timeline' | 'attachments' | 'comments' | 'polls'>('none');
+  const [activePanel, setActivePanel] = useState<'none' | 'timeline' | 'attachments' | 'polls'>('none');
   const [fileStatus, setFileStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [fileMessage, setFileMessage] = useState("");
   const [downloading, setDownloading] = useState("");
+  const [unavailableFiles, setUnavailableFiles] = useState(false);
   const [fileAttempt, setFileAttempt] = useState(0);
-  const [comments, setComments] = useState<Array<{user:string; text:string}>>([]);
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
   const [pollAnswers, setPollAnswers] = useState<Record<string, SavedPollAnswer>>({});
@@ -713,7 +714,6 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
     setPollAnswers({});
     setPollStartedAt({});
     autoOpenedPollsRef.current.clear();
-    setComments([]);
     setAttachments([]);
     setActivePanel('none');
     setFileStatus("idle");
@@ -1020,7 +1020,6 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
                 clearkey: g?.clearkey || null,
                 timeline: Array.isArray(g?.timeline) ? g.timeline : [],
                 recordedPolls: Array.isArray(g?.recordedPolls) ? g.recordedPolls : [],
-                comments: Array.isArray(g?.comments) ? g.comments : [],
               },
             }
           : rawJson;
@@ -1267,7 +1266,7 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
   }, []);
 
 
-  // Timeline, recorded polls and comments come from playback. Files use schedule-details.
+  // Timeline and recorded polls come from playback. Files use schedule-details.
   function applyResources(payload: any) {
     const data = payload?.getVideoURL ?? payload?.data;
     const slides = data?.timeline ?? payload?.data?.timeline;
@@ -1275,14 +1274,6 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
     if (playbackKind !== "recorded") return;
     const polls = data?.recordedPolls ?? payload?.data?.recordedPolls;
     if (Array.isArray(polls) && polls.length) setLecturePolls(polls);
-    const messages = data?.comments ?? payload?.data?.comments;
-    if (Array.isArray(messages) && messages.length) {
-      setComments(messages.slice(0,900).flatMap((row:any) => {
-        const text = s(row?.message || row?.text || row?.comment);
-        const user = s(row?.createdBy?.name || row?.user?.name || row?.name) || "Student";
-        return text ? [{user, text}] : [];
-      }));
-    }
   }
 
   // Reuse Study's subject mapping without a second metadata fetch on Watch.
@@ -1301,23 +1292,32 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
     const { signal } = controller;
     setFileMessage("");
     setFileStatus("loading");
+    setUnavailableFiles(false);
     setAttachments([]);
     void readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, signal).then(data => {
       if (signal.aborted) return;
+      let unavailable = false;
       const seen = new Set<string>();
       const items: Attachment[] = data.items.flatMap((row: any, index: number) => {
         const kind = row.kind;
         if (kind === "dpp_test") {
           const required = [batchId, row.testId, row.dppId, scheduleId, row.batchSubjectId || subjectId,
             row.sourceSubjectId || params.subjectId, row.chapterId || search.get("chapterId")];
-          if (!required.every(value => /^[a-f0-9]{24}$/i.test(s(value)))) return [];
-        } else if (!row.url) return [];
+          if (!required.every(value => /^[a-f0-9]{24}$/i.test(s(value)))) {
+            unavailable = true;
+            return [];
+          }
+        } else if (!row.url) {
+          unavailable = true;
+          return [];
+        }
         const title = s(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
         const id = kind + "|" + (row.url || row.testId || row.dppId || index);
         if (seen.has(id)) return [];
         seen.add(id);
         return [{ ...row, id, title, chapterId:row.chapterId || search.get("chapterId") || undefined }];
       });
+      setUnavailableFiles(unavailable);
       setAttachments(items);
       setFileStatus("ready");
     }).catch(() => {
@@ -1327,14 +1327,15 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
   }, [activePanel, batchId, subjectId, params.subjectId, scheduleId, fileAttempt, search]);
 
   function startDpp(item: Attachment) {
-    if (!item.testId || !item.dppId) return;
+    if (!item.testId || !item.dppId || !item.chapterId) return;
     const query = new URLSearchParams({
       batchId, testId:item.testId, exerciseId:item.dppId, dppId:item.dppId,
       source:"dpp", testSource:"BATCH_QUIZ", batchScheduleId:scheduleId,
+      mode:"dpp", cohortId:batchId, title:item.title,
+      topicId:item.chapterId, chapterId:item.chapterId,
       batchSubjectId:item.batchSubjectId || subjectId,
       subjectId:item.sourceSubjectId || params.subjectId || subjectId,
     });
-    if (item.chapterId) query.set("chapterId", item.chapterId);
     try { markAssessmentClick(sessionStorage, batchId, item.testId); } catch {}
     videoRef.current?.pause();
     try { youtubePlayerRef.current?.pauseVideo?.(); } catch {}
@@ -2793,7 +2794,7 @@ if (isKeyRequest) {
           <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel resource-panel'}>
             <div className="panel-head">
                <span>
-                 {{polls:"Poll", timeline:"Timeline", attachments:"Attachments", comments:"Comments"}[activePanel]}
+                 {{polls:"Poll", timeline:"Timeline", attachments:"Attachments"}[activePanel]}
                </span>
                <button type="button" className="panel-actions panel-close-button"
                  onClick={() => { setSelectedPollId(null); setActivePanel('none'); }}
@@ -2863,15 +2864,7 @@ if (isKeyRequest) {
               />
             )}
 
-            {activePanel === "comments" && (
-              <div className="panel-body comments-body">
-                {comments.map((row, index) => (
-                  <article key={index}><strong>{row.user}</strong><p>{row.text}</p></article>
-                ))}
-              </div>
-            )}
-
-            {(activePanel === 'comments' || activePanel === 'timeline' || activePanel === 'attachments') && (
+            {(activePanel === 'timeline' || activePanel === 'attachments') && (
               <div className="resource-switch" role="group" aria-label="Lecture resources">
                 <button type="button" aria-pressed={activePanel === 'timeline'} onClick={() => setActivePanel('timeline')}>
                   <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4"/></svg>
@@ -2881,11 +2874,6 @@ if (isKeyRequest) {
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l9-9"/></svg>
                   Attachments
                 </button>
-                {comments.length > 0 && (
-                  <button type="button" aria-pressed={activePanel === "comments"} onClick={() => setActivePanel("comments")}>
-                    Comments
-                  </button>
-                )}
               </div>
             )}
 
@@ -2921,12 +2909,21 @@ if (isKeyRequest) {
                     <div className="goal-goal-spinner" aria-hidden="true" />Loading attachments…
                   </div>
                 ) : attachments.length === 0 ? (
-                  <p className="file-message">No attachments available.</p>
+                  <p className="file-message">{unavailableFiles
+                    ? "This schedule lists resources without usable links or quiz details. Check access in your account."
+                    : "No attachments available."}</p>
                 ) : attachments.map(att => (
                   <article key={att.id} className="attachment-card">
                     <div className="att-info">
                       <div className="att-kind">{att.kind === "dpp_test" ? "DPP Quiz" : att.kind === "dpp_pdf" ? "DPP PDF" : "Class Notes"}</div>
                       <div className="att-title">{att.title}</div>
+                      {att.kind === "dpp_test" && (
+                        <div className="quiz-stats">{[
+                          att.totalQuestions && Number(att.totalQuestions) > 0 ? att.totalQuestions + " questions" : "",
+                          att.totalMarks && Number(att.totalMarks) > 0 ? att.totalMarks + " marks" : "",
+                          att.durationMinutes && Number(att.durationMinutes) > 0 ? att.durationMinutes + " min" : "",
+                        ].filter(Boolean).join(" · ")}</div>
+                      )}
                     </div>
                     {att.kind === "dpp_test" ? (
                       <button className="start-dpp" type="button" aria-label={"Start " + att.title}
@@ -3126,7 +3123,6 @@ if (isKeyRequest) {
         }
         .ask-ai span { color:#c0aeff; }
         .ask-ai:enabled:hover { background:#5647d9; }
-        .comments-body { padding:18px; overflow-wrap:anywhere; font-size:14px; line-height:1.5; }
         .ask-ai:disabled { cursor:default; opacity:1; -webkit-text-fill-color:currentColor; }
         .file-message { padding:18px; color:#c5c4d0; text-align:center; }
         .file-message button { padding:8px 16px; border:none; border-radius:8px; cursor:pointer; }
@@ -3141,14 +3137,12 @@ if (isKeyRequest) {
         .attachment-card button:hover { background:#42398e; }
         .attachment-card button:disabled { opacity:.65; cursor:wait; }
         .attachment-card button:focus-visible { outline:2px solid #b9afff; outline-offset:2px; }
-        .attachment-card .start-dpp { width:auto; padding:0 16px; font-weight:600; background:#5548e5; }
+        .quiz-stats { color:#c2c1d0; font-size:12px; line-height:1.6; }
+        .quiz-stats:empty { display:none; }
+        .attachment-card .start-dpp { flex:none; width:auto; padding:0 16px; font-weight:600; background:#5548e5; }
         @media (orientation:landscape) and (max-width:640px) {
           .attachments-body .attachment-card { flex-direction:column; align-items:flex-start; }
         }
-        .comments-body article { border-bottom:1px solid #30303b; margin-bottom:12px; }
-        .comments-body strong { color:#bdb7ff; }
-        .resource-switch:has(button:nth-child(3)) { flex-wrap:wrap; }
-        .resource-switch:has(button:nth-child(3)) svg { display:none; }
         @media (max-width:900px) {
           .ask-ai { font-size:11px; height:28px; padding:0 6px; }
           .ask-ai span { display:none; }
@@ -3307,7 +3301,7 @@ if (isKeyRequest) {
           .player-wrapper.mobile-landscape-wide .video-element {
             width:100%;height:100%;object-fit:contain;transform:none;
           }
-          /* In wide mode the video and selected Comments/Timeline/Polls/
+          /* In wide mode the video and selected Timeline/Polls/
              Attachments panel sit side by side, like desktop Watch.
              Do NOT hide the panel: it previously made every panel button
              appear broken while zoomed. */
@@ -3370,7 +3364,7 @@ if (isKeyRequest) {
           /* Mobile portrait uses a HALF-HEIGHT video stage, as requested:
              - panel closed: keep playback within the upper 50dvh, with
                proportional video and bottom-positioned transport controls;
-             - panel open: compact 16:9 video at the top and Comments/Timeline/
+             - panel open: compact 16:9 video at the top and Timeline/
                Poll/Attachments below. Mobile landscape zoom is unchanged. */
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block; }
           .video-element { width: 100%; height: 100%; object-fit:contain; }
