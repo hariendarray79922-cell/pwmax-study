@@ -2,6 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { readStudyVpsScheduleAttachments, studySubjectId, vpsBatchMetadata } from "../../lib/study-vps-metadata";
+import { markAssessmentClick } from "../../lib/assessment-launch-intent";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
@@ -15,7 +17,11 @@ import { clampDvrTarget, normalizeDvrWindow, seekTargetFromRatio } from "./live-
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
 type Slide = { id: string; url: string; time: number; label: string };
-type Attachment = { id: string; title: string; url: string; kind: string };
+type Attachment = {
+  id: string; title: string; kind: "note" | "dpp_pdf" | "dpp_test";
+  url?: string; testId?: string; dppId?: string; chapterId?: string;
+  batchSubjectId?: string; sourceSubjectId?: string;
+};
 
 function s(v: unknown) { return String(v ?? "").trim(); }
 function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
@@ -97,7 +103,7 @@ function loadShakaFromCdn(): Promise<any> {
   if (current?.Player) return Promise.resolve(current);
   if (shakaLoadPromise) return shakaLoadPromise;
 
-  shakaLoadPromise = new Promise((resolve, reject) => {
+  shakaLoadPromise = new Promise<any>((resolve, reject) => {
     const done = () => {
       const shaka = (window as any).shaka;
       if (shaka?.Player) resolve(shaka);
@@ -109,7 +115,13 @@ function loadShakaFromCdn(): Promise<any> {
     script.crossOrigin = "anonymous";
     script.addEventListener("load", done, { once: true });
     script.addEventListener("error", () => reject(new Error("Network Error.")), { once: true });
+    const timeout = window.setTimeout(() => reject(new Error("Player download timed out.")), 15000);
+    script.addEventListener("load", () => window.clearTimeout(timeout), { once:true });
+    script.addEventListener("error", () => window.clearTimeout(timeout), { once:true });
     document.head.appendChild(script);
+  }).catch(error => {
+    shakaLoadPromise = null;
+    throw error;
   });
   return shakaLoadPromise;
 }
@@ -157,7 +169,7 @@ function loadYouTubeIframeApi(): Promise<any> {
   return youtubeIframeApiPromise;
 }
 
-function WatchVideoInner() {
+function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
   const router = useRouter();
   const search = useSearchParams();
   const nativePlaybackDevice =
@@ -219,8 +231,9 @@ function WatchVideoInner() {
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [timedOut, setTimedOut] = useState(false);
   const [playing, setPlaying] = useState(false);
   const xpActiveSecondsRef = useRef(0);
   const xpQueuedSinceFlushRef = useRef(0);
@@ -252,10 +265,9 @@ function WatchVideoInner() {
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  const [activePanel, setActivePanel] = useState<'none' | 'ai' | 'timeline' | 'attachments' | 'comments' | 'polls'>('none');
-  const [question, setQuestion] = useState("");
-  const [questionTime, setQuestionTime] = useState("");
-  const [copyStatus, setCopyStatus] = useState("");
+  const [activePanel, setActivePanel] = useState<'none' | 'timeline' | 'attachments' | 'comments' | 'polls'>('none');
+  const [fileStatus, setFileStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [fileAttempt, setFileAttempt] = useState(0);
   const [comments, setComments] = useState<Array<{user:string; text:string}>>([]);
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
@@ -457,6 +469,9 @@ function WatchVideoInner() {
                 visibleWidth * visibleHeight >= rect.width * rect.height * 0.5) {
               try { event.target.playVideo(); } catch {}
             }
+          },
+          onError: (event: any) => {
+            if (!cancelled) setError("YouTube playback unavailable (error " + Number(event?.data || 0) + ").");
           },
           onPlaybackRateChange: (event: any) => {
             if (!cancelled) setYoutubeRate(Number(event?.data || 1));
@@ -698,9 +713,7 @@ function WatchVideoInner() {
     setComments([]);
     setAttachments([]);
     setActivePanel('none');
-    setQuestion("");
-    setQuestionTime("");
-    setCopyStatus("");
+    setFileStatus("idle");
     setIsLiveStream(false);
     setDetectedLiveStartMs(NaN);
     isVODRef.current = false;
@@ -738,7 +751,7 @@ function WatchVideoInner() {
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
     if (playbackKind !== 'recorded' || (!playing && displayCurrent <= 0) || isDragging || isYoutubeVideo ||
-        activePanel === 'ai' || (activePanel === 'polls' && selectedPollId !== null) ||
+        (activePanel === 'polls' && selectedPollId !== null) ||
         !Number.isFinite(displayCurrent)) return;
     // Seeking past the recorded timestamp starts one not-yet-opened poll.
     // Open latest eligible event only; never stack every earlier poll.
@@ -968,7 +981,6 @@ function WatchVideoInner() {
         playbackDeviceMode !== 'pending' ||
         mediaProbeReady || !params.parentId || !effectiveScheduleId) return;
     let cancelled = false;
-    let redirecting = false;
     const controller = new AbortController();
     async function identifyVideoSource() {
       try {
@@ -1011,51 +1023,51 @@ function WatchVideoInner() {
           : rawJson;
         if (cancelled) return;
         if (response.status === 401 || response.status === 403 || payload?.code === 'PW_PLAYBACK_ACCESS_DENIED') {
-          setVideoPayload({
-            success: false,
-            code: payload?.code || 'PW_PLAYBACK_ACCESS_DENIED',
-            message: response.status === 403 || payload?.code === 'PW_PLAYBACK_ACCESS_DENIED'
-              ? `यह लेक्चर अभी प्लेबैक के लिए उपलब्ध नहीं है (Access Denied) — scheduleId: ${effectiveScheduleId}`
-              : (payload?.message || "Unauthorized stream access."),
-          });
-          setPlaybackDeviceMode('DASH');
+          setError(response.status === 403 || payload?.code === "PW_PLAYBACK_ACCESS_DENIED"
+            ? "Access denied for this lecture. Check your batch access."
+            : "Your session has expired. Sign in again from Study.");
           return;
         }
-        if (response.ok && payload?.success) {
-          applyResources(rawJson);
-          const media = classifyWatchMedia(payload, playbackKind === 'live' ? 'live' : 'recorded');
-          if (media.kind === 'youtube') {
-            setVideoPayload({ ...payload, data: { ...payload.data, url: media.url, isYoutube: true, urlType: 'youtube' } });
-            setPlaybackDeviceMode('DASH'); // Original iframe controls work; Shaka is skipped.
-            return;
+        if (!response.ok || !payload?.success || !payload?.data?.url) {
+          // A live lecture may still be available through the alternate container.
+          if (playbackKind !== "live" || response.status === 429) {
+            setError(s(payload?.message) || (response.ok ? "No video URL available." : `Playback request failed (HTTP ${response.status}).`));
           }
-          if (media.kind === 'owned-hls') {
-            // Only the authorized backend marks owned/licensed Cloudflare Stream assets.
-            resolvedDirectStreamRef.current = mediaKey;
-            setVideoPayload({
-              ...payload,
-              data: { ...payload.data, url: media.url, requestedContainerType: 'HLS' }
-            });
-            setPlaybackDeviceMode('HLS'); // PW MAX custom Shaka controls, no YouTube iframe.
-            return;
-          }
-          if (playbackKind === 'live' && media.kind === 'live-hls') {
-            resolvedDirectStreamRef.current = mediaKey;
-            setVideoPayload({
-              ...payload,
-              data: { ...payload.data, url: media.url, requestedContainerType: 'HLS' }
-            });
-            setPlaybackDeviceMode('HLS'); // Live starts immediately without device selection.
-            return;
-          }
-          if (playbackKind === 'recorded' && payload?.data?.url) {
-            signedDashProbeRef.current = { key: mediaKey, at: Date.now(), payload };
-          }
+          return;
+        }
+        applyResources(rawJson);
+        const media = classifyWatchMedia(payload, playbackKind === 'live' ? 'live' : 'recorded');
+        if (media.kind === 'youtube') {
+          setVideoPayload({ ...payload, data: { ...payload.data, url: media.url, isYoutube: true, urlType: 'youtube' } });
+          setPlaybackDeviceMode('DASH'); // Original iframe controls work; Shaka is skipped.
+          return;
+        }
+        if (media.kind === 'owned-hls') {
+          // Only the authorized backend marks owned/licensed Cloudflare Stream assets.
+          resolvedDirectStreamRef.current = mediaKey;
+          setVideoPayload({
+            ...payload,
+            data: { ...payload.data, url: media.url, requestedContainerType: 'HLS' }
+          });
+          setPlaybackDeviceMode('HLS'); // PW MAX custom Shaka controls, no YouTube iframe.
+          return;
+        }
+        if (playbackKind === 'live' && media.kind === 'live-hls') {
+          resolvedDirectStreamRef.current = mediaKey;
+          setVideoPayload({
+            ...payload,
+            data: { ...payload.data, url: media.url, requestedContainerType: 'HLS' }
+          });
+          setPlaybackDeviceMode('HLS'); // Live starts immediately without device selection.
+          return;
+        }
+        if (playbackKind === 'recorded' && payload?.data?.url) {
+          signedDashProbeRef.current = { key: mediaKey, at: Date.now(), payload };
         }
       } catch (err: any) {
-        if (!cancelled && err?.name !== 'AbortError') console.warn('Video type lookup unavailable', err);
+        if (!cancelled && err?.name !== "AbortError") setError("Could not reach the video server. Check your connection.");
       } finally {
-        if (!cancelled && !redirecting) setMediaProbe({ key: mediaKey, finished: true });
+        if (!cancelled) setMediaProbe({ key: mediaKey, finished: true });
       }
     }
     void identifyVideoSource();
@@ -1095,7 +1107,7 @@ function WatchVideoInner() {
   // Always declare the normal lecture resolver hook unconditionally. Its
   // body opts out for direct/solution URLs so the hooks order never changes.
   useEffect(() => {
-    if (params.sourceUrl) return;
+    if (params.sourceUrl || (error && playbackDeviceMode === 'pending')) return;
     if (isYoutubeVideo || resolvedDirectStreamRef.current === mediaKey) return;
     if (!params.parentId || !params.childId ||
         playbackKind === 'checking') return;
@@ -1105,6 +1117,7 @@ function WatchVideoInner() {
     if (playbackKind === 'recorded' && playbackDeviceMode === 'pending') return;
     let cancelled = false;
 
+    const controller = new AbortController();
     async function requestContainer(container: 'DASH' | 'HLS') {
       const cached = signedDashProbeRef.current;
       if (container === 'DASH' && cached && cached.key === mediaKey && Date.now() - cached.at < 30_000) {
@@ -1122,8 +1135,12 @@ function WatchVideoInner() {
       if (container === 'DASH' && search.get('dashProbe') === '1') {
         qs.set('dashProbe', '1');
       }
-      const apiRes = await fetch(`https://api-v2.pwmax.live/api/resolver?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
+      const apiRes = await fetch(`https://api-v2.pwmax.live/api/resolver?${qs.toString()}`, { credentials: 'include', cache: 'no-store', signal: controller.signal });
       const rawJson = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) return {
+        success:false, status:apiRes.status,
+        message:s(rawJson?.message) || `Playback request failed (HTTP ${apiRes.status}).`
+      };
       const g = rawJson?.getVideoURL || null;
       if (!g) return rawJson;
       const clearKeyPair = g?.clearkey?.kid && g?.clearkey?.key
@@ -1156,6 +1173,7 @@ function WatchVideoInner() {
           if (cancelled) return;
           if (payload?.success) applyResources(payload);
           last = payload;
+          if ([401, 403, 429].includes(payload?.status) || payload?.code === "PW_PLAYBACK_ACCESS_DENIED") break;
           const rawUrl = s(payload?.data?.url);
           const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
           // Recorded HLS must really point to an m3u8 playlist. A server
@@ -1188,15 +1206,17 @@ function WatchVideoInner() {
             return;
           }
         }
-        if (!cancelled) setVideoPayload(last || {});
-      } catch (e) {
-        console.error("Pre-fetch failed", e);
+        if (!cancelled) setError(s(last?.message) || (playbackKind === "live"
+          ? "Live stream is unavailable. The class may not have started yet."
+          : "No playable video was returned."));
+      } catch {
+        if (!cancelled) setError("Could not reach the video server. Check your connection.");
       }
     }
 
     setVideoPayload(null);
     void preFetchUrl();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [params.parentId, effectiveScheduleId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, search]);
   useEffect(() => {
     if (activePanel !== 'timeline' || !activeSlideId) return;
@@ -1244,23 +1264,11 @@ function WatchVideoInner() {
   }, []);
 
 
-  // Read optional resources only from the authorized playback response.
+  // Timeline, recorded polls and comments come from playback. Files use schedule-details.
   function applyResources(payload: any) {
     const data = payload?.getVideoURL ?? payload?.data;
     const slides = data?.timeline ?? payload?.data?.timeline;
     if (Array.isArray(slides) && slides.length) applyTimelineData({ slides: slides.filter(Boolean) });
-    const rows = data?.attachments ?? payload?.data?.attachments;
-    if (Array.isArray(rows) && rows.length) {
-      setAttachments(rows.flatMap((row: any, index: number) => {
-        if (row?.kind !== "note" && row?.kind !== "dpp_pdf") return [];
-        try {
-          const url = new URL(row.url);
-          if (url.protocol !== "https:" || url.username || url.password || !/\.pdf$/i.test(url.pathname)) return [];
-          return [{id:String(index), title:s(row.title) || (row.kind === "note" ? "Class Notes" : "DPP PDF"),
-            kind:row.kind, url:url.href}];
-        } catch { return []; }
-      }));
-    }
     if (playbackKind !== "recorded") return;
     const polls = data?.recordedPolls ?? payload?.data?.recordedPolls;
     if (Array.isArray(polls) && polls.length) setLecturePolls(polls);
@@ -1272,6 +1280,54 @@ function WatchVideoInner() {
         return text ? [{user, text}] : [];
       }));
     }
+  }
+
+  // Reuse Study's subject mapping without a second metadata fetch on Watch.
+  const batchId = params.batchId;
+  const subjectId = studySubjectId({
+    batchSubjectId: search.get("batchSubjectId") || videoPayload?.getVideoURL?.batchSubjectId || videoPayload?.data?.batchSubjectId,
+    subjectId: params.subjectId,
+  }, vpsBatchMetadata.get(batchId)?.payload?.data?.subjects ?? []) || params.subjectId;
+  const scheduleId = effectiveScheduleId;
+  useEffect(() => {
+    if (activePanel !== "attachments") {
+      setFileStatus("idle");
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFileStatus("loading");
+    setAttachments([]);
+    void readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, signal).then(data => {
+      if (signal.aborted) return;
+      const seen = new Set<string>();
+      const items: Attachment[] = data.items.flatMap((row: any, index: number) => {
+        const kind = row.kind;
+        const title = s(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
+        const id = kind + "|" + (row.url || row.testId || row.dppId || index);
+        if (seen.has(id)) return [];
+        seen.add(id);
+        return [{ ...row, id, title }];
+      });
+      setAttachments(items);
+      setFileStatus("ready");
+    }).catch(() => {
+      if (!signal.aborted) setFileStatus("error");
+    });
+    return () => controller.abort();
+  }, [activePanel, batchId, subjectId, scheduleId, fileAttempt]);
+
+  function attachmentHref(item: Attachment) {
+    if (item.kind !== "dpp_test") return item.url;
+    if (!item.testId || !item.dppId) return;
+    const query = new URLSearchParams({
+      batchId, testId:item.testId, exerciseId:item.dppId, dppId:item.dppId,
+      source:"dpp", testSource:"BATCH_QUIZ", batchScheduleId:scheduleId,
+      batchSubjectId:item.batchSubjectId || subjectId,
+      subjectId:item.sourceSubjectId || params.subjectId || subjectId,
+    });
+    if (item.chapterId) query.set("chapterId", item.chapterId);
+    return "/study/tests/" + encodeURIComponent(item.testId) + "?" + query.toString();
   }
 
   const toggleAttachments = () => {
@@ -1305,7 +1361,7 @@ function WatchVideoInner() {
     let mediaRenewalTimer: ReturnType<typeof setTimeout> | null = null;
     let mediaRenewalAbort: AbortController | null = null;
     async function boot() {
-      setLoading(true); setError("");
+      setLoading(true); setIsBuffering(false); setError("");
       if (!params.sourceUrl && (!params.parentId || !params.childId)) { setError("Missing URL parameters."); setLoading(false); return; }
       
       if (isYoutubeVideo) {
@@ -1448,11 +1504,14 @@ function WatchVideoInner() {
         renewedMediaRoot = proxyUrl;
         previousMediaRoots[0] = proxyUrl;
 
+        if (cancelled) return;
         const shaka: any = await loadShakaFromCdn();
+        if (cancelled) return;
         shaka.polyfill.installAll();
         const player = new shaka.Player();
-        await player.attach(video);
         playerRef.current = player;
+        await player.attach(video);
+        if (cancelled) return;
 
         const signedDirectHlsRootUrl =
           playbackDeviceMode === 'HLS' &&
@@ -1541,6 +1600,7 @@ if (isKeyRequest) {
         });
 
         player.addEventListener('buffering', (e: any) => {
+          if (cancelled) return;
           if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
           if (e.buffering) {
             bufferingTimerRef.current = setTimeout(() => setIsBuffering(true), 500);
@@ -1613,12 +1673,16 @@ if (isKeyRequest) {
         player.addEventListener("trackschanged", () => syncQualities(player));
         player.addEventListener("adaptation", () => syncQualities(player));
         player.addEventListener("error", (evt: any) => {
+          if (cancelled) return;
           const detail = evt?.detail || evt;
           const code = Number(detail?.code || 0);
           const httpStatus = Number(detail?.data?.[1] || 0);
-          console.warn('Shaka live/player error', code || detail);
+          if (detail?.severity === 1) return; // Shaka retries recoverable faults.
+          setLoading(false);
           if (code === 1001 && httpStatus) {
             setError(`Stream request failed (HTTP ${httpStatus}).`);
+          } else {
+            setError(code ? `Video playback failed (player error ${code}).` : "Video playback failed.");
           }
         });
 
@@ -1709,7 +1773,9 @@ if (isKeyRequest) {
         
         syncQualities(player);
         setLoading(false);
-        try { await video.play(); } catch {}
+        try { await video.play(); } catch (reason: any) {
+          if (!cancelled && reason?.name === "NotSupportedError") setError("This video format is not supported on your device.");
+        }
       } catch (e: any) {
         if (cancelled) return;
         const code = Number(e?.code || e?.detail?.code || 0);
@@ -1727,6 +1793,7 @@ if (isKeyRequest) {
       cancelled = true;
       if (mediaRenewalTimer) clearTimeout(mediaRenewalTimer);
       mediaRenewalAbort?.abort();
+      if (bufferingTimerRef.current) clearTimeout(bufferingTimerRef.current);
       void destroyPlayer();
     };
   }, [params.parentId, effectiveScheduleId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, search]);
@@ -2153,7 +2220,8 @@ if (isKeyRequest) {
         try { // @ts-ignore
             if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(e){}
     } else {
-        router.back();
+        if (window.history.length > 1) router.back();
+        else router.replace("/study");
     }
   };
 
@@ -2244,16 +2312,25 @@ if (isKeyRequest) {
     else { window.open(att.url, "_blank", "noopener,noreferrer"); }
   };
 
-  const aiPrompt = [params.title + " · " + questionTime, question.trim()].join("\n");
+  const missingIds = !params.sourceUrl && (!params.parentId || !effectiveScheduleId);
+  const choosingDevice = !isYoutubeVideo && !error && !missingIds && !params.sourceUrl &&
+    playbackKind === "recorded" && playbackDeviceMode === "pending" && mediaProbeReady;
+  const waiting = !isYoutubeVideo && !error && !missingIds && !choosingDevice &&
+    (playbackKind === "checking" || playbackDeviceMode === "pending" || !videoPayload || loading || isBuffering);
+
+  // Permit a slow connection to recover while offering an explicit restart.
+  useEffect(() => {
+    setTimedOut(false);
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setTimedOut(true), 25000);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+
+  const problem = missingIds ? "Lecture link incomplete. Reopen the lecture from Study."
+    : error || (waiting && timedOut ? "Video is taking too long to load. Check your connection." : "");
+  const showStatus = Boolean(waiting || problem);
   const askButton = (
-    <button type="button" className="ask-ai" aria-label="Ask AI" title="Ask AI"
-      aria-expanded={activePanel === "ai"} aria-controls="pw-watch-side-panel"
-      onClick={() => {
-        if (activePanel === "ai") { setActivePanel("none"); return; }
-        setQuestionTime(formatTime(isYoutubeVideo ? youtubeCurrent : isLiveStream ? livePlaybackElapsed : displayCurrent));
-        setCopyStatus("");
-        setActivePanel("ai");
-      }}>
+    <button type="button" className="ask-ai" aria-label="Ask AI" title="Ask AI" disabled>
       <span aria-hidden="true">✦</span> Ask AI
     </button>
   );
@@ -2270,9 +2347,7 @@ if (isKeyRequest) {
           onPointerLeave={resetVideoPointer}
           onPointerCancel={resetVideoPointer}
         >
-          {(
-              videoPayload?.success !== false && playbackKind === 'recorded' &&
-              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !effectiveScheduleId)) && !isYoutubeVideo && (
+          {choosingDevice && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                 <h2>Select Playback Device</h2>
@@ -2285,7 +2360,7 @@ if (isKeyRequest) {
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
                 <button className="device-cancel" onClick={() => {
-                  router.back();
+                  handleBackBtn();
                 }}>Cancel</button>
               </div>
             </div>
@@ -2299,6 +2374,9 @@ if (isKeyRequest) {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
                 </svg>
               </button>
+              {error && <div className="youtube-error" role="alert"><span>{error}</span>
+                <button type="button" onClick={onRetry}>Retry</button>
+              </div>}
             </div>
           )}
           {isYoutubeVideo ? (
@@ -2332,7 +2410,7 @@ if (isKeyRequest) {
           {playbackKind === 'recorded' && !isYoutubeVideo &&
             playbackDeviceMode !== 'pending' &&
             Boolean(videoPayload?.data?.url) &&
-            !loading &&
+            !showStatus &&
             Array.isArray(lecturePolls) &&
             lecturePolls.length > 0 && (
             <button type="button" className={"watch-poll-button" + (pollButtonActive ? " is-active" : "")}
@@ -2476,34 +2554,9 @@ if (isKeyRequest) {
               {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
             </div>
           )}
-          {!isYoutubeVideo &&
-            (playbackKind === 'checking' ||
-              (playbackKind === 'recorded' && playbackDeviceMode === 'pending' &&
-                !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && effectiveScheduleId)) ||
-              (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
-            <div className="spinner-overlay" role="status">
-              <div className="goal-goal-spinner" />
-              <span>Loading…</span>
-            </div>
-          )}
-
-          {(loading || isBuffering) && playbackDeviceMode !== 'pending' && !isYoutubeVideo && (
-            <div className="spinner-overlay" role="status">
-              <div className="goal-goal-spinner" />
-              <span>Loading…</span>
-            </div>
-          )}
-
-          {error && playbackDeviceMode !== 'pending' && !isYoutubeVideo && (
-            <div className="spinner-overlay error">
-              <p>⚠️ {error}</p>
-              <button onClick={(e) => { e.stopPropagation(); window.location.reload(); }}>Retry</button>
-            </div>
-          )}
-
           {showHoldIndicator && !isYoutubeVideo && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
 
-          {!isYoutubeVideo && slidePopup && playbackKind === 'recorded' && activePanel !== 'timeline' && (
+          {!isYoutubeVideo && !showStatus && slidePopup && playbackKind === 'recorded' && activePanel !== 'timeline' && (
             <button
               className="slide-popup"
               onClick={(e) => { e.stopPropagation(); setActivePanel('timeline'); }}
@@ -2517,12 +2570,12 @@ if (isKeyRequest) {
 
           {/* Overlay Controls */}
           <div 
-            className={`controls-overlay ${isYoutubeVideo ? 'youtube-overlay' : ''} ${(showControls || !playing || isYoutubeVideo) && playbackDeviceMode !== 'pending' ? 'visible' : 'hidden'}`}
+            className={`controls-overlay ${isYoutubeVideo ? 'youtube-overlay' : ''} ${(showControls || !playing || showStatus || isYoutubeVideo) ? 'visible' : 'hidden'}`}
             onPointerDown={e => e.stopPropagation()}
             onPointerUp={e => e.stopPropagation()}
             onClick={e => {
               e.stopPropagation();
-              if (e.target === e.currentTarget && !isYoutubeVideo) togglePlay();
+              if (e.target === e.currentTarget && !isYoutubeVideo && !showStatus) togglePlay();
             }}
           >
 
@@ -2535,7 +2588,7 @@ if (isKeyRequest) {
               <span className="lecture-title" title={params.title}>{params.title}</span>
               
               <div style={{display:'flex', gap:'10px', alignItems:'center'}}>
-                {!isLiveStream && !loading && !isYoutubeVideo && (
+                {!isLiveStream && !showStatus && !isYoutubeVideo && (
                    <button className="ctrl-btn dot-menu" onClick={handleDownload} title="Download Video">
                       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                    </button>
@@ -2546,9 +2599,21 @@ if (isKeyRequest) {
               </div>
             </div>
 
+            {!isYoutubeVideo && (problem ? (
+              <div className="playback-feedback playback-error" role="alert">
+                <p>{problem}</p>
+                <button type="button" onClick={onRetry}>Retry</button>
+              </div>
+            ) : waiting ? (
+              <div className="playback-feedback" role="status">
+                <div className="goal-goal-spinner" aria-hidden="true" />
+                <span>{isBuffering && !loading ? "Buffering…" : "Loading…"}</span>
+              </div>
+            ) : null)}
+
             {/* One centered Play control when paused. Pointer events from this
                 button never reach the background video tap/play handler. */}
-            {!isYoutubeVideo && !playing && playbackDeviceMode !== "pending" && !loading && !error && (
+            {!isYoutubeVideo && !playing && playbackDeviceMode !== "pending" && !showStatus && (
               <button type="button" className="video-center-play" aria-label="Play video"
                 title="Play" onClick={event => {event.stopPropagation();togglePlay();}}
                 onPointerDown={event => event.stopPropagation()}
@@ -2696,7 +2761,7 @@ if (isKeyRequest) {
           <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel resource-panel'}>
             <div className="panel-head">
                <span>
-                 {{polls:"Poll", ai:"Ask AI", timeline:"Timeline", attachments:"Attachments", comments:"Comments"}[activePanel]}
+                 {{polls:"Poll", timeline:"Timeline", attachments:"Attachments", comments:"Comments"}[activePanel]}
                </span>
                <button type="button" className="panel-actions panel-close-button"
                  onClick={() => { setSelectedPollId(null); setActivePanel('none'); }}
@@ -2774,30 +2839,6 @@ if (isKeyRequest) {
               </div>
             )}
 
-            {activePanel === "ai" && (
-              <div className="panel-body ai-body">
-                <strong>{params.title} · {questionTime}</strong>
-                <label htmlFor="lecture-question">What would you like to ask?</label>
-                <textarea id="lecture-question" rows={5} maxLength={3000} value={question}
-                  placeholder="Describe the concept or paste the question here…"
-                  onChange={event => { setQuestion(event.target.value); setCopyStatus(""); }} />
-                <p>Copy your question with the title and time, then paste it in ChatGPT. The video is not shared.</p>
-                <button type="button" disabled={!question.trim()} onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(aiPrompt);
-                    setCopyStatus("Copied. Paste in ChatGPT.");
-                  } catch {
-                    setCopyStatus("Select and copy the text below.");
-                  }
-                }}>Copy question</button>
-                <span role="status">{copyStatus}</span>
-                {copyStatus.startsWith("Select") && (
-                  <textarea readOnly aria-label="Question to copy" value={aiPrompt} onFocus={e => e.target.select()} />
-                )}
-                <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>
-              </div>
-            )}
-
             {(activePanel === 'comments' || activePanel === 'timeline' || activePanel === 'attachments') && (
               <div className="resource-switch" role="group" aria-label="Lecture resources">
                 <button type="button" aria-pressed={activePanel === 'timeline'} onClick={() => setActivePanel('timeline')}>
@@ -2838,19 +2879,37 @@ if (isKeyRequest) {
 
             {activePanel === 'attachments' && (
               <div className="panel-body attachments-body">
-                {attachments.length === 0 ? (
-                  <p style={{padding: '20px', color: '#aaaab6', textAlign: 'center'}}>No files included with this lecture. Check the batch page for notes and DPP.</p>
-                ) : (
-                  attachments.map(att => (
-                    <a key={att.id} href={att.url} onClick={(e) => handleOpenPdf(e, att)} className="attachment-card">
-                      <div className="att-icon">📄</div>
+                {fileStatus === "error" ? (
+                  <div className="file-message" role="alert">
+                    <p>Could not load lecture attachments. Check your connection or reopen this lecture from Study.</p>
+                    <button type="button" onClick={() => setFileAttempt(n => n + 1)}>Retry</button>
+                  </div>
+                ) : fileStatus !== "ready" ? (
+                  <p className="file-message" role="status">Loading attachments…</p>
+                ) : attachments.length === 0 ? (
+                  <p className="file-message">No attachments for this lecture yet.</p>
+                ) : attachments.map(att => {
+                  const href = attachmentHref(att);
+                  const details = (
+                    <>
+                      <div className="att-icon" aria-hidden="true">{att.kind === "dpp_test" ? "📝" : "📄"}</div>
                       <div className="att-info">
                         <div className="att-title">{att.title}</div>
-                        <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()}</div>
+                        <div className="att-kind">{!href ? "Access required" : att.kind === "dpp_test" ? "Start DPP Quiz" : att.kind === "note" ? "Class Notes" : "DPP PDF"}</div>
                       </div>
-                    </a>
-                  ))
-                )}
+                    </>
+                  );
+                  if (!href) return <div key={att.id} className="attachment-card" aria-disabled="true">{details}</div>;
+                  return (
+                    <a key={att.id} href={href} className="attachment-card" onClick={event => {
+                      if (att.kind !== "dpp_test") return handleOpenPdf(event, att);
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      try { markAssessmentClick(sessionStorage, batchId, att.testId!); } catch {}
+                      router.push(href, { scroll:false });
+                    }}>{details}</a>
+                  );
+                })}
               </div>
             )}
 
@@ -2919,12 +2978,20 @@ if (isKeyRequest) {
         @media (min-width: 901px) {
           .side-panel.side-panel-polls { width: 438px; max-width: 47vw; }
         }
-        .spinner-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); z-index: 10; pointer-events: none; }
-        .spinner-center { display: flex; justify-content: center; padding: 30px; }
+        .playback-feedback {
+          flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center;
+          align-items:center; gap:12px; color:#eeeef8; text-align:center; font-size:14px;
+          padding:0 12px; text-shadow:0 1px 4px black;
+        }
+        .playback-error p { margin:0; max-width:38em; overflow:auto; min-height:0; overflow-wrap:anywhere; }
+        .playback-error button, .youtube-error button {
+          flex:none; border:0; border-radius:8px; padding:9px 22px; font-weight:600;
+          background:#554be5; color:white; cursor:pointer;
+        }
+        .youtube-error { min-width:0; display:flex; align-items:center; gap:8px; font-size:12px; }
+        .youtube-error span { overflow:auto; max-height:38px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
-        .error { pointer-events: auto; background: rgba(0,0,0,0.8); }
-        .error button { margin-top: 15px; padding: 8px 24px; border-radius: 4px; border: none; background: white; color: black; font-weight: bold; cursor: pointer; }
         .hold-indicator { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 6px 16px; border-radius: 20px; font-size: 14px; font-weight: bold; z-index: 15; pointer-events: none; }
         .slide-popup { position:absolute; right:18px; bottom:105px; z-index:19; width:180px; padding:0; overflow:hidden; border-radius:10px; border:1px solid rgba(255,255,255,.2); background:rgba(10,10,10,.92); color:#fff; box-shadow:0 8px 24px rgba(0,0,0,.45); cursor:pointer; text-align:left; }
         .slide-popup img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; }
@@ -2959,8 +3026,7 @@ if (isKeyRequest) {
           font-weight:600; color:white; text-shadow:0 1px 4px #000;
         }
         .top-bar > button, .top-bar > div { flex-shrink:0; }
-        .spinner-overlay[role="status"] { gap:12px; color:#d0d0da; font-size:13px; }
-        .spinner-overlay .goal-goal-spinner { border-color:#5254ff; border-bottom-color:transparent; }
+        .playback-feedback .goal-goal-spinner { flex:none; border-color:#5254ff; border-bottom-color:transparent; }
         .time-row-above .duration { margin-left:auto; padding-right:5px; }
         .time-row-above .speed-pill { background:#5147db; border-radius:5px; font-weight:600; }
         .time-row-above .speed-pill:hover { background:#665ef0; }
@@ -3023,17 +3089,12 @@ if (isKeyRequest) {
           background:linear-gradient(#101019,#101019) padding-box,linear-gradient(110deg,#6fdfff,#a887ff,#ff92b9) border-box;
         }
         .ask-ai span { color:#c0aeff; }
-        .ask-ai:hover, .ask-ai[aria-expanded="true"] { background:#5647d9; }
-        .ai-body, .comments-body { padding:18px; overflow-wrap:anywhere; font-size:14px; line-height:1.5; }
-        .ai-body strong, .ai-body label, .ai-body a, .ai-body span { display:block; margin-bottom:10px; }
-        .ai-body strong, .ai-body a { color:#c7c2ff; }
-        .ai-body textarea {
-          display:block; box-sizing:border-box; width:100%; resize:vertical; padding:12px; border-radius:10px;
-          font:inherit; color:white; background:#16161f; border:1px solid #535366; margin-bottom:12px;
-        }
-        .ai-body p, .ai-body span { font-size:13px; color:#bebecd; }
-        .ai-body button { padding:10px 16px; border:0; border-radius:9px; background:#5548e6; color:white; cursor:pointer; }
-        .ai-body button:disabled { opacity:.55; cursor:default; }
+        .ask-ai:enabled:hover { background:#5647d9; }
+        .comments-body { padding:18px; overflow-wrap:anywhere; font-size:14px; line-height:1.5; }
+        .ask-ai:disabled { cursor:default; opacity:1; -webkit-text-fill-color:currentColor; }
+        .file-message { padding:18px; color:#c5c4d0; text-align:center; }
+        .file-message button { padding:8px 16px; border:none; border-radius:8px; cursor:pointer; }
+        .attachment-card[aria-disabled="true"] { opacity:.7; }
         .comments-body article { border-bottom:1px solid #30303b; margin-bottom:12px; }
         .comments-body strong { color:#bdb7ff; }
         .resource-switch:has(button:nth-child(3)) { flex-wrap:wrap; }
@@ -3093,7 +3154,7 @@ if (isKeyRequest) {
         .att-kind { font-size: 11px; color: #888; font-weight: bold;}
 
         .device-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
-        .device-modal { background: #1c1c1e; padding: 25px; border-radius: 16px; width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
+        .device-modal { max-height:90dvh; overflow:auto; box-sizing:border-box; background: #1c1c1e; padding: 25px; border-radius: 16px; width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
         .device-modal h2 { color: white; text-align: center; font-size: 18px; margin: 0 0 10px 0; font-weight: 600; }
         .device-btn { background: #2c2c2e; border: 1px solid #3a3a3c; border-radius: 12px; padding: 15px; display: flex; align-items: center; gap: 15px; cursor: pointer; transition: all 0.2s; text-align: left; }
         .device-btn:hover { background: #3a3a3c; border-color: #555; }
@@ -3343,11 +3404,34 @@ if (isKeyRequest) {
           .vol-slider { display: none; }
           .youtube-watch-toolbar .vol-slider { display:block; opacity:1; width:60px; }
         }
+        @media (max-height:420px), (max-width:900px) and (orientation:portrait) {
+          .controls-overlay .top-bar { padding:2px 8px; }
+          .controls-overlay .bottom-bar { padding-bottom:4px; gap:2px; }
+          .playback-feedback { flex-direction:row; gap:8px; font-size:12px; }
+          .playback-feedback .goal-goal-spinner { width:20px; height:20px; border-width:3px; }
+          .playback-error p { max-height:100%; }
+          .playback-error button { padding:7px 14px; }
+        }
       `}</style>
     </main>
   );
 }
 
+function WatchSession() {
+  const [attempt, setAttempt] = useState(0);
+  const query = useSearchParams();
+  return <WatchVideoInner key={query.toString() + ":" + attempt} onRetry={() => setAttempt(n => n + 1)} />;
+}
+
 export default function WatchPage() {
-  return <Suspense fallback={<div style={{background:'#000', height:'100vh'}} />}><WatchVideoInner /></Suspense>;
+  return (
+    <Suspense fallback={
+      <main style={{background:"#000", color:"white", height:"100dvh", display:"grid", placeItems:"center"}}>
+        <a href="/study" style={{position:"absolute", left:20, top:20, color:"white"}}>← Back</a>
+        <span role="status">Loading…</span>
+      </main>
+    }>
+      <WatchSession />
+    </Suspense>
+  );
 }

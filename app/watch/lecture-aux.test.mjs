@@ -5,13 +5,13 @@ import { readFileSync } from "node:fs";
 const watch = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
 const runtime = readFileSync(new URL("../../components/PwmaxRuntime.tsx", import.meta.url), "utf8");
 
-test("Watch uses only the playback resolver for application API calls", () => {
+test("Watch keeps playback calls on the resolver and uses the shared schedule reader", () => {
   const calls = [...watch.matchAll(/\bfetch\s*\(\s*([^,]+)/g)];
   assert.ok(calls.length > 0);
   for (const [, target] of calls) {
     assert.match(target, /^['"`]https:\/\/api-v2\.pwmax\.live\/api\/resolver\?/);
   }
-  assert.doesNotMatch(watch, /WebSocket|EventSource|lecture-aux|live-reactions|live-poll|proxy-hls-key|resolver\/comments|testdpp-solution-video-url|ManualMpdInspector|study-vps-metadata/);
+  assert.doesNotMatch(watch, /WebSocket|EventSource|lecture-aux|live-reactions|live-poll|proxy-hls-key|resolver\/comments|testdpp-solution-video-url|ManualMpdInspector/);
   assert.match(runtime, /if \(isWatch\) return;[\s\S]*fetch\(/);
 });
 
@@ -22,9 +22,24 @@ test("recorded resources are bundled with playback and live polling stays off", 
   assert.match(watch, /<LecturePollPanel[\s\S]*live=\{false\}/);
 });
 
-test("Ask AI is available in both toolbars and opens a clean external URL", () => {
+test("Watch opens schedule attachments on demand without legacy fallback", () => {
+  assert.match(watch, /activePanel !== "attachments"[\s\S]+readStudyVpsScheduleAttachments\(batchId, subjectId, scheduleId, signal\)/);
+  assert.match(watch, /return \(\) => controller\.abort\(\)/);
+  assert.doesNotMatch(watch, /readStudyBatchMetadata|readStudyScheduleAttachmentMetadata|data\?\.attachments/);
+  assert.match(watch, /source:"dpp", testSource:"BATCH_QUIZ", batchScheduleId:scheduleId/);
+});
+
+test("Ask AI is a placeholder in both toolbars", () => {
   assert.equal(watch.match(/\{askButton\}/g)?.length, 2);
-  assert.match(watch, /navigator\.clipboard\.writeText\(aiPrompt\)/);
-  assert.match(watch, /href="https:\/\/chatgpt\.com\/" target="_blank" rel="noopener noreferrer"/);
-  assert.doesNotMatch(watch, /chatgpt\.com\/\?/);
+  assert.match(watch, /className="ask-ai"[^>]+disabled>/);
+  assert.doesNotMatch(watch, /chatgpt|navigator\.clipboard|aiPrompt|ai-body/i);
+});
+
+test("loading and failure keep Back and Retry accessible before device selection", () => {
+  assert.match(watch, /showControls \|\| !playing \|\| showStatus/);
+  const controls = watch.slice(watch.indexOf("{/* Overlay Controls */"));
+  assert.match(controls, /aria-label="Back"[\s\S]+role="alert"[\s\S]+onClick=\{onRetry\}>Retry[\s\S]+className="bottom-bar"/);
+  assert.match(watch, /setTimeout\(\(\) => setTimedOut\(true\), 25000\)/);
+  assert.match(watch, /onRetry=\{\(\) => setAttempt/);
+  assert.doesNotMatch(watch, /window\.location\.reload\(/);
 });
