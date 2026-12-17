@@ -1,0 +1,43 @@
+import { readStudyVpsScheduleAttachments } from "../../../lib/study-vps-metadata";
+
+export const dynamic = "force-dynamic";
+
+// The browser cannot read static.pw.live responses without CORS. Only serve
+// PDFs explicitly made available by this lecture's public schedule.
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const batchId = params.get("batchId") || "";
+  const subjectId = params.get("subjectId") || "";
+  const scheduleId = params.get("scheduleId") || "";
+  const path = params.get("file") || "";
+  const fail = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+  if (request.headers.get("sec-fetch-site") === "cross-site") return fail(403);
+  if (![batchId, subjectId, scheduleId].every(id => /^[0-9a-f]{24}$/.test(id)) ||
+      !/^\/[^?#]+\.pdf$/i.test(path)) return fail(400);
+
+  try {
+    const schedule = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, request.signal);
+    const file = schedule.items.find((row: { kind: string; url?: string }) =>
+      (row.kind === "note" || row.kind === "dpp_pdf") && row.url === "https://static.pw.live" + path);
+    if (!file?.url) return fail(404);
+
+    const pdf = await fetch(file.url, {
+      credentials: "omit", redirect: "error", cache: "no-store", signal: request.signal,
+    });
+    const type = pdf.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (pdf.status !== 200 || !pdf.body || (type && !["application/pdf", "application/octet-stream"].includes(type))) {
+      await pdf.body?.cancel();
+      return fail(502);
+    }
+    const title = (file.title || "Lecture").replace(/\.pdf$/i, "").replace(/[/\\\x00-\x1f"]/g, "-");
+    const filename = encodeURIComponent(title + ".pdf").replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+    return new Response(pdf.body, { headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": "attachment; filename=\"lecture.pdf\"; filename*=UTF-8''" + filename,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    } });
+  } catch {
+    return fail(502);
+  }
+}

@@ -48,13 +48,15 @@ test("Watch separates PDF view, download and DPP start", () => {
   assert.match(watch, /<StudyEyeIcon/);
   assert.match(watch, /<StudyDownloadIcon/);
   assert.match(watch, /viewStudyFile\(item.url\)/);
-  assert.match(watch, /downloadStudyFile\(item.url, name, !nativeDownload\)/);
+  assert.match(watch, /downloadUrl = "\/watch\/download\?" \+ new URLSearchParams/);
+  assert.match(watch, /downloadStudyFile\(downloadUrl, name, !nativeDownload\)/);
   assert.match(watch, /markAssessmentClick\(sessionStorage, batchId, item.testId\)/);
   assert.match(watch, /onClick=\{\(\) => startDpp\(att\)\}>Start/);
 });
 
 test("resource tabs only display Timeline and Attachments", () => {
-  const tabs = watch.slice(watch.indexOf('className="resource-switch"'),watch.indexOf('className="panel-body timeline-body"'));
+  const start = watch.indexOf('className="resource-switch"');
+  const tabs = watch.slice(start, watch.indexOf('</div>', start));
   assert.equal(tabs.match(/<button/g)?.length,2);
   assert.match(tabs,/Timeline/);
   assert.match(tabs,/Attachments/);
@@ -67,4 +69,21 @@ test("Watch DPP launch includes the topic player mode and context", () => {
   assert.match(launch,/topicId:item.chapterId, chapterId:item.chapterId/);
   assert.match(launch,/exerciseId:item.dppId, dppId:item.dppId/);
   assert.match(launch,/router.push\("\/study\/tests\/" \+ encodeURIComponent\(item.testId\)/);
+});
+
+test("Watch picture gestures and keyboard use the same bounded seek as the toolbar", () => {
+  assert.match(watch, /if \(press.double\) \{\s*skip\(press.direction\)/);
+  assert.match(watch, /"ArrowLeft" \? -10 : event.key === "ArrowRight" \? 10/);
+  assert.match(watch, /onLostPointerCapture=\{cancelPointer\}/);
+  assert.match(watch, /prevRateRef.current = video.playbackRate;\s*video.playbackRate = 2;/);
+  assert.match(watch, /videoRef.current.playbackRate = prevRateRef.current/);
+  assert.doesNotMatch(watch, /e.target === e.currentTarget && !isYoutubeVideo && !showStatus\) togglePlay/);
+});
+
+test("Watch downloads only serve schedule-approved PDFs from the fixed static origin", () => {
+  const route = readFileSync(new URL("./download/route.ts", import.meta.url), "utf8");
+  assert.match(route, /readStudyVpsScheduleAttachments\(batchId, subjectId, scheduleId, request.signal\)/);
+  assert.match(route, /row.url === "https:\/\/static\.pw\.live" \+ path/);
+  assert.match(route, /fetch\(file.url,[\s\S]*credentials: "omit", redirect: "error"/);
+  assert.match(route, /"Content-Disposition": "attachment;/);
 });

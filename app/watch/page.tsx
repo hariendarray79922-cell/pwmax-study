@@ -25,6 +25,12 @@ type Attachment = {
   totalQuestions?: number; totalMarks?: number; durationMinutes?: number;
 };
 
+function attachmentLabel(item: Attachment) {
+  const title = item.title.replace(/\.pdf$/i, "").replace(/\s+/g, " ").trim();
+  return title.replace(/\bClass Notes\b|\bDPP PDF\b|\bDPP Quiz\b|\(MCQ Quiz\)/gi, "")
+    .replace(/\s*(?:\|\||:)\s*/g, " · ").replace(/\s{2,}/g, " · ").replace(/^[ ·-]+|[ ·-]+$/g, "");
+}
+
 function s(v: unknown) { return String(v ?? "").trim(); }
 function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
 
@@ -213,7 +219,12 @@ function WatchVideoInner({ onRetry }: { onRetry: () => void }) {
   const liveStartupSyncAttemptsRef = useRef(0);
   const seekCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const videoTapPointerIdRef = useRef<number | null>(null);
+  const pressRef = useRef<{
+    id: number; x: number; y: number; direction: number; double: boolean;
+  } | null>(null);
+  const tapRef = useRef<{ direction: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const skipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [skipFeedback, setSkipFeedback] = useState(0);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSlidePopupIdRef = useRef("");
@@ -2126,7 +2137,14 @@ if (isKeyRequest) {
   const skip = (sec: number) => {
     const video = videoRef.current;
     if (!video) return;
-    commitSeek(video.currentTime + sec, !video.paused);
+    const from = pendingSeekTargetRef.current ?? video.currentTime;
+    commitSeek(from + sec, !video.paused);
+    if (pendingSeekTargetRef.current == null) return;
+    const moved = Math.round(pendingSeekTargetRef.current - from);
+    if (!moved) return;
+    setSkipFeedback(moved);
+    if (skipTimerRef.current) clearTimeout(skipTimerRef.current);
+    skipTimerRef.current = setTimeout(() => setSkipFeedback(0), 550);
   };
   
   const jumpToLive = () => {
@@ -2242,45 +2260,108 @@ if (isKeyRequest) {
     if (videoRef.current) { videoRef.current.volume = val; videoRef.current.muted = val === 0; }
   };
 
-  const resetVideoPointer = () => {
-    videoTapPointerIdRef.current = null;
+  const clearTap = useCallback(() => {
+    if (tapRef.current) clearTimeout(tapRef.current.timer);
+    tapRef.current = null;
+  }, []);
+
+  const resetVideoPointer = useCallback(() => {
+    pressRef.current = null;
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     holdTimerRef.current = null;
     if (isHoldingRef.current) {
-      if (videoRef.current) {
-        videoRef.current.playbackRate = prevRateRef.current;
-        setRate(prevRateRef.current);
-      }
+      if (videoRef.current) videoRef.current.playbackRate = prevRateRef.current;
       isHoldingRef.current = false;
       setShowHoldIndicator(false);
     }
-  };
+  }, []);
 
-  const handlePointerDown = (e: React.PointerEvent) => {
-    if (isYoutubeVideo || (e.pointerType === "mouse" && e.button !== 0)) return;
-    // ONLY a direct tap on the picture/background is eligible. Buttons,
-    // polls, seek bars, menus and overlays must never toggle playback.
-    if (e.target !== e.currentTarget && e.target !== videoRef.current) return;
-    resetVideoPointer();
-    videoTapPointerIdRef.current = e.pointerId;
+  useEffect(() => {
+    const cancel = () => {
+      resetVideoPointer();
+      clearTap();
+      if (skipTimerRef.current) clearTimeout(skipTimerRef.current);
+      setSkipFeedback(0);
+    };
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", cancel);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", cancel);
+      cancel();
+    };
+  }, [clearTap, resetVideoPointer]);
+
+  useEffect(() => {
+    const onArrow = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          event.isComposing || progressDraggingRef.current || error || (!isYoutubeVideo && loading) || pressRef.current) return;
+      if (event.target instanceof Element &&
+          event.target.closest("input, textarea, select, [contenteditable], [role=slider], [role=textbox]")) return;
+      const seconds = event.key === "ArrowLeft" ? -10 : event.key === "ArrowRight" ? 10 : 0;
+      if (!seconds || (isYoutubeVideo ? !youtubeSoundReady : playbackDeviceMode === "pending")) return;
+      event.preventDefault();
+      clearTap();
+      handleMouseMove();
+      if (isYoutubeVideo) youtubeSkip(seconds);
+      else skip(seconds);
+    };
+    document.addEventListener("keydown", onArrow);
+    return () => document.removeEventListener("keydown", onArrow);
+  });
+
+  // A visible controls overlay is also the picture's hit area. Its children
+  // (buttons, scrubber, settings and polls) keep their own interactions.
+  const isPicture = (e: React.SyntheticEvent) => e.target === videoRef.current ||
+    (e.target instanceof Element && e.target.matches(".video-area, .controls-overlay"));
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary || e.button !== 0 || pressRef.current) return;
+    const firstTap = tapRef.current;
+    clearTap();
+    if (!isPicture(e) || isYoutubeVideo || loading || error || playbackDeviceMode === "pending") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rotated = mobileWideZoom && window.matchMedia("(max-width:900px) and (orientation:portrait)").matches;
+    const left = rotated ? e.clientY < rect.top + rect.height / 2 : e.clientX < rect.left + rect.width / 2;
+    const direction = left ? -10 : 10;
+    const press = { id:e.pointerId, x:e.clientX, y:e.clientY, direction, double:firstTap?.direction === direction };
+    pressRef.current = press;
+    e.currentTarget.setPointerCapture(e.pointerId);
     holdTimerRef.current = setTimeout(() => {
-      if (videoTapPointerIdRef.current !== e.pointerId) return;
+      const video = videoRef.current;
+      if (pressRef.current !== press || !video || video.paused || video.ended) return;
+      prevRateRef.current = video.playbackRate;
+      video.playbackRate = 2;
       isHoldingRef.current = true;
-      if (videoRef.current) {
-        prevRateRef.current = videoRef.current.playbackRate;
-        videoRef.current.playbackRate = 2;
-        setRate(2);
-      }
       setShowHoldIndicator(true);
     }, 300);
   };
 
+  const handlePointerMove = (e: React.PointerEvent) => {
+    const press = pressRef.current;
+    if (press?.id === e.pointerId && !isHoldingRef.current &&
+        Math.hypot(e.clientX - press.x, e.clientY - press.y) > 14) resetVideoPointer();
+  };
+
+  const cancelPointer = (e: React.PointerEvent) => {
+    if (pressRef.current?.id === e.pointerId) resetVideoPointer();
+  };
+
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (isYoutubeVideo || videoTapPointerIdRef.current !== e.pointerId) return;
-    const eligible = e.target === e.currentTarget || e.target === videoRef.current;
-    const wasHolding = isHoldingRef.current;
+    const press = pressRef.current;
+    if (!press || press.id !== e.pointerId) return;
+    const held = isHoldingRef.current;
     resetVideoPointer();
-    if (eligible && !wasHolding) togglePlay();
+    if (held) return;
+    if (press.double) {
+      skip(press.direction);
+      return;
+    }
+    // Wait for a second tap before changing play state.
+    tapRef.current = { direction:press.direction, timer:setTimeout(() => {
+      tapRef.current = null;
+      togglePlay();
+    }, 290) };
   };
 
   const applyQuality = (val: string) => {
@@ -2335,7 +2416,10 @@ if (isKeyRequest) {
     try {
       // Android WebView delegates actual HTTPS file downloads to the APK.
       const nativeDownload = /Android/i.test(navigator.userAgent) && /\bwv\b/i.test(navigator.userAgent);
-      if (!await downloadStudyFile(item.url, name, !nativeDownload)) {
+      const downloadUrl = "/watch/download?" + new URLSearchParams({
+        batchId, subjectId, scheduleId, file:new URL(item.url).pathname,
+      });
+      if (!await downloadStudyFile(downloadUrl, name, !nativeDownload)) {
         setFileMessage("Download failed. Try again or use View to save the PDF.");
       }
     } catch {
@@ -2369,16 +2453,19 @@ if (isKeyRequest) {
   );
 
   return (
-    <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
+    <main className="watch-page" onPointerDownCapture={e => { if (!isPicture(e)) clearTap(); }}
+      onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
       <div id="player-wrapper" className={`player-wrapper ${activePanel !== 'none' ? 'panel-open' : ''} ${mobileWideZoom ? 'mobile-landscape-wide' : ''}`}>
         
         {/* ================= VIDEO AREA ================= */}
         <div 
           className={`video-area ${isYoutubeVideo ? "youtube-video-area" : ""} ${audioMode ? "audio-mode" : ""}`} 
-          onPointerDown={handlePointerDown} 
-          onPointerUp={handlePointerUp} 
-          onPointerLeave={resetVideoPointer}
-          onPointerCancel={resetVideoPointer}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerUp}
+          onPointerMove={handlePointerMove}
+          onPointerCancel={cancelPointer}
+          onLostPointerCapture={cancelPointer}
+          onContextMenu={e => { if (!isYoutubeVideo && isPicture(e)) e.preventDefault(); }}
         >
           {choosingDevice && (
             <div className="device-modal-overlay">
@@ -2587,7 +2674,7 @@ if (isKeyRequest) {
               {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
             </div>
           )}
-          {showHoldIndicator && !isYoutubeVideo && (<div className="hold-indicator">Speeding up 2x ⏩</div>)}
+          {showHoldIndicator && !isYoutubeVideo && (<div className="hold-indicator">2× ▶▶</div>)}
 
           {!isYoutubeVideo && !showStatus && slidePopup && playbackKind === 'recorded' && activePanel !== 'timeline' && (
             <button
@@ -2601,15 +2688,15 @@ if (isKeyRequest) {
             </button>
           )}
 
+          {skipFeedback !== 0 && (
+            <div className="skip-feedback" style={{left:skipFeedback < 0 ? "25%" : "75%"}}>
+              {skipFeedback > 0 ? "+" : ""}{skipFeedback}s
+            </div>
+          )}
+
           {/* Overlay Controls */}
           <div 
             className={`controls-overlay ${isYoutubeVideo ? 'youtube-overlay' : ''} ${(showControls || !playing || showStatus || isYoutubeVideo) ? 'visible' : 'hidden'}`}
-            onPointerDown={e => e.stopPropagation()}
-            onPointerUp={e => e.stopPropagation()}
-            onClick={e => {
-              e.stopPropagation();
-              if (e.target === e.currentTarget && !isYoutubeVideo && !showStatus) togglePlay();
-            }}
           >
 
             <div className="top-bar">
@@ -2675,7 +2762,7 @@ if (isKeyRequest) {
                   ) : (
                     <span className="time-display">{formatTime(displayCurrent)}</span>
                   )}
-                  <button className="speed-pill" onClick={cycleSpeed} title="Change speed">{rate}x</button>
+                  <button className="speed-pill" onClick={cycleSpeed} title="Change speed">{showHoldIndicator ? 2 : rate}x</button>
                   {!isLiveStream && <span className="time-display duration">{formatTime(displayDuration)}</span>}
                 </div>
 
@@ -2715,10 +2802,10 @@ if (isKeyRequest) {
                       {playing ? <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg> 
                               : <svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>}
                     </button>
-                    <button className="ctrl-btn skip" onClick={() => skip(-10)}>
+                    <button className="ctrl-btn skip" title="Back 10 seconds" aria-label="Back 10 seconds" onClick={() => skip(-10)}>
                       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 5V1L7 6l5 5V7a6 6 0 0 1 6 6 6 6 0 0 1-6 6 6 6 0 0 1-6-6H4a8 8 0 0 0 8 8 8 8 0 0 0 8-8 8 8 0 0 0-8-8zm-1.1 11h-.85v-3.26l-1.01.31v-.69l1.77-.63h.09V16zm4.28-1.76c0 .32-.03.6-.1.82a1.36 1.36 0 0 1-.34.53c-.15.14-.34.25-.56.31a2.15 2.15 0 0 1-.78.11c-.32 0-.6-.04-.84-.11a1.5 1.5 0 0 1-.61-.34 1.34 1.34 0 0 1-.36-.57c-.08-.25-.12-.55-.12-.9V13.8c0-.33.04-.61.12-.85a1.41 1.41 0 0 1 .36-.56c.15-.14.34-.24.57-.31a2.16 2.16 0 0 1 .82-.1c.32 0 .6.03.82.1.23.07.41.17.56.31.15.14.26.33.34.55.08.23.11.51.11.83v1.46zm-1.01-.13v-1.19c0-.32-.05-.55-.13-.7-.09-.15-.24-.22-.44-.22-.21 0-.35.07-.44.22-.09.15-.13.38-.13.7v1.19c0 .31.04.54.13.7.09.15.24.23.44.23.2 0 .35-.08.44-.23.08-.15.13-.39.13-.7z"/></svg>
                     </button>
-                    <button className="ctrl-btn skip" onClick={() => skip(10)}>
+                    <button className="ctrl-btn skip" title="Forward 10 seconds" aria-label="Forward 10 seconds" onClick={() => skip(10)}>
                       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 13c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8v1.5c3.58 0 6.5 2.92 6.5 6.5S15.58 18 12 18s-6.5-2.92-6.5-6.5S8.42 5 12 5v3l5-5-5-5v3C6.48 1 2 5.48 2 11h2zm6.9 3h-.85v-3.26l-1.01.31v-.69l1.77-.63h.09V16zm4.28-1.76c0 .32-.03.6-.1.82a1.36 1.36 0 0 1-.34.53c-.15.14-.34.25-.56.31a2.15 2.15 0 0 1-.78.11c-.32 0-.6-.04-.84-.11a1.5 1.5 0 0 1-.61-.34 1.34 1.34 0 0 1-.36-.57c-.08-.25-.12-.55-.12-.9V13.8c0-.33.04-.61.12-.85a1.41 1.41 0 0 1 .36-.56c.15-.14.34-.24.57-.31a2.16 2.16 0 0 1 .82-.1c.32 0 .6.03.82.1.23.07.41.17.56.31.15.14.26.33.34.55.08.23.11.51.11.83v1.46zm-1.01-.13v-1.19c0-.32-.05-.55-.13-.7-.09-.15-.24-.22-.44-.22-.21 0-.35.07-.44.22-.09.15-.13.38-.13.7v1.19c0 .31.04.54.13.7.09.15.24.23.44.23.2 0 .35-.08.44-.23.08-.15.13-.39.13-.7z"/></svg>
                     </button>
                     
@@ -2793,9 +2880,18 @@ if (isKeyRequest) {
         {activePanel !== 'none' && (
           <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel resource-panel'}>
             <div className="panel-head">
-               <span>
-                 {{polls:"Poll", timeline:"Timeline", attachments:"Attachments"}[activePanel]}
-               </span>
+              {activePanel === "polls" ? <span>Poll</span> : (
+                <div className="resource-switch" role="group" aria-label="Lecture resources">
+                  <button type="button" aria-pressed={activePanel === 'timeline'} onClick={() => setActivePanel('timeline')}>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4"/></svg>
+                    Timeline
+                  </button>
+                  <button type="button" aria-pressed={activePanel === 'attachments'} onClick={() => setActivePanel('attachments')}>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l9-9"/></svg>
+                    Attachments
+                  </button>
+                </div>
+              )}
                <button type="button" className="panel-actions panel-close-button"
                  onClick={() => { setSelectedPollId(null); setActivePanel('none'); }}
                  aria-label="Close panel" title="Close panel">
@@ -2864,19 +2960,6 @@ if (isKeyRequest) {
               />
             )}
 
-            {(activePanel === 'timeline' || activePanel === 'attachments') && (
-              <div className="resource-switch" role="group" aria-label="Lecture resources">
-                <button type="button" aria-pressed={activePanel === 'timeline'} onClick={() => setActivePanel('timeline')}>
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4"/></svg>
-                  Timeline
-                </button>
-                <button type="button" aria-pressed={activePanel === 'attachments'} onClick={() => setActivePanel('attachments')}>
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l9-9"/></svg>
-                  Attachments
-                </button>
-              </div>
-            )}
-
             {activePanel === 'timeline' && (
               <div className="panel-body timeline-body">
                 {slides.length === 0 ? (
@@ -2913,10 +2996,10 @@ if (isKeyRequest) {
                     ? "This schedule lists resources without usable links or quiz details. Check access in your account."
                     : "No attachments available."}</p>
                 ) : attachments.map(att => (
-                  <article key={att.id} className="attachment-card">
+                  <article key={att.id} className="attachment-card" data-kind={att.kind}>
                     <div className="att-info">
                       <div className="att-kind">{att.kind === "dpp_test" ? "DPP Quiz" : att.kind === "dpp_pdf" ? "DPP PDF" : "Class Notes"}</div>
-                      <div className="att-title">{att.title}</div>
+                      <div className="att-title" title={att.title}>{attachmentLabel(att)}</div>
                       {att.kind === "dpp_test" && (
                         <div className="quiz-stats">{[
                           att.totalQuestions && Number(att.totalQuestions) > 0 ? att.totalQuestions + " questions" : "",
@@ -3025,7 +3108,13 @@ if (isKeyRequest) {
         .youtube-error span { overflow:auto; max-height:38px; }
         .goal-goal-spinner { width: 45px; height: 45px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2); border-top-color: #7a63ff; animation: spin 1s infinite linear; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
-        .hold-indicator { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 6px 16px; border-radius: 20px; font-size: 14px; font-weight: bold; z-index: 15; pointer-events: none; }
+        .video-area:not(.youtube-video-area) { touch-action:manipulation; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+        .hold-indicator, .skip-feedback {
+          position:absolute; left:50%; top:18%; transform:translate(-50%,-50%);
+          background:rgba(10,10,18,.82); color:white; padding:7px 15px; border-radius:24px;
+          font-size:14px; font-weight:600; z-index:25; pointer-events:none;
+        }
+        .skip-feedback { top:50%; }
         .slide-popup { position:absolute; right:18px; bottom:105px; z-index:19; width:180px; padding:0; overflow:hidden; border-radius:10px; border:1px solid rgba(255,255,255,.2); background:rgba(10,10,10,.92); color:#fff; box-shadow:0 8px 24px rgba(0,0,0,.45); cursor:pointer; text-align:left; }
         .slide-popup img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; }
         .slide-popup span { display:block; padding:7px 9px; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -3154,13 +3243,13 @@ if (isKeyRequest) {
 
         .side-panel.resource-panel { background:#050506; color:#fafafa; border-color:#262632; }
         .resource-panel .panel-head {
-          background:#111119; border-color:#282833; padding:10px 16px;
-          font-size:14px; text-transform:uppercase; letter-spacing:.04em;
+          background:#101017; border-color:#282833; padding:10px; gap:6px;
+          flex:none; text-transform:none; letter-spacing:normal;
         }
-        .resource-panel .panel-close-button { color:#cccbd7; }
+        .resource-panel .panel-close-button { color:#cccbd7; flex:none; width:34px; height:36px; }
         .resource-panel .panel-close-button:hover { background:#30303d; }
         .resource-switch {
-          display:flex; flex:none; gap:4px; margin:12px; padding:4px;
+          display:flex; flex:1; min-width:0; gap:3px; padding:3px;
           border-radius:12px; background:#13131b; border:1px solid #292936;
         }
         .resource-switch button {
@@ -3173,13 +3262,17 @@ if (isKeyRequest) {
         .resource-switch button[aria-pressed="true"] { background:#5046df; color:white; }
         .resource-switch button:focus-visible { outline:2px solid white; }
         .resource-panel .panel-body { min-height:0; background:#050506; }
-        .resource-panel .attachment-card { color:white; background:#181820; border-color:#30303b; }
+        .resource-panel .attachment-card { color:#f5f5fa; background:#16161f; border-color:#292936; }
         .resource-panel .att-info { min-width:0; overflow-wrap:anywhere; }
-        .resource-panel .att-kind { color:#b9b8cd; }
-        @media (max-height:450px) and (orientation:landscape) {
-          .resource-switch { margin:4px; }
+        .resource-panel .att-kind { color:#94d6ff; }
+        .attachment-card[data-kind="dpp_pdf"] .att-kind { color:#74dfc4; }
+        .attachment-card[data-kind="dpp_test"] .att-kind { color:#bcacff; }
+        .att-title:empty { display:none; }
+        @media (max-width: 900px) {
           .resource-switch svg { display:none; }
           .resource-switch button { font-size:11px; }
+          .resource-panel .panel-head { padding:7px 5px; gap:3px; }
+          .attachments-body .attachment-card { padding:12px 10px; gap:8px; }
         }
         .timeline-body { padding: 15px; display: flex; flex-direction: column; gap: 15px; background: #f4f5f8;}
         .slide-card { position: relative; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #ddd; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; aspect-ratio: 16/9; flex-shrink: 0; display: flex; align-items: center; justify-content: center;}
@@ -3191,7 +3284,7 @@ if (isKeyRequest) {
         .attachments-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .attachment-card { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:14px 12px; border:1px solid; border-radius:12px; }
         .att-info { display: flex; flex-direction: column; gap: 4px; }
-        .att-title { font-weight: 600; font-size: 14px; line-height: 1.3;}
+        .att-title { font-weight: 600; font-size: 14px; line-height: 1.45; }
         .att-kind { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
 
         .device-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 999999; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); }
@@ -3322,6 +3415,7 @@ if (isKeyRequest) {
             z-index:60;
             overflow:hidden;
           }
+          .player-wrapper.mobile-landscape-wide .resource-panel { background:#050506; border-color:#262632; }
           .player-wrapper.mobile-landscape-wide.panel-open .video-area {
             flex:1 1 0 !important;
             width:auto !important;
@@ -3433,6 +3527,12 @@ if (isKeyRequest) {
             width:100vw !important;height:100dvh !important;
             transform:none;
           }
+          .player-wrapper.panel-open:not(.mobile-landscape-wide) .resource-panel {
+            position:relative; width:clamp(210px, 40vw, 320px); flex:none;
+          }
+          .player-wrapper.panel-open .video-area { min-width:0; }
+          .panel-open .video-area .bottom-bar .control-row { flex-wrap:wrap; }
+          .panel-open .video-area .bottom-bar .control-row > div { flex-shrink:0; }
           .side-panel {
               position: absolute;
               right: 0; top: 0; bottom: 0;
