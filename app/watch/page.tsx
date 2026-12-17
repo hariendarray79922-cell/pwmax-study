@@ -1,45 +1,21 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { readStudyBatchMetadata, studySubjectId, readStudyVpsScheduleAttachments } from "../../lib/study-vps-metadata";
 import { flushXpQueue, queueWatchMinute } from "../../lib/pwmax-xp";
 import { classifyWatchMedia } from "../../lib/watch-media-routing.mjs";
 import { ensureLiveEventStart, inheritCloudFrontAuthParams } from "../../lib/hls-signed-url.mjs";
 import { mediaExpiryMs, msUntilRenewal, canAdoptRenewedMedia, rewriteMediaRequestForRenewal } from "../../lib/playback-authorization-renewal.mjs";
 import { youtubeAutoplayEmbedUrl } from "../../lib/youtube-embed.mjs";
-import ManualMpdInspector from "./ManualMpdInspector";
 import LecturePollPanel, { type LecturePoll, type SavedPollAnswer } from "./LecturePollPanel";
-import LivePollPanel from "./LivePollPanel";
 import PwWatchControlIcon from "./PwWatchControlIcon";
 import { recordedPollHasAnswer, recordedPollClock } from "./lecture-poll-visibility.mjs";
 import { pollViewerScope, pollStorageKey, readPollAnswers, writePollAnswer, writePollIntegerAnswer, writePollNumericalAnswer } from "./lecture-poll-storage.mjs";
-import { liveChatStorageKey, loadLiveChatCache, saveLiveChatCache } from "./live-chat-cache.mjs";
-import { liveChatSyncInterval, liveChatFallbackInterval, liveChatReconnectDelay, liveChatSnapshotBurst } from "./live-chat-refresh.mjs";
-import { PW_LIVE_REACTION_FALLBACK, safeLiveReactionItems, livePollMissDecision } from "./live-poll-reactions.mjs";
-import { recordedCommentCursor, recordedCommentsHasMore, mergeRecordedCommentPages } from "./recorded-comment-pages.mjs";
-import { pwLevelBadgeUrl } from "./pw-badge-assets.mjs";
-import { pwProfileTheme } from "./pw-profile-theme.mjs";
 import { clampDvrTarget, normalizeDvrWindow, seekTargetFromRatio } from "./live-seek-logic.mjs";
 
 type Quality = { id: number; height: number; bandwidth: number; label: string; active: boolean; };
-type ChatMessage = {
-  id: string;
-  user: string;
-  userId?: string;
-  avatar?: string;
-  text: string;
-  time: string;
-  sortTs?: number;
-  badge1?: number;
-  badge2?: number;
-  likes?: number;
-  isLocal?: boolean;
-};
-type PwAuthorProfile = { level:number|null; top3:number|null; streak:number|null; xp:number|null; avatar:string };
 type Slide = { id: string; url: string; time: number; label: string };
 type Attachment = { id: string; title: string; url: string; kind: string };
-type LiveReactionPop = { id: number; label: string; x: number };
 
 function s(v: unknown) { return String(v ?? "").trim(); }
 function lowerUrl(v: unknown) { return s(v).toLowerCase(); }
@@ -112,83 +88,7 @@ function formatTime(sec: number) {
   return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }
 
-function chatTimeMs(value: unknown) {
-  const raw = s(value);
-  if (!raw) return 0;
-  if (/^\d{10,13}$/.test(raw)) {
-    const n = Number(raw);
-    if (Number.isFinite(n)) return raw.length <= 10 ? n * 1000 : n;
-  }
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatChatTime(value: unknown, liveMode: boolean) {
-  const raw = s(value);
-  if (!raw || raw === "now") return "now";
-  const ms = chatTimeMs(raw);
-  if (!ms) return raw.length > 18 ? "" : raw;
-
-  const d = new Date(ms);
-  if (liveMode) {
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
-
-  const today = new Date();
-  const sameDay =
-    d.getFullYear() === today.getFullYear() &&
-    d.getMonth() === today.getMonth() &&
-    d.getDate() === today.getDate();
-
-  return sameDay
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString([], { day: "2-digit", month: "short" });
-}
-
-function formatChatRelativeTime(value: unknown) {
-  const ms = chatTimeMs(value);
-  if (!ms) return s(value) === "now" ? "now" : "";
-  const elapsed = Math.max(0,Date.now()-ms);
-  if (elapsed < 60_000) return "now";
-  if (elapsed < 3_600_000) return Math.floor(elapsed/60_000) + "m";
-  if (elapsed < 86_400_000) return Math.floor(elapsed/3_600_000) + "h";
-  if (elapsed < 7*86_400_000) return Math.floor(elapsed/86_400_000) + "d";
-  return new Date(ms).toLocaleDateString([], {day:"numeric",month:"short"});
-}
-
-// Match PW's readable recorded-comment timestamps, while live stays compact.
-function formatRecordedCommentTime(value: unknown) {
-  const ms = chatTimeMs(value);
-  if (!ms) return s(value) === "now" ? "just now" : "";
-  const elapsed = Math.max(0,Date.now() - ms);
-  if (elapsed < 60_000) return "just now";
-  const mins = Math.floor(elapsed/60_000);
-  if (mins < 60) return mins === 1 ? "a minute ago" : mins + " minutes ago";
-  const hours = Math.floor(elapsed/3_600_000);
-  if (hours < 24) return hours === 1 ? "an hour ago" : hours + " hours ago";
-  const days = Math.floor(elapsed/86_400_000);
-  if (days < 7) return days === 1 ? "a day ago" : days + " days ago";
-  return new Date(ms).toLocaleDateString([], {day:"numeric",month:"short"});
-}
-
-function chatInitials(name: string) {
-  const parts = s(name).split(/\s+/).filter(Boolean);
-  if (!parts.length) return "S";
-  return (parts[0][0] + (parts[1]?.[0] || "")).toUpperCase().slice(0, 2);
-}
-
-function stableChatFallbackId(user: string, message: string, time: unknown) {
-  const raw = `${user}|${s(message)}|${s(time)}`;
-  let h = 2166136261;
-  for (let i = 0; i < raw.length; i++) {
-    h ^= raw.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return `chat_${(h >>> 0).toString(36)}`;
-}
-
 const SHAKA_CDN = "https://cdn.jsdelivr.net/npm/shaka-player@4.7.1/dist/shaka-player.compiled.min.js";
-const LIVE_AUX_POLL_MS = 30_000; // Timeline (slides) refresh
 let shakaLoadPromise: Promise<any> | null = null;
 
 function loadShakaFromCdn(): Promise<any> {
@@ -285,11 +185,6 @@ function WatchVideoInner() {
   const [youtubeDuration, setYoutubeDuration] = useState(0);
   const [youtubeBuffered, setYoutubeBuffered] = useState(0);
   const playerRef = useRef<any>(null);
-  const liveAuxSocketRef = useRef<WebSocket | null>(null);
-  
-  const chatBodyRef = useRef<HTMLDivElement>(null);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLInputElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const progressDraggingRef = useRef(false);
   const progressDragWindowRef = useRef<{ start: number; end: number } | null>(null);
@@ -307,20 +202,6 @@ function WatchVideoInner() {
   const videoTapPointerIdRef = useRef<number | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bufferingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const chatQueueRef = useRef<ChatMessage[]>([]);
-  const chatStickToBottomRef = useRef(true);
-  const liveChatInitialLoadedRef = useRef(false);
-  const liveChatCacheScopeRef = useRef("");
-  const liveChatFetchInFlightRef = useRef(false);
-  const recordedAuxLoadedRef = useRef(false);
-  const recordedSlidesLoadedRef = useRef(false);
-  const recordedChatLoadedRef = useRef(false);
-  const recordedChatCursorRef = useRef("");
-  const recordedChatPagingModeRef = useRef<"cursor" | "page">("cursor");
-  const recordedMorePendingRef = useRef(false);
-  const recordedPanelWasOpenRef = useRef(false);
-  const recordedInitialScrollPendingRef = useRef(true);
-  const recordedPaginationScrollRef = useRef<number | null>(null);
   const lastSlidePopupIdRef = useRef("");
   const slidePopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
@@ -335,9 +216,6 @@ function WatchVideoInner() {
   const signedDashProbeRef = useRef<{ key: string; at: number; payload: any } | null>(null);
   const resolvedDirectStreamRef = useRef<string>("");
   const [playbackDeviceMode, setPlaybackDeviceMode] = useState<'pending' | 'DASH' | 'HLS'>('pending');
-  // Temporary manual-review flow. Only the user can choose the media device
-  // after a successful redacted resolver diagnostic; it grants no media access.
-  const [manualDeviceChoice, setManualDeviceChoice] = useState<null | 'pending' | 'DASH' | 'HLS'>(null);
   const [playbackKind, setPlaybackKind] = useState<'checking' | 'live' | 'recorded'>('checking');
   const [detectedLiveStartMs, setDetectedLiveStartMs] = useState<number>(NaN);
 
@@ -374,33 +252,12 @@ function WatchVideoInner() {
   const [showGoLive, setShowGoLive] = useState(false);
   const [showHoldIndicator, setShowHoldIndicator] = useState(false);
 
-  const [activePanel, setActivePanel] = useState<'none' | 'chat' | 'timeline' | 'attachments' | 'polls'>('none');
-  const didInitMobileDockRef = useRef(false);
-  useEffect(() => {
-    // The PW portrait reference starts with video on top and Comments below.
-    // Set this ONCE on narrow portrait devices; closing a panel afterward
-    // must not repeatedly reopen it. Desktop and landscape are untouched.
-    if (didInitMobileDockRef.current) return;
-    didInitMobileDockRef.current = true;
-    if (typeof window !== "undefined" &&
-        window.matchMedia("(max-width: 900px) and (orientation: portrait)").matches) {
-      setActivePanel(current => current === "none" ? "chat" : current);
-    }
-  }, []);
+  const [activePanel, setActivePanel] = useState<'none' | 'ai' | 'timeline' | 'attachments' | 'comments' | 'polls'>('none');
+  const [question, setQuestion] = useState("");
+  const [questionTime, setQuestionTime] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
+  const [comments, setComments] = useState<Array<{user:string; text:string}>>([]);
   const [lecturePolls, setLecturePolls] = useState<LecturePoll[]>([]);
-  const [lecturePollsLoading, setLecturePollsLoading] = useState(false);
-  const [liveRankings, setLiveRankings] = useState<Array<{rank:number;name:string;timeTakenMs:number|null}>>([]);
-  const [livePollLoading, setLivePollLoading] = useState(false);
-  const [livePollChecked, setLivePollChecked] = useState(false);
-  const [livePollError, setLivePollError] = useState("");
-  const [liveLeaderboardLoading, setLiveLeaderboardLoading] = useState(false);
-  const [liveLeaderboardLoaded, setLiveLeaderboardLoaded] = useState(false);
-  const [liveLeaderboardError, setLiveLeaderboardError] = useState("");
-  const [lecturePollsError, setLecturePollsError] = useState("");
-  const [lecturePollsDiagnostic, setLecturePollsDiagnostic] = useState<{
-    vpdStartEvents?:number; parsedPolls?:number; ignoredStarts?:number;
-    unmatchedResults?:number; vpdResultEvents?:number; rankedPolls?:number;
-  } | null>(null);
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null);
   const [pollAnswers, setPollAnswers] = useState<Record<string, SavedPollAnswer>>({});
   const [pollStartedAt, setPollStartedAt] = useState<Record<string, number>>({});
@@ -408,54 +265,20 @@ function WatchVideoInner() {
     setPollStartedAt(prev => prev[id] ? prev : {...prev, [id]:Date.now()});
   }, []);
   const autoOpenedPollsRef = useRef<Set<string>>(new Set());
-  const closedLivePollsRef = useRef<Set<string>>(new Set());
-  const lastLivePollIdRef = useRef("");
-  const livePollEmptyCountRef = useRef(0);
-  const livePollCheckedRef = useRef(false);
-  const livePollRequestPendingRef = useRef(false);
-  const liveLeaderboardPendingRef = useRef(false);
-  const localReactionIdRef = useRef(0);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-  const [livePinnedChats, setLivePinnedChats] = useState<Array<{id:string;text:string;user:string}>>([]);
-  const [chatProfiles, setChatProfiles] = useState<Record<string, PwAuthorProfile>>({});
-  const [selectedChatProfile, setSelectedChatProfile] = useState<string | null>(null);
-  const mergeChatProfiles = useCallback((rows: unknown) => {
-    if (!rows || typeof rows !== "object" || Array.isArray(rows)) return;
-    const valid: Record<string, PwAuthorProfile> = {};
-    for (const [id, value] of Object.entries(rows)) {
-      if (!/^[a-f0-9]{24}$/i.test(id) || !value || typeof value !== "object") continue;
-      const p = value as Record<string, unknown>;
-      const safe = (v:unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
-      const avatar = typeof p.avatar === "string" && p.avatar.startsWith("https://") ? p.avatar : "";
-      valid[id.toLowerCase()] = {
-        level:safe(p.level),top3:safe(p.top3),streak:safe(p.streak),
-        xp:safe(p.xp),avatar
-      };
-    }
-    if (Object.keys(valid).length) setChatProfiles(previous => ({...previous,...valid}));
-  }, []);
-  const [chatInput, setChatInput] = useState("");
-  const [isChatOff, setIsChatOff] = useState(false);
-  const [chatLoading, setChatLoading] = useState(false);
-  const [chatError, setChatError] = useState("");
-  const [unreadChatCount, setUnreadChatCount] = useState(0);
-  const [showScrollDown, setShowScrollDown] = useState(false); 
   const [slides, setSlides] = useState<Slide[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [loadingAttachments, setLoadingAttachments] = useState(false);
-  const [attachmentError, setAttachmentError] = useState("");
-  const [scheduleSlug, setScheduleSlug] = useState(""); 
-  const [liveReactionCounts, setLiveReactionCounts] = useState<Record<string, number>>({});
   const [slidePopup, setSlidePopup] = useState<Slide | null>(null);
-  const [recordedChatPage, setRecordedChatPage] = useState(1);
-  const [hasMoreRecordedComments, setHasMoreRecordedComments] = useState(true);
-  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
-  const [reactionPops, setReactionPops] = useState<LiveReactionPop[]>([]);
-  const [liveEmojiOptions, setLiveEmojiOptions] = useState<Array<{key:string;label:string}>>(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
   
-const params = useMemo(() => {
+  const params = useMemo(() => {
     const batchId = s(search.get("batchId")) || s(search.get("parentId")) || s(search.get("b"));
     const childId = s(search.get("childId")) || s(search.get("scheduleId")) || s(search.get("ChildId")) || s(search.get("v"));
+    const sourceKind = s(search.get("source"));
+    const sourceUrl = s(search.get("sourceUrl"));
+    // Review supplies stable IDs only for solutions with a matching lecture.
+    // Require the same authorized playback resolver as any other lecture.
+    const resolveSolution = sourceKind === "test-solution" && /\.mpd(?:$|[?#])/i.test(sourceUrl) &&
+      /^[a-f0-9]{24}$/i.test(s(search.get("parentId"))) &&
+      /^[a-f0-9]{24}$/i.test(s(search.get("childId")));
     return {
       batchId,
       parentId: s(search.get("parentId")) || batchId,
@@ -466,11 +289,8 @@ const params = useMemo(() => {
       startTime: s(search.get("startTime")),
       routeStatus: s(search.get("status") || search.get("tag")),
       routeLectureType: s(search.get("lectureType")),
-      // Test/DPP Solution media is resolved using the exact protected
-      // question ID, NOT by guessing that videoId is a lecture scheduleId.
-      // Recorded lectures without sourceUrl keep /api/get-video-url.
-      sourceUrl: s(search.get("sourceUrl")),
-      sourceKind: s(search.get("source")),
+      sourceUrl: resolveSolution ? "" : sourceUrl,
+      sourceKind,
     };
   }, [search]);
 
@@ -478,37 +298,9 @@ const params = useMemo(() => {
   // replacement from another schedule or retry denied access with a new ID.
   const effectiveScheduleId = params.childId;
 
-  const liveLeaderboardScopeRef = useRef("");
-  liveLeaderboardScopeRef.current = params.parentId + ":" + effectiveScheduleId;
-
   const isYoutubeVideo = videoPayload?.data?.urlType === "youtube" || videoPayload?.data?.isYoutube;
-  // manualMpd=1 is a separate explicit workflow: first enter/send metadata,
-  // then select DASH/HLS. Neither the normal modal nor autoplay may race it.
-  const manualMpdFlow = search.get("manualMpd") === "1" && !params.sourceUrl;
-  const manualWaitingForReview = manualMpdFlow &&
-    (manualDeviceChoice === null || manualDeviceChoice === 'pending');
   const mediaKey = params.parentId + ":" + effectiveScheduleId + ":" + playbackKind;
   const mediaProbeReady = mediaProbe.key === mediaKey && mediaProbe.finished;
-
-  function onManualReviewComplete() {
-    // Stop the existing player and wait for an explicit user device selection.
-    signedDashProbeRef.current = null;
-    resolvedDirectStreamRef.current = "";
-    setVideoPayload(null);
-    setError("");
-    setPlaybackDeviceMode('pending');
-    setManualDeviceChoice('pending');
-  }
-
-  function selectManualDevice(mode: 'DASH' | 'HLS') {
-    // Start a fresh authorized playback request in the user-selected format.
-    signedDashProbeRef.current = null;
-    resolvedDirectStreamRef.current = "";
-    setVideoPayload(null);
-    setError("");
-    setManualDeviceChoice(mode);
-    setPlaybackDeviceMode(mode);
-  }
 
  function selectRecordedDevice(mode: 'DASH' | 'HLS') {
     resolvedDirectStreamRef.current = "";
@@ -843,14 +635,6 @@ const params = useMemo(() => {
     setYoutubeSettingsTab("root");
   };
 
-  // When switching from a live lecture to a recording, a stale player live
-  // flag must never trigger the live-chat scrollIntoView on Recorded Comments.
-  // The lecture's explicit LIVE classification is authoritative even when
-  // an HLS/DASH player reports its live seek window late or not at all.
-  // Otherwise the real PW conversation feed falls into recorded pagination.
-  const chatLiveMode = playbackKind === "live" ||
-    (playbackKind !== "recorded" && isLiveStream);
-
   useEffect(() => {
     xpPlayingRef.current = playing;
     xpBufferingRef.current = isBuffering;
@@ -898,63 +682,25 @@ const params = useMemo(() => {
 
   useEffect(() => {
     setVideoPayload(null);
-    setManualDeviceChoice(null);
     setYoutubeNativeControls(false);
     setYoutubeResumeSeconds(null);
     signedDashProbeRef.current = null;
     resolvedDirectStreamRef.current = "";
     setMediaProbe({ key: "", finished: false });
-    recordedAuxLoadedRef.current = false;
-    recordedSlidesLoadedRef.current = false;
-    recordedChatLoadedRef.current = false;
-    recordedChatCursorRef.current = "";
-    recordedChatPagingModeRef.current = "cursor";
-    recordedMorePendingRef.current = false;
-    recordedPanelWasOpenRef.current = false;
-    recordedInitialScrollPendingRef.current = true;
-    liveChatInitialLoadedRef.current = false;
-    liveChatFetchInFlightRef.current = false;
-    chatStickToBottomRef.current = true;
     lastSlidePopupIdRef.current = "";
-    chatQueueRef.current = [];
     setSlides([]);
     setSlidePopup(null);
     setLecturePolls([]);
-    setLiveRankings([]);
-    setLiveLeaderboardLoading(false);
-    setLiveLeaderboardLoaded(false);
-    setLiveLeaderboardError("");
-    liveLeaderboardPendingRef.current = false;
-    setLivePinnedChats([]);
-    setLecturePollsLoading(false);
-    setLivePollLoading(false);
-    setLivePollChecked(false);
-    setLivePollError("");
-    livePollCheckedRef.current = false;
-    livePollRequestPendingRef.current = false;
-    setLecturePollsError("");
-    setLecturePollsDiagnostic(null);
     setSelectedPollId(null);
     setPollAnswers({});
     setPollStartedAt({});
     autoOpenedPollsRef.current.clear();
-    closedLivePollsRef.current.clear();
-    lastLivePollIdRef.current = "";
-    livePollEmptyCountRef.current = 0;
-    setLiveReactionCounts({});
-    setReactionPops([]);
-    setChatMessages([]);
-    setChatProfiles({});
-    setSelectedChatProfile(null);
-    setRecordedChatPage(1);
-    setHasMoreRecordedComments(true);
-    setIsChatOff(false);
-    setChatLoading(false);
-    setChatError("");
-    setUnreadChatCount(0);
-    setShowScrollDown(false);
-    setLiveReactionCounts({});
-    setReactionPops([]);
+    setComments([]);
+    setAttachments([]);
+    setActivePanel('none');
+    setQuestion("");
+    setQuestionTime("");
+    setCopyStatus("");
     setIsLiveStream(false);
     setDetectedLiveStartMs(NaN);
     isVODRef.current = false;
@@ -963,7 +709,7 @@ const params = useMemo(() => {
     liveUserRewoundRef.current = false;
     liveStartupSyncUntilRef.current = 0;
     liveStartupSyncAttemptsRef.current = 0;
-  }, [params.childId]);
+  }, [params.parentId, params.childId, params.sourceUrl]);
 
   // Restore only locally saved practice answers for this viewer and lecture.
   // Expiry is enforced on read, including in an already-open watch tab.
@@ -987,20 +733,12 @@ const params = useMemo(() => {
       !recordedPollHasAnswer(p, pollAnswers[p.id]) &&
       recordedPollClock(p, displayCurrent).open
     );
-  // Active LIVE poll must light up the blue PW Poll control even if the
-  // learner skips/closes its panel. Its color is based on real active time,
-  // not whether the Poll sidebar happens to be selected.
-  const livePollVotingNow = playbackKind === "live" && lecturePolls.some(p => {
-    const started = Number(pollStartedAt[p.id] || 0);
-    const duration = Math.min(3600,Math.max(1,Number(p.votingDurationSeconds)||30));
-    return started > 0 && Date.now() < started + duration*1000;
-  });
-  const pollButtonActive = recordedPollVotingNow || livePollVotingNow;
+  const pollButtonActive = recordedPollVotingNow;
 
   // Open once at the timestamp; never repeatedly reopen during the same viewing.
   useEffect(() => {
     if (playbackKind !== 'recorded' || (!playing && displayCurrent <= 0) || isDragging || isYoutubeVideo ||
-        (activePanel === 'polls' && selectedPollId !== null) ||
+        activePanel === 'ai' || (activePanel === 'polls' && selectedPollId !== null) ||
         !Number.isFinite(displayCurrent)) return;
     // Seeking past the recorded timestamp starts one not-yet-opened poll.
     // Open latest eligible event only; never stack every earlier poll.
@@ -1143,11 +881,11 @@ const params = useMemo(() => {
   }
 
   useEffect(() => {
-    if (playbackKind !== 'live' || manualMpdFlow || manualDeviceChoice !== null || !videoPayload?.data?.url) return;
+    if (playbackKind !== 'live' || !videoPayload?.data?.url) return;
     const url = lowerUrl(videoPayload.data.url);
     const declared = lowerUrl(videoPayload?.data?.requestedContainerType || videoPayload?.data?.format || videoPayload?.data?.videoContainerType || videoPayload?.data?.containerType);
     setPlaybackDeviceMode(url.includes('.m3u8') || declared.includes('hls') ? 'HLS' : 'DASH');
-  }, [playbackKind, videoPayload, manualDeviceChoice, manualMpdFlow]);
+  }, [playbackKind, videoPayload]);
 
   const eventStartFromUrl = Number(getRawQueryValue(s(videoPayload?.data?.url), "start"));
   const effectiveLiveStartMs = Number.isFinite(eventStartFromUrl) && eventStartFromUrl > 0
@@ -1225,8 +963,8 @@ const params = useMemo(() => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-useEffect(() => {
-    if (manualMpdFlow || manualDeviceChoice !== null || params.sourceUrl || playbackKind === 'checking' ||
+  useEffect(() => {
+    if (params.sourceUrl || playbackKind === 'checking' ||
         playbackDeviceMode !== 'pending' ||
         mediaProbeReady || !params.parentId || !effectiveScheduleId) return;
     let cancelled = false;
@@ -1284,16 +1022,7 @@ useEffect(() => {
           return;
         }
         if (response.ok && payload?.success) {
-          if (Array.isArray(payload?.data?.timeline)) {
-            applyTimelineData({ slides: payload.data.timeline });
-            recordedSlidesLoadedRef.current = true;
-          }
-          if (Array.isArray(payload?.data?.comments)) {
-            const msgs = normalizeChatRows(payload.data.comments).reverse();
-            setChatMessages(msgs.slice(0, 900));
-            recordedChatLoadedRef.current = true;
-          }
-          setLecturePolls(Array.isArray(payload?.data?.recordedPolls) ? payload.data.recordedPolls : []);
+          applyResources(rawJson);
           const media = classifyWatchMedia(payload, playbackKind === 'live' ? 'live' : 'recorded');
           if (media.kind === 'youtube') {
             setVideoPayload({ ...payload, data: { ...payload.data, url: media.url, isYoutube: true, urlType: 'youtube' } });
@@ -1332,109 +1061,44 @@ useEffect(() => {
     void identifyVideoSource();
     return () => { cancelled = true; controller.abort(); };
   }, [params.sourceUrl, params.parentId, effectiveScheduleId, playbackKind,
-      playbackDeviceMode, mediaKey, mediaProbeReady, manualDeviceChoice, manualMpdFlow]);
+      playbackDeviceMode, mediaKey, mediaProbeReady]);
 
   useEffect(() => {
     if (!params.sourceUrl) return;
-    let cancelled = false;
-
-    async function resolveReviewSolutionVideo() {
-      const direct = directWatchUrl(params.sourceUrl);
-      let playbackUrl = direct.url;
-
-      // The MPD saved by an earlier Preview may be an expired CloudFront URL.
-      // Normal lectures refresh by stable IDs through /api/get-video-url.
-      // Older solution-video objects may have no IDs, so recover a NEW URL
-      // through the submitted student's proof-gated, read-only Preview GET.
-      if (params.sourceKind === "test-solution" &&
-          !direct.youtube && /\.mpd(?:$|\?)/i.test(playbackUrl)) {
-        const batch = s(search.get("batchId"));
-        const assessment = s(search.get("testId"));
-        const questionId = s(search.get("questionId"));
-        let reviewProof = "";
-        try {
-          reviewProof = sessionStorage.getItem(
-            "pwmax:review-grant:v1:" + batch + ":" + assessment
-          ) || "";
-        } catch {}
-
-        if (!reviewProof || !/^[a-f0-9]{24}$/i.test(batch) ||
-            !/^[a-f0-9]{24}$/i.test(assessment) ||
-            !/^[a-f0-9]{24}$/i.test(questionId)) {
-          if (!cancelled) setVideoPayload({
-            success: false,
-            message: "Open the solution video from a submitted Test/DPP Review."
-          });
-          return;
-        }
-        try {
-          const qs = new URLSearchParams({
-            batchid: batch, testid: assessment, questionId,
-            source: search.get("assessmentKind") === "dpp" ? "dpp" : "batch",
-            refresh: "1",
-          });
-          // The backend verifies this student's Review grant and selects
-          // only the matching stored question's private R2 media asset.
-          // It returns the same signed proxy format as normal lectures.
-          const response = await fetch("/api/testdpp-solution-video-url?" + qs.toString(), {
-            method: "GET", credentials: "include", cache: "no-store",
-            headers: { accept: "application/json", "x-pwmax-review-proof": reviewProof }
-          });
-          const body = await response.json().catch(() => null);
-          if (cancelled) return;
-          const proxied = s(body?.data?.url);
-          if (response.ok && body?.success &&
-              proxied.startsWith("https://proxy.pwmax.live/stream/")) {
-            playbackUrl = proxied;
-          } else {
-            setVideoPayload({
-              success: false,
-              message: response.status === 403
-                ? "Solution Review authorization expired. Reopen your submitted Test/DPP."
-                : s(body?.message) || "A fresh signed solution MPD is not available yet."
-            });
-            return;
-          }
-        } catch {
-          if (cancelled) return;
-          setVideoPayload({
-            success: false,
-            message: "Could not resolve the authorized solution video. Retry from submitted Review.",
-          });
-          return;
-        }
-      }
-
-      if (cancelled) return;
-      const lower = playbackUrl.toLowerCase();
-      const container = /\.m3u8(?:$|\?)/i.test(lower) ? "HLS" : "DASH";
+    const direct = directWatchUrl(params.sourceUrl);
+    const playbackUrl = direct.url;
+    // Protected solution MPDs previously required a separate review-grant exchange.
+    // Do not use the unverified source URL in place of that exchange.
+    if (params.sourceKind === "test-solution" && !direct.youtube && /\.mpd(?:$|[?#])/i.test(playbackUrl)) {
       setPlaybackKind("recorded");
-      setPlaybackDeviceMode(container);
-      setVideoPayload({
-        success: true,
-        source: params.sourceKind || "direct",
-        data: {
-          url: playbackUrl,
-          isYoutube: direct.youtube,
-          urlType: direct.youtube ? "youtube" : "direct",
-          requestedContainerType: container,
-          format: container,
-        },
-      });
+      setPlaybackDeviceMode("DASH");
+      setVideoPayload({ success:false, message:"This solution needs a valid lecture ID. Return to Test/DPP Review." });
+      return;
     }
-
-    setVideoPayload(null);
-    void resolveReviewSolutionVideo();
-    return () => { cancelled = true; };
-  }, [params.sourceUrl, params.sourceKind, search]);
+    const lower = playbackUrl.toLowerCase();
+    const container = /\.m3u8(?:$|\?)/i.test(lower) ? "HLS" : "DASH";
+    setPlaybackKind("recorded");
+    setPlaybackDeviceMode(container);
+    setVideoPayload({
+      success: true,
+      source: params.sourceKind || "direct",
+      data: {
+        url: playbackUrl,
+        isYoutube: direct.youtube,
+        urlType: direct.youtube ? "youtube" : "direct",
+        requestedContainerType: container,
+        format: container,
+      },
+    });
+  }, [params.sourceUrl, params.sourceKind]);
 
   // Always declare the normal lecture resolver hook unconditionally. Its
   // body opts out for direct/solution URLs so the hooks order never changes.
   useEffect(() => {
     if (params.sourceUrl) return;
-    if (isYoutubeVideo || (manualDeviceChoice === null && resolvedDirectStreamRef.current === mediaKey)) return;
-    if (manualWaitingForReview || !params.parentId || !params.childId ||
-        playbackKind === 'checking' || manualDeviceChoice === 'pending') return;
+    if (isYoutubeVideo || resolvedDirectStreamRef.current === mediaKey) return;
+    if (!params.parentId || !params.childId ||
+        playbackKind === 'checking') return;
     // The shared preflight owns the first live HLS request and first recorded
     // type lookup. Do not race it with a second resolver call.
     if (playbackDeviceMode === 'pending' && !mediaProbeReady) return;
@@ -1447,7 +1111,7 @@ useEffect(() => {
         signedDashProbeRef.current = null;
         return cached.payload;
       }
-const qs = new URLSearchParams({
+      const qs = new URLSearchParams({
         batchId: params.parentId,
         subjectId: params.subjectId,
         scheduleId: effectiveScheduleId,
@@ -1455,7 +1119,7 @@ const qs = new URLSearchParams({
         reqTime: Date.now().toString(),
       });
       if (playbackKind === 'live') qs.set('liveMode', '1');
-      if (container === 'DASH' && (search.get('dashProbe') === '1' || manualDeviceChoice === 'DASH')) {
+      if (container === 'DASH' && search.get('dashProbe') === '1') {
         qs.set('dashProbe', '1');
       }
       const apiRes = await fetch(`https://api-v2.pwmax.live/api/resolver?${qs.toString()}`, { credentials: 'include', cache: 'no-store' });
@@ -1465,18 +1129,6 @@ const qs = new URLSearchParams({
       const clearKeyPair = g?.clearkey?.kid && g?.clearkey?.key
         ? `${g.clearkey.kid}:${g.clearkey.key}`
         : g?.enc?.pair || null;
-      if (Array.isArray(g?.timeline) && g.timeline.length > 0) {
-        applyTimelineData({ slides: g.timeline });
-        recordedSlidesLoadedRef.current = true;
-      }
-      if (Array.isArray(g?.comments) && g.comments.length > 0) {
-        const msgs = normalizeChatRows(g.comments).reverse();
-        setChatMessages(msgs.slice(0, 900));
-        recordedChatLoadedRef.current = true;
-      }
-      if (Array.isArray(g?.recordedPolls) && g.recordedPolls.length > 0) {
-        setLecturePolls(g.recordedPolls);
-      }
       return {
         ...rawJson,
         success: Boolean(rawJson?.success && g?.signed?.url),
@@ -1496,13 +1148,13 @@ const qs = new URLSearchParams({
     async function preFetchUrl() {
       try {
         const order: Array<'DASH' | 'HLS'> =
-          manualDeviceChoice === 'DASH' || manualDeviceChoice === 'HLS'
-            ? [manualDeviceChoice]
-            : playbackKind === 'live' ? ['HLS', 'DASH']
+          playbackKind === 'live' ? ['HLS', 'DASH']
               : [playbackDeviceMode === 'HLS' ? 'HLS' : 'DASH'];
         let last: any = null;
         for (const container of order) {
           const payload = await requestContainer(container);
+          if (cancelled) return;
+          if (payload?.success) applyResources(payload);
           last = payload;
           const rawUrl = s(payload?.data?.url);
           const declared = lowerUrl(payload?.data?.format || payload?.data?.videoContainerType || payload?.data?.containerType);
@@ -1510,8 +1162,6 @@ const qs = new URLSearchParams({
           // label alone cannot turn master.mpd into HLS media.
           const genuineHls = /\.m3u8(?:$|\?)/i.test(rawUrl) ||
             (playbackKind === 'live' && declared.includes('hls'));
-          const genuineDash = /\.mpd(?:$|\?)/i.test(rawUrl) || declared.includes('dash');
-          
           const media = payload?.success ? classifyWatchMedia(payload, playbackKind === 'live' ? 'live' : 'recorded') : { kind: 'other', url: '' };
           if (media.kind === 'youtube') {
             if (!cancelled) setVideoPayload({
@@ -1527,10 +1177,6 @@ const qs = new URLSearchParams({
             return;
           }
 
-          if (manualDeviceChoice === 'DASH' && !genuineDash && payload?.success) {
-            last = { success: false, message: 'DASH is not available for this lecture. Select HLS instead.' };
-            continue;
-          }
           if (payload?.success && rawUrl && (container !== 'HLS' || genuineHls)) {
             if (!cancelled) {
               if (playbackKind === 'live') resolvedDirectStreamRef.current = mediaKey;
@@ -1551,7 +1197,7 @@ const qs = new URLSearchParams({
     setVideoPayload(null);
     void preFetchUrl();
     return () => { cancelled = true; };
-  }, [params.parentId, effectiveScheduleId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, manualDeviceChoice, manualWaitingForReview, search]);
+  }, [params.parentId, effectiveScheduleId, params.sourceUrl, params.sourceKind, playbackKind, playbackDeviceMode, params.routeStatus, isYoutubeVideo, mediaKey, mediaProbeReady, search]);
   useEffect(() => {
     if (activePanel !== 'timeline' || !activeSlideId) return;
     const el = document.getElementById(`slide-${activeSlideId}`);
@@ -1570,119 +1216,8 @@ const qs = new URLSearchParams({
     slidePopupTimerRef.current = setTimeout(() => setSlidePopup(null), 3500);
   }, [activeSlideId, activePanel, displayCurrent, isLiveStream, playbackKind, slides]);
 
-  useEffect(() => {
-    const speed = chatLiveMode ? 90 : 350;
-    const chatInterval = setInterval(() => {
-      if (!chatQueueRef.current.length) return;
-      // Live snapshots may contain dozens of new messages. Render the whole
-      // burst in ONE React state update, not one bubble every 75ms.
-      const incoming = chatQueueRef.current.splice(0, chatLiveMode ? 16 : 1);
-      setChatMessages(prev => {
-        const ids = new Set(prev.map(row => row.id));
-        const fresh = incoming.filter(row => !ids.has(row.id) && (ids.add(row.id), true));
-        return fresh.length ? [...prev, ...fresh].slice(chatLiveMode ? -1000 : -500) : prev;
-      });
-
-      if (chatLiveMode && activePanel === 'chat') {
-        if (chatStickToBottomRef.current) {
-          requestAnimationFrame(() => {
-            const body = chatBodyRef.current;
-            if (body) body.scrollTop = body.scrollHeight;
-          });
-        } else {
-          setUnreadChatCount(n => Math.min(99, n + incoming.length));
-          setShowScrollDown(true);
-        }
-      }
-    }, speed);
-
-    return () => clearInterval(chatInterval);
-  }, [chatLiveMode, activePanel]);
-
-  const extractChatRows = useCallback((json: any) => {
-    if (Array.isArray(json)) return json;
-    if (Array.isArray(json?.data)) return json.data;
-    if (Array.isArray(json?.data?.comments)) return json.data.comments;
-    if (Array.isArray(json?.data?.data)) return json.data.data;
-    if (Array.isArray(json?.comments)) return json.comments;
-    return [];
-  }, []);
-
-  // PW comment author photos are image objects (baseUrl + key), not the
-  // gamification profile fields. Only render verified provider/CDN hosts.
-  const safePwCommentImage = useCallback((input: unknown): string => {
-    if (!input) return "";
-    const item = input as any;
-    const base = typeof item === "string" ? item :
-      typeof item?.baseUrl === "string" ? item.baseUrl : "";
-    const key = typeof item?.key === "string" ? item.key.trim() : "";
-    const combined = key ? (base || "https://d2bps9p1kiy4ka.cloudfront.net")
-      .replace(/\/+$/, "") + "/" + key.replace(/^\/+/, "") : base;
-    if (!combined || combined.length > 2048) return "";
-    try {
-      const url = new URL(combined);
-      if (url.protocol !== "https:" || url.username || url.password) return "";
-      if (!/(?:^|\.)(?:pw\.live|physicswallah\.com|cloudfront\.net)$/.test(url.hostname)) return "";
-      return url.toString();
-    } catch { return ""; }
-  }, []);
-
-  const normalizeChatRows = useCallback((rows: any[], source: "recorded" | "live" = "recorded"): ChatMessage[] => {
-    const mapped = rows.map((c: any, index: number) => {
-      const userName =
-        c?.createdBy?.name ||
-        c?.user?.name ||
-        (c?.firstName ? `${c.firstName} ${c.lastName || ''}`.trim() : "") ||
-        c?.name ||
-        (source === "live" ? (c?.senderName || c?.senderInfo?.username) : "") ||
-        "Student";
-
-      const message = s(c?.message || c?.text || c?.comment);
-      const rawTime = c?.createdAt || c?.updatedAt || c?.time || c?.timestamp || "";
-      // Preserve the original PW recorded-comment mapping verbatim.
-      // Live conversation senderInfo is a DIFFERENT schema and must never
-      // override recorded streak / level / avatar fields.
-      const badge = Number(source === "live"
-        ? (c?.senderInfo?.strk ?? c?.badge1 ?? c?.badge)
-        : (c?.badge1 ?? c?.badge));
-      const badge2 = Number(source === "live"
-        ? (c?.senderInfo?.clvl ?? c?.badge2)
-        : c?.badge2);
-      // Captured PW comment feed calls this field upvoteCount.
-      const rawLikes = c?.upvoteCount ?? c?.likeCount ?? c?.likes ??
-        c?.totalLikes ?? c?.reactions?.likes;
-      const likes = rawLikes == null ? null : Number(rawLikes);
-      const explicitId = s(c?._id || c?.id || c?.commentId || c?.messageId);
-
-      return {
-        id: explicitId || stableChatFallbackId(userName, message, rawTime || index),
-        user: userName,
-        userId: s(c?.userId?._id || c?.userId || c?.user_id?._id || c?.user_id ||
-          c?.createdBy?._id || c?.user?._id || c?.user?.id ||
-          (source === "live" ? (c?.senderInfo?._id || c?.sender) : "") || "").toLowerCase(),
-        avatar: safePwCommentImage(c?.createdBy?.image ?? c?.user?.image ??
-          (source === "live" ? c?.senderInfo?.imageId : undefined) ?? c?.avatar),
-        text: message,
-        time: s(rawTime) || "now",
-        sortTs: chatTimeMs(rawTime),
-        badge1: Number.isSafeInteger(badge) && badge > 0 ? badge : undefined,
-        badge2: Number.isSafeInteger(badge2) && badge2 > 0 ? badge2 : undefined,
-        likes: likes !== null && Number.isSafeInteger(likes) && likes >= 0 ? likes : undefined,
-        isLocal: false,
-      } as ChatMessage;
-    }).filter((m: ChatMessage) => Boolean(m.text));
-
-    return mapped.sort((a, b) => {
-      if (a.sortTs && b.sortTs) return a.sortTs - b.sortTs;
-      return 0;
-    });
-  }, [safePwCommentImage]);
-
-  // Convert the old two HTTP auxiliary feeds into a single watch-page
-  // snapshot. Recorded pagination follows the provider's lastSeenId cursor.
   const applyTimelineData = useCallback((json: any) => {
     if (!json) return;
-    if (json?.data?.slug) setScheduleSlug(json.data.slug);
     const fetchedSlides: any[] = Array.isArray(json?.data?.slides) ? json.data.slides :
       Array.isArray(json?.slides) ? json.slides :
       Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
@@ -1709,818 +1244,37 @@ const qs = new URLSearchParams({
   }, []);
 
 
-  // Fetch only when the attachment tab is opened, using Study's reviewed
-  // public metadata contract. Never fall back to a private schedule response.
-  useEffect(() => {
-    setAttachments([]);
-    setAttachmentError("");
-    setLoadingAttachments(false);
-    if (activePanel !== "attachments") return;
-    const batchId = params.parentId;
-    const scheduleId = effectiveScheduleId;
-    const sourceSubjectId = params.subjectId;
-    const validId = (value: string) => /^[0-9a-f]{24}$/.test(value);
-    if (!validId(batchId) || !validId(scheduleId) || !validId(sourceSubjectId)) {
-      setAttachmentError("Attachment details ID missing.");
-      return;
+  // Read optional resources only from the authorized playback response.
+  function applyResources(payload: any) {
+    const data = payload?.getVideoURL ?? payload?.data;
+    const slides = data?.timeline ?? payload?.data?.timeline;
+    if (Array.isArray(slides) && slides.length) applyTimelineData({ slides: slides.filter(Boolean) });
+    const rows = data?.attachments ?? payload?.data?.attachments;
+    if (Array.isArray(rows) && rows.length) {
+      setAttachments(rows.flatMap((row: any, index: number) => {
+        if (row?.kind !== "note" && row?.kind !== "dpp_pdf") return [];
+        try {
+          const url = new URL(row.url);
+          if (url.protocol !== "https:" || url.username || url.password || !/\.pdf$/i.test(url.pathname)) return [];
+          return [{id:String(index), title:s(row.title) || (row.kind === "note" ? "Class Notes" : "DPP PDF"),
+            kind:row.kind, url:url.href}];
+        } catch { return []; }
+      }));
     }
-    const controller = new AbortController();
-    setLoadingAttachments(true);
-    void (async () => {
-      try {
-        const metadata = await readStudyBatchMetadata(batchId, controller.signal);
-        const subjectId = studySubjectId({ subjectId: sourceSubjectId }, metadata.data.subjects);
-        if (!subjectId) throw new Error("Subject mapping missing or ambiguous.");
-        const data = await readStudyVpsScheduleAttachments(batchId, subjectId, scheduleId, controller.signal);
-        if (controller.signal.aborted) return;
-        const seen = new Set<string>();
-        const items: Attachment[] = data.items.flatMap((row: any, index: number) => {
-          const kind = String(row.kind);
-          const title = s(row.title) || (kind === "note" ? "Class Notes" : kind === "dpp_pdf" ? "DPP PDF" : "DPP Quiz");
-          const url = typeof row.url === "string" && (kind === "note" || kind === "dpp_pdf") ? row.url : "";
-          const identity = kind + "|" + (url || row.testId || title);
-          if (seen.has(identity)) return [];
-          seen.add(identity);
-          return [{ id: "attachment-" + index, kind, title, url }];
-        });
-        setAttachments(items);
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setAttachmentError(error instanceof Error ? error.message : "Attachment metadata unavailable.");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoadingAttachments(false);
-      }
-    })();
-    return () => controller.abort();
-  }, [activePanel, params.parentId, params.subjectId, effectiveScheduleId]);
-
-
-  // Keep the authenticated live chat socket running even when Chat/Timeline
-  // are closed. This ensures comments arriving while watching video are kept.
- const liveAuxVisible = chatLiveMode && Boolean(params.parentId && effectiveScheduleId);
-  useEffect(() => {
-    setLiveEmojiOptions(PW_LIVE_REACTION_FALLBACK.map(item => ({...item})));
-    if (!liveAuxVisible) return;
-    const controller = new AbortController();
-    const q = new URLSearchParams({
-      batchId:params.parentId,scheduleId:effectiveScheduleId
-    });
-    void fetch("/api/live-reactions?" + q.toString(),{
-      credentials:"include",cache:"no-store",signal:controller.signal
-    }).then(r => r.ok ? r.json() : null).then(data => {
-      if (!controller.signal.aborted && data?.success && Array.isArray(data.emojis))
-        setLiveEmojiOptions(safeLiveReactionItems(data.emojis));
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [liveAuxVisible,params.parentId,params.childId]);
-  // The socket stays connected when switching between Comments and Timeline.
-  // A ref selects what channel to refresh next without reconnecting it.
-  const liveChatCacheKey = chatLiveMode
-    ? liveChatStorageKey(params.parentId, params.childId) : "";
-  // Restore recent messages from this lecture if Chat was closed/reopened.
-  // Bounded, device-local cache; no bearer tokens or raw provider responses.
-  useEffect(() => {
-    if (!liveChatCacheKey) return;
-    liveChatCacheScopeRef.current = liveChatCacheKey;
-    const cached = loadLiveChatCache(window.localStorage, liveChatCacheKey);
-    if (cached.length) {
-      liveChatInitialLoadedRef.current = true;
-      setChatMessages(existing => {
-        const ids = new Set(cached.map(row => row.id));
-        return [...cached, ...existing.filter(row => !ids.has(row.id))].slice(-500);
-      });
+    if (playbackKind !== "recorded") return;
+    const polls = data?.recordedPolls ?? payload?.data?.recordedPolls;
+    if (Array.isArray(polls) && polls.length) setLecturePolls(polls);
+    const messages = data?.comments ?? payload?.data?.comments;
+    if (Array.isArray(messages) && messages.length) {
+      setComments(messages.slice(0,900).flatMap((row:any) => {
+        const text = s(row?.message || row?.text || row?.comment);
+        const user = s(row?.createdBy?.name || row?.user?.name || row?.name) || "Student";
+        return text ? [{user, text}] : [];
+      }));
     }
-  }, [liveChatCacheKey]);
-  useEffect(() => {
-    if (!liveChatCacheKey || liveChatCacheScopeRef.current !== liveChatCacheKey ||
-        !chatMessages.length) return;
-    // Debounce localStorage writes when many comments arrive together.
-    const timer = window.setTimeout(() => {
-      saveLiveChatCache(window.localStorage, liveChatCacheKey, chatMessages);
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [liveChatCacheKey, chatMessages]);
-  // Ensure a fresh burst received just before route change/browser close is
-  // persisted, even when the 350 ms debounce has not fired yet.
-  const liveChatLatestRef = useRef<ChatMessage[]>([]);
-  liveChatLatestRef.current = chatMessages;
-  useEffect(() => {
-    if (!liveChatCacheKey) return;
-    const flush = () => {
-      if (liveChatCacheScopeRef.current === liveChatCacheKey &&
-          liveChatLatestRef.current.length)
-        saveLiveChatCache(window.localStorage, liveChatCacheKey, liveChatLatestRef.current);
-    };
-    window.addEventListener("pagehide", flush);
-    return () => {
-      flush();
-      window.removeEventListener("pagehide", flush);
-    };
-  }, [liveChatCacheKey]);
+  }
 
-  // Live poll source is fetched by the authorized Worker using the CURRENT
-  // lecture schedule ID. No hardcoded poll ID or exposed PW bearer token.
-  const applyLivePoll = useCallback((source: any, checked = false) => {
-    if (checked || source) {
-      livePollCheckedRef.current = true;
-      setLivePollChecked(true);
-      setLivePollError("");
-    }
-    if (!source) {
-      const next = livePollMissDecision(livePollEmptyCountRef.current, checked, false);
-      livePollEmptyCountRef.current = next.misses;
-      if (next.clear) {
-        // A completed live poll never reappears from a stale cached snapshot.
-        if (lastLivePollIdRef.current) closedLivePollsRef.current.add(lastLivePollIdRef.current);
-        setLecturePolls(prev => prev.length ? [] : prev);
-        setSelectedPollId(null);
-        setLiveRankings([]);
-        setLiveLeaderboardLoading(false);
-        setLiveLeaderboardLoaded(false);
-        setLiveLeaderboardError("");
-      }
-      return;
-    }
-    if (typeof source.id !== "string" ||
-        !/^[a-zA-Z0-9_-]{12,80}$/.test(source.id) ||
-        !Array.isArray(source.options) ||
-        closedLivePollsRef.current.has(source.id)) return;
-    if (lastLivePollIdRef.current && lastLivePollIdRef.current !== source.id) {
-      setLiveRankings([]);
-      setLiveLeaderboardLoading(false);
-      setLiveLeaderboardLoaded(false);
-      setLiveLeaderboardError("");
-    }
-    lastLivePollIdRef.current = source.id;
-    livePollEmptyCountRef.current = 0;
-    const options = source.options.slice(0,12).filter((o:any)=>
-      Number.isSafeInteger(o.id) && typeof o.label === "string");
-    const poll: LecturePoll = {
-      id:source.id, sequence:Number(source.sequence)||1,
-      type:source.type, options, startSeconds:0, stopSeconds:null,
-      resultSeconds:null,
-      correctOptionIds:source.isResultGenerated===true && Array.isArray(source.correctOptionIds)
-        ? source.correctOptionIds.filter((id:any)=>Number.isSafeInteger(id)) : [],
-      correctNumericAnswer:source.isResultGenerated===true &&
-        typeof source.correctNumericAnswer === "string" ? source.correctNumericAnswer : null,
-      votingDurationSeconds:Number(source.votingDurationSeconds)||30,
-      votes:[],isResultGenerated:source.isResultGenerated===true
-    };
-    // Provider may update voting duration/options/result status for the
-    // same poll ID. Do not freeze the first snapshot for the whole class.
-    setLecturePolls(prev => {
-      const last = prev[0];
-      return last?.id === poll.id &&
-        last.votingDurationSeconds === poll.votingDurationSeconds &&
-        last.isResultGenerated === poll.isResultGenerated &&
-        JSON.stringify(last.correctOptionIds) === JSON.stringify(poll.correctOptionIds) &&
-        last.correctNumericAnswer === poll.correctNumericAnswer &&
-        JSON.stringify(last.options) === JSON.stringify(poll.options)
-        ? prev : [poll];
-    });
-    setPollStartedAt(prev => prev[poll.id] ? prev : {
-      ...prev,[poll.id]:Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
-        ? source.startedAtMs : Date.now()
-    });
-    if (autoOpenedPollsRef.current.has(poll.id)) return;
-    autoOpenedPollsRef.current.add(poll.id);
-    setLiveRankings([]);
-    // A poll may already have been answered earlier on this device.
-    let alreadyAnswered = false;
-    try {
-      const key=pollStorageKey(params.parentId,params.childId,pollViewerScope(document.cookie));
-      const saved=readPollAnswers(window.localStorage,key) as Record<string,SavedPollAnswer>;
-      alreadyAnswered=recordedPollHasAnswer(poll,saved[poll.id]);
-    } catch {}
-    const startedAt = Number.isFinite(source.startedAtMs) && source.startedAtMs > 0
-      ? source.startedAtMs : Date.now();
-    const stillVoting = Date.now() < startedAt + poll.votingDurationSeconds * 1000;
-    // Only interrupt the video for a currently-answerable poll. Historical
-    // active-poll API responses must not reopen a finished poll unexpectedly.
-    if (!alreadyAnswered && stillVoting) {
-      setSelectedPollId(poll.id);
-      setActivePanel("polls");
-    }
-  }, [params.parentId,params.childId]);
-
-  const refreshLivePoll = useCallback(async (showLoading = true): Promise<boolean> => {
-    if (playbackKind !== "live" || !params.parentId || !params.childId ||
-        livePollRequestPendingRef.current) return false;
-    livePollRequestPendingRef.current = true;
-    const shouldShowLoading = showLoading || !livePollCheckedRef.current;
-    if (shouldShowLoading) setLivePollLoading(true);
-    setLivePollError("");
-    const scope = params.parentId + ":" + params.childId;
-    try {
-      const q = new URLSearchParams({
-        batchId: params.parentId,
-        scheduleId: effectiveScheduleId
-      });
-      const response = await fetch("/api/live-poll?" + q.toString(), {
-        credentials: "include",
-        cache: "no-store"
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || data?.success !== true ||
-          (data?.checked !== true && !data?.poll)) {
-        throw new Error("Live poll status unavailable");
-      }
-      if (scope !== liveLeaderboardScopeRef.current) return false;
-      livePollCheckedRef.current = true;
-      setLivePollChecked(true);
-      setLivePollError("");
-      applyLivePoll(data.poll, data.checked === true);
-      return true;
-    } catch {
-      if (scope === liveLeaderboardScopeRef.current) {
-        setLivePollError("Couldn’t check the live poll. Tap Retry.");
-      }
-      return false;
-    } finally {
-      if (scope === liveLeaderboardScopeRef.current) {
-        livePollRequestPendingRef.current = false;
-        if (shouldShowLoading) setLivePollLoading(false);
-      }
-    }
-  }, [playbackKind, params.parentId, params.childId, applyLivePoll]);
-
-  const liveCurrentPoll = playbackKind === "live" ? lecturePolls[0] : null;
-  const liveCurrentPollId = liveCurrentPoll?.id || "";
-  const liveCurrentPollStarted = liveCurrentPollId ?
-    Number(pollStartedAt[liveCurrentPollId] || 0) : 0;
-  const liveCurrentPollDuration = liveCurrentPoll?.votingDurationSeconds || 30;
-
-  const fetchLiveLeaderboard = useCallback(async (): Promise<boolean> => {
-    if (playbackKind !== "live" || !params.parentId || !params.childId) return false;
-    if (liveLeaderboardPendingRef.current) return false;
-    liveLeaderboardPendingRef.current = true;
-    setLiveLeaderboardLoading(true);
-    setLiveLeaderboardError("");
-    const scope = params.parentId + ":" + params.childId;
-    try {
-     const q = new URLSearchParams({
-        batchId: params.parentId,
-        scheduleId: effectiveScheduleId,
-        leaderboard: "1"
-      });
-      const response = await fetch("/api/live-poll?" + q.toString(), {
-        credentials: "include",
-        cache: "no-store"
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || data?.success !== true || !Array.isArray(data?.leaderboard) ||
-          (data.leaderboardChecked !== true && data.leaderboard.length === 0)) {
-        throw new Error("Leaderboard unavailable");
-      }
-      // Don't let a slow response for an old lecture overwrite the new panel.
-      if (scope !== liveLeaderboardScopeRef.current) return false;
-      const rows = data.leaderboard.filter((row: any) =>
-        row && Number.isSafeInteger(Number(row.rank)) &&
-        Number(row.rank) > 0 && typeof row.name === "string" && row.name.trim()
-      ).slice(0, 10);
-      setLiveRankings(rows);
-      setLiveLeaderboardLoaded(true);
-      return rows.length > 0;
-    } catch {
-      if (scope === liveLeaderboardScopeRef.current) {
-        setLiveLeaderboardLoaded(true);
-        setLiveLeaderboardError("Couldn’t load the official leaderboard. Tap to retry.");
-      }
-      return false;
-    } finally {
-      if (scope === liveLeaderboardScopeRef.current) {
-        liveLeaderboardPendingRef.current = false;
-        setLiveLeaderboardLoading(false);
-      }
-    }
-  }, [playbackKind, params.parentId, params.childId]);
-
-  // Poll rankings are requested after voting closes and are retryable from the
-  // Poll panel. Provider ranks remain provider-backed; local practice votes
-  // never enter this list.
-  useEffect(() => {
-    if (!liveCurrentPollId || !liveCurrentPollStarted ||
-        liveRankings.length || !params.parentId || !params.childId) return;
-    let disposed = false;
-    let attempts = 0;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const update = async () => {
-      if (disposed || attempts >= 6 || document.visibilityState !== "visible" ||
-          liveLeaderboardPendingRef.current) return;
-      if (Date.now() < liveCurrentPollStarted + liveCurrentPollDuration * 1000) return;
-      attempts++;
-      const found = await fetchLiveLeaderboard();
-      if (found && timer) clearInterval(timer);
-      if (attempts >= 6 && timer) clearInterval(timer);
-    };
-    void update();
-    timer = setInterval(() => { void update(); }, 12_000);
-    return () => {
-      disposed = true;
-      if (timer) clearInterval(timer);
-    };
-  }, [
-    liveCurrentPollId, liveCurrentPollStarted, liveCurrentPollDuration,
-    liveRankings.length, params.parentId, params.childId, fetchLiveLeaderboard
-  ]);
-
-  const liveAuxPanelRef = useRef(activePanel);
-  liveAuxPanelRef.current = activePanel;
-  const liveChatSeenIdsRef = useRef<Set<string>>(new Set());
-  const liveChatRecentBurstRef = useRef(0);
-  useEffect(() => {
-    liveChatSeenIdsRef.current.clear();
-    liveChatRecentBurstRef.current = 0;
-  }, [liveChatCacheKey]);
-  // LIVE: one authorized browser WebSocket multiplexes both channels.
-  // A short-lived ticket is requested through the authenticated same-origin
-  // proxy; ticket is carried in a WS subprotocol, not a URL/query string.
-  useEffect(() => {
-    if (!liveAuxVisible || !params.parentId || !params.childId) return;
-    let cancelled = false;
-    let socket: WebSocket | null = null;
-    let interval: ReturnType<typeof setInterval> | null = null;
-    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let attempts = 0;
-    let liveFallbackPending = false;
-    let lastFallbackAt = 0;
-   const qs = new URLSearchParams({batchId:params.parentId,scheduleId:effectiveScheduleId,page:"1",feed:"live"});
-    if (params.subjectId) qs.set("subjectId",params.subjectId);
-    if (/^[a-f0-9]{24}$/i.test(params.videoId)) qs.set("videoId",params.videoId);
-    setChatLoading(true);
-
-    const applyLiveSnapshot = (payload: any) => {
-      if (cancelled || !payload) return;
-      mergeChatProfiles(payload.profiles);
-      if (payload.timeline) applyTimelineData(payload.timeline);
-      if (payload.chat) {
-        const chat = payload.chat;
-        if (Array.isArray(chat.pinned)) {
-          // Only verified, room-scoped PW pinned messages; never display
-          // a hardcoded promotional banner as though it came from class.
-          setLivePinnedChats(chat.pinned.slice(0,3).filter((row:any)=>
-            row && /^[a-f0-9]{24}$/i.test(row.id) &&
-            typeof row.text === "string" && row.text.length > 0 &&
-            typeof row.user === "string"));
-        }
-        setIsChatOff(chat.chatEnabled === false || chat?.data?.chatEnabled === false ||
-          chat.isChatEnabled === false || chat?.data?.isChatEnabled === false);
-        const messages = normalizeChatRows(extractChatRows(chat), "live");
-        // Live-only adaptive pacing; recorded comments retain their own flow.
-        liveChatRecentBurstRef.current = liveChatSnapshotBurst(messages,liveChatSeenIdsRef.current);
-        if (!liveChatInitialLoadedRef.current) {
-          liveChatInitialLoadedRef.current = true;
-          setChatMessages(prev => {
-            const local = prev.filter(msg => msg.isLocal);
-            const existing = new Set(local.map(msg => msg.id));
-            const incoming = messages.filter(msg => !existing.has(msg.id)).slice(-1000);
-            // Show up to 100 live comments on the first render, matching the
-            // provider request limit; keep excess rows queued for smooth render.
-            chatQueueRef.current = incoming.slice(100);
-            return [...incoming.slice(0,100),...local].slice(-1000);
-          });
-        } else {
-          setChatMessages(prev => {
-            const existing = new Set([...prev,...chatQueueRef.current].map(msg => msg.id));
-            const incoming = messages.filter(msg => !existing.has(msg.id));
-            if (incoming.length) chatQueueRef.current =
-              [...chatQueueRef.current,...incoming].slice(-1100);
-            return prev;
-          });
-        }
-        setChatError("");
-      } else if (payload.errors?.chat) {
-        setChatError("Live comments temporarily unavailable");
-      }
-      setChatLoading(false);
-    };
-
-    const runFallback = async () => {
-      if (cancelled || liveFallbackPending || document.visibilityState !== "visible") return;
-      liveFallbackPending = true;
-      try {
-        // After WebSocket failure retain one browser request per refresh,
-        // but don't fetch slides every time only chat is visible.
-        const scopedQs = new URLSearchParams(qs);
-        scopedQs.set("scope",liveAuxPanelRef.current === "timeline" ? "timeline" : "chat");
-        const response = await fetch("/api/lecture-aux?" + scopedQs.toString(),{
-          credentials:"include",cache:"no-store"
-        });
-        if (!response.ok) throw Error("Snapshot unavailable");
-        const body = await response.json();
-        if (body.success) applyLiveSnapshot(body);
-      } catch {
-        if (!cancelled) setChatError("Live connection unavailable; retrying…");
-      } finally {
-        liveFallbackPending = false;
-      }
-    };
-
-    const runPollFallback = async () => {
-      if(cancelled || document.visibilityState !== "visible")return;
-      await refreshLivePoll(false);
-    };
-    const startFallback = () => {
-      if (cancelled || fallbackInterval) return;
-      lastFallbackAt = Date.now();
-      void runFallback();
-      void runPollFallback();
-      let lastPollFallback=Date.now();
-      fallbackInterval = setInterval(() => {
-        if(Date.now()-lastPollFallback >= 5_000){
-          lastPollFallback=Date.now();
-          void runPollFallback();
-        }
-        const delay = liveChatFallbackInterval(liveAuxPanelRef.current);
-        if (Date.now()-lastFallbackAt >= delay) {
-          lastFallbackAt = Date.now();
-          void runFallback();
-        }
-      },1_000);
-    };
-
-    // Multi-hour live class: recover a failed WS periodically instead of
-    // permanently polling HTTP. One socket carries Chat and Timeline.
-    const queueReconnect = () => {
-      if (cancelled || retryTimer) return;
-      retryTimer = setTimeout(() => {
-        retryTimer = null;
-        if (cancelled) return;
-        if (document.visibilityState === "hidden") {
-          queueReconnect();
-          return;
-        }
-        void startSocket();
-      }, liveChatReconnectDelay(attempts));
-    };
-
-    const startSocket = async () => {
-      if (cancelled) return;
-      attempts++;
-      try {
-        const ticketResponse = await fetch("/api/lecture-aux-ticket?" + qs.toString(),{
-          credentials:"include",cache:"no-store"
-        });
-        const ticketData = await ticketResponse.json().catch(() => null);
-        if (!ticketResponse.ok || !ticketData?.success ||
-            typeof ticketData.ticket !== "string") throw Error("No live ticket");
-        if (cancelled) return;
-        const url = new URL("https://pwmax.live/api/lecture-aux-live");
-        for (const [key,value] of qs) url.searchParams.set(key,value);
-        url.protocol = "wss:";
-        const ws = new WebSocket(url.toString(),[
-          "pwmax-live-aux-v1","ticket." + ticketData.ticket
-        ]);
-        socket = ws;
-        liveAuxSocketRef.current = ws;
-        // Both onopen watchdog and onmessage update the same liveness clock.
-        let lastSnapshotAt = Date.now();
-        ws.onopen = () => {
-          if (cancelled) return;
-          if (fallbackInterval) {clearInterval(fallbackInterval);fallbackInterval=null;}
-          setChatError("");
-          if (!livePollCheckedRef.current) setLivePollLoading(true);
-          let lastSyncAt = Date.now();
-          lastSnapshotAt = Date.now();
-          // Initial snapshot restores chat and slides, then live chat-only
-          // snapshots use an adaptive interval to reduce upstream requests.
-          ws.send(JSON.stringify({type:"sync",scope:"all"}));
-          ws.send(JSON.stringify({type:"poll"}));
-          let lastPollAt=Date.now();
-          let lastPanel = liveAuxPanelRef.current;
-          interval = setInterval(() => {
-            if (cancelled || document.visibilityState !== "visible" ||
-                ws.readyState !== WebSocket.OPEN) return;
-            const wait = liveChatSyncInterval(liveAuxPanelRef.current,
-              liveChatRecentBurstRef.current);
-            const now = Date.now();
-            // Instant catch-up when the user returns to Chat; same socket.
-            if (lastPanel !== liveAuxPanelRef.current) {
-              lastPanel = liveAuxPanelRef.current;
-              lastSyncAt = 0;
-            }
-            if(now-lastPollAt >= 5_000){
-              lastPollAt=now;
-              ws.send(JSON.stringify({type:"poll"}));
-            }
-            // A connected-but-stalled WS should not leave chat frozen forever.
-            // Retry with a fresh ticket, then switch to bounded HTTP fallback.
-            if (now-lastSnapshotAt > Math.max(90_000,wait*3)) {
-              ws.close(4001, "Live feed timeout");
-              return;
-            }
-            if (now-lastSyncAt < wait) return;
-            lastSyncAt = now;
-            ws.send(JSON.stringify({type:"sync",scope:liveAuxPanelRef.current === "timeline" ? "timeline" : "chat"}));
-          }, 1_000);
-        };
-        ws.onmessage = (event) => {
-          if (cancelled || typeof event.data !== "string") return;
-          try {
-            const message = JSON.parse(event.data);
-            if (message.type === "live-poll") {
-              setLivePollLoading(false);
-              if (message.checked === true || message.poll) {
-                livePollCheckedRef.current = true;
-                setLivePollChecked(true);
-                setLivePollError("");
-              } else {
-                setLivePollError("Couldn’t check the live poll. Tap Retry.");
-              }
-              applyLivePoll(message.poll,message.checked===true);
-            } else if (message.type === "live-poll-error") {
-              setLivePollLoading(false);
-              setLivePollError("Couldn’t check the live poll. Tap Retry.");
-            } else if (message.type === "live-profiles") {
-              mergeChatProfiles(message.profiles);
-            } else if (message.type === "snapshot") {
-              if (message.success) {
-                attempts = 0;
-                // Healthy provider response confirms socket liveness even
-                // when no student wrote a new message this interval.
-                lastSnapshotAt = Date.now();
-              }
-              applyLiveSnapshot(message);
-            } else if (message.type === "error") {
-              setChatLoading(false);
-              setChatError("Live chat temporarily unavailable; retrying automatically…");
-            }
-          } catch {}
-        };
-        ws.onerror = () => { /* close controls retry/fallback */ };
-        ws.onclose = () => {
-          if (interval) {clearInterval(interval);interval=null;}
-          if (liveAuxSocketRef.current === ws) liveAuxSocketRef.current = null;
-          if (cancelled) return;
-          setChatLoading(false);
-          setLivePollLoading(false);
-          if (attempts >= 3) startFallback();
-          queueReconnect();
-        };
-      } catch {
-        if (cancelled) return;
-        if (attempts >= 3) startFallback();
-        queueReconnect();
-      }
-    };
-    const resumeLiveConnection = () => {
-      if (cancelled || document.visibilityState !== "visible") return;
-      // Reuse the established socket. A resumed lecture needs one quick
-      // catch-up snapshot, not another persistent connection.
-      if (socket?.readyState === WebSocket.OPEN) {
-        try { socket.send(JSON.stringify({type:"sync",scope:"chat"})); } catch {}
-        return;
-      }
-      if (socket?.readyState === WebSocket.CONNECTING) return;
-      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-      void startSocket();
-    };
-    document.addEventListener("visibilitychange",resumeLiveConnection);
-    window.addEventListener("online",resumeLiveConnection);
-    void startSocket();
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange",resumeLiveConnection);
-      window.removeEventListener("online",resumeLiveConnection);
-      if (socket) socket.close();
-      if (liveAuxSocketRef.current === socket) liveAuxSocketRef.current = null;
-      if (interval) clearInterval(interval);
-      if (fallbackInterval) clearInterval(fallbackInterval);
-      if (retryTimer) clearTimeout(retryTimer);
-    };
-  }, [
-    liveAuxVisible,params.parentId,params.childId,params.subjectId,
-    params.videoId,applyTimelineData,normalizeChatRows,extractChatRows,mergeChatProfiles,
-    applyLivePoll,refreshLivePoll
-  ]);
-
-  const loadMoreRecordedComments = async () => {
-    if (chatLiveMode || recordedMorePendingRef.current ||
-        !hasMoreRecordedComments || !params.parentId || !params.childId) return;
-
-    recordedMorePendingRef.current = true;
-    // If Load More happens while the initial page is settling, stop
-    // the open-only reset so pagination cannot jump the viewport.
-    recordedInitialScrollPendingRef.current = false;
-    setLoadingMoreComments(true);
-    const nextPage = recordedChatPage + 1;
-    const originalCursor = recordedChatCursorRef.current;
-    const wasUsingCursor = recordedChatPagingModeRef.current === "cursor" &&
-      Boolean(originalCursor);
-
-    // A cursor is preferred, but PW also has recorded feeds with page numbers
-    // and no per-comment Mongo IDs. Never request the unpaged conversation API.
-const readPage = async (withCursor: boolean) => {
-      const commentsQs = new URLSearchParams({
-        batchId: params.parentId,
-        subjectId: params.subjectId,
-        scheduleId: effectiveScheduleId,
-        page: String(nextPage),
-        limit: "20",
-        reqTime: String(Date.now()),
-      });
-      if (withCursor && originalCursor) commentsQs.set("lastSeenId", originalCursor);
-      const res = await fetch(
-        "https://api-v2.pwmax.live/api/resolver/comments?" + commentsQs.toString(),
-        { cache: "no-store" }
-      );
-      if (!res.ok) throw new Error("Comments HTTP " + res.status);
-      const json = await res.json().catch(() => null);
-      if (!json?.success) throw new Error("Comments are temporarily unavailable");
-      const rows = extractChatRows(json);
-      const profilesMap: Record<string, any> = {};
-      for (const row of rows) {
-        const uid = s(row?.createdBy?._id || row?.userId || row?.profile?.userId).toLowerCase();
-        if (uid && row?.profile && typeof row.profile === "object") {
-          profilesMap[uid] = {
-            level: row.profile.CurrentLevel ?? row.profile.currentLevel ?? null,
-            top3: row.profile.inTopThree ?? row.profile.top3 ?? null,
-            streak: row.profile.streak ?? null,
-            xp: row.profile.totalXp ?? row.profile.xp ?? null,
-            avatar: safePwCommentImage(row.createdBy?.image),
-          };
-        }
-      }
-      return {
-        json: { ...json, chat: json, profiles: profilesMap },
-        rows,
-        messages: normalizeChatRows(rows),
-      };
-    };
-
-    try {
-      let result = await readPage(wasUsingCursor);
-      const currentIds = new Set(chatMessages.map(row=>row.id));
-      let fresh = result.messages.filter(row=>!currentIds.has(row.id));
-      // If a cursor is ignored by the upstream, try page-number pagination
-      // once before declaring the provider exhausted.
-      if (wasUsingCursor && result.rows.length > 0 && fresh.length === 0) {
-        result = await readPage(false);
-        fresh = result.messages.filter(row=>!currentIds.has(row.id));
-        recordedChatPagingModeRef.current = "page";
-      }
-      if (!result.rows.length) {
-        setHasMoreRecordedComments(false);
-        setChatError("");
-        return;
-      }
-      if (!fresh.length) {
-        // A duplicate upstream page is not proof that older comments ended.
-        // Keep Load More available for a retry rather than hiding it forever.
-        setChatError("Comments page repeated. Tap Load More to retry.");
-        return;
-      }
-
-      mergeChatProfiles(result.json.profiles);
-      const nextCursor = recordedCommentCursor(result.rows);
-      if (!nextCursor || nextCursor === originalCursor)
-        recordedChatPagingModeRef.current = "page";
-      else if (recordedChatPagingModeRef.current === "cursor")
-        recordedChatCursorRef.current = nextCursor;
-
-      // Preserve the viewport before the older page is appended. A layout
-      // effect restores this pixel offset AFTER React commits new rows.
-      // Load More must NEVER force a jump to the last/newest comment.
-      recordedPaginationScrollRef.current = chatBodyRef.current?.scrollTop ?? null;
-      chatStickToBottomRef.current = false;
-      setChatMessages(prev => mergeRecordedCommentPages(prev,result.messages,900));
-      setRecordedChatPage(nextPage);
-      setHasMoreRecordedComments(
-        typeof result.json?.hasMore === "boolean"
-          ? result.json.hasMore
-          : recordedCommentsHasMore(
-              result.json.chat,result.rows,
-              chatMessages.filter(row=>!row.isLocal).length+fresh.length
-            )
-      );
-      setChatError("");
-    } catch (err: any) {
-      setChatError(err?.message || "Could not load more comments");
-    } finally {
-      recordedMorePendingRef.current = false;
-      setLoadingMoreComments(false);
-    }
-  };
-
-  // Load More appends older rows below the currently visible comments.
-  // Restore the exact scroll offset after React commits, independent of
-  // CSS scroll anchoring / async badge images. No automatic pagination jump.
-  useLayoutEffect(() => {
-    if (recordedPaginationScrollRef.current === null) return;
-    const body = chatBodyRef.current;
-    if (!body || activePanel !== "chat" || chatLiveMode) {
-      recordedPaginationScrollRef.current = null;
-      return;
-    }
-    const offset = recordedPaginationScrollRef.current;
-    recordedPaginationScrollRef.current = null;
-    const oldBehavior = body.style.scrollBehavior;
-    body.style.scrollBehavior = "auto";
-    body.scrollTop = offset;
-    body.style.scrollBehavior = oldBehavior;
-  }, [chatMessages,activePanel,chatLiveMode]);
-
-  // PW requested behavior: whenever Recorded Comments OPEN (including after
-  // the async first page arrives), jump to the bottom of loaded comments.
-  // Never do this after Load More, and don't alter live chat's own follow mode.
-  useLayoutEffect(() => {
-    if (activePanel !== "chat" || chatLiveMode) {
-      recordedPanelWasOpenRef.current = false;
-      recordedInitialScrollPendingRef.current = true;
-      return;
-    }
-    if (!recordedPanelWasOpenRef.current) {
-      recordedPanelWasOpenRef.current = true;
-      recordedInitialScrollPendingRef.current = true;
-    }
-    if (!recordedInitialScrollPendingRef.current ||
-        recordedMorePendingRef.current || recordedPaginationScrollRef.current !== null) return;
-    const container = chatBodyRef.current;
-    if (!container) return;
-    const oldBehavior = container.style.scrollBehavior;
-    container.style.scrollBehavior = "auto";
-    container.scrollTop = container.scrollHeight;
-    container.style.scrollBehavior = oldBehavior;
-    chatStickToBottomRef.current = false;
-    setShowScrollDown(false);
-    setUnreadChatCount(0);
-    // Keep the reset armed through async loading. The first page may mount
-    // one frame after the loading skeleton, before its real height exists.
-    if ((!chatLoading && recordedChatLoadedRef.current && chatMessages.length > 0) ||
-        (chatError && !chatLoading))
-      recordedInitialScrollPendingRef.current = false;
-  }, [activePanel,chatLiveMode,chatMessages,chatLoading,chatError]);
-
-  useEffect(() => {
-    if (activePanel !== 'chat' || !chatLiveMode) return;
-    requestAnimationFrame(() => {
-      chatStickToBottomRef.current = true;
-      setUnreadChatCount(0);
-      setShowScrollDown(false);
-      const body = chatBodyRef.current;
-      if (body) body.scrollTop = body.scrollHeight;
-    });
-  }, [activePanel,chatLiveMode]);
-
-  const handleChatScroll = () => {
-    const el = chatBodyRef.current;
-    if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (!chatLiveMode) {
-      // The downward floating arrow always goes to the loaded list's BOTTOM.
-      // The separate Latest header action still reaches newest (top) rows.
-      chatStickToBottomRef.current = false;
-      setShowScrollDown(distance > 110);
-      setUnreadChatCount(0);
-      return;
-    }
-    const nearBottom = distance < 110;
-    chatStickToBottomRef.current = nearBottom;
-    setShowScrollDown(!nearBottom);
-
-    if (nearBottom) {
-      setUnreadChatCount(0);
-    }
-  };
-
-  const scrollChatToEdge = (edge: "top" | "bottom", smooth = false) => {
-    const body = chatBodyRef.current;
-    if (!body) return;
-    const top = edge === "bottom" ? body.scrollHeight : 0;
-    // Only the chat container moves, not the entire Watch mobile page.
-    if (smooth && typeof body.scrollTo === "function")
-      body.scrollTo({top,behavior:"smooth"});
-    else body.scrollTop = top;
-  };
-
-  const scrollToBottom = () => {
-    chatStickToBottomRef.current = chatLiveMode;
-    setUnreadChatCount(0);
-    setShowScrollDown(false);
-    scrollChatToEdge("bottom",true);
-  };
-
-  const scrollToLatestRecorded = () => {
-    chatStickToBottomRef.current = false;
-    setUnreadChatCount(0);
-    scrollChatToEdge("top",true);
-  };
-
-  useEffect(() => {
-    if (
-      chatLiveMode &&
-      activePanel === 'chat' &&
-      chatStickToBottomRef.current &&
-      chatEndRef.current
-    ) {
-      const body = chatBodyRef.current;
-      if (body) body.scrollTop = body.scrollHeight;
-    }
-  }, [chatMessages, activePanel]);
-
-  const fetchAttachments = () => {
+  const toggleAttachments = () => {
     setActivePanel(current => current === "attachments" ? "none" : "attachments");
   };
 
@@ -2545,7 +1299,7 @@ const readPage = async (withCursor: boolean) => {
   }, []);
 
   useEffect(() => {
-    if (manualWaitingForReview || playbackDeviceMode === 'pending' || !videoPayload) return;
+    if (playbackDeviceMode === 'pending' || !videoPayload) return;
 
     let cancelled = false;
     let mediaRenewalTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2740,26 +1494,10 @@ const readPage = async (withCursor: boolean) => {
 
                 const uri = request.uris[0] || "";
 
-                // 👇👇👇 YAHAN SE NAYA CODE ADD KARNA HAI 👇👇👇
-                if (uri.includes("api.penpencil.co/v1/videos/get-hls-key")) {
-                    try {
-                        const originalUrl = new URL(uri);
-                        const videoKey = originalUrl.searchParams.get('videoKey');
-                        const keyName = originalUrl.searchParams.get('key');
-                        
-                        // 🔥 अपने Cloudflare Worker पर भेजो (Absolute URL)
-                        request.uris[0] = `https://pwmax.live/api/proxy-hls-key?videoKey=${encodeURIComponent(videoKey || '')}&key=${encodeURIComponent(keyName || '')}`;
-                        
-                        // Authorization header हटा दो ताकि टोकन लीक न हो
-                        if (request.headers['Authorization']) delete request.headers['Authorization'];
-                        if (request.headers['authorization']) delete request.headers['authorization'];
-                        
-                        console.log("✅ HLS Key Intercepted & Proxied:", request.uris[0]);
-                    } catch (e) {
-                        console.error("HLS Proxy Error:", e);
-                    }
+                if (uri.includes("api.penpencil.co/v1/videos/get-hls-key") && request.headers) {
+                  delete request.headers.Authorization;
+                  delete request.headers.authorization;
                 }
-                // 👆👆👆 NAYA CODE YAHAN KHATAM 👆👆👆
 
                 const isKeyRequest = type === shaka.net.NetworkingEngine.RequestType.KEY ||
                                      uri.includes("get-hls-key") ||
@@ -2991,7 +1729,7 @@ if (isKeyRequest) {
       mediaRenewalAbort?.abort();
       void destroyPlayer();
     };
-  }, [params.parentId, effectiveScheduleId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, manualWaitingForReview, search]);
+  }, [params.parentId, effectiveScheduleId, destroyPlayer, syncQualities, playbackDeviceMode, videoPayload, playbackKind, detectedLiveStartMs, isYoutubeVideo, search]);
 
   useEffect(() => {
     if (isYoutubeVideo) return;
@@ -3349,38 +2087,6 @@ if (isKeyRequest) {
     } catch {}
   };
   
-  const refreshLiveChat = () => {
-    if (!chatLiveMode) return;
-    setChatError("");
-    const socket = liveAuxSocketRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      setChatLoading(true);
-      try {
-        socket.send(JSON.stringify({ type: "sync", scope: "chat" }));
-      } catch {
-        setChatLoading(false);
-        setChatError("Live chat connection interrupted; retrying automatically…");
-      }
-    } else {
-      setChatError("Live chat is reconnecting; retrying automatically…");
-      // The existing connection lifecycle listens for online and remints the
-      // short-lived ticket rather than opening an unauthenticated socket.
-      window.dispatchEvent(new Event("online"));
-    }
-  };
-
-  const goToCurrentChatOrLive = () => {
-    // Live Chat: go to both the playback live edge and the latest message.
-    // Recorded Comments: just show the newest recorded comment; never
-    // attempt a live DVR seek on a recording.
-    if (chatLiveMode) {
-      if (isLiveStream && !isYoutubeVideo) jumpToLive();
-      scrollToBottom();
-    } else {
-      scrollToLatestRecorded();
-    }
-  };
-
   const fullscreen = async () => {
     // Fullscreen and mobile horizontal-wide zoom share the same expand control.
     if (mobileWideZoom) setMobileWideZoom(false);
@@ -3522,59 +2228,6 @@ if (isKeyRequest) {
     applySpeed(speeds[nextIdx]);
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = chatInput.replace(/\s+/g, " ").trim().slice(0, 300);
-    if (!clean) return;
-
-    const now = new Date();
-    const local: ChatMessage = {
-      id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      user: "You",
-      text: clean,
-      time: now.toISOString(),
-      sortTs: now.getTime(),
-      isLocal: true,
-    };
-
-    // The supplied PW HAR contains read endpoints, not an authorized
-    // chat-send request. Keep this as an explicitly LOCAL preview until
-    // the real provider submit flow can be verified; never fake success.
-    setChatMessages(prev => chatLiveMode ? [...prev, local].slice(-900) :
-      mergeRecordedCommentPages(prev,[local],900));
-    setChatInput("");
-    chatStickToBottomRef.current = chatLiveMode;
-    setUnreadChatCount(0);
-    setShowScrollDown(false);
-    requestAnimationFrame(() => {
-      if (chatLiveMode) scrollToBottom();
-      else scrollToLatestRecorded();
-    });
-  };
-
-  const sendLocalReaction = (key: string, label: string) => {
-    // The captured PW traffic exposes the emoji catalogue but not an authorized
-    // reaction publish endpoint. Keep feedback honest and local until that
-    // provider contract is available; never simulate a provider send success.
-    if (label === "Clear") {
-      setLiveReactionCounts({});
-      setReactionPops([]);
-      return;
-    }
-    setLiveReactionCounts(prev => ({
-      ...prev, [key]: Number(prev[key] || 0) + 1
-    }));
-    const pop: LiveReactionPop = {
-      id: ++localReactionIdRef.current,
-      label,
-      x: Math.floor(Math.random() * 18)
-    };
-    setReactionPops(prev => [...prev, pop].slice(-8));
-    window.setTimeout(() => {
-      setReactionPops(prev => prev.filter(item => item.id !== pop.id));
-    }, 1900);
-  };
-
   const handleDownload = () => {
     if (isLiveStream) { alert("Live stream cannot be downloaded."); return; }
     const manifestUri = playerRef.current?.getAssetUri() || "";
@@ -3591,13 +2244,22 @@ if (isKeyRequest) {
     else { window.open(att.url, "_blank", "noopener,noreferrer"); }
   };
 
+  const aiPrompt = [params.title + " · " + questionTime, question.trim()].join("\n");
+  const askButton = (
+    <button type="button" className="ask-ai" aria-label="Ask AI" title="Ask AI"
+      aria-expanded={activePanel === "ai"} aria-controls="pw-watch-side-panel"
+      onClick={() => {
+        if (activePanel === "ai") { setActivePanel("none"); return; }
+        setQuestionTime(formatTime(isYoutubeVideo ? youtubeCurrent : isLiveStream ? livePlaybackElapsed : displayCurrent));
+        setCopyStatus("");
+        setActivePanel("ai");
+      }}>
+      <span aria-hidden="true">✦</span> Ask AI
+    </button>
+  );
+
   return (
     <main className="watch-page" onMouseMove={handleMouseMove} onMouseLeave={() => setShowControls(false)} onTouchStart={handleMouseMove}>
-      {manualMpdFlow && manualDeviceChoice === null && <ManualMpdInspector
-        parentId={params.parentId} childId={params.childId}
-        onReviewComplete={onManualReviewComplete}
-      />}
-      
       <div id="player-wrapper" className={`player-wrapper ${activePanel !== 'none' ? 'panel-open' : ''} ${mobileWideZoom ? 'mobile-landscape-wide' : ''}`}>
         
         {/* ================= VIDEO AREA ================= */}
@@ -3608,29 +2270,22 @@ if (isKeyRequest) {
           onPointerLeave={resetVideoPointer}
           onPointerCancel={resetVideoPointer}
         >
-          {((manualDeviceChoice === 'pending') ||
-            (manualDeviceChoice === null && !manualMpdFlow &&
+          {(
               videoPayload?.success !== false && playbackKind === 'recorded' &&
-              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !effectiveScheduleId))) && !isYoutubeVideo && (
+              playbackDeviceMode === 'pending' && (mediaProbeReady || !params.parentId || !effectiveScheduleId)) && !isYoutubeVideo && (
             <div className="device-modal-overlay">
               <div className="device-modal" onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
-                <h2>{manualDeviceChoice === 'pending' ? 'Manual review complete — Select Playback Device' : 'Select Playback Device'}</h2>
-                {manualDeviceChoice === 'pending' && <p style={{ color: '#aaa', fontSize: 12, textAlign: 'center', margin: 0 }}>
-                  A fresh authorized video request will run. Manual KID/PSSH are not used as playback keys.
-                </p>}
-                <button className="device-btn" onClick={() => manualDeviceChoice === 'pending' ? selectManualDevice("DASH") : selectRecordedDevice("DASH")}>
+                <h2>Select Playback Device</h2>
+                <button className="device-btn" onClick={() => selectRecordedDevice("DASH")}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></div>
                   <div className="device-info"><span className="device-title">Android / Windows</span><span className="device-desc">High Quality Dash Stream</span></div>
                 </button>
-                <button className="device-btn" onClick={() => manualDeviceChoice === 'pending' ? selectManualDevice("HLS") : selectRecordedDevice("HLS")}>
+                <button className="device-btn" onClick={() => selectRecordedDevice("HLS")}>
                   <div className="device-icon"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></div>
                   <div className="device-info"><span className="device-title">iPhone / Mac</span><span className="device-desc">Optimized HLS Stream</span></div>
                 </button>
                 <button className="device-cancel" onClick={() => {
-                  if (manualDeviceChoice === 'pending') {
-                    setManualDeviceChoice(null);
-                    setPlaybackDeviceMode('pending');
-                  } else router.back();
+                  router.back();
                 }}>Cancel</button>
               </div>
             </div>
@@ -3674,7 +2329,7 @@ if (isKeyRequest) {
             </div>
           )}
 
-{!isYoutubeVideo &&
+          {playbackKind === 'recorded' && !isYoutubeVideo &&
             playbackDeviceMode !== 'pending' &&
             Boolean(videoPayload?.data?.url) &&
             !loading &&
@@ -3699,9 +2354,6 @@ if (isKeyRequest) {
                   setActivePanel("none");
                 } else {
                   setActivePanel("polls");
-                  if (playbackKind === "live" && !livePollCheckedRef.current) {
-                    void refreshLivePoll(true);
-                  }
                 }
               }}>
               <PwWatchControlIcon name="polls" />
@@ -3759,15 +2411,11 @@ if (isKeyRequest) {
                   </div>
                 </div>
                 <div className="right-controls">
-                  <button className="ctrl-btn" type="button" onClick={fetchAttachments}
+                  <button className="ctrl-btn" type="button" onClick={toggleAttachments}
                     aria-pressed={activePanel === 'attachments'} aria-label="Attachments" title="Attachments">
                     <PwWatchControlIcon name="threeDots" />
                   </button>
-                  <button className="ctrl-btn" type="button"
-                    onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
-                    aria-pressed={activePanel === 'chat'} aria-label="Chat" title="Chat">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
-                  </button>
+                  {askButton}
                   <button className="ctrl-btn" type="button"
                     onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')}
                     aria-pressed={activePanel === 'timeline'} aria-label="Timeline" title="Timeline">
@@ -3828,12 +2476,11 @@ if (isKeyRequest) {
               {youtubeSoundNotice && <span className="youtube-toolbar-notice" role="status">{youtubeSoundNotice}</span>}
             </div>
           )}
-          {!manualWaitingForReview && !isYoutubeVideo &&
+          {!isYoutubeVideo &&
             (playbackKind === 'checking' ||
               (playbackKind === 'recorded' && playbackDeviceMode === 'pending' &&
                 !mediaProbeReady && !params.sourceUrl && Boolean(params.parentId && effectiveScheduleId)) ||
-              (playbackKind === 'live' && playbackDeviceMode === 'pending' &&
-                manualDeviceChoice !== 'pending')) && (
+              (playbackKind === 'live' && playbackDeviceMode === 'pending')) && (
             <div className="spinner-overlay" role="status">
               <div className="goal-goal-spinner" />
               <span>Loading…</span>
@@ -3893,14 +2540,9 @@ if (isKeyRequest) {
                       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                    </button>
                 )}
-                <button className="ctrl-btn dot-menu" aria-label="Attachments" title="Attachments" onClick={fetchAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
+                <button className="ctrl-btn dot-menu" aria-label="Attachments" title="Attachments" onClick={toggleAttachments} style={{color: activePanel === 'attachments' ? '#7a63ff' : 'white'}}>
                    <PwWatchControlIcon name="threeDots" />
                 </button>
-                {isYoutubeVideo && (
-                  <button className="ctrl-btn dot-menu" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
-                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
-                  </button>
-                )}
               </div>
             </div>
 
@@ -3993,9 +2635,7 @@ if (isKeyRequest) {
                   </div>
 
                   <div className="right-controls">
-                    <button className="ctrl-btn" onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')} style={{color: activePanel === 'chat' ? '#7a63ff' : 'white'}}>
-                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
-                    </button>
+                    {askButton}
 
                     <button className="ctrl-btn" aria-label="Timeline" title="Timeline" onClick={() => setActivePanel(activePanel === 'timeline' ? 'none' : 'timeline')} style={{color: activePanel === 'timeline' ? '#7a63ff' : 'white'}}>
                       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
@@ -4053,20 +2693,11 @@ if (isKeyRequest) {
         </div>
 
         {activePanel !== 'none' && (
-          <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : activePanel === 'chat' ? 'side-panel side-panel-chat' : 'side-panel resource-panel'}>
+          <div id="pw-watch-side-panel" className={activePanel === 'polls' ? 'side-panel side-panel-polls' : 'side-panel resource-panel'}>
             <div className="panel-head">
                <span>
-                 {activePanel === 'polls' ? 'Poll' : activePanel === 'chat' ? (chatLiveMode ? 'Live Chat' : 'Comments') : activePanel === 'timeline' ? 'Timeline' : 'Attachments'}
+                 {{polls:"Poll", ai:"Ask AI", timeline:"Timeline", attachments:"Attachments", comments:"Comments"}[activePanel]}
                </span>
-               {activePanel === 'chat' && (
-                 <button type="button" className={"pw-chat-live-action" + (chatLiveMode ? " is-live" : " is-recorded")}
-                   onClick={goToCurrentChatOrLive}
-                   aria-label={chatLiveMode ? "Go live: latest video and chat" : "Show latest recorded comments"}
-                   title={chatLiveMode ? "Go to live video and newest messages" : "Jump to latest comments"}>
-                   {chatLiveMode && <span className="pw-chat-live-dot" aria-hidden="true" />}
-                   {chatLiveMode ? "LIVE" : "Latest"}
-                 </button>
-               )}
                <button type="button" className="panel-actions panel-close-button"
                  onClick={() => { setSelectedPollId(null); setActivePanel('none'); }}
                  aria-label="Close panel" title="Close panel">
@@ -4076,27 +2707,10 @@ if (isKeyRequest) {
                </button>
             </div>
 
-            {activePanel === 'polls' && (() => {
-              // Recorded classes must ALWAYS render the original recorded
-              // Poll UI, independent of live player hints or socket state.
-              // Only an explicitly live lecture may render LivePollPanel.
-              const PollView: typeof LivePollPanel =
-                playbackKind === "live" ? LivePollPanel : LecturePollPanel;
-              return <PollView
+            {activePanel === 'polls' && playbackKind === 'recorded' && (
+              <LecturePollPanel
                 polls={lecturePolls}
-                loading={lecturePollsLoading}
-                error={lecturePollsError}
-                diagnostics={lecturePollsDiagnostic}
-                live={playbackKind === 'live'}
-                livePollLoading={livePollLoading}
-                livePollChecked={livePollChecked}
-                livePollError={livePollError}
-                onRefreshLivePoll={() => refreshLivePoll(true)}
-                liveRankings={liveRankings}
-                liveLeaderboardLoading={liveLeaderboardLoading}
-                liveLeaderboardLoaded={liveLeaderboardLoaded}
-                liveLeaderboardError={liveLeaderboardError}
-                onLiveLeaderboard={fetchLiveLeaderboard}
+                live={false} loading={false}
                 currentTime={displayCurrent}
                 selectedId={selectedPollId}
                 onSelect={id => {
@@ -4149,224 +2763,42 @@ if (isKeyRequest) {
                   const next = writePollNumericalAnswer(window.localStorage, key, pollId, answer, responseSeconds);
                   setPollAnswers(next as Record<string, SavedPollAnswer>);
                 }}
-              />;
-            })()}
+              />
+            )}
 
-            {activePanel === 'chat' && !chatLiveMode && (
-              <div className="pinned-chat">
-                 <span className="pin-icon">📌</span>
-                 <span className="pin-text"><b>PW MAX:</b> Join TG Channel for updates <br/><a href="https://t.me/pw_max" target="_blank" rel="noreferrer">https://t.me/pw_max</a></span>
+            {activePanel === "comments" && (
+              <div className="panel-body comments-body">
+                {comments.map((row, index) => (
+                  <article key={index}><strong>{row.user}</strong><p>{row.text}</p></article>
+                ))}
               </div>
             )}
-            {activePanel === 'chat' && chatLiveMode && livePinnedChats.map(pin => (
-              <div key={pin.id} className="pinned-chat pw-live-pinned" role="note">
-                <span className="pin-icon" aria-hidden="true">📌</span>
-                <span className="pin-text"><b>{pin.user}:</b> {pin.text}</span>
-              </div>
-            ))}
 
-            {activePanel === 'chat' && (
-              <>
-                <div className="panel-body chat-body" ref={chatBodyRef} onScroll={handleChatScroll}>
-                  {chatLoading && chatMessages.length === 0 ? (
-                    <div className="chat-loading-wrap">
-                      <div className="chat-skeleton" />
-                      <div className="chat-skeleton short" />
-                      <div className="chat-skeleton" />
-                    </div>
-                  ) : isChatOff && chatMessages.length === 0 ? (
-                    <div className="chat-empty-state">
-                      <div className="chat-empty-icon">🔕</div>
-                      <b>Chat is off</b>
-                      <span>Messages are not available for this class.</span>
-                    </div>
-                  ) : chatMessages.length === 0 ? (
-                    <div className="chat-empty-state">
-                      <div className="chat-empty-icon">{chatLiveMode ? '💬' : '📝'}</div>
-                      <b>{chatLiveMode ? 'No live messages yet' : 'No comments yet'}</b>
-                      <span>{chatLiveMode ? 'New messages will appear here automatically.' : 'Be the first to add a comment.'}</span>
-                    </div>
-                  ) : (
-                    chatMessages.map(msg => (
-                      <article key={msg.id} data-comment-id={msg.id} className={`chat-msg pw-original-comment ${msg.isLocal ? 'chat-msg-local' : ''}`}>
-                        <div className="pw-comment-row">
-                          <button type="button" className="chat-avatar pw-chat-author-button"
-                            aria-label={"View " + msg.user + " profile"}
-                            disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
-                            onClick={() => setSelectedChatProfile(msg.userId || null)}>
-                            {(msg.userId && chatProfiles[msg.userId]?.avatar) || msg.avatar
-                              ? <img src={(msg.userId && chatProfiles[msg.userId]?.avatar) || msg.avatar} alt="" loading="lazy" />
-                              : chatInitials(msg.user)}
-                          </button>
-                          <div className="chat-message-main">
-                            <div className="chat-meta">
-                              <button type="button" className="user pw-chat-author-button"
-                                disabled={!/^[a-f0-9]{24}$/i.test(msg.userId || "")}
-                                onClick={() => setSelectedChatProfile(msg.userId || null)}>{msg.user}</button>
-                              {/* PW comment screenshot: orange/red = current streak days;
-                                  blue/gold = student level/rank. Top 3 finishes are
-                                  profile-only and must NOT replace the rank badge. */}
-                              {(chatProfiles[msg.userId || ""]?.streak ?? msg.badge1) != null &&
-                                <span className="pw-chat-author-streak"
-                                  title={`Current Streak: ${chatProfiles[msg.userId || ""]?.streak ?? msg.badge1} days`}
-                                  aria-label={`Current streak ${chatProfiles[msg.userId || ""]?.streak ?? msg.badge1} days`}>
-                                  <span className="pw-badge-emblem pw-badge-emblem-streak">
-                                    {chatProfiles[msg.userId || ""]?.streak ?? msg.badge1}
-                                  </span>
-                                </span>}
-                              {(chatProfiles[msg.userId || ""]?.level ?? msg.badge2) != null &&
-                                <span className="pw-chat-author-rank"
-                                  title={`PW Level / Rank: ${chatProfiles[msg.userId || ""]?.level ?? msg.badge2}`}
-                                  aria-label={`PW level/rank ${chatProfiles[msg.userId || ""]?.level ?? msg.badge2}`}>
-                                  <span className="pw-badge-emblem pw-badge-emblem-level">
-                                    {chatProfiles[msg.userId || ""]?.level ?? msg.badge2}
-                                    {pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge2) && (
-                                      <img className="pw-level-badge-image"
-                                        src={pwLevelBadgeUrl(chatProfiles[msg.userId || ""]?.level ?? msg.badge2)}
-                                        alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-                                        onError={event => { event.currentTarget.style.display = "none"; }} />
-                                    )}
-                                  </span>
-                                </span>}
-                              <span className="time" title={msg.time}>{chatLiveMode ? formatChatRelativeTime(msg.time) : formatRecordedCommentTime(msg.time)}</span>
-                              {msg.isLocal && <span className="local-preview">on this device</span>}
-                            </div>
-                            <div className="text">{msg.text}</div>
-                          </div>
-                        </div>
-                        <div className="pw-comment-footer">
-                          <span className="pw-comment-likes" aria-label={(msg.likes ?? 0) + " provider likes"} title="PW comment likes (read only)">
-                            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"
-                              fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-                              <path d="M7 10v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Zm0 0 5-8a2 2 0 0 1 2 2v5h5a3 3 0 0 1 3 3l-1.5 7a3 3 0 0 1-3 2H7" />
-                            </svg>
-                            {msg.likes ?? 0}
-                          </span>
-                        </div>
-                      </article>
-                    ))
-                  )}
-
-                  {!chatLiveMode && hasMoreRecordedComments && recordedChatLoadedRef.current && (
-                    <button
-                      className="load-more-comments"
-                      onClick={loadMoreRecordedComments}
-                      disabled={loadingMoreComments}
-                    >
-                      {loadingMoreComments ? 'Loading…' : 'Load More'}
-                    </button>
-                  )}
-
-                  {chatError && (
-                    <div className="chat-refresh-note">
-                      Couldn’t refresh right now. {chatLiveMode ? 'Retrying automatically…' : 'Try again in a moment.'}
-                    </div>
-                  )}
-
-                  <div ref={chatEndRef} style={{ height: "1px", width: "100%" }} />
-
-                  {showScrollDown && (
-                    <button className="scroll-bottom-btn" onClick={scrollToBottom}
-                      aria-label={chatLiveMode ? "Jump to newest live messages" : "Jump to bottom of loaded comments"}
-                      title={chatLiveMode ? "Latest live messages" : "Scroll down to the last loaded comment"}>
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                        <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
-                      </svg>
-                      {unreadChatCount > 0 && <span>{unreadChatCount}</span>}
-                    </button>
-                  )}
-                </div>
-
-                {selectedChatProfile && (
-                  <div className="pw-chat-profile-backdrop" role="presentation"
-                    onClick={() => setSelectedChatProfile(null)}>
-                    <div role="dialog" aria-modal="true" aria-label="PW student profile"
-                      className={"pw-chat-profile-card theme-" + pwProfileTheme(chatProfiles[selectedChatProfile])}
-                      onClick={event => event.stopPropagation()}>
-                      <div className="pw-chat-profile-portrait">
-                        {chatProfiles[selectedChatProfile]?.avatar || chatMessages.find(m => m.userId === selectedChatProfile)?.avatar
-                          ? <img src={chatProfiles[selectedChatProfile]?.avatar || chatMessages.find(m => m.userId === selectedChatProfile)?.avatar} alt="" loading="lazy" />
-                          : <span>{chatInitials(chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student")}</span>}
-                      </div>
-                      <div className="pw-chat-profile-cover">
-                        <strong>{chatMessages.find(m => m.userId === selectedChatProfile)?.user || "Student"}</strong>
-                      </div>
-                      {chatProfiles[selectedChatProfile] ? (
-                        <div className="pw-chat-profile-stats" aria-label="Published PW student gamification">
-                          <div><span className="pw-profile-stat-icon pw-profile-stat-level" aria-hidden="true">
-                            🏅
-                            {pwLevelBadgeUrl(chatProfiles[selectedChatProfile].level) && (
-                              <img src={pwLevelBadgeUrl(chatProfiles[selectedChatProfile].level)}
-                                className="pw-profile-level-badge-image"
-                                alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-                                onError={event => { event.currentTarget.style.display = "none"; }} />
-                            )}
-                          </span><b>{chatProfiles[selectedChatProfile].level ?? "—"}</b><small>Current Level</small></div>
-                          <div><span className="pw-profile-stat-icon pw-profile-stat-wins" aria-hidden="true">🌟</span><b>{chatProfiles[selectedChatProfile].top3 ?? "—"}</b><small>Top 3 Finishes</small></div>
-                          <div><span className="pw-profile-stat-icon pw-profile-stat-xp" aria-hidden="true">XP</span><b>{chatProfiles[selectedChatProfile].xp?.toLocaleString() ?? "—"}</b><small>PW Total XP</small></div>
-                          <div><span className="pw-profile-stat-icon pw-profile-stat-streak" aria-hidden="true">🔥</span><b>{chatProfiles[selectedChatProfile].streak ?? "—"}</b><small>Current Streak</small></div>
-                        </div>
-                      ) : <p className="pw-profile-unavailable">PW profile details are unavailable for this student.</p>}
-                      <button type="button" className="pw-chat-profile-close"
-                        onClick={() => setSelectedChatProfile(null)} aria-label="Close profile">×</button>
-                    </div>
-                  </div>
+            {activePanel === "ai" && (
+              <div className="panel-body ai-body">
+                <strong>{params.title} · {questionTime}</strong>
+                <label htmlFor="lecture-question">What would you like to ask?</label>
+                <textarea id="lecture-question" rows={5} maxLength={3000} value={question}
+                  placeholder="Describe the concept or paste the question here…"
+                  onChange={event => { setQuestion(event.target.value); setCopyStatus(""); }} />
+                <p>Copy your question with the title and time, then paste it in ChatGPT. The video is not shared.</p>
+                <button type="button" disabled={!question.trim()} onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(aiPrompt);
+                    setCopyStatus("Copied. Paste in ChatGPT.");
+                  } catch {
+                    setCopyStatus("Select and copy the text below.");
+                  }
+                }}>Copy question</button>
+                <span role="status">{copyStatus}</span>
+                {copyStatus.startsWith("Select") && (
+                  <textarea readOnly aria-label="Question to copy" value={aiPrompt} onFocus={e => e.target.select()} />
                 )}
-
-
-                <div className={`panel-foot chat-foot ${chatLiveMode ? 'live-chat-foot' : ''}`}>
-                  <form onSubmit={handleSendChat} className="chat-input-box">
-                    <input
-                      ref={chatInputRef}
-                      type="text"
-                      maxLength={300}
-                      autoComplete="off"
-                      placeholder={chatLiveMode ? 'Local preview (not sent to PW)…' : 'Add a comment…'}
-                      value={chatInput}
-                      onChange={e => setChatInput(e.target.value)}
-                    />
-                    <span className="chat-char-count">{chatInput.length > 240 ? `${chatInput.length}/300` : ''}</span>
-                    <button type="submit" disabled={!chatInput.trim()} title="Show locally (not sent to PW)">➤</button>
-                  </form>
-
-                  {chatLiveMode && (
-                    <div className="live-chat-actions" aria-label="Live chat actions and local reaction preview">
-                      <button type="button" className="live-now-action"
-                        onClick={goToCurrentChatOrLive} title="Jump to live edge and newest chat"
-                        aria-label="Go live and jump to newest live chat">
-                        <span className="pw-chat-live-dot" aria-hidden="true" /> LIVE
-                      </button>
-                      <button type="button" className="type-action" onClick={() => chatInputRef.current?.focus()}>Type</button>
-                      <button type="button" className="live-chat-refresh-action"
-                        onClick={refreshLiveChat} disabled={chatLoading}
-                        title="Refresh live chat now" aria-label="Refresh live chat now">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-                          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M20 7v5h-5" /><path d="M4.7 9A7.5 7.5 0 0 1 18 6.5L20 12" />
-                          <path d="M4 17v-5h5" /><path d="M19.3 15A7.5 7.5 0 0 1 6 17.5L4 12" />
-                        </svg>
-                        {chatLoading ? "Refreshing…" : "Refresh"}
-                      </button>
-                      {liveEmojiOptions.filter(emoji => emoji.label !== "Clear").slice(0,10).map(emoji => (
-                        <button type="button" key={emoji.key}
-                          onClick={() => sendLocalReaction(emoji.key,emoji.label)}
-                          title="Quick reaction preview — local to this player"
-                          aria-label={"Local reaction preview " + emoji.label}>
-                          {emoji.label}
-                          {Number(liveReactionCounts[emoji.key] || 0) > 0 && (
-                            <small style={{marginLeft:4,fontSize:9,opacity:.8}}>
-                              {liveReactionCounts[emoji.key]}
-                            </small>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
+                <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>
+              </div>
             )}
 
-            {(activePanel === 'timeline' || activePanel === 'attachments') && (
+            {(activePanel === 'comments' || activePanel === 'timeline' || activePanel === 'attachments') && (
               <div className="resource-switch" role="group" aria-label="Lecture resources">
                 <button type="button" aria-pressed={activePanel === 'timeline'} onClick={() => setActivePanel('timeline')}>
                   <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4"/></svg>
@@ -4376,6 +2808,11 @@ if (isKeyRequest) {
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l9-9"/></svg>
                   Attachments
                 </button>
+                {comments.length > 0 && (
+                  <button type="button" aria-pressed={activePanel === "comments"} onClick={() => setActivePanel("comments")}>
+                    Comments
+                  </button>
+                )}
               </div>
             )}
 
@@ -4401,14 +2838,10 @@ if (isKeyRequest) {
 
             {activePanel === 'attachments' && (
               <div className="panel-body attachments-body">
-                {loadingAttachments ? (
-                  <div className="spinner-center"><div className="goal-goal-spinner" style={{width:'30px', height:'30px', borderWidth:'3px'}}/></div>
-                ) : attachmentError ? (
-                  <p role="alert" style={{padding: '20px', color: '#aaaab6', textAlign: 'center'}}>{attachmentError}</p>
-                ) : attachments.length === 0 ? (
-                  <p style={{padding: '20px', color: '#aaaab6', textAlign: 'center'}}>No attachments found.</p>
+                {attachments.length === 0 ? (
+                  <p style={{padding: '20px', color: '#aaaab6', textAlign: 'center'}}>No files included with this lecture. Check the batch page for notes and DPP.</p>
                 ) : (
-                  attachments.map(att => att.url ? (
+                  attachments.map(att => (
                     <a key={att.id} href={att.url} onClick={(e) => handleOpenPdf(e, att)} className="attachment-card">
                       <div className="att-icon">📄</div>
                       <div className="att-info">
@@ -4416,14 +2849,6 @@ if (isKeyRequest) {
                         <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()}</div>
                       </div>
                     </a>
-                  ) : (
-                    <div key={att.id} className="attachment-card" aria-disabled="true">
-                      <div className="att-icon">📄</div>
-                      <div className="att-info">
-                        <div className="att-title">{att.title}</div>
-                        <div className="att-kind">{att.kind.replace('_', ' ').toUpperCase()} · Open in authorized account</div>
-                      </div>
-                    </div>
                   ))
                 )}
               </div>
@@ -4577,29 +3002,6 @@ if (isKeyRequest) {
         .go-live-inline { background:rgba(24,24,24,.92); color:#fff; border:1px solid rgba(255,255,255,.42); border-radius:4px; padding:5px 10px; font-size:12px; font-weight:600; cursor:pointer; }
         .go-live-inline:hover { background:#252525; }
         .panel-head > span:first-child { min-width:0;flex:1; }
-        .pw-chat-live-action {
-          display:inline-flex;align-items:center;justify-content:center;
-          min-width:56px;min-height:30px;gap:5px;flex:none;
-          padding:4px 9px;border:1px solid #e2dcff;border-radius:5px;
-          color:#6245ce;background:#f7f5ff;
-          cursor:pointer;font-size:11px;font-weight:750;
-          touch-action:manipulation;
-        }
-        .pw-chat-live-action.is-live {
-          color:#b92e39;background:#fff5f5;border-color:#f6d0d4;
-        }
-        .pw-chat-live-action:hover {filter:brightness(.96);}
-        .pw-chat-live-action:focus-visible,
-        .live-now-action:focus-visible {outline:2px solid #7358fc;outline-offset:2px;}
-        .pw-chat-live-dot {
-          flex:0 0 7px;display:inline-block;width:7px;height:7px;
-          border-radius:50%;background:#ef3042;
-        }
-        .live-chat-actions .live-now-action {
-          display:inline-flex;align-items:center;justify-content:center;gap:5px;
-          min-width:60px;color:#bb2739;background:#fff4f5;
-          border-color:#ffced4;font-weight:800;
-        }
         .settings-menu { position: absolute; bottom: 70px; right: 20px; background: rgba(28,28,28,0.95); border-radius: 8px; padding: 8px 0; min-width: 180px; display: flex; flex-direction: column; overflow: hidden; backdrop-filter: blur(10px); }
         .settings-menu button { background: transparent; border: none; color: white; padding: 10px 16px; text-align: left; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; }
         .settings-menu button:hover { background: rgba(255,255,255,0.1); }
@@ -4615,545 +3017,35 @@ if (isKeyRequest) {
         .panel-close-button:focus-visible { outline:2px solid #7358fc;outline-offset:2px; }
         .panel-body { flex: 1; overflow-y: auto; background: #fdfdfd; position: relative;}
         
-        .pinned-chat { background: #eef0f3; color: #333; padding: 12px 15px; font-size: 13px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #ddd; z-index: 5; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
-        .pinned-chat a { color: #7a63ff; text-decoration: none; font-weight: bold; }
-        .pin-icon { font-size: 18px; }
-
-        .chat-body {
-          padding: 8px 8px 12px;
-          display: flex;
-          flex-direction: column;
-          scroll-behavior: auto;
-          overscroll-behavior: contain;
+        .ask-ai {
+          flex:none; padding:0 11px; height:32px; white-space:nowrap; cursor:pointer;
+          border:1px solid transparent; border-radius:20px; color:white; font:600 13px system-ui;
+          background:linear-gradient(#101019,#101019) padding-box,linear-gradient(110deg,#6fdfff,#a887ff,#ff92b9) border-box;
+        }
+        .ask-ai span { color:#c0aeff; }
+        .ask-ai:hover, .ask-ai[aria-expanded="true"] { background:#5647d9; }
+        .ai-body, .comments-body { padding:18px; overflow-wrap:anywhere; font-size:14px; line-height:1.5; }
+        .ai-body strong, .ai-body label, .ai-body a, .ai-body span { display:block; margin-bottom:10px; }
+        .ai-body strong, .ai-body a { color:#c7c2ff; }
+        .ai-body textarea {
+          display:block; box-sizing:border-box; width:100%; resize:vertical; padding:12px; border-radius:10px;
+          font:inherit; color:white; background:#16161f; border:1px solid #535366; margin-bottom:12px;
+        }
+        .ai-body p, .ai-body span { font-size:13px; color:#bebecd; }
+        .ai-body button { padding:10px 16px; border:0; border-radius:9px; background:#5548e6; color:white; cursor:pointer; }
+        .ai-body button:disabled { opacity:.55; cursor:default; }
+        .comments-body article { border-bottom:1px solid #30303b; margin-bottom:12px; }
+        .comments-body strong { color:#bdb7ff; }
+        .resource-switch:has(button:nth-child(3)) { flex-wrap:wrap; }
+        .resource-switch:has(button:nth-child(3)) svg { display:none; }
+        @media (max-width:900px) {
+          .ask-ai { font-size:11px; height:28px; padding:0 6px; }
+          .ask-ai span { display:none; }
+          .video-area .youtube-watch-toolbar .youtube-volume-group input.vol-slider { display:none; }
+        }
+        @media (min-width:901px) and (max-width:1100px) {
+          .panel-open .control-row .left-controls, .panel-open .control-row .right-controls { gap:5px; }
         }
-
-        .chat-loading-wrap { padding: 18px 10px; display:flex; flex-direction:column; gap:14px; }
-        .chat-skeleton {
-          height: 58px;
-          border-radius: 10px;
-          background: linear-gradient(90deg,#f2f2f4 25%,#fafafa 37%,#f2f2f4 63%);
-          background-size: 400% 100%;
-          animation: chatShimmer 1.2s ease infinite;
-        }
-        .chat-skeleton.short { width: 78%; }
-        @keyframes chatShimmer { 0%{background-position:100% 0} 100%{background-position:0 0} }
-
-        .chat-empty-state {
-          margin: auto;
-          min-height: 230px;
-          padding: 28px 22px;
-          display:flex;
-          flex-direction:column;
-          align-items:center;
-          justify-content:center;
-          text-align:center;
-          color:#777;
-          gap:7px;
-        }
-        .chat-empty-state b { color:#333; font-size:14px; }
-        .chat-empty-state span { font-size:12px; line-height:1.45; max-width:240px; }
-        .chat-empty-icon { font-size:30px; margin-bottom:4px; }
-
-        .chat-msg {
-          display:flex;
-          align-items:flex-start;
-          gap:10px;
-          padding:10px 9px;
-          border-bottom:1px solid #f2f2f4;
-          transition:background .15s ease;
-        }
-        .chat-msg:hover { background:#fafafe; }
-        .chat-msg-local { background:#faf8ff; }
-
-        .chat-avatar {
-          width:30px;
-          height:30px;
-          flex:0 0 30px;
-          border-radius:50%;
-          display:flex;
-          align-items:center;
-          justify-content:center;
-          background:#eeeafd;
-          color:#654bd8;
-          font-size:10px;
-          font-weight:800;
-          letter-spacing:.2px;
-        }
-        .chat-message-main { min-width:0; flex:1; }
-        .chat-meta {
-          min-width:0;
-          display:flex;
-          align-items:center;
-          gap:5px;
-          flex-wrap:wrap;
-          font-size:12px;
-          line-height:1.2;
-        }
-        .chat-meta .user { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; color:#2e2e33; }
-        .chat-meta .time { color:#aaa; font-size:10px; }
-        .chat-meta .badge { padding:2px 6px; border-radius:10px; color:#fff; font-size:9px; font-weight:800; }
-        .pw-chat-author-button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0;text-align:left}
-        .pw-chat-author-button:disabled{cursor:default}
-        .pw-chat-author-button:not(:disabled):hover{text-decoration:underline}
-        .chat-avatar.pw-chat-author-button{display:grid;place-items:center;overflow:hidden;border-radius:50%}
-        .chat-avatar.pw-chat-author-button img{width:100%;height:100%;object-fit:cover;border-radius:50%}
-        .pw-chat-author-level{background:#eef5ea;color:#54813c;border-radius:10px;font-size:9px;font-weight:750;padding:2px 5px}
-        .pw-chat-profile-backdrop{position:absolute;inset:0;z-index:70;background:rgba(0,0,0,.70);display:grid;place-items:center;padding:12px}
-        .pw-chat-profile-card{position:relative;width:100%;max-width:355px;margin-top:25px;background:#fff;border-radius:14px;border:1px solid #eadb9d;box-shadow:0 12px 40px rgba(0,0,0,.2);text-align:center}
-        .pw-chat-profile-portrait{position:absolute;top:-35px;left:50%;transform:translateX(-50%);width:72px;height:72px;border-radius:50%;background:#f1f1f3;border:3px solid #fff;display:grid;place-items:center;color:#676777;font-size:21px;font-weight:750;overflow:hidden}
-        .pw-chat-profile-portrait img{width:100%;height:100%;object-fit:cover}
-        .pw-chat-profile-cover{border-radius:14px 14px 0 0;padding:44px 12px 17px;display:flex;flex-direction:column;gap:5px;color:#fff;background:linear-gradient(135deg,#394f17,#687931)}
-        .pw-chat-profile-cover strong{font-size:16px}
-        .pw-chat-profile-cover span{font-size:11px;opacity:.85}
-        .pw-chat-profile-stats{padding:17px 12px 21px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-        .pw-chat-profile-stats>div{background:#f3f3f6;border:1px solid #e3e3eb;border-radius:8px;min-width:91px;padding:12px 8px;display:flex;flex-direction:column;gap:4px}
-        .pw-chat-profile-stats b{font-size:18px;color:#30303a}
-        .pw-chat-profile-stats small{font-size:10px;color:#7e7e88}
-        .pw-chat-profile-stats p{font-size:12px;color:#81818b;padding:0 10px}
-        .pw-chat-profile-close{position:absolute;right:6px;top:6px;border:0;background:rgba(0,0,0,.3);color:#fff;font-size:21px;width:30px;height:30px;border-radius:50%;cursor:pointer}
-
-        .badge-purple { background:#7a63ff; }
-        .local-preview {
-          font-size:9px;
-          font-weight:700;
-          color:#745ce1;
-          background:#f0ebff;
-          padding:2px 6px;
-          border-radius:9px;
-        }
-        .chat-msg .text {
-          margin-top:4px;
-          padding:0;
-          color:#25252a;
-          font-size:13.5px;
-          line-height:1.42;
-          white-space:pre-wrap;
-          word-break:break-word;
-        }
-
-
-        /* PW-inspired comment proportions: natural height, not a shrunken
-           chat ticker. Only the Comments panel is widened on desktop. */
-        @media (min-width: 901px) {
-          .side-panel.side-panel-chat { width: 390px; max-width: 42vw; }
-        }
-        .side-panel-chat .pinned-chat {
-          padding: 9px 14px; gap: 9px; font-size: 12px;
-          line-height: 1.35; background:#f8f9fc;
-          box-shadow:none; border-color:#e9ebf1;
-        }
-        .side-panel-chat .pin-icon { font-size: 16px; }
-        .side-panel-chat .chat-body {
-          padding: 0 0 12px;
-          background: #fff;
-          scroll-behavior: auto;
-          /* Prevent restored/async rows anchoring the view on Load More. */
-          overflow-anchor: none;
-        }
-        .side-panel-chat .chat-skeleton { min-height: 76px; }
-        .chat-msg.pw-original-comment {
-          display:block;
-          margin:0;
-          padding:11px 14px 10px;
-          min-width:0;
-          background:#fff;
-          border-bottom:1px solid #eceef3;
-          transition:background .15s ease;
-        }
-        .chat-msg.pw-original-comment:hover { background:#fafbfe; }
-        .chat-msg.pw-original-comment.chat-msg-local { background:#f8f7ff; }
-        .pw-original-comment .pw-comment-row {
-          display:flex; align-items:flex-start; gap:8px; min-width:0;
-        }
-        .pw-original-comment .chat-avatar.pw-chat-author-button {
-          flex:0 0 23px;
-          width:23px; height:23px; min-width:23px;
-          margin-top:1px;
-          border-radius:50%;
-          font-size:10px; font-weight:700;
-          color:#7b6ab3; background:#eeebf8;
-        }
-        .pw-original-comment .chat-message-main { flex:1; min-width:0; }
-        .pw-original-comment .chat-meta {
-          display:flex; flex-wrap:wrap; align-items:center;
-          gap:4px 6px; min-height:20px; line-height:1.4;
-        }
-        .pw-original-comment .chat-meta .user {
-          max-width:min(190px, 100%);
-          color:#30313d;
-          font-size:12px;
-          font-weight:650;
-          letter-spacing:0;
-        }
-        .pw-original-comment .chat-meta .time {
-          color:#8b8f9b;
-          font-size:10px; font-weight:400;
-          white-space:nowrap;
-        }
-        .pw-original-comment .text {
-          margin:7px 0 0;
-          padding:0;
-          color:#282933;
-          font-size:13px;
-          line-height:1.48;
-          font-weight:400;
-          white-space:pre-wrap;
-          overflow-wrap:anywhere;
-          word-break:normal;
-        }
-        /* PW comment badges: current streak first, current level/rank second.
-           Student Top 3 finishes remain a separate profile statistic. */
-        .pw-original-comment .pw-chat-author-streak,
-        .pw-original-comment .pw-chat-author-rank {
-          display:inline-flex; align-items:center; justify-content:center;
-          border:0; border-radius:0; background:transparent;
-          padding:0; line-height:1; white-space:nowrap;
-        }
-        /* PW screenshot: red/orange streak and blue level/rank; numbers inside. */
-        .pw-badge-emblem {
-          display:inline-grid; place-items:center;
-          position:relative;
-          flex:0 0 21px; width:21px; height:21px;
-          color:#fff; font-size:9px; font-weight:800; line-height:1;
-          font-variant-numeric:tabular-nums;
-          text-shadow:0 1px 1px rgba(54,24,6,.40);
-          background:transparent;
-          isolation:isolate;
-        }
-        .pw-badge-emblem::before {
-          content:""; position:absolute; inset:1px; z-index:-1;
-          clip-path:polygon(50% 0%, 83% 14%, 100% 44%, 84% 82%, 50% 100%, 16% 82%, 0 44%, 17% 14%);
-        }
-        .pw-badge-emblem-streak::before {
-          background:linear-gradient(140deg,#ffcd70 0%,#ff791d 42%,#ed3c24 100%);
-        }
-        .pw-badge-emblem-level::before {
-          background:linear-gradient(140deg,#9bdbfb 0%,#57aef7 47%,#3275ca 100%);
-        }
-        .pw-level-badge-image {
-          display:block;position:absolute;inset:0;
-          width:100%;height:100%;object-fit:contain;
-          z-index:1;
-        }
-        .pw-original-comment .pw-chat-real-badge {
-          display:inline-flex;align-items:center;gap:2px;
-          border:0;border-radius:4px;font-size:9px;font-weight:700;
-          padding:2px 4px;line-height:1.2;background:#edf6e9;color:#5b9137;
-        }
-        .pw-original-comment .pw-chat-real-badge.is-second { background:#edf1fb;color:#617db5; }
-        .pw-comment-footer {
-          display:flex; align-items:center;
-          margin:8px 0 0 31px;
-          padding:0;
-          min-height:18px;
-        }
-        .pw-comment-likes {
-          display:inline-flex; align-items:center; gap:6px;
-          min-width:37px; padding:3px 7px; border:0; border-radius:12px;
-          background:#f4f5f7;
-          color:#737782; font-size:10px;
-          font-weight:500; line-height:1.3;
-          font-variant-numeric:tabular-nums;
-        }
-        .pw-comment-likes svg { width:15px; height:15px; flex-shrink:0; }
-        .side-panel-chat .load-more-comments {
-          margin:14px auto 12px;
-          padding:6px 12px;
-          min-height:27px;
-          border:1px solid #7358fc;
-          border-radius:5px;
-          background:#7358fc;
-          color:#fff;
-          font-size:12px;
-          font-weight:600;
-          box-shadow:none;
-        }
-        .side-panel-chat .load-more-comments:hover:not(:disabled) { background:#6546f4; }
-        /* The jump-to-latest affordance must not cover the Load More CTA. */
-        .side-panel-chat .scroll-bottom-btn {
-          align-self:flex-end;
-          margin-right:14px;
-          min-width:33px;
-          height:33px;
-          margin-top:-38px;
-        }
-        .side-panel-chat .chat-foot { padding:11px 13px 14px; border-top:0; }
-        .side-panel-chat .chat-input-box {
-          min-height:44px;
-          padding:3px 9px 3px 12px;
-          background:#f2f3f5;
-          border-radius:5px;
-        }
-        .side-panel-chat .chat-input-box button {
-          width:31px;height:31px;border-radius:4px;
-          background:transparent;color:#a596f3;
-          font-size:22px;
-        }
-        .side-panel-chat .chat-input-box button:disabled {
-          background:transparent;color:#c4bae9;opacity:.82;
-        }
-        @media(max-width:470px) {
-          .chat-msg.pw-original-comment { padding:11px 12px 10px; }
-          .pw-original-comment .pw-comment-row { gap:8px; }
-          .pw-original-comment .chat-avatar.pw-chat-author-button {
-            width:23px; height:23px; min-width:23px; flex-basis:23px;
-          }
-          .pw-original-comment .chat-meta .user { font-size:12px; }
-          .pw-original-comment .text { font-size:13px; line-height:1.48; }
-          .pw-comment-footer { margin-left:31px; }
-        }
-        @media(prefers-reduced-motion:reduce) {
-          .chat-msg.pw-original-comment { transition:none; }
-        }
-        .pw-chat-profile-backdrop{
-          position:absolute;inset:0;z-index:80;display:grid;
-          place-items:center;padding:30px 12px;background:rgba(0,0,0,.76)
-        }
-        /* PW Watch screenshot-matched 370 x ~240px profile card. A Level 9
-           user can be blue OR gold; the theme comes from profile values,
-           rather than a single hard-coded "Level 9 means blue" assumption. */
-        .pw-chat-profile-card{
-          --pw-profile-cover:#647184;
-          --pw-profile-edge:#c8d0dc;
-          --pw-profile-avatar-edge:#fff;
-          position:relative;width:100%;max-width:370px;margin:24px 0 18px;
-          border:1px solid var(--pw-profile-edge);
-          border-radius:12px;background:#fff;
-          box-shadow:0 17px 43px rgba(0,0,0,.19);
-          text-align:center;overflow:visible;box-sizing:border-box;
-        }
-        .pw-chat-profile-card.theme-blue{
-          --pw-profile-cover:#285392;
-          --pw-profile-edge:#98b4dd;
-        }
-        .pw-chat-profile-card.theme-green{
-          --pw-profile-cover:#384800;
-          --pw-profile-edge:#a8b37d;
-        }
-        .pw-chat-profile-card.theme-gold{
-          --pw-profile-cover:#63450f;
-          --pw-profile-edge:#c4a43c;
-        }
-        .pw-chat-profile-card.theme-bronze{
-          --pw-profile-cover:#82502c;
-          --pw-profile-edge:#d4b499;
-        }
-        .pw-chat-profile-portrait{
-          position:absolute;z-index:3;top:-37px;left:50%;transform:translateX(-50%);
-          width:74px;height:74px;border:2px solid var(--pw-profile-avatar-edge);
-          border-radius:50%;box-sizing:border-box;
-          display:grid;place-items:center;overflow:hidden;background:#d5d8dd;
-          color:#fff;font-size:21px;font-weight:800
-        }
-        .pw-chat-profile-portrait img{width:100%;height:100%;object-fit:cover}
-        .pw-chat-profile-cover{
-          box-sizing:border-box;
-          position:relative;display:flex;align-items:center;justify-content:flex-end;
-          min-height:86px;padding:43px 10px 15px;border-radius:10px 10px 0 0;
-          background-color:var(--pw-profile-cover);
-          background-image:
-            repeating-linear-gradient(45deg,transparent 0 30px,rgba(0,0,0,.35) 30px 32px,transparent 32px 61px),
-            repeating-linear-gradient(-45deg,transparent 0 30px,rgba(0,0,0,.35) 30px 32px,transparent 32px 61px);
-          color:#fff;
-        }
-        .pw-chat-profile-cover strong{
-          color:#fff;font-size:17px;font-weight:650;line-height:1.25;
-          text-shadow:0 1px 1px rgba(0,0,0,.13);
-        }
-        .pw-chat-profile-stats{
-          display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-          gap:9px;padding:14px 13px 12px;justify-content:stretch
-        }
-        .pw-chat-profile-stats>div{
-          display:grid;grid-template-columns:41px minmax(0,1fr);
-          grid-template-rows:auto auto;align-items:center;
-          min-width:0;min-height:60px;column-gap:7px;row-gap:2px;
-          padding:8px 8px;border:1px solid #d3d5df;border-radius:5px;
-          background:linear-gradient(#fff,#f1f2f6);text-align:left
-        }
-        .pw-profile-stat-icon{
-          grid-row:1 / 3;align-self:center;justify-self:center;
-          width:37px;min-height:37px;display:grid;place-items:center;
-          font-size:29px;text-align:center;line-height:1;
-        }
-        .pw-profile-stat-level { position:relative; }
-        .pw-profile-level-badge-image {
-          display:block;position:absolute;inset:0;
-          width:100%;height:100%;object-fit:contain;
-        }
-        .pw-profile-stat-xp{
-          width:37px;height:40px;min-height:40px;
-          color:#293e5a;font-size:14px;font-weight:850;
-          background:linear-gradient(135deg,#e3eaf5,#92a6c5);
-          border:2px solid #6c87af;
-          clip-path:polygon(50% 0,92% 20%,92% 74%,50% 100%,8% 74%,8% 20%);
-        }
-        .pw-chat-profile-stats b{min-width:0;font-size:13px;color:#292a33;
-          font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-        .pw-chat-profile-stats small{min-width:0;font-size:10px;color:#777984}
-        .pw-profile-unavailable{padding:18px 12px 22px;font-size:12px;color:#777984}
-        .pw-chat-profile-close{
-          position:absolute;top:calc(100% + 15px);right:calc(50% - 15px);
-          width:30px;height:30px;border-radius:50%;border:none;background:#e8e8ed;
-          color:#35353c;display:grid;place-items:center;cursor:pointer;font-size:21px
-        }
-        @media(max-width:470px){
-          .pw-chat-profile-card{max-width:345px}
-          .pw-chat-profile-stats{padding:12px 10px 11px;gap:7px}
-        }
-
-        .chat-refresh-note {
-          margin:8px 10px;
-          padding:7px 10px;
-          border-radius:8px;
-          color:#81752e;
-          background:#fffbea;
-          font-size:11px;
-          text-align:center;
-        }
-
-        .load-more-comments {
-          align-self:center;
-          margin:10px auto 4px;
-          border:1px solid #ded9f7;
-          background:#fff;
-          color:#6750d9;
-          border-radius:18px;
-          padding:8px 14px;
-          font-size:12px;
-          font-weight:700;
-          cursor:pointer;
-        }
-        .load-more-comments:disabled { opacity:.55; cursor:default; }
-
-        .scroll-bottom-btn {
-          position:sticky;
-          bottom:8px;
-          align-self:center;
-          margin-top:-42px;
-          z-index:50;
-          min-width:38px;
-          height:38px;
-          padding:0 10px;
-          border:0;
-          border-radius:19px;
-          background:#6e54e8;
-          color:#fff;
-          display:flex;
-          align-items:center;
-          justify-content:center;
-          gap:4px;
-          box-shadow:0 4px 12px rgba(64,45,148,.28);
-          cursor:pointer;
-        }
-        .scroll-bottom-btn span { font-size:10px; font-weight:800; }
-
-        .chat-foot {
-          padding:10px 12px;
-          background:#fff;
-          border-top:1px solid #eee;
-          flex-shrink:0;
-        }
-        .chat-input-box {
-          display:flex;
-          align-items:center;
-          min-height:42px;
-          background:#f4f5f8;
-          border:1px solid transparent;
-          border-radius:23px;
-          padding:3px 8px 3px 14px;
-          gap:6px;
-          transition:border-color .15s, background .15s;
-        }
-        .chat-input-box:focus-within { border-color:#cfc5ff; background:#fff; }
-        .chat-input-box input {
-          min-width:0;
-          flex:1;
-          border:0;
-          outline:0;
-          background:transparent;
-          padding:8px 0;
-          color:#27272c;
-          font-size:13px;
-        }
-        .chat-char-count { min-width:0; color:#aaa; font-size:9px; white-space:nowrap; }
-        .chat-input-box button {
-          width:34px;
-          height:34px;
-          border:0;
-          border-radius:50%;
-          background:#6e54e8;
-          color:#fff;
-          display:flex;
-          align-items:center;
-          justify-content:center;
-          font-size:15px;
-          cursor:pointer;
-        }
-        .chat-input-box button:disabled { background:#d8d6df; cursor:default; }
-
-        .live-chat-foot { padding:8px 10px 9px; }
-        .live-chat-actions {
-          display:flex;
-          align-items:center;
-          gap:4px;
-          padding:7px 2px 0;
-          overflow-x:auto;
-          scrollbar-width:none;
-        }
-        .live-chat-actions::-webkit-scrollbar { display:none; }
-        .live-chat-actions button {
-          flex:0 0 auto;
-          min-width:39px;
-          height:34px;
-          padding:0 8px;
-          border:1px solid #eceaf4;
-          border-radius:17px;
-          background:#fff;
-          color:#555;
-          font-size:13px;
-          font-weight:700;
-          cursor:pointer;
-        }
-        .live-chat-actions button:hover { background:#f5f2ff; color:#664cd7; border-color:#ddd6ff; }
-        .live-chat-actions .type-action {
-          min-width:62px;
-          border-color:#6e54e8;
-          background:#6e54e8;
-          color:#fff;
-        }
-        .live-chat-actions .live-chat-refresh-action {
-          display:inline-flex;align-items:center;justify-content:center;gap:4px;
-          min-width:63px;background:#f7f7fb;color:#55586b;border-color:#e6e5ef;
-          font-size:11px;
-        }
-        .live-chat-actions .live-chat-refresh-action:disabled {
-          opacity:.65;cursor:progress;
-        }
-
-        .live-reaction-float-layer {
-          position:absolute;
-          right:6px;
-          top:78px;
-          bottom:82px;
-          width:76px;
-          z-index:55;
-          pointer-events:none;
-          overflow:hidden;
-        }
-        .live-reaction-float {
-          position:absolute;
-          right:0;
-          bottom:4px;
-          display:flex;
-          flex-direction:column;
-          align-items:center;
-          gap:2px;
-          animation:pwReactionFloat 1.9s ease-out forwards;
-        }
-        .reaction-float-emoji { font-size:30px; line-height:1; filter:drop-shadow(0 2px 2px rgba(0,0,0,.16)); }
-        .reaction-float-you { background:#efe9ff; color:#6b52df; border-radius:10px; padding:2px 7px; font-size:10px; font-weight:700; box-shadow:0 1px 4px rgba(0,0,0,.08); }
-        @keyframes pwReactionFloat { 0%{opacity:0;transform:translateY(18px) scale(.75)} 12%{opacity:1;transform:translateY(0) scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-185px) scale(1.08)} }
 
         .side-panel.resource-panel { background:#050506; color:#fafafa; border-color:#262632; }
         .resource-panel .panel-head {
@@ -5370,7 +3262,7 @@ if (isKeyRequest) {
           /* Mobile portrait uses a HALF-HEIGHT video stage, as requested:
              - panel closed: keep playback within the upper 50dvh, with
                proportional video and bottom-positioned transport controls;
-             - panel open: compact 16:9 video at the top and Chat/Timeline/
+             - panel open: compact 16:9 video at the top and Comments/Timeline/
                Poll/Attachments below. Mobile landscape zoom is unchanged. */
           .video-area { width: 100vw !important; height: auto !important; aspect-ratio: 16/9; min-height: 0; flex: none; position: relative; z-index: 40; margin: 0; padding: 0; background: #000; display: block; }
           .video-element { width: 100%; height: 100%; object-fit:contain; }

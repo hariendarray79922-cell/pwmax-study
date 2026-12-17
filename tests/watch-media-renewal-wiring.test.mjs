@@ -14,7 +14,7 @@ test("autorenewal requests same lecture, mode and fresh reqTime with session coo
   assert.match(renewal,/batchId: params.parentId/);
   assert.match(renewal,/subjectId: params.subjectId/);
   assert.match(renewal,/scheduleId: effectiveScheduleId/);
-  assert.match(source,/const effectiveScheduleId = resolvedScheduleId \|\| params\.childId/);
+  assert.match(source,/const effectiveScheduleId = params\.childId;/);
   assert.match(renewal,/signal: mediaRenewalAbort\.signal/);
   assert.match(renewal,/reqTime: String\(Date.now\(\)\)/);
   assert.match(renewal,/playbackKind === 'live'/);

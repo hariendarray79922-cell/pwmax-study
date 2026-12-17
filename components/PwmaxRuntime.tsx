@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 
 const API = "https://api.pwmax.live";
@@ -45,7 +46,10 @@ function saveReturnedProfile(profile: any) {
 }
 
 export default function PwmaxRuntime() {
+  const isWatch = /^\/watch\/?$/.test(usePathname() ?? "");
   useEffect(() => {
+    if (isWatch) return;
+    const controller = new AbortController();
     let cancelled = false;
 
     void (async () => {
@@ -54,6 +58,7 @@ export default function PwmaxRuntime() {
         if (marker > 0 && Date.now() - marker < AUTH_MARKER_TTL) return;
 
         const response = await fetch(`${API}/api/auth/ensure`, {
+          signal: controller.signal,
           method: "POST",
           credentials: "include",
           cache: "no-store",
@@ -69,8 +74,8 @@ export default function PwmaxRuntime() {
       }
     })();
 
-    return () => { cancelled = true; };
-  }, []);
+    return () => { cancelled = true; controller.abort(); };
+  }, [isWatch]);
 
   // Study planner remains opt-in; no automatic background profile sync.
 
